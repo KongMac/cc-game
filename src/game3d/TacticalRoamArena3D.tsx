@@ -1108,7 +1108,11 @@ export function TacticalRoamArena3D({
       lookLastX = e.clientX;
       lookLastY = e.clientY;
       lookDragged = false;
-      dom.setPointerCapture?.(e.pointerId);
+      try {
+        dom.setPointerCapture?.(e.pointerId);
+      } catch {
+        // ignore
+      }
     };
 
     const onPointerMove = (e: PointerEvent) => {
@@ -1143,7 +1147,10 @@ export function TacticalRoamArena3D({
             return;
           }
         }
-        fireWeapon(e.clientX, e.clientY);
+        // On touch devices, shooting is strictly handled by the dedicated FIRE button (never misfire on screen touch!)
+        if (e.pointerType === 'mouse') {
+          fireWeapon(e.clientX, e.clientY);
+        }
       }
     };
 

@@ -1365,6 +1365,7 @@ export function TacticalRange3D({
           stateRef.current.onShootTargetIndex(hoveredTargetIdx, hoveredIsHead);
         }
       } else if (curMode === 'lobby') {
+        if (e.pointerType === 'touch' && hoveredTargetIdx < 0) return;
         SFX.weaponFire(stateRef.current.weapon.archetype);
         if (hoveredTargetIdx >= 0) {
           SFX.hit(hoveredIsHead ? 5 : 2);
