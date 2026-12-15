@@ -421,11 +421,27 @@ export function App() {
   const handleCraftOrEquipGear = (gearId: string) => {
     const gear = GEAR_CATALOG.find((g) => g.id === gearId);
     if (!gear) return;
+    const alreadyOwned = state.unlockedGear.includes(gearId) || gear.coinCost === 0;
+    if (!alreadyOwned) {
+      if (state.havocCoins < gear.coinCost) {
+        showToast(`哈夫币不足：解锁「${gear.name}」需要 ${gear.coinCost.toLocaleString()} 币！`);
+        return;
+      }
+      for (const [m, need] of Object.entries(gear.recipe) as [MaterialType, number][]) {
+        if ((state.materials[m] || 0) < need) {
+          showToast(`打造材料不足，请先通过实战获取战利品！`);
+          return;
+        }
+      }
+    }
     setState((prev) => {
-      const owned = prev.unlockedGear.includes(gearId);
+      const owned = prev.unlockedGear.includes(gearId) || gear.coinCost === 0;
       if (owned) {
         return {
           ...prev,
+          unlockedGear: prev.unlockedGear.includes(gearId)
+            ? prev.unlockedGear
+            : [...prev.unlockedGear, gearId],
           equippedGear: { ...prev.equippedGear, [gear.slot]: gearId },
         };
       }
@@ -445,7 +461,11 @@ export function App() {
         equippedGear: { ...prev.equippedGear, [gear.slot]: gearId },
       };
     });
-    showToast(`已装备「${gear.name}」，下局撤离立刻生效！`);
+    showToast(
+      alreadyOwned
+        ? `已切换主战装备「${gear.name}」，靶场与突围立即生效！`
+        : `解锁并装备「${gear.name}」成功！专属音效与赏金加成已激活！`
+    );
   };
 
   const handleDefeatBounty = (bountyId: string, rewardCoins: number) => {
@@ -530,6 +550,7 @@ export function App() {
             state={state}
             initialSector={activeSector}
             onSelectSector={(sec) => setActiveSector(sec)}
+            onBuyOrEquipWeapon={handleCraftOrEquipGear}
             onRecordAnswer={handleRecordAnswer}
             onCompleteSquad={handleCompleteWordSquad}
             onJumpToNextStage={(sec) => handleOpenSpecialOps('radio', sec)}

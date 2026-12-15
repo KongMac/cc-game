@@ -1,0 +1,1735 @@
+import { useEffect, useRef, useState } from 'react';
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import type { TacticalWeaponSpec } from '../data/gameCatalog';
+import { SFX } from '../utils/sound';
+import { buildTacticalWeapon3D, type BuiltWeapon3D } from './weapons3d';
+
+export interface RangeShotEvent {
+  seq: number;
+  lane: number; // 0..3 targets, -1 armor core, -2 armory test fire, -3 EMP wave
+  hit: boolean;
+  headshot?: boolean;
+  overdrive?: boolean;
+  micro?: boolean;
+  loadMag?: boolean;
+  empWave?: boolean;
+  empEliminatedLanes?: number[];
+  enemyCounterLane?: number;
+  revealCorrectLane?: number;
+}
+
+export type Range3DMode = 'lobby' | 'armory' | 'brief' | 'snipe' | 'spell' | 'context' | 'victory';
+
+export interface Range3DTargetLabel {
+  id: string;
+  word: string;
+  destroyed?: boolean;
+  empDisabled?: boolean;
+}
+
+interface TacticalRange3DProps {
+  weapon: TacticalWeaponSpec;
+  mode: Range3DMode;
+  targetLabels?: Range3DTargetLabel[];
+  armorPct?: number;
+  /** 0..1 progress of countdown urgency (targets creep closer as urgency rises!) */
+  urgency?: number;
+  slowMoActive?: boolean;
+  overdriveActive?: boolean;
+  shotEvent: RangeShotEvent | null;
+  adsActive?: boolean;
+  onToggleAds?: (ads: boolean) => void;
+  onShootTargetIndex?: (idx: number, isHeadshot: boolean) => void;
+  onFreeFireHit?: (isHeadshot: boolean) => void;
+}
+
+interface Particle3D {
+  mesh: THREE.Mesh;
+  vx: number;
+  vy: number;
+  vz: number;
+  rotVx: number;
+  rotVy: number;
+  life: number;
+  maxLife: number;
+  gravity: number;
+}
+
+interface Tracer3D {
+  mesh: THREE.Mesh;
+  life: number;
+  maxLife: number;
+}
+
+interface ShockRing3D {
+  mesh: THREE.Mesh;
+  life: number;
+  maxLife: number;
+  maxScale: number;
+}
+
+interface TargetRig3D {
+  index: number;
+  root: THREE.Group;
+  baseMount: THREE.Group;
+  hinge: THREE.Group;
+  headMat: THREE.MeshBasicMaterial;
+  bodyHitbox: THREE.Mesh;
+  headHitbox: THREE.Mesh;
+  canvas: HTMLCanvasElement;
+  ctx: CanvasRenderingContext2D;
+  texture: THREE.CanvasTexture;
+  knockAngle: number;
+  targetKnock: number;
+  hitFlash: number;
+  lastRenderedKey: string;
+  resetTimer: number;
+  baseX: number;
+}
+
+interface ArmorPetal3D {
+  mesh: THREE.Mesh;
+  basePos: THREE.Vector3;
+  baseRot: THREE.Euler;
+  vel: THREE.Vector3;
+  rotVel: THREE.Vector3;
+}
+
+function createConcreteTexture(): { map: THREE.CanvasTexture; bump: THREE.CanvasTexture } {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 512;
+  const ctx = c.getContext('2d')!;
+
+  ctx.fillStyle = '#242d38';
+  ctx.fillRect(0, 0, 512, 512);
+
+  ctx.strokeStyle = 'rgba(8, 12, 18, 0.55)';
+  ctx.lineWidth = 3;
+  for (let y = 0; y <= 512; y += 128) {
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(512, y);
+    ctx.stroke();
+  }
+  for (let x = 0; x <= 512; x += 256) {
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x, 512);
+    ctx.stroke();
+  }
+
+  let s = 4201;
+  const rand = () => {
+    s = (s * 1664525 + 1013904223) >>> 0;
+    return s / 4294967295;
+  };
+  for (let i = 0; i < 4500; i++) {
+    const v = 28 + Math.floor(rand() * 28);
+    ctx.fillStyle = `rgba(${v},${v + 5},${v + 11},0.35)`;
+    ctx.fillRect(rand() * 512, rand() * 512, 2 + rand() * 5, 2 + rand() * 4);
+  }
+
+  const map = new THREE.CanvasTexture(c);
+  map.wrapS = THREE.RepeatWrapping;
+  map.wrapT = THREE.RepeatWrapping;
+  map.colorSpace = THREE.SRGBColorSpace;
+
+  const bump = new THREE.CanvasTexture(c);
+  bump.wrapS = THREE.RepeatWrapping;
+  bump.wrapT = THREE.RepeatWrapping;
+  return { map, bump };
+}
+
+function createFloorTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 1024;
+  c.height = 1024;
+  const ctx = c.getContext('2d')!;
+
+  ctx.fillStyle = '#18202b';
+  ctx.fillRect(0, 0, 1024, 1024);
+
+  let s = 9001;
+  const rand = () => {
+    s = (s * 1664525 + 1013904223) >>> 0;
+    return s / 4294967295;
+  };
+  for (let i = 0; i < 4000; i++) {
+    const v = 20 + Math.floor(rand() * 22);
+    ctx.fillStyle = `rgba(${v},${v + 5},${v + 10},0.35)`;
+    ctx.fillRect(rand() * 1024, rand() * 1024, 3 + rand() * 8, 3 + rand() * 8);
+  }
+
+  // Vivid amber shooting lane dividers
+  ctx.fillStyle = 'rgba(245, 180, 56, 0.58)';
+  for (const x of [170, 398, 626, 854]) {
+    ctx.fillRect(x, 0, 6, 1024);
+  }
+
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.22)';
+  ctx.fillRect(0, 300, 1024, 5);
+  ctx.fillRect(0, 560, 1024, 5);
+  ctx.fillRect(0, 820, 1024, 7);
+
+  ctx.fillStyle = 'rgba(245, 185, 66, 0.72)';
+  ctx.font = '900 42px "JetBrains Mono", monospace';
+  ctx.textAlign = 'center';
+  ctx.fillText('10M  CQB ZONE', 512, 800);
+  ctx.fillText('25M  ASSAULT', 512, 540);
+  ctx.fillText('50M  SNIPER LINE', 512, 280);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+function createHeadshotGongTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 128;
+  const ctx = c.getContext('2d')!;
+
+  ctx.fillStyle = '#291504';
+  ctx.fillRect(0, 0, 256, 128);
+
+  ctx.strokeStyle = '#f59e0b';
+  ctx.lineWidth = 10;
+  ctx.strokeRect(5, 5, 246, 118);
+
+  // Bullseye circle
+  ctx.strokeStyle = '#fde047';
+  ctx.lineWidth = 5;
+  ctx.beginPath();
+  ctx.arc(68, 64, 34, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.fillStyle = '#ef4444';
+  ctx.beginPath();
+  ctx.arc(68, 64, 12, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = '#fde047';
+  ctx.font = '900 58px "JetBrains Mono", sans-serif';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('×2', 120, 68);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/**
+ * Unlit high-contrast tactical OLED target display (ZERO spotlight washout!).
+ */
+function paintTargetPlate(
+  rig: TargetRig3D,
+  word: string,
+  hotkey: number,
+  hovered: boolean,
+  hoverHead: boolean,
+  status: 'normal' | 'hit' | 'miss' | 'lobby' | 'emp',
+  accentHex: string
+) {
+  const key = `${word}|${hotkey}|${hovered ? 1 : 0}|${hoverHead ? 1 : 0}|${status}|${accentHex}`;
+  if (rig.lastRenderedKey === key) return;
+  rig.lastRenderedKey = key;
+
+  const { ctx, canvas } = rig;
+  const w = canvas.width;
+  const h = canvas.height;
+
+  ctx.clearRect(0, 0, w, h);
+
+  const bg = ctx.createLinearGradient(0, 0, 0, h);
+  if (status === 'hit') {
+    bg.addColorStop(0, '#093828');
+    bg.addColorStop(1, '#062118');
+  } else if (status === 'miss') {
+    bg.addColorStop(0, '#4a1118');
+    bg.addColorStop(1, '#28080c');
+  } else if (status === 'emp') {
+    bg.addColorStop(0, '#102438');
+    bg.addColorStop(1, '#08131f');
+  } else if (hovered) {
+    bg.addColorStop(0, '#182b40');
+    bg.addColorStop(1, '#0f1d2c');
+  } else {
+    bg.addColorStop(0, '#0f1926');
+    bg.addColorStop(1, '#09111b');
+  }
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, w, h);
+
+  // Subtle tactical cross-lines
+  ctx.strokeStyle = 'rgba(148, 163, 184, 0.1)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(w / 2, 66);
+  ctx.lineTo(w / 2, h - 18);
+  ctx.moveTo(20, h * 0.62);
+  ctx.lineTo(w - 20, h * 0.62);
+  ctx.stroke();
+
+  const borderCol =
+    status === 'hit'
+      ? '#34d399'
+      : status === 'miss'
+        ? '#fb7185'
+        : status === 'emp'
+          ? '#38bdf8'
+          : hoverHead
+            ? '#f59e0b'
+            : hovered
+              ? accentHex
+              : '#3b82f6';
+  ctx.strokeStyle = borderCol;
+  ctx.lineWidth = hovered ? 12 : 7;
+  ctx.strokeRect(8, 8, w - 16, h - 16);
+
+  // Header bar
+  ctx.fillStyle =
+    status === 'hit'
+      ? 'rgba(16, 185, 129, 0.25)'
+      : status === 'miss'
+        ? 'rgba(244, 63, 94, 0.28)'
+        : hoverHead
+          ? 'rgba(245, 158, 11, 0.34)'
+          : hovered
+            ? 'rgba(56, 189, 248, 0.24)'
+            : 'rgba(15, 32, 54, 0.92)';
+  ctx.fillRect(14, 14, w - 28, 52);
+
+  ctx.fillStyle = '#fde047';
+  ctx.font = '900 32px "JetBrains Mono", monospace';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(status === 'lobby' ? `0${hotkey}` : `[${hotkey}]`, 28, 40);
+
+  ctx.fillStyle =
+    status === 'hit'
+      ? '#6ee7b7'
+      : status === 'miss'
+        ? '#fda4af'
+        : status === 'emp'
+          ? '#7dd3fc'
+          : hoverHead
+            ? '#fde047'
+            : hovered
+              ? '#ffffff'
+              : '#93c5fd';
+  ctx.font = '800 23px "JetBrains Mono", monospace';
+  ctx.textAlign = 'right';
+  ctx.fillText(
+    status === 'hit'
+      ? 'ELIMINATED'
+      : status === 'miss'
+        ? 'RICOCHET'
+        : status === 'emp'
+          ? 'EMP DISABLED'
+          : hoverHead
+            ? 'HEADSHOT ×2'
+            : hovered
+              ? 'LOCKED · FIRE'
+              : status === 'lobby'
+                ? 'LIVE TARGET'
+                : 'SHOOT',
+    w - 28,
+    40
+  );
+
+  // Oversized crisp pure-white English word
+  const fontSize = word.length > 13 ? 46 : word.length > 10 ? 56 : word.length > 7 ? 68 : 80;
+  ctx.font = `900 ${fontSize}px "JetBrains Mono", "Inter", sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle =
+    status === 'emp'
+      ? 'rgba(125, 211, 252, 0.35)'
+      : status === 'hit'
+        ? '#a7f3d0'
+        : status === 'miss'
+          ? '#fecdd3'
+          : '#ffffff';
+  ctx.fillText(word, w / 2, h * 0.63);
+
+  if (status === 'emp') {
+    ctx.strokeStyle = '#38bdf8';
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.moveTo(48, h * 0.63);
+    ctx.lineTo(w - 48, h * 0.63);
+    ctx.stroke();
+  }
+
+  rig.texture.needsUpdate = true;
+}
+
+export function TacticalRange3D({
+  weapon,
+  mode,
+  targetLabels = [],
+  armorPct = 100,
+  urgency = 0,
+  slowMoActive = false,
+  overdriveActive = false,
+  shotEvent,
+  adsActive = false,
+  onToggleAds,
+  onShootTargetIndex,
+  onFreeFireHit,
+}: TacticalRange3DProps) {
+  const hostRef = useRef<HTMLDivElement | null>(null);
+  const reticleRef = useRef<HTMLDivElement | null>(null);
+  const [hoverInfo, setHoverInfo] = useState<{ lane: number; head: boolean }>({ lane: -1, head: false });
+  const [hitmarker, setHitmarker] = useState<'none' | 'hit' | 'headshot' | 'miss'>('none');
+  const [damageFlash, setDamageFlash] = useState(false);
+
+  const stateRef = useRef({
+    weapon,
+    mode,
+    targetLabels,
+    armorPct,
+    urgency,
+    slowMoActive,
+    overdriveActive,
+    adsActive,
+    onToggleAds,
+    onShootTargetIndex,
+    onFreeFireHit,
+  });
+
+  useEffect(() => {
+    stateRef.current = {
+      weapon,
+      mode,
+      targetLabels,
+      armorPct,
+      urgency,
+      slowMoActive,
+      overdriveActive,
+      adsActive,
+      onToggleAds,
+      onShootTargetIndex,
+      onFreeFireHit,
+    };
+  });
+
+  const engineRef = useRef<{
+    triggerShot: (ev: RangeShotEvent) => void;
+    swapWeapon: (archetype: TacticalWeaponSpec['archetype']) => void;
+    resetArmorCore: () => void;
+  } | null>(null);
+
+  const lastShotSeqRef = useRef(-1);
+  const lastModeRef = useRef<Range3DMode>(mode);
+
+  // Persistent High-FPS 3D WebGL Engine
+  useEffect(() => {
+    const host = hostRef.current;
+    if (!host) return;
+
+    const width = Math.max(320, host.clientWidth || 760);
+    const height = Math.max(260, host.clientHeight || 520);
+
+    const renderer = new THREE.WebGLRenderer({
+      antialias: true,
+      powerPreference: 'high-performance',
+      alpha: false,
+    });
+    // Capped at 1.5x for silky 60fps across laptops, phones & software renderers
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+    renderer.setSize(width, height);
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.08;
+    renderer.shadowMap.enabled = false;
+    host.innerHTML = '';
+    host.appendChild(renderer.domElement);
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x111722);
+    scene.fog = new THREE.FogExp2(0x111722, 0.0085);
+
+    // Metallic Studio IBL via RoomEnvironment (gives crisp metallic reflections without washing out darks!)
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const envRT = pmrem.fromScene(new RoomEnvironment(), 0.04);
+    scene.environment = envRT.texture;
+    scene.environmentIntensity = 0.88;
+    pmrem.dispose();
+
+    const camera = new THREE.PerspectiveCamera(50, width / height, 0.06, 100);
+    camera.position.set(0, 1.56, 0.35);
+    scene.add(camera);
+
+    // Balanced Camera-Attached Weapon Key Light (makes brushed gunmetal & scope glass pop cleanly)
+    const camWeaponKey = new THREE.PointLight(0xfff0d4, 2.4, 4.5, 1.3);
+    camWeaponKey.position.set(0.45, 0.45, 0.15);
+    camera.add(camWeaponKey);
+
+    // ==================== BALANCED AAA TACTICAL LIGHTING RIG (3 LIGHTS = SUPER FAST & HIGH CONTRAST!) ====================
+    const hemi = new THREE.HemisphereLight(0xd4e6fa, 0x1a222e, 0.62);
+    scene.add(hemi);
+
+    const keyDir = new THREE.DirectionalLight(0xfff3de, 1.25);
+    keyDir.position.set(3.5, 8.0, 5.0);
+    scene.add(keyDir);
+
+    const rimDir = new THREE.DirectionalLight(0x64c8ff, 0.65);
+    rimDir.position.set(-5.0, 4.0, -6.0);
+    scene.add(rimDir);
+
+    // Dynamic Muzzle Flash Light (blazes warm gold or railgun cyan on every shot!)
+    const muzzleFlashLight = new THREE.PointLight(0xffb547, 0, 14, 1.4);
+    scene.add(muzzleFlashLight);
+
+    // ==================== TACTICAL BALLISTIC RANGE ARCHITECTURE ====================
+    const rangeEnvGroup = new THREE.Group();
+    scene.add(rangeEnvGroup);
+
+    const concrete = createConcreteTexture();
+    concrete.map.repeat.set(10, 3);
+    concrete.bump.repeat.set(10, 3);
+    const wallMat = new THREE.MeshStandardMaterial({
+      map: concrete.map,
+      bumpMap: concrete.bump,
+      bumpScale: 0.035,
+      roughness: 0.82,
+      metalness: 0.08,
+    });
+
+    const floorTex = createFloorTexture();
+    const floorMat = new THREE.MeshStandardMaterial({
+      map: floorTex,
+      roughness: 0.48,
+      metalness: 0.24,
+    });
+
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(14.5, 56), floorMat);
+    floor.rotation.x = -Math.PI / 2;
+    floor.position.set(0, 0, -25);
+    rangeEnvGroup.add(floor);
+
+    const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(14.5, 56), wallMat);
+    ceiling.rotation.x = Math.PI / 2;
+    ceiling.position.set(0, 5.8, -25);
+    rangeEnvGroup.add(ceiling);
+
+    const wallL = new THREE.Mesh(new THREE.PlaneGeometry(56, 5.8), wallMat);
+    wallL.rotation.y = Math.PI / 2;
+    wallL.position.set(-7.1, 2.9, -25);
+    rangeEnvGroup.add(wallL);
+
+    const wallR = new THREE.Mesh(new THREE.PlaneGeometry(56, 5.8), wallMat);
+    wallR.rotation.y = -Math.PI / 2;
+    wallR.position.set(7.1, 2.9, -25);
+    rangeEnvGroup.add(wallR);
+
+    const backstop = new THREE.Mesh(
+      new THREE.PlaneGeometry(14.5, 6.4),
+      new THREE.MeshStandardMaterial({ color: 0x161e28, metalness: 0.52, roughness: 0.6 })
+    );
+    backstop.position.set(0, 2.9, -51);
+    backstop.rotation.x = 0.2;
+    rangeEnvGroup.add(backstop);
+
+    const trussMat = new THREE.MeshStandardMaterial({ color: 0x263140, metalness: 0.78, roughness: 0.36 });
+    const fixtureGlowMat = new THREE.MeshBasicMaterial({ color: 0xe0f2fe });
+    const amberStripMat = new THREE.MeshBasicMaterial({ color: 0xf59e0b });
+
+    for (let z = -3; z >= -47; z -= 6.5) {
+      const beam = new THREE.Mesh(new THREE.BoxGeometry(14.2, 0.22, 0.26), trussMat);
+      beam.position.set(0, 5.58, z);
+      rangeEnvGroup.add(beam);
+
+      for (const sx of [-6.95, 6.95]) {
+        const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.3, 5.8, 0.4), trussMat);
+        pillar.position.set(sx, 2.9, z);
+        rangeEnvGroup.add(pillar);
+      }
+
+      const lightBar = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.07, 0.16), fixtureGlowMat);
+      lightBar.position.set(0, 5.38, z);
+      rangeEnvGroup.add(lightBar);
+
+      for (const sx of [-6.4, 6.4]) {
+        const strip = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.08, 1.4), amberStripMat);
+        strip.position.set(sx, 0.06, z);
+        rangeEnvGroup.add(strip);
+      }
+    }
+
+    // Foreground Tactical Shooting Bench
+    const benchGroup = new THREE.Group();
+    const benchMat = new THREE.MeshStandardMaterial({ color: 0x232d3a, metalness: 0.54, roughness: 0.5 });
+    const benchTop = new THREE.Mesh(new RoundedBoxGeometry(6.8, 0.12, 0.9, 2, 0.02), benchMat);
+    benchTop.position.set(0, 0.88, -1.45);
+    benchGroup.add(benchTop);
+
+    const crateMat = new THREE.MeshStandardMaterial({ color: 0x3a4a38, metalness: 0.3, roughness: 0.6 });
+    const ammoCrate = new THREE.Mesh(new RoundedBoxGeometry(0.46, 0.24, 0.28, 2, 0.015), crateMat);
+    ammoCrate.position.set(-1.35, 1.06, -1.42);
+    ammoCrate.rotation.y = 0.22;
+    benchGroup.add(ammoCrate);
+    rangeEnvGroup.add(benchGroup);
+
+    // Far sniper bunker parapet
+    const bunkerWall = new THREE.Mesh(
+      new RoundedBoxGeometry(11.6, 1.25, 0.75, 2, 0.04),
+      wallMat
+    );
+    bunkerWall.position.set(0, 0.62, -26.5);
+    rangeEnvGroup.add(bunkerWall);
+
+    // ==================== 360° GUNSMITH SHOWROOM PEDESTAL ====================
+    const armoryPedestalGroup = new THREE.Group();
+    armoryPedestalGroup.visible = false;
+    scene.add(armoryPedestalGroup);
+
+    const pedBase = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.9, 1.1, 0.18, 8),
+      new THREE.MeshStandardMaterial({ color: 0x1e2733, metalness: 0.85, roughness: 0.26 })
+    );
+    pedBase.position.set(0, 1.18, -1.45);
+    armoryPedestalGroup.add(pedBase);
+
+    const pedGlowRing = new THREE.Mesh(
+      new THREE.TorusGeometry(0.86, 0.016, 12, 48),
+      new THREE.MeshBasicMaterial({ color: 0xf59e0b })
+    );
+    pedGlowRing.rotation.x = Math.PI / 2;
+    pedGlowRing.position.set(0, 1.28, -1.45);
+    armoryPedestalGroup.add(pedGlowRing);
+
+    const armoryPivot = new THREE.Group();
+    armoryPivot.position.set(0, 1.78, -1.45);
+    armoryPedestalGroup.add(armoryPivot);
+
+    // ==================== 4 MOTORIZED 3D TARGETS WITH GLOWING HEADSHOT ×2 GONGS! ====================
+    const targetsGroup = new THREE.Group();
+    scene.add(targetsGroup);
+
+    const targetRigs: TargetRig3D[] = [];
+    const laneXs = [-3.42, -1.14, 1.14, 3.42];
+    const steelMat = new THREE.MeshStandardMaterial({ color: 0x3b4859, metalness: 0.84, roughness: 0.3 });
+    const railMountMat = new THREE.MeshStandardMaterial({ color: 0x202833, metalness: 0.75, roughness: 0.45 });
+    const headGongTex = createHeadshotGongTexture();
+
+    for (let i = 0; i < 4; i++) {
+      const root = new THREE.Group();
+      root.position.set(laneXs[i], 0, -10.5);
+
+      // Floor trolley + vertical struts grouped cleanly so upper portrait row hides them (ZERO overlap!)
+      const baseMount = new THREE.Group();
+      const baseBox = new THREE.Mesh(new RoundedBoxGeometry(1.16, 0.22, 0.7, 2, 0.03), railMountMat);
+      baseBox.position.set(0, 0.11, 0);
+      baseMount.add(baseBox);
+
+      for (const sx of [-0.42, 0.42]) {
+        const strut = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.0, 0.08), steelMat);
+        strut.position.set(sx, 0.64, 0);
+        baseMount.add(strut);
+      }
+      root.add(baseMount);
+
+      const hinge = new THREE.Group();
+      hinge.position.set(0, 0.24, 0);
+      root.add(hinge);
+
+      const frameMat = new THREE.MeshStandardMaterial({
+        color: 0x364354,
+        metalness: 0.82,
+        roughness: 0.3,
+      });
+      const torsoFrame = new THREE.Mesh(new RoundedBoxGeometry(2.14, 1.32, 0.14, 2, 0.03), frameMat);
+      torsoFrame.position.set(0, 1.54, 0);
+      hinge.add(torsoFrame);
+
+      // GLOWING GOLDEN HEADSHOT ×2 CRITICAL BULLSEYE GONG!
+      const headFrame = new THREE.Mesh(new RoundedBoxGeometry(0.84, 0.44, 0.11, 2, 0.03), steelMat);
+      headFrame.position.set(0, 2.42, 0);
+      hinge.add(headFrame);
+
+      const headMat = new THREE.MeshBasicMaterial({
+        map: headGongTex,
+        color: 0xffffff,
+        toneMapped: false,
+      });
+      const headCore = new THREE.Mesh(new THREE.PlaneGeometry(0.74, 0.34), headMat);
+      headCore.position.set(0, 2.42, 0.062);
+      hinge.add(headCore);
+
+      // UNLIT OLED WORD DISPLAY (ZERO spotlight glare / 100% razor-sharp readability!)
+      const canvas = document.createElement('canvas');
+      canvas.width = 512;
+      canvas.height = 300;
+      const ctx = canvas.getContext('2d')!;
+      const texture = new THREE.CanvasTexture(canvas);
+      texture.colorSpace = THREE.SRGBColorSpace;
+      texture.anisotropy = 4;
+
+      const plateMat = new THREE.MeshBasicMaterial({
+        map: texture,
+        toneMapped: false,
+      });
+      const plate = new THREE.Mesh(new THREE.PlaneGeometry(2.02, 1.18), plateMat);
+      plate.position.set(0, 1.54, 0.082);
+      hinge.add(plate);
+
+      // Separate Body & Headshot Raycast Hitboxes so aiming at the golden gong scores HEADSHOT ×2!
+      const bodyHitbox = new THREE.Mesh(
+        new THREE.BoxGeometry(2.22, 1.46, 0.36),
+        new THREE.MeshBasicMaterial({ visible: false })
+      );
+      bodyHitbox.position.set(0, 1.54, 0);
+      bodyHitbox.userData = { targetIndex: i, isHeadshot: false };
+      hinge.add(bodyHitbox);
+
+      const headHitbox = new THREE.Mesh(
+        new THREE.BoxGeometry(0.95, 0.56, 0.38),
+        new THREE.MeshBasicMaterial({ visible: false })
+      );
+      headHitbox.position.set(0, 2.42, 0);
+      headHitbox.userData = { targetIndex: i, isHeadshot: true };
+      hinge.add(headHitbox);
+
+      targetsGroup.add(root);
+
+      const rig: TargetRig3D = {
+        index: i,
+        root,
+        baseMount,
+        hinge,
+        headMat,
+        bodyHitbox,
+        headHitbox,
+        canvas,
+        ctx,
+        texture,
+        knockAngle: 0,
+        targetKnock: 0,
+        hitFlash: 0,
+        lastRenderedKey: '',
+        resetTimer: 0,
+        baseX: laneXs[i],
+      };
+      paintTargetPlate(rig, `TARGET 0${i + 1}`, i + 1, false, false, 'lobby', '#f59e0b');
+      targetRigs.push(rig);
+    }
+
+    // ==================== PHASE 3: 3D HEAVY ARMORED BOSS CORE ====================
+    const armorCoreGroup = new THREE.Group();
+    armorCoreGroup.position.set(0, 1.9, -9.8);
+    armorCoreGroup.visible = false;
+    scene.add(armorCoreGroup);
+
+    const coreInnerMat = new THREE.MeshStandardMaterial({
+      color: 0x38bdf8,
+      emissive: 0x0ea5e9,
+      emissiveIntensity: 2.2,
+      metalness: 0.3,
+      roughness: 0.2,
+    });
+    const coreSphere = new THREE.Mesh(new THREE.OctahedronGeometry(0.72, 1), coreInnerMat);
+    armorCoreGroup.add(coreSphere);
+
+    const coreRing = new THREE.Mesh(
+      new THREE.TorusGeometry(1.25, 0.065, 12, 36),
+      new THREE.MeshStandardMaterial({
+        color: 0xf59e0b,
+        emissive: 0xf59e0b,
+        emissiveIntensity: 1.0,
+        metalness: 0.8,
+        roughness: 0.25,
+      })
+    );
+    armorCoreGroup.add(coreRing);
+
+    const armorPetals: ArmorPetal3D[] = [];
+    const petalMat = new THREE.MeshStandardMaterial({
+      color: 0x323e4d,
+      metalness: 0.86,
+      roughness: 0.3,
+    });
+    for (let i = 0; i < 6; i++) {
+      const ang = (i / 6) * Math.PI * 2;
+      const petal = new THREE.Mesh(new RoundedBoxGeometry(0.68, 0.88, 0.14, 2, 0.025), petalMat);
+      const basePos = new THREE.Vector3(Math.cos(ang) * 0.96, Math.sin(ang) * 0.96, 0.28);
+      const baseRot = new THREE.Euler(0, 0, ang + Math.PI / 2);
+      petal.position.copy(basePos);
+      petal.rotation.copy(baseRot);
+      armorCoreGroup.add(petal);
+      armorPetals.push({
+        mesh: petal,
+        basePos,
+        baseRot,
+        vel: new THREE.Vector3(),
+        rotVel: new THREE.Vector3(),
+      });
+    }
+
+    let armorExploded = false;
+    let armorShake = 0;
+    let armorShieldFlash = 0;
+
+    // ==================== 3D EXPANDING EMP SHOCKWAVE DOME ====================
+    const empDomeMat = new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0,
+      wireframe: true,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const empDome = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 14), empDomeMat);
+    empDome.position.set(0, 1.5, -2.5);
+    empDome.visible = false;
+    scene.add(empDome);
+    let empWaveLife = 0;
+
+    // ==================== FIRST-PERSON 3D WEAPON RIG + LASER + MUZZLE FLASH ====================
+    const weaponRig = new THREE.Group();
+    camera.add(weaponRig);
+
+    let builtWeapon: BuiltWeapon3D = buildTacticalWeapon3D(stateRef.current.weapon.archetype);
+    weaponRig.add(builtWeapon.root);
+
+    const flashGroup = new THREE.Group();
+    const flashMat = new THREE.MeshBasicMaterial({
+      color: 0xffd27d,
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    for (let i = 0; i < 3; i++) {
+      const plane = new THREE.Mesh(new THREE.PlaneGeometry(0.3, 0.1), flashMat);
+      plane.rotation.z = (i * Math.PI) / 3;
+      plane.position.z = -0.05;
+      flashGroup.add(plane);
+    }
+    flashGroup.add(new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 8), flashMat));
+    builtWeapon.muzzlePoint.add(flashGroup);
+
+    const laserMat = new THREE.LineBasicMaterial({
+      color: 0x2dd48a,
+      transparent: true,
+      opacity: 0.48,
+      blending: THREE.AdditiveBlending,
+    });
+    const laserGeo = new THREE.BufferGeometry().setFromPoints([
+      new THREE.Vector3(),
+      new THREE.Vector3(0, 0, -20),
+    ]);
+    const laserLine = new THREE.Line(laserGeo, laserMat);
+    laserLine.frustumCulled = false;
+    scene.add(laserLine);
+
+    const laserDot = new THREE.Mesh(
+      new THREE.SphereGeometry(0.048, 10, 10),
+      new THREE.MeshBasicMaterial({ color: 0x2dd48a })
+    );
+    scene.add(laserDot);
+
+    // VFX Pools
+    const particles: Particle3D[] = [];
+    const tracers: Tracer3D[] = [];
+    const shockRings: ShockRing3D[] = [];
+    const sparkGeo = new THREE.BoxGeometry(0.048, 0.048, 0.15);
+    const shellGeo = new THREE.CylinderGeometry(0.007, 0.007, 0.034, 8);
+    const shellMat = new THREE.MeshStandardMaterial({
+      color: 0xf4be44,
+      metalness: 0.94,
+      roughness: 0.18,
+    });
+
+    // Animation state
+    let recoilZ = 0;
+    let recoilPitch = 0;
+    let recoilRoll = 0;
+    let boltSlide = 0;
+    let boltCycleT = 0;
+    let magAnimT = 0;
+    let flashLife = 0;
+    let hitmarkerTimer = 0;
+    let damageTimer = 0;
+
+    let pointerNdcX = 0;
+    let pointerNdcY = 0;
+    let smoothYaw = 0;
+    let smoothPitch = 0;
+    let adsLerp = 0;
+    let hoveredTargetIdx = -1;
+    let hoveredIsHead = false;
+
+    let armoryYaw = 0.58;
+    let armoryPitch = 0.12;
+    let isDraggingArmory = false;
+    let lastDragX = 0;
+    let lastDragY = 0;
+
+    const raycaster = new THREE.Raycaster();
+    const tmpMuzzleWorld = new THREE.Vector3();
+    const tmpEjectWorld = new THREE.Vector3();
+    const tmpLaserWorld = new THREE.Vector3();
+    const tmpAimWorld = new THREE.Vector3();
+
+    const allHitboxes = targetRigs.flatMap((r) => [r.headHitbox, r.bodyHitbox]);
+
+    const spawnSparks = (pos: THREE.Vector3, colorHex: number, count: number, speed = 8.2) => {
+      const mat = new THREE.MeshBasicMaterial({ color: colorHex });
+      for (let i = 0; i < count; i++) {
+        const mesh = new THREE.Mesh(sparkGeo, mat);
+        mesh.position.copy(pos);
+        scene.add(mesh);
+        particles.push({
+          mesh,
+          vx: (Math.random() - 0.5) * speed,
+          vy: (Math.random() * 0.8 + 0.25) * speed,
+          vz: Math.random() * speed * 0.85,
+          rotVx: (Math.random() - 0.5) * 14,
+          rotVy: (Math.random() - 0.5) * 14,
+          life: 0.3 + Math.random() * 0.38,
+          maxLife: 0.68,
+          gravity: 16,
+        });
+      }
+    };
+
+    const spawnBrassShell = () => {
+      builtWeapon.ejectPoint.getWorldPosition(tmpEjectWorld);
+      const shell = new THREE.Mesh(shellGeo, shellMat);
+      shell.position.copy(tmpEjectWorld);
+      scene.add(shell);
+      particles.push({
+        mesh: shell,
+        vx: 1.55 + Math.random() * 0.7,
+        vy: 1.4 + Math.random() * 0.55,
+        vz: 0.3 + Math.random() * 0.45,
+        rotVx: 14 + Math.random() * 10,
+        rotVy: 18 + Math.random() * 12,
+        life: 0.9,
+        maxLife: 0.9,
+        gravity: 9.8,
+      });
+    };
+
+    const spawnTracer = (
+      from: THREE.Vector3,
+      to: THREE.Vector3,
+      colorHex: number,
+      thick = false
+    ) => {
+      const dir = new THREE.Vector3().subVectors(to, from);
+      const len = dir.length();
+      if (len < 0.1) return;
+      const radius = thick ? 0.044 : 0.015;
+      const geo = new THREE.CylinderGeometry(radius, radius * 0.7, len, 8);
+      geo.rotateX(Math.PI / 2);
+      const mat = new THREE.MeshBasicMaterial({
+        color: colorHex,
+        transparent: true,
+        opacity: 0.96,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.position.copy(from).addScaledVector(dir, 0.5);
+      mesh.lookAt(to);
+      scene.add(mesh);
+      tracers.push({ mesh, life: thick ? 0.26 : 0.13, maxLife: thick ? 0.26 : 0.13 });
+    };
+
+    const spawnShockRing = (pos: THREE.Vector3, colorHex: number, maxScale = 2.6) => {
+      const mesh = new THREE.Mesh(
+        new THREE.RingGeometry(0.18, 0.28, 28),
+        new THREE.MeshBasicMaterial({
+          color: colorHex,
+          transparent: true,
+          opacity: 0.92,
+          side: THREE.DoubleSide,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        })
+      );
+      mesh.position.copy(pos);
+      scene.add(mesh);
+      shockRings.push({ mesh, life: 0.38, maxLife: 0.38, maxScale });
+    };
+
+    const resetArmorCore = () => {
+      armorExploded = false;
+      armorShake = 0;
+      armorShieldFlash = 0;
+      for (const p of armorPetals) {
+        p.mesh.position.copy(p.basePos);
+        p.mesh.rotation.copy(p.baseRot);
+        p.vel.set(0, 0, 0);
+        p.rotVel.set(0, 0, 0);
+      }
+      coreSphere.scale.setScalar(1);
+    };
+
+    const swapWeapon = (archetype: TacticalWeaponSpec['archetype']) => {
+      const parent = builtWeapon.root.parent;
+      if (parent) parent.remove(builtWeapon.root);
+      builtWeapon = buildTacticalWeapon3D(archetype);
+      builtWeapon.muzzlePoint.add(flashGroup);
+      const isNarrow = camera.aspect < 1.15;
+      if (stateRef.current.mode === 'armory' || stateRef.current.mode === 'victory') {
+        builtWeapon.handsGroup.visible = false;
+        builtWeapon.root.scale.setScalar(isNarrow ? 1.25 : 1.9);
+        armoryPivot.add(builtWeapon.root);
+      } else {
+        builtWeapon.handsGroup.visible = true;
+        builtWeapon.root.scale.setScalar(1.0);
+        weaponRig.add(builtWeapon.root);
+      }
+    };
+
+    const triggerShot = (ev: RangeShotEvent) => {
+      const st = stateRef.current;
+      const wp = st.weapon;
+      const isRail = wp.archetype === 'railgun';
+      const isAwm = wp.archetype === 'awm';
+
+      // EMP Shockwave Dome blast eliminating 2 wrong decoy targets!
+      if (ev.empWave) {
+        empWaveLife = 0.72;
+        empDome.visible = true;
+        empDome.scale.setScalar(0.5);
+        (ev.empEliminatedLanes || []).forEach((laneIdx) => {
+          const rig = targetRigs[laneIdx];
+          if (!rig) return;
+          rig.targetKnock = -1.46;
+          const p = new THREE.Vector3(
+            rig.root.position.x,
+            rig.root.position.y + 1.6,
+            rig.root.position.z + 0.15
+          );
+          spawnSparks(p, 0x38bdf8, 28, 10.5);
+          spawnShockRing(p, 0x38bdf8, 2.8);
+        });
+        return;
+      }
+
+      if (ev.loadMag) {
+        magAnimT = 1.0;
+        boltSlide = 1.0;
+        return;
+      }
+
+      // Enemy crimson laser counter-fire on timeout or miss!
+      if (typeof ev.enemyCounterLane === 'number' && ev.enemyCounterLane >= 0) {
+        const enemyRig = targetRigs[ev.enemyCounterLane];
+        if (enemyRig) {
+          const fromEnemy = new THREE.Vector3(
+            enemyRig.root.position.x,
+            enemyRig.root.position.y + 2.2,
+            enemyRig.root.position.z + 0.2
+          );
+          const toPlayer = new THREE.Vector3(0, 1.42, -0.3);
+          spawnTracer(fromEnemy, toPlayer, 0xf43f5e, true);
+          recoilPitch = 0.12;
+          recoilRoll = (Math.random() - 0.5) * 0.08;
+          setDamageFlash(true);
+          damageTimer = 0.34;
+        }
+        if (ev.lane < 0) return;
+      }
+
+      const kickMul = ev.micro ? 0.35 : isAwm ? 1.65 : isRail ? 1.45 : wp.archetype === 'scarh' ? 1.25 : 0.94;
+      recoilZ = Math.min(0.24, recoilZ + 0.085 * kickMul);
+      recoilPitch = Math.min(0.24, recoilPitch + 0.075 * kickMul);
+      recoilRoll = (Math.random() - 0.5) * 0.055 * kickMul;
+      boltSlide = 1.0;
+      if (isAwm && !ev.micro) boltCycleT = 1.0;
+
+      const accentInt = parseInt(wp.accentColor.replace('#', ''), 16) || 0xf59e0b;
+      const tracerColor = ev.overdrive || st.overdriveActive ? 0xfde047 : isRail ? 0x38bdf8 : accentInt;
+
+      flashLife = ev.micro ? 0.045 : 0.078;
+      flashMat.color.setHex(isRail ? 0x38bdf8 : 0xffd27d);
+      muzzleFlashLight.color.setHex(isRail ? 0x38bdf8 : 0xffb24c);
+      muzzleFlashLight.intensity = ev.micro ? 8 : 18;
+
+      if (!isRail) spawnBrassShell();
+
+      builtWeapon.muzzlePoint.getWorldPosition(tmpMuzzleWorld);
+      muzzleFlashLight.position.copy(tmpMuzzleWorld);
+
+      const targetWorld = new THREE.Vector3(0, 1.6, -10.5);
+
+      if (ev.lane === -2 || st.mode === 'armory') {
+        const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(
+          builtWeapon.muzzlePoint.getWorldQuaternion(new THREE.Quaternion())
+        );
+        targetWorld.copy(tmpMuzzleWorld).addScaledVector(forward, 10);
+        spawnTracer(tmpMuzzleWorld, targetWorld, tracerColor, isRail);
+        spawnSparks(tmpMuzzleWorld.clone().addScaledVector(forward, 0.25), tracerColor, 14, 5.2);
+        return;
+      }
+
+      if (ev.lane >= 0 && ev.lane < targetRigs.length) {
+        const rig = targetRigs[ev.lane];
+        const hitY = ev.headshot ? 2.42 : 1.54;
+        targetWorld.set(
+          rig.root.position.x,
+          rig.root.position.y + hitY * rig.root.scale.y,
+          rig.root.position.z + 0.14
+        );
+        spawnTracer(tmpMuzzleWorld, targetWorld, ev.hit ? tracerColor : 0xf43f5e, isRail || Boolean(ev.headshot));
+
+        if (ev.hit) {
+          rig.targetKnock = -1.46;
+          rig.hitFlash = 0.7;
+          if (st.mode === 'lobby') rig.resetTimer = 1.45;
+          spawnSparks(
+            targetWorld,
+            ev.headshot ? 0xfde047 : isRail ? 0x38bdf8 : 0xffc857,
+            ev.headshot ? 46 : 28,
+            ev.headshot ? 12.0 : 9.2
+          );
+          spawnShockRing(targetWorld, ev.headshot ? 0xfde047 : 0x2dd48a, ev.headshot ? 3.2 : 2.2);
+          if (ev.headshot) {
+            spawnShockRing(targetWorld, 0xf59e0b, 4.4);
+          }
+          setHitmarker(ev.headshot ? 'headshot' : 'hit');
+          hitmarkerTimer = 0.34;
+        } else {
+          rig.hitFlash = -0.8;
+          rig.knockAngle = -0.2;
+          spawnSparks(targetWorld, 0xf43f5e, 20, 8.5);
+          // Enemy target fires crimson return laser!
+          const toPlayer = new THREE.Vector3(0, 1.4, -0.35);
+          spawnTracer(targetWorld, toPlayer, 0xf43f5e, true);
+          setDamageFlash(true);
+          damageTimer = 0.3;
+          setHitmarker('miss');
+          hitmarkerTimer = 0.36;
+          if (
+            typeof ev.revealCorrectLane === 'number' &&
+            ev.revealCorrectLane >= 0 &&
+            ev.revealCorrectLane < targetRigs.length
+          ) {
+            targetRigs[ev.revealCorrectLane].hitFlash = 0.95;
+          }
+        }
+      } else {
+        targetWorld.set(
+          armorCoreGroup.position.x + (ev.micro ? (Math.random() - 0.5) * 0.75 : 0),
+          armorCoreGroup.position.y + (ev.micro ? (Math.random() - 0.5) * 0.65 : 0),
+          armorCoreGroup.position.z + 0.65
+        );
+        spawnTracer(tmpMuzzleWorld, targetWorld, ev.hit ? tracerColor : 0xf43f5e, isRail || !ev.micro);
+
+        if (ev.micro) {
+          armorShake = 0.24;
+          spawnSparks(targetWorld, tracerColor, 10, 6.8);
+        } else if (ev.hit) {
+          armorExploded = true;
+          armorShake = 0.52;
+          for (const p of armorPetals) {
+            const dir = p.basePos.clone().normalize();
+            p.vel.set(dir.x * (5.8 + Math.random() * 3.5), dir.y * 5.2 + 2.8, 3.2 + Math.random() * 2.5);
+            p.rotVel.set((Math.random() - 0.5) * 14, (Math.random() - 0.5) * 14, (Math.random() - 0.5) * 12);
+          }
+          spawnSparks(targetWorld, 0xfde047, 48, 12.2);
+          spawnShockRing(targetWorld, 0x2dd48a, 4.0);
+          setHitmarker('headshot');
+          hitmarkerTimer = 0.4;
+        } else {
+          armorShieldFlash = 0.7;
+          armorShake = 0.3;
+          spawnSparks(targetWorld, 0xf43f5e, 24, 9.0);
+          spawnTracer(targetWorld, new THREE.Vector3(0, 1.4, -0.35), 0xf43f5e, true);
+          setDamageFlash(true);
+          damageTimer = 0.3;
+          setHitmarker('miss');
+          hitmarkerTimer = 0.36;
+        }
+      }
+    };
+
+    engineRef.current = { triggerShot, swapWeapon, resetArmorCore };
+
+    // ==================== POINTER / RAYCAST HEADSHOT & BODYSHOT HANDLERS ====================
+    const dom = renderer.domElement;
+
+    const updatePointerAndHover = (clientX: number, clientY: number) => {
+      const rect = dom.getBoundingClientRect();
+      const nx = ((clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
+      const ny = -(((clientY - rect.top) / Math.max(1, rect.height)) * 2 - 1);
+      pointerNdcX = Math.max(-1, Math.min(1, nx));
+      pointerNdcY = Math.max(-1, Math.min(1, ny));
+
+      if (reticleRef.current) {
+        reticleRef.current.style.left = `${((clientX - rect.left) / Math.max(1, rect.width)) * 100}%`;
+        reticleRef.current.style.top = `${((clientY - rect.top) / Math.max(1, rect.height)) * 100}%`;
+      }
+
+      const curMode = stateRef.current.mode;
+      if (curMode === 'lobby' || curMode === 'snipe' || curMode === 'context') {
+        raycaster.setFromCamera(new THREE.Vector2(pointerNdcX, pointerNdcY), camera);
+        const hits = raycaster.intersectObjects(allHitboxes, false);
+        const idx = hits.length > 0 ? (hits[0].object.userData.targetIndex as number) : -1;
+        const isHead = hits.length > 0 ? Boolean(hits[0].object.userData.isHeadshot) : false;
+        if (idx !== hoveredTargetIdx || isHead !== hoveredIsHead) {
+          hoveredTargetIdx = idx;
+          hoveredIsHead = isHead;
+          setHoverInfo({ lane: idx, head: isHead });
+        }
+      } else if (hoveredTargetIdx !== -1) {
+        hoveredTargetIdx = -1;
+        hoveredIsHead = false;
+        setHoverInfo({ lane: -1, head: false });
+      }
+    };
+
+    const onPointerMove = (e: PointerEvent) => {
+      if (isDraggingArmory && stateRef.current.mode === 'armory') {
+        const dx = e.clientX - lastDragX;
+        const dy = e.clientY - lastDragY;
+        lastDragX = e.clientX;
+        lastDragY = e.clientY;
+        armoryYaw += dx * 0.011;
+        armoryPitch = Math.max(-0.55, Math.min(0.65, armoryPitch + dy * 0.009));
+        return;
+      }
+      updatePointerAndHover(e.clientX, e.clientY);
+    };
+
+    const onPointerDown = (e: PointerEvent) => {
+      if (e.button === 2) {
+        e.preventDefault();
+        stateRef.current.onToggleAds?.(!stateRef.current.adsActive);
+        return;
+      }
+      if (stateRef.current.mode === 'armory') {
+        isDraggingArmory = true;
+        lastDragX = e.clientX;
+        lastDragY = e.clientY;
+        return;
+      }
+
+      updatePointerAndHover(e.clientX, e.clientY);
+      const curMode = stateRef.current.mode;
+
+      if (curMode === 'snipe' || curMode === 'context') {
+        if (hoveredTargetIdx >= 0 && stateRef.current.onShootTargetIndex) {
+          stateRef.current.onShootTargetIndex(hoveredTargetIdx, hoveredIsHead);
+        }
+      } else if (curMode === 'lobby') {
+        SFX.weaponFire(stateRef.current.weapon.archetype);
+        if (hoveredTargetIdx >= 0) {
+          SFX.hit(hoveredIsHead ? 5 : 2);
+          triggerShot({
+            seq: Date.now(),
+            lane: hoveredTargetIdx,
+            hit: true,
+            headshot: hoveredIsHead,
+          });
+          stateRef.current.onFreeFireHit?.(hoveredIsHead);
+        } else {
+          const fwd = new THREE.Vector3(pointerNdcX * 4.5, 1.55 + pointerNdcY * 2.1, -14);
+          builtWeapon.muzzlePoint.getWorldPosition(tmpMuzzleWorld);
+          const wp = stateRef.current.weapon;
+          const accentInt = parseInt(wp.accentColor.replace('#', ''), 16) || 0xf59e0b;
+          recoilZ = 0.095;
+          recoilPitch = 0.075;
+          boltSlide = 1.0;
+          if (wp.archetype === 'awm') boltCycleT = 1.0;
+          flashLife = 0.07;
+          muzzleFlashLight.intensity = 16;
+          muzzleFlashLight.position.copy(tmpMuzzleWorld);
+          if (wp.archetype !== 'railgun') spawnBrassShell();
+          spawnTracer(
+            tmpMuzzleWorld,
+            fwd,
+            wp.archetype === 'railgun' ? 0x38bdf8 : accentInt,
+            wp.archetype === 'railgun'
+          );
+          spawnSparks(fwd, 0xffd06b, 14, 7.5);
+        }
+      }
+    };
+
+    const onPointerUp = () => {
+      isDraggingArmory = false;
+    };
+    const onContextMenu = (e: MouseEvent) => e.preventDefault();
+
+    dom.addEventListener('pointermove', onPointerMove);
+    dom.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('pointerup', onPointerUp);
+    dom.addEventListener('contextmenu', onContextMenu);
+
+    const resizeObs = new ResizeObserver(() => {
+      const w = Math.max(300, host.clientWidth);
+      const h = Math.max(240, host.clientHeight);
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      renderer.setSize(w, h);
+    });
+    resizeObs.observe(host);
+
+    // ==================== MAIN 60FPS RENDER LOOP ====================
+    let rafId = 0;
+    let lastNow = performance.now();
+
+    const animate = (now: number) => {
+      rafId = requestAnimationFrame(animate);
+      if (document.hidden) {
+        lastNow = now;
+        return;
+      }
+      const rawDt = Math.min(0.05, (now - lastNow) / 1000);
+      lastNow = now;
+      const st = stateRef.current;
+      const dt = st.slowMoActive ? rawDt * 0.35 : rawDt;
+      const t = now * 0.001;
+      const curMode = st.mode;
+
+      const isShowcase = curMode === 'armory' || curMode === 'victory';
+      const isNarrow = camera.aspect < 1.15;
+
+      armoryPedestalGroup.visible = isShowcase;
+      benchGroup.visible = !isShowcase;
+      targetsGroup.visible = curMode === 'lobby' || curMode === 'snipe' || curMode === 'context';
+      armorCoreGroup.visible = curMode === 'spell';
+
+      if (isShowcase && builtWeapon.root.parent !== armoryPivot) {
+        builtWeapon.handsGroup.visible = false;
+        builtWeapon.root.position.set(0, 0, 0);
+        builtWeapon.root.rotation.set(0, 0, 0);
+        builtWeapon.root.scale.setScalar(isNarrow ? 0.92 : 1.82);
+        armoryPivot.add(builtWeapon.root);
+      } else if (!isShowcase && builtWeapon.root.parent !== weaponRig) {
+        builtWeapon.handsGroup.visible = true;
+        builtWeapon.root.position.set(0, 0, 0);
+        builtWeapon.root.rotation.set(0, 0, 0);
+        builtWeapon.root.scale.setScalar(1.0);
+        weaponRig.add(builtWeapon.root);
+      } else if (isShowcase) {
+        builtWeapon.root.scale.setScalar(isNarrow ? 0.92 : 1.82);
+      }
+
+      const wantFov =
+        curMode === 'context' ? 30 : isShowcase ? 42 : st.adsActive ? 32 : 50;
+      if (Math.abs(wantFov - camera.fov) > 0.02) {
+        camera.fov += (wantFov - camera.fov) * Math.min(1, rawDt * 10);
+        camera.updateProjectionMatrix();
+      }
+
+      if (isShowcase) {
+        camera.position.lerp(
+          new THREE.Vector3(0, 1.74, isNarrow ? 1.05 : 0.48),
+          Math.min(1, rawDt * 6)
+        );
+        camera.lookAt(0, 1.66, -1.45);
+        if (!isDraggingArmory) {
+          armoryYaw += rawDt * (curMode === 'victory' ? 0.55 : 0.34);
+        }
+        armoryPivot.rotation.y = armoryYaw;
+        armoryPivot.rotation.x = armoryPitch + Math.sin(t * 1.4) * 0.022;
+        armoryPivot.position.y = 1.8 + Math.sin(t * 2.0) * 0.02;
+        pedGlowRing.rotation.z = t * 0.5;
+        laserLine.visible = false;
+        laserDot.visible = false;
+      } else {
+        camera.position.lerp(new THREE.Vector3(0, 1.56, 0.35), Math.min(1, rawDt * 8));
+
+        const targetYaw = curMode === 'brief' ? 0 : -pointerNdcX * (curMode === 'context' ? 0.14 : 0.22);
+        const targetPitch = curMode === 'brief' ? -0.02 : pointerNdcY * (curMode === 'context' ? 0.09 : 0.12);
+        smoothYaw += (targetYaw - smoothYaw) * Math.min(1, rawDt * 12);
+        smoothPitch += (targetPitch - smoothPitch) * Math.min(1, rawDt * 12);
+
+        camera.rotation.order = 'YXZ';
+        camera.rotation.y = smoothYaw;
+        camera.rotation.x = smoothPitch + recoilPitch * 0.26;
+        camera.rotation.z = recoilRoll * 0.25;
+
+        const wantAds = st.adsActive || curMode === 'context' ? 1 : 0;
+        adsLerp += (wantAds - adsLerp) * Math.min(1, rawDt * 12);
+
+        const breathX = Math.sin(t * 1.6) * 0.004 * (1 - adsLerp * 0.7);
+        const breathY = Math.cos(t * 2.2) * 0.005 * (1 - adsLerp * 0.7);
+
+        if (curMode === 'brief') {
+          weaponRig.position.lerp(new THREE.Vector3(0.05, -0.15, -0.54), Math.min(1, rawDt * 7));
+          weaponRig.rotation.x += (0.14 - weaponRig.rotation.x) * Math.min(1, rawDt * 7);
+          weaponRig.rotation.y += (0.72 + Math.sin(t * 1.1) * 0.08 - weaponRig.rotation.y) * Math.min(1, rawDt * 7);
+          weaponRig.rotation.z += (-0.18 - weaponRig.rotation.z) * Math.min(1, rawDt * 7);
+        } else {
+          // Pull weapon cleanly into view on BOTH desktop and narrow mobile portrait!
+          const hipPos = new THREE.Vector3(
+            isNarrow ? builtWeapon.hipOffset.x * 0.56 : builtWeapon.hipOffset.x * 0.86,
+            isNarrow ? builtWeapon.hipOffset.y + 0.02 : builtWeapon.hipOffset.y + 0.02,
+            isNarrow ? builtWeapon.hipOffset.z + 0.06 : builtWeapon.hipOffset.z + 0.04
+          );
+          const basePos = new THREE.Vector3().lerpVectors(hipPos, builtWeapon.adsOffset, adsLerp);
+          weaponRig.position.set(
+            basePos.x + breathX - pointerNdcX * 0.025 * (1 - adsLerp),
+            basePos.y + breathY + pointerNdcY * 0.016 * (1 - adsLerp),
+            basePos.z + recoilZ
+          );
+          weaponRig.rotation.set(
+            recoilPitch + pointerNdcY * 0.08 * (1 - adsLerp * 0.6),
+            -pointerNdcX * 0.14 * (1 - adsLerp * 0.6) + (isNarrow ? 0.08 : 0.04),
+            recoilRoll - pointerNdcX * 0.06 * (1 - adsLerp)
+          );
+        }
+
+        // Update Tactical Laser Sight
+        const showLaser = curMode !== 'brief' && curMode !== 'context';
+        laserLine.visible = showLaser;
+        laserDot.visible = showLaser;
+        if (showLaser) {
+          builtWeapon.laserOrigin.getWorldPosition(tmpLaserWorld);
+          raycaster.setFromCamera(new THREE.Vector2(pointerNdcX, pointerNdcY), camera);
+          const laserTargets = curMode === 'spell' ? [coreSphere] : allHitboxes;
+          const hits = raycaster.intersectObjects(laserTargets, false);
+          if (hits.length > 0) {
+            tmpAimWorld.copy(hits[0].point);
+          } else {
+            tmpAimWorld.copy(camera.position).addScaledVector(raycaster.ray.direction, 20);
+          }
+          const posAttr = laserGeo.getAttribute('position') as THREE.BufferAttribute;
+          posAttr.setXYZ(0, tmpLaserWorld.x, tmpLaserWorld.y, tmpLaserWorld.z);
+          posAttr.setXYZ(1, tmpAimWorld.x, tmpAimWorld.y, tmpAimWorld.z);
+          posAttr.needsUpdate = true;
+          laserDot.position.copy(tmpAimWorld);
+
+          const laserCol = hoveredIsHead
+            ? 0xf59e0b
+            : hoveredTargetIdx >= 0
+              ? 0xfde047
+              : parseInt(st.weapon.accentColor.replace('#', ''), 16) || 0x2dd48a;
+          laserMat.color.setHex(laserCol);
+          (laserDot.material as THREE.MeshBasicMaterial).color.setHex(laserCol);
+        }
+      }
+
+      // Recoil, bolt & magazine decay
+      recoilZ *= Math.exp(-14 * rawDt);
+      recoilPitch *= Math.exp(-12 * rawDt);
+      recoilRoll *= Math.exp(-12 * rawDt);
+      boltSlide = Math.max(0, boltSlide - rawDt * 7.5);
+      magAnimT = Math.max(0, magAnimT - rawDt * 2.8);
+
+      builtWeapon.boltGroup.position.z = boltSlide * 0.075;
+      builtWeapon.magGroup.position.y = -Math.sin(magAnimT * Math.PI) * 0.14;
+
+      if (builtWeapon.boltHandle && boltCycleT > 0) {
+        boltCycleT = Math.max(0, boltCycleT - rawDt * 1.9);
+        const phase = 1 - boltCycleT;
+        const lift = phase < 0.25 ? phase / 0.25 : phase > 0.78 ? (1 - phase) / 0.22 : 1;
+        const pull = phase > 0.2 && phase < 0.8 ? Math.sin(((phase - 0.2) / 0.6) * Math.PI) : 0;
+        builtWeapon.boltHandle.rotation.z = lift * 0.95;
+        builtWeapon.boltGroup.position.z = pull * 0.11;
+      }
+
+      if (builtWeapon.railCoils.length > 0) {
+        builtWeapon.railCoils.forEach((coil, idx) => {
+          const m = coil.material as THREE.MeshStandardMaterial;
+          m.emissiveIntensity = 1.6 + Math.sin(t * 7 - idx * 0.7) * 0.7 + flashLife * 25;
+        });
+      }
+
+      if (flashLife > 0) {
+        flashLife = Math.max(0, flashLife - rawDt);
+        flashMat.opacity = Math.min(1, flashLife * 16);
+        flashGroup.rotation.z += rawDt * 45;
+        muzzleFlashLight.intensity = Math.max(0, muzzleFlashLight.intensity - rawDt * 250);
+      } else {
+        flashMat.opacity = 0;
+        muzzleFlashLight.intensity = 0;
+      }
+
+      if (hitmarkerTimer > 0) {
+        hitmarkerTimer = Math.max(0, hitmarkerTimer - rawDt);
+        if (hitmarkerTimer === 0) setHitmarker('none');
+      }
+
+      if (damageTimer > 0) {
+        damageTimer = Math.max(0, damageTimer - rawDt);
+        if (damageTimer === 0) setDamageFlash(false);
+      }
+
+      // EMP Shockwave Dome Expansion
+      if (empWaveLife > 0) {
+        empWaveLife = Math.max(0, empWaveLife - rawDt);
+        const prog = 1 - empWaveLife / 0.72;
+        empDome.scale.setScalar(0.6 + prog * 18);
+        empDomeMat.opacity = (1 - prog) * 0.75;
+        if (empWaveLife === 0) empDome.visible = false;
+      }
+
+      // ==================== UPDATE 4 MOTORIZED 3D TARGETS (WITH ADVANCING PRESSURE & ZERO OVERLAP!) ====================
+      if (targetsGroup.visible) {
+        const isSniper50m = curMode === 'context';
+        const isCombat = curMode === 'snipe' || curMode === 'context';
+        const advanceZ = curMode === 'snipe' ? st.urgency * 2.2 : 0;
+
+        for (let i = 0; i < targetRigs.length; i++) {
+          const rig = targetRigs[i];
+          const labelObj = st.targetLabels[i];
+
+          let wantX = rig.baseX;
+          let wantY = 0;
+          let wantZ = isSniper50m ? -24.0 : -10.6 + advanceZ;
+          let wantScale = isSniper50m ? 1.42 : 1.02;
+
+          // Subtle lateral tactical strafe during live combat (slows down in Bullet Time!)
+          const strafe = isCombat ? Math.sin(t * (st.slowMoActive ? 0.5 : 1.65) + i * 1.55) : 0;
+
+          if (isNarrow) {
+            const isTopRow = i < 2;
+            // HIDE floor base & vertical struts on elevated upper row so NOTHING crosses lower targets!
+            rig.baseMount.visible = !isTopRow;
+            const col = i % 2 === 0 ? -1.24 : 1.24;
+            wantX = col + strafe * 0.14;
+            wantY = isTopRow ? 1.72 : -0.22;
+            wantZ = isSniper50m ? -17.2 : (isTopRow ? -10.2 : -8.9) + advanceZ * 0.55;
+            wantScale = isSniper50m ? 1.14 : isTopRow ? 0.96 : 0.88;
+          } else {
+            rig.baseMount.visible = true;
+            wantX = (isSniper50m ? rig.baseX * 1.32 : rig.baseX) + strafe * (isSniper50m ? 0.35 : 0.16);
+          }
+
+          rig.root.position.z += (wantZ - rig.root.position.z) * Math.min(1, dt * 6);
+          rig.root.position.x += (wantX - rig.root.position.x) * Math.min(1, dt * 8);
+          rig.root.position.y += (wantY - rig.root.position.y) * Math.min(1, dt * 8);
+          rig.root.scale.setScalar(
+            rig.root.scale.x + (wantScale - rig.root.scale.x) * Math.min(1, dt * 6)
+          );
+
+          // Pulse Headshot ×2 Gong brighter when hovered!
+          rig.headMat.color.setHex(
+            hoveredTargetIdx === i && hoveredIsHead ? 0xfef08a : 0xffffff
+          );
+
+          if (curMode === 'lobby' && rig.resetTimer > 0) {
+            rig.resetTimer -= rawDt;
+            if (rig.resetTimer <= 0) rig.targetKnock = 0;
+          } else if (curMode !== 'lobby') {
+            rig.targetKnock = labelObj?.destroyed || labelObj?.empDisabled ? -1.46 : 0;
+          }
+
+          rig.knockAngle += (rig.targetKnock - rig.knockAngle) * Math.min(1, rawDt * 11);
+          rig.hinge.rotation.x = rig.knockAngle;
+
+          if (rig.hitFlash > 0) rig.hitFlash = Math.max(0, rig.hitFlash - rawDt);
+          if (rig.hitFlash < 0) rig.hitFlash = Math.min(0, rig.hitFlash + rawDt);
+
+          const status: 'normal' | 'hit' | 'miss' | 'lobby' | 'emp' = labelObj?.empDisabled
+            ? 'emp'
+            : rig.hitFlash > 0.05 || labelObj?.destroyed
+              ? 'hit'
+              : rig.hitFlash < -0.05
+                ? 'miss'
+                : curMode === 'lobby'
+                  ? 'lobby'
+                  : 'normal';
+
+          const displayWord =
+            curMode === 'lobby' ? `TARGET 0${i + 1}` : labelObj?.word || `TARGET ${i + 1}`;
+          paintTargetPlate(
+            rig,
+            displayWord,
+            i + 1,
+            hoveredTargetIdx === i,
+            hoveredTargetIdx === i && hoveredIsHead,
+            status,
+            st.weapon.accentColor
+          );
+        }
+      }
+
+      // ==================== UPDATE PHASE 3 ARMORED BOSS CORE ====================
+      if (armorCoreGroup.visible) {
+        const hpRatio = Math.max(0, Math.min(1, st.armorPct / 100));
+        coreSphere.rotation.y += dt * (1.4 + (1 - hpRatio) * 3.8);
+        coreSphere.rotation.x += dt * 0.85;
+        coreRing.rotation.z -= dt * (1.8 + (1 - hpRatio) * 3.2);
+
+        if (armorShake > 0) {
+          armorShake = Math.max(0, armorShake - rawDt * 1.8);
+          armorCoreGroup.position.x = (Math.random() - 0.5) * armorShake * 0.55;
+          armorCoreGroup.position.y = 1.9 + (Math.random() - 0.5) * armorShake * 0.45;
+        } else {
+          armorCoreGroup.position.x = 0;
+          armorCoreGroup.position.y = 1.9 + Math.sin(t * 2.2) * 0.08;
+        }
+
+        if (armorShieldFlash > 0) {
+          armorShieldFlash = Math.max(0, armorShieldFlash - rawDt);
+          coreInnerMat.emissive.setHex(0xf43f5e);
+          coreInnerMat.emissiveIntensity = 3.2;
+        } else {
+          coreInnerMat.emissive.setHex(hpRatio < 0.35 ? 0xf59e0b : 0x0ea5e9);
+          coreInnerMat.emissiveIntensity = 1.6 + (1 - hpRatio) * 1.4;
+        }
+
+        if (armorExploded) {
+          coreSphere.scale.multiplyScalar(Math.exp(-4.5 * rawDt));
+          for (const p of armorPetals) {
+            p.vel.y -= 14 * rawDt;
+            p.mesh.position.addScaledVector(p.vel, rawDt);
+            p.mesh.rotation.x += p.rotVel.x * rawDt;
+            p.mesh.rotation.y += p.rotVel.y * rawDt;
+            p.mesh.rotation.z += p.rotVel.z * rawDt;
+          }
+        } else {
+          const spread = 1 + (1 - hpRatio) * 0.24;
+          for (const p of armorPetals) {
+            p.mesh.position.lerp(p.basePos.clone().multiplyScalar(spread), Math.min(1, rawDt * 8));
+          }
+        }
+      }
+
+      // Update Particles, Tracers & Shock Rings
+      for (let i = particles.length - 1; i >= 0; i--) {
+        const p = particles[i];
+        p.life -= rawDt;
+        if (p.life <= 0) {
+          scene.remove(p.mesh);
+          particles.splice(i, 1);
+          continue;
+        }
+        p.vy -= p.gravity * rawDt;
+        p.mesh.position.x += p.vx * rawDt;
+        p.mesh.position.y += p.vy * rawDt;
+        p.mesh.position.z += p.vz * rawDt;
+        p.mesh.rotation.x += p.rotVx * rawDt;
+        p.mesh.rotation.y += p.rotVy * rawDt;
+        if (p.mesh.position.y < 0.05) {
+          p.mesh.position.y = 0.05;
+          p.vy *= -0.35;
+          p.vx *= 0.6;
+        }
+      }
+
+      for (let i = tracers.length - 1; i >= 0; i--) {
+        const tr = tracers[i];
+        tr.life -= rawDt;
+        if (tr.life <= 0) {
+          scene.remove(tr.mesh);
+          tr.mesh.geometry.dispose();
+          (tr.mesh.material as THREE.Material).dispose();
+          tracers.splice(i, 1);
+          continue;
+        }
+        (tr.mesh.material as THREE.MeshBasicMaterial).opacity = tr.life / tr.maxLife;
+      }
+
+      for (let i = shockRings.length - 1; i >= 0; i--) {
+        const sr = shockRings[i];
+        sr.life -= rawDt;
+        if (sr.life <= 0) {
+          scene.remove(sr.mesh);
+          sr.mesh.geometry.dispose();
+          (sr.mesh.material as THREE.Material).dispose();
+          shockRings.splice(i, 1);
+          continue;
+        }
+        const prog = 1 - sr.life / sr.maxLife;
+        sr.mesh.scale.setScalar(1 + prog * sr.maxScale);
+        (sr.mesh.material as THREE.MeshBasicMaterial).opacity = 1 - prog;
+      }
+
+      renderer.render(scene, camera);
+    };
+
+    rafId = requestAnimationFrame(animate);
+
+    return () => {
+      cancelAnimationFrame(rafId);
+      resizeObs.disconnect();
+      dom.removeEventListener('pointermove', onPointerMove);
+      dom.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('pointerup', onPointerUp);
+      dom.removeEventListener('contextmenu', onContextMenu);
+      envRT.dispose();
+      renderer.dispose();
+    };
+  }, []);
+
+  useEffect(() => {
+    engineRef.current?.swapWeapon(weapon.archetype);
+  }, [weapon.archetype]);
+
+  useEffect(() => {
+    if (mode === 'spell' && (lastModeRef.current !== 'spell' || armorPct >= 99)) {
+      engineRef.current?.resetArmorCore();
+    }
+    lastModeRef.current = mode;
+  }, [mode, armorPct]);
+
+  useEffect(() => {
+    if (!shotEvent || shotEvent.seq === lastShotSeqRef.current) return;
+    lastShotSeqRef.current = shotEvent.seq;
+    engineRef.current?.triggerShot(shotEvent);
+  }, [shotEvent]);
+
+  const showCrosshair = mode === 'lobby' || mode === 'snipe' || mode === 'context';
+
+  return (
+    <div
+      className={`range3d-canvas-host ${mode === 'armory' ? 'cursor-grab' : showCrosshair ? 'cursor-crosshair' : ''}`}
+    >
+      <div ref={hostRef} className="range3d-webgl-mount" />
+
+      {/* Bullet-Time Slow-Mo Cyan Vignette */}
+      {slowMoActive && <div className="range3d-slowmo-rim" aria-hidden="true" />}
+
+      {/* Overdrive Golden Combat Vignette */}
+      {overdriveActive && !slowMoActive && <div className="range3d-overdrive-rim" aria-hidden="true" />}
+
+      {/* Enemy Laser Hit Red Damage Vignette */}
+      {damageFlash && <div className="range3d-damage-rim" aria-hidden="true" />}
+
+      {/* 50m Sniper Scope Overlay (Phase 4) */}
+      {mode === 'context' && (
+        <div className="range3d-scope-overlay" aria-hidden="true">
+          <div className="scope-ring" />
+          <div className="scope-h-line" />
+          <div className="scope-v-line" />
+          <div className="scope-center-dot" />
+          <div className="scope-readout-tl">50M · BALLISTIC OPTIC · 4.0×</div>
+          <div className="scope-readout-br">{weapon.code} · WIND 0.0</div>
+        </div>
+      )}
+
+      {/* Dynamic Crosshair + Headshot Lock + Hitmarker X */}
+      {showCrosshair && mode !== 'context' && (
+        <div
+          ref={reticleRef}
+          className={`range3d-reticle ${hoverInfo.head ? 'headlock' : hoverInfo.lane >= 0 ? 'locked' : ''} ${
+            hitmarker !== 'none' ? `hm-${hitmarker}` : ''
+          }`}
+          style={{ left: '50%', top: '46%' }}
+          aria-hidden="true"
+        >
+          <span className="r-top" />
+          <span className="r-bottom" />
+          <span className="r-left" />
+          <span className="r-right" />
+          <span className="r-dot" />
+          {hoverInfo.head && <span className="r-headtag">HEADSHOT ×2</span>}
+          {hitmarker !== 'none' && <span className="r-hitmarker">✕</span>}
+        </div>
+      )}
+
+      {mode === 'armory' && (
+        <div className="range3d-armory-hint">
+          拖动可 360° 旋转检视 3D 枪械 · 点击下方名枪实时切换
+        </div>
+      )}
+    </div>
+  );
+}

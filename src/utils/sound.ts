@@ -112,6 +112,63 @@ export const SFX = {
     playTone(980, 0.035, 'square', 0.05, 0.03, 620);
   },
 
+  /** Signature realistic Web Audio gunshot tailored to each equipped firearm! */
+  weaponFire(archetype: 'm4a1' | 'mp5' | 'hk416' | 'scarh' | 'awm' | 'railgun' = 'm4a1') {
+    if (archetype === 'mp5') {
+      // Silenced rapid 2-round SMG phut-phut
+      [0, 0.075].forEach((d) => {
+        playNoiseBurst(0.055, 'bandpass', 2100, 0.17, d, 1.4);
+        playTone(230, 0.06, 'triangle', 0.12, d, 75);
+      });
+    } else if (archetype === 'hk416') {
+      // Tactical crisp 3-round spec-ops burst!
+      [0, 0.068, 0.136].forEach((d) => {
+        playNoiseBurst(0.068, 'bandpass', 1650, 0.2, d, 1.0);
+        playTone(185, 0.075, 'sawtooth', 0.15, d, 50);
+      });
+    } else if (archetype === 'scarh') {
+      // Heavy 7.62mm booming battle rifle punch
+      playNoiseBurst(0.13, 'lowpass', 1200, 0.26, 0, 0.7);
+      playNoiseBurst(0.07, 'highpass', 2200, 0.14, 0, 1.1);
+      playTone(135, 0.15, 'sawtooth', 0.22, 0, 32);
+      playTone(860, 0.04, 'square', 0.06, 0.05, 420);
+    } else if (archetype === 'awm') {
+      // Thunderous .338 Magnum sniper crack + metallic bolt-action clack-clack!
+      playNoiseBurst(0.22, 'lowpass', 950, 0.3, 0, 0.6);
+      playNoiseBurst(0.09, 'bandpass', 2600, 0.22, 0, 0.9);
+      playTone(115, 0.24, 'sawtooth', 0.25, 0, 26);
+      // Crisp bolt-cycle after shot
+      playNoiseBurst(0.04, 'highpass', 3000, 0.1, 0.24, 2.2);
+      playTone(1250, 0.045, 'square', 0.06, 0.25, 920);
+      playTone(1480, 0.05, 'square', 0.06, 0.34, 1720);
+    } else if (archetype === 'railgun') {
+      // Electromagnetic hyper-plasma charge whine + bass blast!
+      playTone(320, 0.09, 'sine', 0.14, 0, 1950);
+      playNoiseBurst(0.18, 'bandpass', 2400, 0.24, 0.07, 1.3);
+      playTone(140, 0.26, 'sawtooth', 0.24, 0.07, 28);
+      playTone(1680, 0.14, 'triangle', 0.12, 0.08, 420);
+    } else {
+      // M4A1 balanced tactical crack
+      this.rifleShot(false);
+    }
+  },
+
+  /** Crisp bullet snap into magazine (Phase 1 brief load) */
+  loadBullet() {
+    playNoiseBurst(0.035, 'highpass', 2800, 0.12, 0, 2.0);
+    playTone(880, 0.05, 'square', 0.07, 0, 1320);
+    playTone(420, 0.05, 'triangle', 0.08, 0.04, 280);
+  },
+
+  /** Metallic magazine insert + bolt rack reload */
+  reloadWeapon() {
+    playNoiseBurst(0.05, 'bandpass', 1800, 0.12, 0, 1.8);
+    playTone(340, 0.06, 'square', 0.07, 0, 220);
+    playNoiseBurst(0.045, 'highpass', 2600, 0.13, 0.14, 2.0);
+    playTone(920, 0.06, 'square', 0.08, 0.15, 1460);
+    playTone(1180, 0.07, 'triangle', 0.09, 0.24, 680);
+  },
+
   /** Crisp headshot kill confirm + rising combo chime */
   hit(combo = 1) {
     // Classic crisp hitmarker snap

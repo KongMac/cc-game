@@ -1,5 +1,4 @@
 import {
-  Clock,
   Coins,
   Crosshair,
   Headphones,
@@ -11,9 +10,7 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import { RANK_LADDER } from '../data/gameCatalog';
 import type { NavTab, PlayerState } from '../types/game';
-import { getTodayKey, isTodayWeekend } from '../utils/storage';
 
 interface TopHudProps {
   state: PlayerState;
@@ -32,11 +29,6 @@ export function TopHud({
   onLogout,
   isSessionActive,
 }: TopHudProps) {
-  const rank = RANK_LADDER[state.rankIndex] || RANK_LADDER[0];
-  const todayLog = state.dailyLogs[getTodayKey()];
-  const activeMinutes = Math.floor((todayLog?.activeSeconds || 0) / 60);
-  const activeSecondsRem = (todayLog?.activeSeconds || 0) % 60;
-  const goalMinutes = isTodayWeekend() ? state.weekendGoalMinutes : state.weekdayGoalMinutes;
   const pendingBounties = state.wrongBounties.filter((b) => !b.defeated).length;
 
   const navItems: {
@@ -46,7 +38,7 @@ export function TopHud({
     icon: typeof Target;
     badge?: number;
   }[] = [
-    { id: 'vocab', label: '单词突围', shortLabel: '单词', icon: Target },
+    { id: 'vocab', label: '3D 靶场', shortLabel: '靶场', icon: Target },
     { id: 'ops', label: '听力&语法', shortLabel: '听语', icon: Headphones },
     { id: 'raid', label: '完形&阅读', shortLabel: '完阅', icon: Crosshair },
     { id: 'writing', label: '作文电报', shortLabel: '作文', icon: PenTool },
@@ -66,8 +58,8 @@ export function TopHud({
           >
             <img src="./assets/operator-avatar.jpg" alt="Operator Emblem" className="brand-emblem" />
             <div>
-              <div className="brand-title">三角洲：词境突围</div>
-              <div className="brand-sub">DELTA LEXICON · {state.callsign}</div>
+              <div className="brand-title">三角洲 3D 靶场</div>
+              <div className="brand-sub">DELTA LEXICON</div>
             </div>
           </div>
 
@@ -94,31 +86,9 @@ export function TopHud({
 
           <div className="hud-status-group">
             <div
-              className={`hud-stat-chip hud-timer-chip ${isSessionActive ? '' : 'paused'}`}
-              title={
-                isSessionActive
-                  ? `今日行动续航计时（达成 ${goalMinutes}m 满额领赛季宝箱）`
-                  : '暂离待机中'
-              }
+              className="hud-stat-chip hud-coin-chip"
+              title={isSessionActive ? '哈夫币（实战中）' : '哈夫币'}
             >
-              <Clock size={14} />
-              <span>
-                {String(activeMinutes).padStart(2, '0')}:{String(activeSecondsRem).padStart(2, '0')}/
-                {goalMinutes}m
-              </span>
-            </div>
-
-            <div
-              className="hud-stat-chip hud-rank-chip"
-              style={{ color: rank.color }}
-              title={`排位段位：${rank.name} ${state.rankStars}星`}
-            >
-              <span>
-                {rank.name} {state.rankStars}★
-              </span>
-            </div>
-
-            <div className="hud-stat-chip hud-coin-chip" title="哈夫币">
               <Coins size={14} />
               <span>{state.havocCoins.toLocaleString()}</span>
             </div>
