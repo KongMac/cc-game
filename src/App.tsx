@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { BountyBoard } from './components/BountyBoard';
-import type { HaidianOpsSubMode } from './components/HaidianOpsLab';
+import { HaidianOpsLab, type HaidianOpsSubMode } from './components/HaidianOpsLab';
 import { LoginGate } from './components/LoginGate';
 import { MathPreview } from './components/MathPreview';
 import { OpsHub } from './components/OpsHub';
@@ -9,6 +9,7 @@ import { RaidMission } from './components/RaidMission';
 import { TopHud } from './components/TopHud';
 import { VocabArmory } from './components/VocabArmory';
 import { VoxelBase } from './components/VoxelBase';
+import { WordBreakthrough } from './components/WordBreakthrough';
 import { WritingStudio } from './components/WritingStudio';
 import { GEAR_CATALOG, LOOT_POOL } from './data/gameCatalog';
 import type {
@@ -56,13 +57,13 @@ export function App() {
   const [state, setState] = useState<PlayerState>(() =>
     accountId ? loadPlayerState(accountId) : createInitialPlayerState()
   );
-  const [activeTab, setActiveTab] = useState<NavTab>('hub');
+  // Default landing tab: Step 1 Word Breakthrough (5-word squads for Unit 1-8!)
+  const [activeTab, setActiveTab] = useState<NavTab>('vocab');
   const [activeSector, setActiveSector] = useState<SectorId>('U1');
-  const [armoryLaunch, setArmoryLaunch] = useState<{
-    key: number;
-    mode: 'browse' | 'ops';
-    opsMode: HaidianOpsSubMode;
-  }>({ key: 0, mode: 'browse', opsMode: 'radio' });
+  const [opsSubView, setOpsSubView] = useState<'haidian' | 'grammar'>('haidian');
+  const [opsInitialMode, setOpsInitialMode] = useState<HaidianOpsSubMode>('radio');
+  const [opsLaunchKey, setOpsLaunchKey] = useState(0);
+  const [bountySubView, setBountySubView] = useState<'bounty' | 'plan' | 'math' | 'base'>('bounty');
   const [toast, setToast] = useState<string>('');
   const [isSessionActive, setIsSessionActive] = useState(true);
   const lastActivityRef = useRef<number>(0);
@@ -78,14 +79,14 @@ export function App() {
     setActiveAccountId(acc);
     setAccountId(acc);
     setState(loadPlayerState(acc));
-    setActiveTab('hub');
-    showToast(acc === 'test' ? '已接入测试演示账号（预置第 5 天完整战绩）' : `欢迎归队，干员 ${acc.toUpperCase()}！`);
+    setActiveTab('vocab');
+    showToast(acc === 'test' ? '已进入测试账号 · 默认直达第一单元 5 词突围' : `欢迎归队，干员 ${acc.toUpperCase()}！先过单词关！`);
   };
 
   const handleLogout = () => {
     setActiveAccountId(null);
     setAccountId(null);
-    setActiveTab('hub');
+    setActiveTab('vocab');
   };
 
   // Sync sound setting & persist per-account state
@@ -147,18 +148,68 @@ export function App() {
 
   const handleNavigate = (tab: NavTab, sector?: SectorId) => {
     if (sector) setActiveSector(sector);
-    if (tab === 'vocab') {
-      setArmoryLaunch((prev) => ({ key: prev.key + 1, mode: 'browse', opsMode: 'radio' }));
+    if (tab === 'hub') {
+      setBountySubView('plan');
+      setActiveTab('bounty');
+    } else if (tab === 'base') {
+      setBountySubView('base');
+      setActiveTab('bounty');
+    } else if (tab === 'math') {
+      setBountySubView('math');
+      setActiveTab('bounty');
+    } else {
+      if (tab === 'bounty') setBountySubView('bounty');
+      setActiveTab(tab);
     }
-    setActiveTab(tab);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleOpenSpecialOps = (opsMode: HaidianOpsSubMode, sector?: SectorId) => {
     if (sector) setActiveSector(sector);
-    setArmoryLaunch((prev) => ({ key: prev.key + 1, mode: 'ops', opsMode }));
-    setActiveTab('vocab');
+    setOpsSubView('haidian');
+    setOpsInitialMode(opsMode);
+    setOpsLaunchKey((k) => k + 1);
+    setActiveTab('ops');
     window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleCompleteWordSquad = (payload: {
+    sector: SectorId;
+    wordsCount: number;
+    firstTryPct: number;
+    isBoss: boolean;
+    coinsEarned: number;
+    starsDelta: number;
+  }) => {
+    const today = getTodayKey();
+    setState((prev) => {
+      let next = payload.starsDelta > 0 ? addRankStars(prev, payload.starsDelta) : prev;
+      const log = next.dailyLogs[today] || createEmptyDailyLog(today);
+      next = {
+        ...next,
+        xp: next.xp + payload.wordsCount * 28,
+        havocCoins: next.havocCoins + payload.coinsEarned,
+        materials: {
+          ...next.materials,
+          iron: next.materials.iron + 2,
+          redstone: next.materials.redstone + (payload.firstTryPct >= 80 ? 2 : 1),
+          diamond: next.materials.diamond + (payload.isBoss && payload.firstTryPct >= 80 ? 2 : 0),
+        },
+        dailyLogs: {
+          ...next.dailyLogs,
+          [today]: {
+            ...log,
+            phasesDone: { ...log.phasesDone, vocab: true },
+          },
+        },
+      };
+      return next;
+    });
+    showToast(
+      `词汇突围结算：+${payload.coinsEarned.toLocaleString()} 哈夫币${
+        payload.starsDelta > 0 ? ` & 排位 +${payload.starsDelta}★` : ''
+      }`
+    );
   };
 
   const handleRecordAnswer = (payload: {
@@ -474,13 +525,55 @@ export function App() {
       )}
 
       <main className="main-content">
-        {activeTab === 'hub' && (
-          <OpsHub
+        {activeTab === 'vocab' && (
+          <WordBreakthrough
             state={state}
-            onDeploySector={handleDeploySector}
-            onNavigate={handleNavigate}
-            onOpenSpecialOps={handleOpenSpecialOps}
+            initialSector={activeSector}
+            onSelectSector={(sec) => setActiveSector(sec)}
+            onRecordAnswer={handleRecordAnswer}
+            onCompleteSquad={handleCompleteWordSquad}
+            onJumpToNextStage={(sec) => handleOpenSpecialOps('radio', sec)}
           />
+        )}
+
+        {activeTab === 'ops' && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+            <div className="panel" style={{ padding: '10px 14px', display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+              <span style={{ fontSize: 12.5, color: 'var(--text-muted)', marginRight: 4 }}>实战模块：</span>
+              <button
+                id="ops-switch-haidian"
+                type="button"
+                className={`btn btn-sm ${opsSubView === 'haidian' ? 'btn-primary' : 'btn-secondary'}`}
+                onClick={() => setOpsSubView('haidian')}
+              >
+                海淀听力 / 短文填空 / 信息匹配 / 阅读表达
+              </button>
+              <button
+                id="ops-switch-grammar"
+                type="button"
+                className={`btn btn-sm ${opsSubView === 'grammar' ? 'btn-primary' : 'btn-secondary'}`}
+                onClick={() => setOpsSubView('grammar')}
+              >
+                语法词形手打 / 病句排雷 / 词汇速查
+              </button>
+            </div>
+            {opsSubView === 'haidian' ? (
+              <HaidianOpsLab
+                key={`${opsLaunchKey}-${activeSector}`}
+                state={state}
+                initialMode={opsInitialMode}
+                initialSector={activeSector}
+                onRecordAnswer={handleRecordAnswer}
+              />
+            ) : (
+              <VocabArmory
+                state={state}
+                initialMode="browse"
+                initialSector={activeSector}
+                onRecordAnswer={handleRecordAnswer}
+              />
+            )}
+          </div>
         )}
 
         {activeTab === 'raid' && (
@@ -494,17 +587,6 @@ export function App() {
           />
         )}
 
-        {activeTab === 'vocab' && (
-          <VocabArmory
-            key={`${armoryLaunch.key}-${activeSector}`}
-            state={state}
-            initialMode={armoryLaunch.mode}
-            initialOpsMode={armoryLaunch.opsMode}
-            initialSector={activeSector}
-            onRecordAnswer={handleRecordAnswer}
-          />
-        )}
-
         {activeTab === 'writing' && (
           <WritingStudio
             key={activeSector}
@@ -514,30 +596,71 @@ export function App() {
           />
         )}
 
-        {activeTab === 'base' && (
-          <VoxelBase
-            state={state}
-            onBuildOrUpgrade={handleBuildOrUpgrade}
-            onCraftOrEquipGear={handleCraftOrEquipGear}
-          />
-        )}
-
         {activeTab === 'bounty' && (
-          <BountyBoard
-            state={state}
-            onDefeatBounty={handleDefeatBounty}
-            onFinishPromoExam={handleFinishPromoExam}
-          />
-        )}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+            <div className="panel" style={{ padding: '10px 14px', display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+              <button
+                type="button"
+                className={`btn btn-sm ${bountySubView === 'bounty' ? 'btn-primary' : 'btn-secondary'}`}
+                onClick={() => setBountySubView('bounty')}
+              >
+                错题黑名单 & 排位晋级
+              </button>
+              <button
+                type="button"
+                className={`btn btn-sm ${bountySubView === 'plan' ? 'btn-primary' : 'btn-secondary'}`}
+                onClick={() => setBountySubView('plan')}
+              >
+                30 天冲刺计划
+              </button>
+              <button
+                type="button"
+                className={`btn btn-sm ${bountySubView === 'math' ? 'btn-primary' : 'btn-secondary'}`}
+                onClick={() => setBountySubView('math')}
+              >
+                八上数学预览
+              </button>
+              <button
+                type="button"
+                className={`btn btn-sm ${bountySubView === 'base' ? 'btn-primary' : 'btn-secondary'}`}
+                onClick={() => setBountySubView('base')}
+              >
+                战利品 & 奖励基地
+              </button>
+            </div>
 
-        {activeTab === 'math' && (
-          <MathPreview
-            onEarnMathReward={(coins) => {
-              if (coins > 0) {
-                setState((prev) => ({ ...prev, havocCoins: prev.havocCoins + coins }));
-              }
-            }}
-          />
+            {bountySubView === 'bounty' && (
+              <BountyBoard
+                state={state}
+                onDefeatBounty={handleDefeatBounty}
+                onFinishPromoExam={handleFinishPromoExam}
+              />
+            )}
+            {bountySubView === 'plan' && (
+              <OpsHub
+                state={state}
+                onDeploySector={handleDeploySector}
+                onNavigate={handleNavigate}
+                onOpenSpecialOps={handleOpenSpecialOps}
+              />
+            )}
+            {bountySubView === 'math' && (
+              <MathPreview
+                onEarnMathReward={(coins) => {
+                  if (coins > 0) {
+                    setState((prev) => ({ ...prev, havocCoins: prev.havocCoins + coins }));
+                  }
+                }}
+              />
+            )}
+            {bountySubView === 'base' && (
+              <VoxelBase
+                state={state}
+                onBuildOrUpgrade={handleBuildOrUpgrade}
+                onCraftOrEquipGear={handleCraftOrEquipGear}
+              />
+            )}
+          </div>
         )}
 
         {activeTab === 'parent' && (

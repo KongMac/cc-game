@@ -1,10 +1,8 @@
 import {
-  BookOpen,
-  Calculator,
   Clock,
   Coins,
   Crosshair,
-  Hammer,
+  Headphones,
   LogOut,
   PenTool,
   Settings,
@@ -48,13 +46,11 @@ export function TopHud({
     icon: typeof Target;
     badge?: number;
   }[] = [
-    { id: 'hub', label: '指挥大厅', shortLabel: '大厅', icon: Target },
-    { id: 'raid', label: '3D 摸金战场', shortLabel: '3D战', icon: Crosshair },
-    { id: 'vocab', label: '靶场&情报', shortLabel: '情报', icon: BookOpen },
-    { id: 'writing', label: '加密电报室', shortLabel: '电报', icon: PenTool },
-    { id: 'base', label: '3D 方块基地', shortLabel: '基地', icon: Hammer },
-    { id: 'bounty', label: '追缉&排位', shortLabel: '排位', icon: ShieldAlert, badge: pendingBounties },
-    { id: 'math', label: '弹道解算', shortLabel: '数学', icon: Calculator },
+    { id: 'vocab', label: '单词突围', shortLabel: '单词', icon: Target },
+    { id: 'ops', label: '听力&语法', shortLabel: '听语', icon: Headphones },
+    { id: 'raid', label: '完形&阅读', shortLabel: '完阅', icon: Crosshair },
+    { id: 'writing', label: '作文电报', shortLabel: '作文', icon: PenTool },
+    { id: 'bounty', label: '错题&战绩', shortLabel: '战绩', icon: ShieldAlert, badge: pendingBounties },
   ];
 
   return (
@@ -63,10 +59,10 @@ export function TopHud({
         <div className="top-hud-inner">
           <div
             className="brand-lockup"
-            onClick={() => onSelectTab('hub')}
+            onClick={() => onSelectTab('vocab')}
             role="button"
             tabIndex={0}
-            onKeyDown={(e) => e.key === 'Enter' && onSelectTab('hub')}
+            onKeyDown={(e) => e.key === 'Enter' && onSelectTab('vocab')}
           >
             <img src="./assets/operator-avatar.jpg" alt="Operator Emblem" className="brand-emblem" />
             <div>

@@ -92,7 +92,7 @@ export function RaidMission({
   onJumpToWriting,
 }: RaidMissionProps) {
   const [selectedSector, setSelectedSector] = useState<SectorId>(initialSector);
-  const [playMode, setPlayMode] = useState<'3d' | '2d'>('3d');
+  const [playMode, setPlayMode] = useState<'3d' | '2d'>('2d');
   const [phase, setPhase] = useState<'briefing' | 'active' | 'summary'>('briefing');
 
   const stats = useMemo(() => computeOperatorStats(state), [state]);
@@ -632,19 +632,19 @@ export function RaidMission({
                 id="btn-deploy-raid"
                 type="button"
                 className="btn btn-primary btn-lg"
-                onClick={() => startRaid('3d')}
-              >
-                <Gamepad2 size={18} />
-                <span>空降 3D 战场（{sectorInfo.unitLabel}）· 推荐</span>
-              </button>
-              <button
-                id="btn-deploy-raid-2d"
-                type="button"
-                className="btn btn-secondary"
                 onClick={() => startRaid('2d')}
               >
-                <Crosshair size={16} />
-                <span>2D 极速特训</span>
+                <Crosshair size={18} />
+                <span>极速实战突围（{sectorInfo.unitLabel}）· 推荐</span>
+              </button>
+              <button
+                id="btn-deploy-raid-3d"
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => startRaid('3d')}
+              >
+                <Gamepad2 size={16} />
+                <span>3D 自由沙盒（休闲）</span>
               </button>
             </div>
           </div>
@@ -705,12 +705,12 @@ export function RaidMission({
             </p>
             <div className="panel-inset" style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 13 }}>
               <div>
-                <strong style={{ color: 'var(--accent-amber)' }}>3D 战场真实操作（PC 键鼠 + iPad 摇杆触屏）：</strong>
-                WASD/摇杆走位躲激光弹 → 听耳机<strong>双人无线电情报</strong>+瞄准射爆对应机甲 → 按 <code>E</code> 破译<strong>黄金箱 3 阶听写</strong>（错词敲对回血 +15 HP）→ 接入<strong>青金声纹塔</strong>听广播敲 4 位暗号 → 修蓝电台召 <strong>3D 降落伞空投</strong> → 开红光保险箱锁证爆大红 → 冲进绿烟等 <strong>3D 直升机降落撤离</strong>！
+                <strong style={{ color: 'var(--accent-amber)' }}>极速无废操作路线（约 8 分钟打穿一单元）：</strong>
+                词汇热身 → 盲拼校验 → 语法哨站 → <strong>完形填空（带雷达线索高亮）</strong> → <strong>阅读理解（点击原文锁定证据句）</strong> → 结算撤离！
               </div>
               <div>
                 <strong style={{ color: 'var(--accent-emerald)' }}>摸金撤离规则：</strong>
-                连击越高，越容易爆出 <strong>金色传说 / 红色「大红」绝密件</strong>！即便护甲击穿，安全箱也会无损保住最值钱的核心，逃脱目标将进入「黑名单追缉令」。
+                连击越高爆率越高！答错的目标自动录入「错题黑名单」，随时 1v1 复仇清零。
               </div>
             </div>
           </div>
