@@ -373,6 +373,11 @@ h1, h2, h3, h4 {
   color: var(--accent-cyan);
 }
 
+.tag-purple {
+  background: rgba(168, 85, 247, 0.2);
+  color: #d8b4fe;
+}
+
 /* ==================== Hero Operations Banner ==================== */
 
 .hero-ops {
@@ -1874,6 +1879,10 @@ h1, h2, h3, h4 {
   inset: 0;
   width: 100%;
   height: 100%;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 
 .range3d-canvas-host.cursor-crosshair {
@@ -1891,12 +1900,16 @@ h1, h2, h3, h4 {
 .range3d-webgl-mount {
   width: 100%;
   height: 100%;
+  touch-action: none;
 }
 
 .range3d-webgl-mount canvas {
   display: block;
   width: 100% !important;
   height: 100% !important;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 /* Dynamic Crosshair + Hitmarker X */
@@ -2333,6 +2346,14 @@ h1, h2, h3, h4 {
   color: #ffffff;
 }
 
+.mode-label-full {
+  display: inline;
+}
+
+.mode-label-short {
+  display: none;
+}
+
 .range3d-mode-caption {
   font-size: 11.5px;
   color: #cbd5e1;
@@ -2347,6 +2368,13 @@ h1, h2, h3, h4 {
   justify-content: center;
   gap: 8px;
   flex-wrap: wrap;
+}
+
+.range3d-lobby-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: nowrap;
 }
 
 .range3d-unit-select {
@@ -2365,22 +2393,22 @@ h1, h2, h3, h4 {
   border-color: var(--accent-amber);
 }
 
-/* On-Demand Clean Word Picker Modal */
+/* On-Demand Clean Word Picker Modal (Fixed Full-Viewport Overlay for Effortless Mobile Scrolling) */
 .wpicker-backdrop {
-  position: absolute;
+  position: fixed;
   inset: 0;
-  z-index: 30;
-  background: rgba(6, 10, 16, 0.72);
+  z-index: 95;
+  background: rgba(6, 10, 16, 0.78);
   backdrop-filter: blur(6px);
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 14px;
+  padding: max(12px, env(safe-area-inset-top)) 12px max(12px, env(safe-area-inset-bottom));
 }
 
 .wpicker-modal {
-  width: min(820px, 100%);
-  max-height: 100%;
+  width: min(860px, 100%);
+  max-height: min(88dvh, 760px);
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -2397,6 +2425,7 @@ h1, h2, h3, h4 {
   align-items: flex-start;
   justify-content: space-between;
   gap: 10px;
+  flex-shrink: 0;
 }
 
 .wpicker-units,
@@ -2404,6 +2433,7 @@ h1, h2, h3, h4 {
   display: flex;
   gap: 6px;
   flex-wrap: wrap;
+  flex-shrink: 0;
 }
 
 .wpicker-grid {
@@ -2675,6 +2705,310 @@ h1, h2, h3, h4 {
   border-color: rgba(56, 189, 248, 0.3);
 }
 
+/* ==================== 3D Free-Roam Tactical Compound Arena (.roam3d-*) ==================== */
+
+.roam3d-shell {
+  background: #0d1420;
+}
+
+.roam3d-top-hud {
+  position: absolute;
+  top: 10px;
+  left: 12px;
+  right: 12px;
+  z-index: 18;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.roam3d-radar-wrap {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  pointer-events: auto;
+  min-width: 0;
+}
+
+.roam3d-minimap {
+  width: 88px;
+  height: 88px;
+  border-radius: 10px;
+  border: 1.5px solid rgba(56, 189, 248, 0.55);
+  background: rgba(8, 13, 22, 0.86);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.55), inset 0 0 12px rgba(56, 189, 248, 0.14);
+  flex-shrink: 0;
+}
+
+.roam3d-stats-col {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.roam3d-stat-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+/* Fixed Center FPS Crosshair */
+.roam3d-crosshair {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 30px;
+  height: 30px;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  z-index: 14;
+}
+
+.roam3d-crosshair .r-top,
+.roam3d-crosshair .r-bottom,
+.roam3d-crosshair .r-left,
+.roam3d-crosshair .r-right {
+  position: absolute;
+  background: rgba(248, 250, 252, 0.92);
+  box-shadow: 0 0 4px rgba(0, 0, 0, 0.9);
+}
+
+.roam3d-crosshair .r-top { left: 50%; top: 0; width: 2px; height: 8px; transform: translateX(-50%); }
+.roam3d-crosshair .r-bottom { left: 50%; bottom: 0; width: 2px; height: 8px; transform: translateX(-50%); }
+.roam3d-crosshair .r-left { top: 50%; left: 0; width: 8px; height: 2px; transform: translateY(-50%); }
+.roam3d-crosshair .r-right { top: 50%; right: 0; width: 8px; height: 2px; transform: translateY(-50%); }
+
+.roam3d-crosshair .r-dot {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: #2dd48a;
+  box-shadow: 0 0 6px #2dd48a;
+  transform: translate(-50%, -50%);
+}
+
+.roam3d-crosshair .r-hitmarker {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  font-size: 26px;
+  font-weight: 900;
+  line-height: 1;
+}
+
+.roam3d-crosshair.hm-hit .r-hitmarker {
+  color: #2dd48a;
+  text-shadow: 0 0 10px rgba(45, 212, 138, 0.95);
+}
+
+.roam3d-crosshair.hm-headshot .r-hitmarker {
+  color: #fde047;
+  font-size: 32px;
+  text-shadow: 0 0 14px rgba(245, 158, 11, 1);
+}
+
+/* Context-Aware Interact Bar ([F] Open Supply Crate / Extract) */
+.roam3d-interact-bar {
+  position: absolute;
+  left: 50%;
+  bottom: 118px;
+  transform: translateX(-50%);
+  z-index: 20;
+  max-width: calc(100% - 28px);
+  display: flex;
+  justify-content: center;
+}
+
+.roam3d-interact-btn {
+  padding: 10px 18px;
+  border-radius: 10px;
+  font-size: 14px;
+  font-weight: 800;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55), 0 0 20px rgba(45, 212, 138, 0.35);
+  white-space: normal;
+  text-align: center;
+  line-height: 1.3;
+  animation: ultPulse 1.5s ease-in-out infinite;
+}
+
+/* Dual-Thumb Virtual Analog Joystick + Fire/ADS Pad */
+.roam3d-joystick {
+  position: absolute;
+  left: 18px;
+  bottom: 36px;
+  width: 96px;
+  height: 96px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.24);
+  background: rgba(12, 19, 30, 0.48);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  touch-action: none;
+  user-select: none;
+  z-index: 19;
+  cursor: pointer;
+}
+
+.roam3d-joy-knob {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #f8fafc, #94a3b8);
+  border: 1.5px solid rgba(255, 255, 255, 0.65);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5);
+  pointer-events: none;
+}
+
+.roam3d-action-pad {
+  position: absolute;
+  right: 18px;
+  bottom: 36px;
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  z-index: 19;
+}
+
+.roam3d-ads-btn {
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(148, 163, 184, 0.45);
+  background: rgba(12, 19, 30, 0.78);
+  color: #f8fafc;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  backdrop-filter: blur(6px);
+  touch-action: none;
+  cursor: pointer;
+}
+
+.roam3d-ads-btn.active {
+  border-color: #fbbf24;
+  background: rgba(245, 158, 11, 0.28);
+  color: #fde047;
+  box-shadow: 0 0 14px rgba(245, 158, 11, 0.5);
+}
+
+.roam3d-fire-circle {
+  width: 74px;
+  height: 74px;
+  border-radius: 50%;
+  border: 2px solid #fde047;
+  background: radial-gradient(circle at 35% 30%, #fbbf24, #b45309);
+  color: #0b1018;
+  font-family: var(--font-hud);
+  font-size: 12px;
+  font-weight: 900;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  box-shadow: 0 8px 24px rgba(245, 158, 11, 0.48);
+  touch-action: none;
+  user-select: none;
+  cursor: pointer;
+}
+
+.roam3d-fire-circle:active {
+  transform: scale(0.93);
+  filter: brightness(1.12);
+}
+
+.roam3d-desktop-hint {
+  position: absolute;
+  left: 50%;
+  bottom: 10px;
+  transform: translateX(-50%);
+  max-width: calc(100% - 250px);
+  z-index: 16;
+  padding: 4px 12px;
+  border-radius: 99px;
+  background: rgba(9, 14, 21, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  font-size: 11.5px;
+  color: #cbd5e1;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+
+/* Supply Crate Unlock Quiz Modal (MUST Answer English to Unlock!) */
+.roam3d-quiz-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  background: rgba(7, 11, 18, 0.74);
+  backdrop-filter: blur(7px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 14px;
+}
+
+.roam3d-quiz-card {
+  width: min(560px, 100%);
+  max-height: 100%;
+  overflow-y: auto;
+  padding: 16px 18px;
+  border-radius: 14px;
+  background: rgba(14, 21, 32, 0.96);
+  border: 1.5px solid rgba(56, 189, 248, 0.65);
+  box-shadow: 0 22px 54px rgba(0, 0, 0, 0.72);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.roam3d-quiz-card.tier-zh2en {
+  border-color: rgba(168, 85, 247, 0.75);
+}
+
+.roam3d-quiz-card.tier-spell {
+  border-color: rgba(245, 158, 11, 0.8);
+}
+
+.roam3d-quiz-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.roam3d-quiz-prompt {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 6px;
+}
+
+.roam3d-quiz-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.roam3d-quiz-grid .range3d-fire-btn {
+  min-height: 48px;
+  font-size: 14.5px;
+}
+
 @media (max-width: 900px) {
   .range3d-weapon-strip {
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -2684,10 +3018,16 @@ h1, h2, h3, h4 {
   }
 }
 
+/* ==================== Verified Smartphone Portrait Rules (<= 768px) ==================== */
 @media (max-width: 768px) {
+  .main-content {
+    padding: 8px 8px calc(68px + env(safe-area-inset-bottom));
+  }
   .range3d-stage-shell,
   .range3d-stage-shell.combat-tall {
-    height: clamp(500px, calc(100vh - 134px), 680px);
+    height: clamp(460px, calc(100vh - 122px), 680px);
+    height: clamp(460px, calc(100dvh - 122px - env(safe-area-inset-bottom)), 680px);
+    border-radius: 10px;
   }
   .range3d-canvas-host.cursor-crosshair {
     cursor: crosshair;
@@ -2695,36 +3035,303 @@ h1, h2, h3, h4 {
   .range3d-reticle {
     display: none;
   }
+  .range3d-hud-top {
+    top: 6px;
+    left: 8px;
+    right: 8px;
+    gap: 4px;
+    flex-wrap: nowrap;
+    align-items: flex-start;
+  }
+  .range3d-hud-cluster {
+    gap: 4px;
+  }
+  .range3d-pill {
+    padding: 3px 7px;
+    font-size: 11px;
+  }
+  .range3d-hud-top .btn-sm {
+    padding: 4px 8px;
+    font-size: 11.5px;
+  }
+  .range3d-intel-banner {
+    top: 76px;
+    width: calc(100% - 16px);
+    padding: 8px 10px;
+  }
+  .range3d-streak-callout {
+    top: 140px;
+    padding: 5px 14px;
+  }
+  .range3d-streak-callout .streak-title {
+    font-size: 14px;
+  }
   .range3d-lobby-dock {
     width: calc(100% - 14px);
-    bottom: 8px;
-    padding: 8px;
+    bottom: 7px;
+    padding: 7px 8px;
     gap: 6px;
   }
   .range3d-mode-bar {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 4px;
+  }
+  .range3d-mode-pill {
+    padding: 6px 3px;
+    gap: 3px;
+    font-size: 11px;
+  }
+  .mode-label-full {
+    display: none;
+  }
+  .mode-label-short {
+    display: inline;
   }
   .range3d-mode-caption {
     display: none;
   }
+  .range3d-lobby-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+  }
   .range3d-unit-select {
     width: 100%;
-    font-size: 15px;
+    font-size: 16px;
+    padding: 6px 10px;
+  }
+  .range3d-lobby-actions {
+    width: 100%;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 6px;
+  }
+  .range3d-lobby-actions .btn {
+    padding: 8px 10px;
+    font-size: 13px;
+    justify-content: center;
+  }
+  .range3d-combat-bottom {
+    left: 8px;
+    right: 8px;
+    bottom: 8px;
+    gap: 6px;
   }
   .range3d-quick-fire-bar {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 6px;
   }
+  .range3d-fire-btn {
+    padding: 9px 8px;
+    font-size: 13.5px;
+  }
+  .range3d-fire-btn .kbd-key {
+    display: none;
+  }
+  .range3d-armory-overlay {
+    left: 8px;
+    right: 8px;
+    bottom: 8px;
+    padding: 9px 10px;
+    gap: 7px;
+  }
+  .range3d-armory-desc {
+    display: none;
+  }
   .range3d-weapon-strip {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    display: flex;
+    overflow-x: auto;
+    gap: 6px;
+    padding-bottom: 2px;
+    -webkit-overflow-scrolling: touch;
+  }
+  .range3d-wp-tab {
+    flex: 0 0 138px;
+    padding: 7px 9px;
+  }
+  .range3d-wp-tab .wp-tab-top span {
+    white-space: nowrap;
   }
   .range3d-armory-hint {
     display: none;
   }
+
+  /* Word Picker Modal on Mobile: Full-Height Scrollable Sheet */
+  .wpicker-modal {
+    max-height: 92dvh;
+    padding: 12px;
+    gap: 8px;
+  }
+  .wpicker-units {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding-bottom: 4px;
+    -webkit-overflow-scrolling: touch;
+    flex-shrink: 0;
+  }
+  .wpicker-units .btn {
+    flex-shrink: 0;
+  }
   .wpicker-grid {
     grid-template-columns: 1fr;
   }
+  .wpicker-footer {
+    padding-top: 8px;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+
+  /* Free-Roam 3D Arena Mobile Portrait Polish */
+  .roam3d-top-hud {
+    top: 7px;
+    left: 8px;
+    right: 8px;
+    gap: 5px;
+  }
+  .roam3d-wp-code {
+    display: none;
+  }
+  .roam3d-stat-row .range3d-pill {
+    white-space: nowrap;
+  }
+  .roam3d-minimap {
+    width: 64px;
+    height: 64px;
+    border-radius: 8px;
+  }
+  .roam3d-joystick {
+    left: 14px;
+    bottom: 16px;
+    width: 86px;
+    height: 86px;
+  }
+  .roam3d-joy-knob {
+    width: 36px;
+    height: 36px;
+  }
+  .roam3d-action-pad {
+    right: 14px;
+    bottom: 16px;
+    gap: 8px;
+  }
+  .roam3d-ads-btn {
+    width: 42px;
+    height: 42px;
+  }
+  .roam3d-fire-circle {
+    width: 68px;
+    height: 68px;
+  }
+  .roam3d-interact-bar {
+    bottom: 112px;
+    max-width: calc(100% - 16px);
+  }
+  .roam3d-interact-btn {
+    padding: 8px 12px;
+    font-size: 13px;
+  }
+  .roam3d-desktop-hint {
+    display: none;
+  }
+  .roam3d-quiz-backdrop {
+    padding: 8px;
+  }
+  .roam3d-quiz-card {
+    padding: 13px 12px;
+    gap: 9px;
+  }
 }
+
+/* ==================== Smartphone Landscape Mode (e.g. 844x390 Horizontal Grip!) ==================== */
+@media (max-height: 520px) and (max-width: 960px) {
+  .top-hud-inner {
+    padding: 3px 10px;
+    gap: 5px;
+    flex-wrap: nowrap;
+  }
+  .brand-sub {
+    display: none;
+  }
+  .brand-emblem {
+    width: 24px;
+    height: 24px;
+  }
+  .hud-nav-btn {
+    padding: 3px 6px;
+    font-size: 11px;
+  }
+  .main-content {
+    padding: 4px 8px 6px;
+  }
+  .range3d-stage-shell,
+  .range3d-stage-shell.combat-tall {
+    height: calc(100vh - 50px);
+    height: calc(100dvh - 50px);
+    min-height: 280px;
+    border-radius: 8px;
+  }
+  .range3d-lobby-dock {
+    bottom: 5px;
+    padding: 5px 8px;
+    gap: 4px;
+    width: min(760px, calc(100% - 16px));
+  }
+  .range3d-mode-caption {
+    display: none;
+  }
+  .range3d-mode-pill {
+    padding: 4px 6px;
+    font-size: 11.5px;
+  }
+  .range3d-lobby-row {
+    flex-direction: row;
+    flex-wrap: nowrap;
+  }
+  .range3d-unit-select {
+    flex: 1;
+    min-width: 0;
+    padding: 4px 8px;
+    font-size: 12.5px;
+  }
+  .range3d-lobby-actions .btn {
+    padding: 5px 10px;
+    font-size: 12px;
+  }
+  .roam3d-minimap {
+    width: 58px;
+    height: 58px;
+  }
+  .roam3d-joystick {
+    left: 14px;
+    bottom: 10px;
+    width: 76px;
+    height: 76px;
+  }
+  .roam3d-joy-knob {
+    width: 32px;
+    height: 32px;
+  }
+  .roam3d-action-pad {
+    right: 14px;
+    bottom: 10px;
+  }
+  .roam3d-fire-circle {
+    width: 60px;
+    height: 60px;
+    font-size: 11px;
+  }
+  .roam3d-interact-bar {
+    bottom: 12px;
+  }
+  .roam3d-desktop-hint {
+    display: none;
+  }
+  .roam3d-quiz-card {
+    padding: 10px 14px;
+    gap: 7px;
+  }
+}
+
 
 
 

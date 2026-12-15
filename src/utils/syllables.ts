@@ -166,7 +166,109 @@ const DICTIONARY_SYLLABLES: Record<string, string[]> = {
   reply: ['re', 'ply'],
   honour: ['hon', 'our'],
   patient: ['pa', 'tient'],
+  // Additional long words from expanded 2025 New PEP Grade 8A (Units 1-8)
+  scenery: ['sce', 'ne', 'ry'],
+  something: ['some', 'thing'],
+  everyone: ['ev', 'ery', 'one'],
+  anything: ['an', 'y', 'thing'],
+  nothing: ['noth', 'ing'],
+  somewhere: ['some', 'where'],
+  rainbow: ['rain', 'bow'],
+  sunlight: ['sun', 'light'],
+  regularly: ['reg', 'u', 'lar', 'ly'],
+  accident: ['ac', 'ci', 'dent'],
+  butterfly: ['but', 'ter', 'fly'],
+  congratulation: ['con', 'grat', 'u', 'la', 'tion'],
+  delicious: ['de', 'li', 'cious'],
+  dictionary: ['dic', 'tio', 'na', 'ry'],
+  electricity: ['e', 'lec', 'tric', 'i', 'ty'],
+  experience: ['ex', 'pe', 'ri', 'ence'],
+  government: ['gov', 'ern', 'ment'],
+  hometown: ['home', 'town'],
+  immediately: ['im', 'me', 'di', 'ate', 'ly'],
+  independence: ['in', 'de', 'pen', 'dence'],
+  information: ['in', 'for', 'ma', 'tion'],
+  interesting: ['in', 'ter', 'est', 'ing'],
+  invitation: ['in', 'vi', 'ta', 'tion'],
+  literature: ['lit', 'er', 'a', 'ture'],
+  magazine: ['mag', 'a', 'zine'],
+  medicine: ['med', 'i', 'cine'],
+  misunderstanding: ['mis', 'un', 'der', 'stand', 'ing'],
+  necessary: ['nec', 'es', 'sa', 'ry'],
+  newspaper: ['news', 'pa', 'per'],
+  personal: ['per', 'son', 'al'],
+  photographer: ['pho', 'tog', 'ra', 'pher'],
+  pineapple: ['pine', 'ap', 'ple'],
+  preparation: ['prep', 'a', 'ra', 'tion'],
+  professional: ['pro', 'fes', 'sion', 'al'],
+  pronunciation: ['pro', 'nun', 'ci', 'a', 'tion'],
+  responsibility: ['re', 'spon', 'si', 'bil', 'i', 'ty'],
+  restaurant: ['res', 'tau', 'rant'],
+  sandwich: ['sand', 'wich'],
+  scientist: ['sci', 'en', 'tist'],
+  secretary: ['sec', 're', 'ta', 'ry'],
+  similar: ['sim', 'i', 'lar'],
+  strawberry: ['straw', 'ber', 'ry'],
+  successful: ['suc', 'cess', 'ful'],
+  supermarket: ['su', 'per', 'mar', 'ket'],
+  temperature: ['tem', 'per', 'a', 'ture'],
+  thousand: ['thou', 'sand'],
+  together: ['to', 'geth', 'er'],
+  traditional: ['tra', 'di', 'tion', 'al'],
+  umbrella: ['um', 'brel', 'la'],
+  understand: ['un', 'der', 'stand'],
+  unfortunately: ['un', 'for', 'tu', 'nate', 'ly'],
+  vegetable: ['veg', 'e', 'ta', 'ble'],
+  volunteer: ['vol', 'un', 'teer'],
+  watermelon: ['wa', 'ter', 'mel', 'on'],
+  wonderful: ['won', 'der', 'ful'],
+  yesterday: ['yes', 'ter', 'day'],
 };
+
+const VOWEL_GROUP = /[aeiouy]+/gi;
+
+function fallbackSyllabify(word: string): string[] {
+  if (word.length <= 5) return [word];
+  const lower = word.toLowerCase();
+  const vowelMatches = [...lower.matchAll(VOWEL_GROUP)];
+  // Exclude trailing silent 'e' (unless word ends in consonant + 'le')
+  const effective = vowelMatches.filter((m, idx) => {
+    const isLast = idx === vowelMatches.length - 1;
+    if (isLast && m[0] === 'e' && (m.index ?? 0) === lower.length - 1 && !/[^aeiou]le$/.test(lower)) {
+      return false;
+    }
+    return true;
+  });
+  if (effective.length <= 1) return [word];
+
+  const cuts: number[] = [];
+  for (let i = 0; i < effective.length - 1; i++) {
+    const currEnd = (effective[i].index ?? 0) + effective[i][0].length;
+    const nextStart = effective[i + 1].index ?? 0;
+    const gap = nextStart - currEnd;
+    if (gap <= 1) {
+      cuts.push(currEnd);
+    } else {
+      const cluster = lower.slice(currEnd, nextStart);
+      if (['ch', 'sh', 'th', 'ph', 'wh', 'tr', 'dr', 'pr', 'br', 'cr', 'gr', 'pl', 'bl', 'cl', 'fl', 'st'].includes(cluster)) {
+        cuts.push(currEnd);
+      } else {
+        cuts.push(currEnd + Math.floor(gap / 2));
+      }
+    }
+  }
+
+  const parts: string[] = [];
+  let prev = 0;
+  for (const cut of cuts) {
+    if (cut - prev >= 2 && word.length - cut >= 2) {
+      parts.push(word.slice(prev, cut));
+      prev = cut;
+    }
+  }
+  parts.push(word.slice(prev));
+  return parts.length > 0 ? parts : [word];
+}
 
 export function splitSyllables(word: string): string[] {
   const clean = word.trim();
@@ -174,5 +276,5 @@ export function splitSyllables(word: string): string[] {
   if (mapped) return mapped;
   if (clean.includes(' ')) return clean.split(' ');
   if (clean.includes('-')) return clean.split('-');
-  return [clean];
+  return fallbackSyllabify(clean);
 }

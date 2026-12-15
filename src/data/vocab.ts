@@ -1,11 +1,13 @@
 import type { VocabWord } from '../types/game';
+import { VOCAB_FULL_8A_PART1 } from './vocabFull8aPart1';
+import { VOCAB_FULL_8A_PART2 } from './vocabFull8aPart2';
 
 /**
- * Curated high-frequency exam vocabulary aligned with:
- * - Grade 7 Core Repair (初一高频易丢分地基词与不规则动词)
- * - 2025 Fall New PEP Grade 8 Volume 1 (人教版新课标八年级上册 Units 1–8)
+ * Complete vocabulary aligned with:
+ * - Grade 7 Core Repair (初一高频易丢分地基词与不规则动词, 18 词)
+ * - 2025 Fall New PEP Grade 8 Volume 1 (人教版新课标八年级上册 Units 1–8 全词表, 424 词)
  */
-export const VOCAB_LIST: VocabWord[] = [
+const CORE_VOCAB_LIST: VocabWord[] = [
   // ================= G7: 初一地基补漏核心词 =================
   {
     id: 'g7-1', sector: 'G7', word: 'usually', ipa: '/ˈjuːʒuəli/', pos: 'adv.', zh: '通常地',
@@ -1106,3 +1108,11 @@ export const VOCAB_LIST: VocabWord[] = [
     tip: '固定搭配：be patient with sb.（对某人有耐心）；名词 patience。',
   },
 ];
+
+const SECTOR_ORDER = ['G7', 'U1', 'U2', 'U3', 'U4', 'U5', 'U6', 'U7', 'U8'] as const;
+
+export const VOCAB_LIST: VocabWord[] = SECTOR_ORDER.flatMap((sec) => [
+  ...CORE_VOCAB_LIST.filter((w) => w.sector === sec),
+  ...VOCAB_FULL_8A_PART1.filter((w) => w.sector === sec),
+  ...VOCAB_FULL_8A_PART2.filter((w) => w.sector === sec),
+]);

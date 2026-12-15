@@ -364,9 +364,8 @@ function paintTargetPlate(
     40
   );
 
-  // Oversized crisp pure-white English word
-  const fontSize = word.length > 13 ? 46 : word.length > 10 ? 56 : word.length > 7 ? 68 : 80;
-  ctx.font = `900 ${fontSize}px "JetBrains Mono", "Inter", sans-serif`;
+  // Oversized crisp pure-white English or Chinese target label
+  const isCjk = /[\u4e00-\u9fff]/.test(word);
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillStyle =
@@ -377,7 +376,29 @@ function paintTargetPlate(
         : status === 'miss'
           ? '#fecdd3'
           : '#ffffff';
-  ctx.fillText(word, w / 2, h * 0.63);
+
+  if (isCjk) {
+    const cleanZh = word.trim();
+    const parts = cleanZh.split(/[；;]/).filter(Boolean);
+    const lines =
+      parts.length >= 2 && cleanZh.length > 6
+        ? [parts[0], parts.slice(1).join('；')]
+        : cleanZh.length > 7
+          ? [cleanZh.slice(0, Math.ceil(cleanZh.length / 2)), cleanZh.slice(Math.ceil(cleanZh.length / 2))]
+          : [cleanZh];
+    const zhSize = lines.length > 1 ? 48 : cleanZh.length > 5 ? 56 : 68;
+    ctx.font = `900 ${zhSize}px "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif`;
+    if (lines.length === 1) {
+      ctx.fillText(lines[0], w / 2, h * 0.63, w - 52);
+    } else {
+      ctx.fillText(lines[0], w / 2, h * 0.52, w - 52);
+      ctx.fillText(lines[1], w / 2, h * 0.76, w - 52);
+    }
+  } else {
+    const fontSize = word.length > 13 ? 46 : word.length > 10 ? 56 : word.length > 7 ? 68 : 80;
+    ctx.font = `900 ${fontSize}px "Inter", "JetBrains Mono", sans-serif`;
+    ctx.fillText(word, w / 2, h * 0.63, w - 52);
+  }
 
   if (status === 'emp') {
     ctx.strokeStyle = '#38bdf8';

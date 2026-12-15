@@ -6,6 +6,7 @@ import {
   Check,
   CheckCircle2,
   CheckSquare,
+  Compass,
   Crosshair,
   Eye,
   Flame,
@@ -38,6 +39,7 @@ import {
   type Range3DMode,
   type RangeShotEvent,
 } from '../game3d/TacticalRange3D';
+import { TacticalRoamArena3D, type RoamArenaResult } from '../game3d/TacticalRoamArena3D';
 import type { PlayerState, SectorId, SkillDimension, VocabWord, WrongBounty } from '../types/game';
 import { SFX, speakEnglish } from '../utils/sound';
 import { splitSyllables } from '../utils/syllables';
@@ -66,39 +68,54 @@ interface WordBreakthroughProps {
   onJumpToNextStage: (sector: SectorId) => void;
 }
 
-type SquadPhase = 'map' | 'brief' | 'snipe' | 'spell' | 'context' | 'extract_decision' | 'summary';
+type SquadPhase =
+  | 'map'
+  | 'roam_arena'
+  | 'brief'
+  | 'snipe'
+  | 'spell'
+  | 'context'
+  | 'extract_decision'
+  | 'summary';
+
+type PlayMode3D = 'roam' | GameMode3D;
 
 const GAME_MODES_3D: {
-  id: GameMode3D;
+  id: PlayMode3D;
   label: string;
+  shortLabel: string;
   ctaLabel: string;
   accent: string;
   hint: string;
 }[] = [
   {
+    id: 'roam',
+    label: '自由探索摸金',
+    shortLabel: '探索摸金',
+    ctaLabel: '空降自由战场',
+    accent: '#2dd48a',
+    hint: '人物 3D 自由走动 · 击杀巡逻敌军 · 打开蓝/紫/金物资箱必须答题 · 直升机撤离！',
+  },
+  {
     id: 'range',
     label: '极速靶场',
+    shortLabel: '极速靶场',
     ctaLabel: '进靶场开火',
     accent: '#e5a93c',
-    hint: '室内 3D 实弹靶场 · 爆头 ×2 钢靶 + 重甲 Boss',
+    hint: '室内 3D 实弹靶场 · 爆头 ×2 钢靶 + 重甲 Boss 盲拼',
   },
   {
     id: 'siege',
     label: '无人机围城',
+    shortLabel: '无人机',
     ctaLabel: '开启守城拦截',
     accent: '#38bdf8',
     hint: '夜战防线守城 · 击坠俯冲无人机 + 盲拼击爆空中母舰',
   },
   {
-    id: 'extraction',
-    label: '三角洲摸金',
-    ctaLabel: '空降金库摸金',
-    accent: '#f59e0b',
-    hint: '破译金库搜刮大红 · 撤离落袋 或 深入下层翻倍对赌',
-  },
-  {
     id: 'tower',
     label: '王者推塔',
+    shortLabel: '王者推塔',
     ctaLabel: '开启中路推塔',
     accent: '#a855f7',
     hint: '清兵线充能大招 · [R] 天基轨道炮轰塌敌方防御塔',
@@ -182,10 +199,11 @@ export function WordBreakthrough({
   onJumpToNextStage,
 }: WordBreakthroughProps) {
   const [sector, setSector] = useState<SectorId>(initialSector);
-  const [gameMode, setGameMode] = useState<GameMode3D>('range');
+  const [gameMode, setGameMode] = useState<PlayMode3D>('roam');
   const [phase, setPhase] = useState<SquadPhase>('map');
   const [squadTitle, setSquadTitle] = useState('随机 5 词速通小队');
   const [isBossRun, setIsBossRun] = useState(false);
+  const [roamKills, setRoamKills] = useState(0);
 
   // 3D Armory / Word Picker Modal / ADS / Free-fire state
   const [showArsenal, setShowArsenal] = useState(false);
@@ -232,8 +250,8 @@ export function WordBreakthrough({
   const [squadWords, setSquadWords] = useState<VocabWord[]>([]);
   const [briefIdx, setBriefIdx] = useState(0);
 
-  // Phase 2: 3D Live-Fire Target Elimination
-  const [snipeQueue, setSnipeQueue] = useState<VocabWord[]>([]);
+  // Phase 2: 3D Live-Fire Target Elimination (alternates en->zh with audio & zh->en silent!)
+  const [snipeQueue, setSnipeQueue] = useState<{ word: VocabWord; dir: 'en2zh' | 'zh2en' }[]>([]);
   const [snipeIdx, setSnipeIdx] = useState(0);
   const [snipeOptions, setSnipeOptions] = useState<VocabWord[]>([]);
   const [snipeFeedback, setSnipeFeedback] = useState<null | {
@@ -440,41 +458,43 @@ export function WordBreakthrough({
 
   const enterSnipePhase = useCallback(
     (words: VocabWord[]) => {
-      const q = shuffle(words);
+      const q = shuffle(words).map((word, idx) => ({
+        word,
+        dir: (idx % 2 === 0 ? 'en2zh' : 'zh2en') as 'en2zh' | 'zh2en',
+      }));
       setSnipeQueue(q);
       setSnipeIdx(0);
       setSnipeFeedback(null);
       setSnipeTimeLeft(10);
-      setSnipeOptions(buildFourOptions(q[0], unitWords.length >= 4 ? unitWords : VOCAB_LIST));
+      setSnipeOptions(buildFourOptions(q[0].word, unitWords.length >= 4 ? unitWords : VOCAB_LIST));
       setPhase('snipe');
       setAdsActive(false);
       setEmpDisabledIds([]);
       setSlowMoActive(false);
       SFX.reloadWeapon();
-      speakEnglish(q[0].word, state.speechRate);
+      // Only speak English aloud when prompt shows English -> choose Chinese!
+      if (q[0].dir === 'en2zh') {
+        speakEnglish(q[0].word.word, state.speechRate);
+      }
     },
     [buildFourOptions, unitWords, state.speechRate]
   );
 
-  const enterSpellPhase = useCallback(
-    (words: VocabWord[]) => {
-      const q = shuffle(words);
-      setSpellQueue(q);
-      setSpellIdx(0);
-      setSpellInput('');
-      setShowHintLevel(0);
-      setRepairState(null);
-      setSpellPassBanner(null);
-      setEmpDisabledIds([]);
-      setSlowMoActive(false);
-      setTiles(makeTilesForWord(q[0].word));
-      setPhase('spell');
-      setAdsActive(false);
-      SFX.reloadWeapon();
-      speakEnglish(q[0].word, state.speechRate);
-    },
-    [state.speechRate]
-  );
+  const enterSpellPhase = useCallback((words: VocabWord[]) => {
+    const q = shuffle(words);
+    setSpellQueue(q);
+    setSpellIdx(0);
+    setSpellInput('');
+    setShowHintLevel(0);
+    setRepairState(null);
+    setSpellPassBanner(null);
+    setEmpDisabledIds([]);
+    setSlowMoActive(false);
+    setTiles(makeTilesForWord(q[0].word));
+    setPhase('spell');
+    setAdsActive(false);
+    SFX.reloadWeapon();
+  }, []);
 
   const enterContextPhase = useCallback(
     (words: VocabWord[]) => {
@@ -490,9 +510,8 @@ export function WordBreakthrough({
       setPhase('context');
       setAdsActive(true);
       SFX.reloadWeapon();
-      speakEnglish(q[0].example, state.speechRate);
     },
-    [buildFourOptions, unitWords, state.speechRate]
+    [buildFourOptions, unitWords]
   );
 
   const launchSquad = useCallback(
@@ -531,9 +550,12 @@ export function WordBreakthrough({
       setTowerHpPct(100);
       setUltCharge(0);
       setUltUsedCount(0);
+      setRoamKills(0);
 
       if (boss) {
         enterSpellPhase(words);
+      } else if (gameMode === 'roam') {
+        setPhase('roam_arena');
       } else {
         setBriefIdx(0);
         setPhase('brief');
@@ -541,7 +563,30 @@ export function WordBreakthrough({
         speakEnglish(words[0].word, state.speechRate);
       }
     },
-    [enterSpellPhase, emitRangeShot, state.speechRate]
+    [enterSpellPhase, emitRangeShot, gameMode, state.speechRate]
+  );
+
+  const handleCompleteRoam = useCallback(
+    (res: RoamArenaResult) => {
+      setSessionWordsCleared(res.wordsCleared);
+      setMissedWordIds(res.missedIds);
+      setTotalChecks(100);
+      setFirstTryHits(res.firstTryPct);
+      setHeadshotCount(res.headshots);
+      setRoamKills(res.enemiesDefeated);
+      setExtractionRelics(res.relics);
+      setEarnedCoins(res.coinsEarned);
+      onCompleteSquad({
+        sector,
+        wordsCount: res.wordsCleared.length,
+        firstTryPct: res.firstTryPct,
+        isBoss: false,
+        coinsEarned: res.coinsEarned,
+        starsDelta: res.extractedAtPad ? 2 : 1,
+      });
+      setPhase('summary');
+    },
+    [sector, onCompleteSquad]
   );
 
   const launchSelectedWords = (batched: boolean) => {
@@ -552,6 +597,15 @@ export function WordBreakthrough({
       launchSquad(
         first5,
         `${activeGameMeta.label} · 自选第 1 批（共 ${selectedWordsList.length} 词）`,
+        false,
+        rest
+      );
+    } else if (gameMode === 'roam' && selectedWordsList.length > 8) {
+      const first8 = selectedWordsList.slice(0, 8);
+      const rest = selectedWordsList.slice(8);
+      launchSquad(
+        first8,
+        `${activeGameMeta.label} · 8箱突袭（共 ${selectedWordsList.length} 词）`,
         false,
         rest
       );
@@ -725,7 +779,9 @@ export function WordBreakthrough({
     );
   };
 
-  const currentSnipeWord = snipeQueue[snipeIdx];
+  const currentSnipeItem = snipeQueue[snipeIdx];
+  const currentSnipeWord = currentSnipeItem?.word;
+  const currentSnipeDir = currentSnipeItem?.dir ?? 'zh2en';
   const currentContextWord = squadWords[contextIdx];
   const currentSpellWord = spellQueue[spellIdx];
 
@@ -807,13 +863,16 @@ export function WordBreakthrough({
     setSlowMoCharges((c) => c - 1);
     setSlowMoActive(true);
     SFX.scanner();
-    const targetAudio =
-      phase === 'snipe' ? currentSnipeWord?.word : currentContextWord?.example;
-    if (targetAudio) speakEnglish(targetAudio, 0.72);
-    showCallout('子弹时间 · SLOW-MO!', '敌方减速 70% · 清晰慢速重播发音', 'cyan', 1300);
+    // Only replay slow English audio when the prompt itself is English (en2zh); NEVER leak zh2en/context answers!
+    if (phase === 'snipe' && currentSnipeDir === 'en2zh' && currentSnipeWord) {
+      speakEnglish(currentSnipeWord.word, 0.72);
+      showCallout('子弹时间 · SLOW-MO!', '敌方减速 70% · 清晰慢速重播读音', 'cyan', 1300);
+    } else {
+      showCallout('子弹时间 · SLOW-MO!', '敌方与倒计时减速 70% · 冷静锁定目标', 'cyan', 1300);
+    }
     if (slowMoTimerRef.current) window.clearTimeout(slowMoTimerRef.current);
     slowMoTimerRef.current = window.setTimeout(() => setSlowMoActive(false), 4800);
-  }, [slowMoCharges, slowMoActive, phase, currentSnipeWord, currentContextWord, showCallout]);
+  }, [slowMoCharges, slowMoActive, phase, currentSnipeDir, currentSnipeWord, showCallout]);
 
   // Mode 4: MOBA Tower Clash — [R] Sky-Splitting 3D Orbital Ultimate!
   const activateOrbitalUlt = useCallback(() => {
@@ -892,7 +951,7 @@ export function WordBreakthrough({
 
   const handleSnipeChoice = useCallback(
     (chosen: VocabWord, laneIdx?: number, isHeadshot = false) => {
-      if (!currentSnipeWord || snipeFeedback || empDisabledIds.includes(chosen.id)) return;
+      if (!currentSnipeWord || !currentSnipeItem || snipeFeedback || empDisabledIds.includes(chosen.id)) return;
       const resolvedLane =
         typeof laneIdx === 'number'
           ? laneIdx
@@ -946,13 +1005,17 @@ export function WordBreakthrough({
         if (isHeadshot) setHeadshotCount((h) => h + 1);
         SFX.hit(isHeadshot ? nextCombo + 3 : nextCombo);
         triggerKillstreak(nextCombo, isHeadshot);
+        // Reinforce pronunciation right AFTER answering zh->en!
+        if (currentSnipeItem.dir === 'zh2en') {
+          speakEnglish(currentSnipeWord.word, state.speechRate);
+        }
       } else {
         setCombo(0);
         applyDamagePenalty(resolvedLane, false);
         setMissedWordIds((prev) =>
           prev.includes(currentSnipeWord.id) ? prev : [...prev, currentSnipeWord.id]
         );
-        setSnipeQueue((prev) => [...prev, currentSnipeWord]);
+        setSnipeQueue((prev) => [...prev, currentSnipeItem]);
         SFX.ricochet();
         SFX.damage();
         speakEnglish(currentSnipeWord.word, state.speechRate);
@@ -972,18 +1035,22 @@ export function WordBreakthrough({
         if (nextIdx >= nextLen) {
           enterSpellPhase(squadWords);
         } else {
-          const nextWord = ok ? snipeQueue[nextIdx] : snipeQueue[nextIdx] || currentSnipeWord;
+          const nextItem = ok ? snipeQueue[nextIdx] : snipeQueue[nextIdx] || currentSnipeItem;
           setSnipeIdx(nextIdx);
           setSnipeFeedback(null);
           setEmpDisabledIds([]);
           setSnipeTimeLeft(10);
-          setSnipeOptions(buildFourOptions(nextWord, unitWords.length >= 4 ? unitWords : VOCAB_LIST));
-          speakEnglish(nextWord.word, state.speechRate);
+          setSnipeOptions(buildFourOptions(nextItem.word, unitWords.length >= 4 ? unitWords : VOCAB_LIST));
+          // Speak ONLY when next prompt is English -> choose Chinese!
+          if (nextItem.dir === 'en2zh') {
+            speakEnglish(nextItem.word.word, state.speechRate);
+          }
         }
-      }, ok ? 560 : 1250);
+      }, ok ? 620 : 1250);
     },
     [
       currentSnipeWord,
+      currentSnipeItem,
       snipeFeedback,
       empDisabledIds,
       snipeOptions,
@@ -1045,7 +1112,6 @@ export function WordBreakthrough({
         setRepairState(null);
         setSpellPassBanner(null);
         setTiles(makeTilesForWord(nextWord.word));
-        speakEnglish(nextWord.word, state.speechRate);
       }
     },
     [
@@ -1059,7 +1125,6 @@ export function WordBreakthrough({
       enterContextPhase,
       squadWords,
       currentSpellWord,
-      state.speechRate,
     ]
   );
 
@@ -1217,11 +1282,13 @@ export function WordBreakthrough({
       if (isHeadshot) setHeadshotCount((h) => h + 1);
       SFX.hit(isHeadshot ? nextCombo + 4 : nextCombo + 2);
       triggerKillstreak(nextCombo, isHeadshot);
+      speakEnglish(currentContextWord.example, state.speechRate);
     } else {
       setCombo(0);
       applyDamagePenalty(resolvedLane, false);
       SFX.ricochet();
       SFX.damage();
+      speakEnglish(currentContextWord.example, state.speechRate);
     }
 
     onRecordAnswer({
@@ -1247,9 +1314,8 @@ export function WordBreakthrough({
         setContextOptions(
           buildFourOptions(squadWords[nextIdx], unitWords.length >= 4 ? unitWords : VOCAB_LIST)
         );
-        speakEnglish(squadWords[nextIdx].example, state.speechRate);
       }
-    }, ok ? 680 : 1250);
+    }, ok ? 820 : 1350);
   };
 
   // Hotkeys: 1-4 shoot, Q = EMP Blast, E = Bullet Time, R = Orbital Ultimate, Space = Brief Next
@@ -1304,7 +1370,7 @@ export function WordBreakthrough({
 
   // Compute live 3D mode, target plates, and armor integrity for the persistent 3D WebGL stage
   const range3DMode: Range3DMode =
-    phase === 'map'
+    phase === 'map' || phase === 'roam_arena'
       ? showArsenal
         ? 'armory'
         : 'lobby'
@@ -1316,7 +1382,7 @@ export function WordBreakthrough({
     if (phase === 'snipe') {
       return snipeOptions.map((opt) => ({
         id: opt.id,
-        word: opt.word,
+        word: currentSnipeDir === 'en2zh' ? opt.zh : opt.word,
         destroyed: Boolean(snipeFeedback?.ok && snipeFeedback.chosenId === opt.id),
         empDisabled: empDisabledIds.includes(opt.id),
       }));
@@ -1330,7 +1396,7 @@ export function WordBreakthrough({
       }));
     }
     return [];
-  }, [phase, snipeOptions, snipeFeedback, contextOptions, contextFeedback, empDisabledIds]);
+  }, [phase, snipeOptions, currentSnipeDir, snipeFeedback, contextOptions, contextFeedback, empDisabledIds]);
 
   const armorPct = useMemo(() => {
     if (phase !== 'spell' || !currentSpellWord) return 100;
@@ -1342,6 +1408,7 @@ export function WordBreakthrough({
 
   const phaseTitleMap: Record<SquadPhase, string> = {
     map: showArsenal ? '3D 军械改枪台 · 360° 实景检视' : `${activeGameMeta.label} · 待命`,
+    roam_arena: '3D 自由战场 · 击敌开箱摸金',
     brief: `1/4 · 3D 装弹建档 (${briefIdx + 1}/${squadWords.length})`,
     snipe:
       gameMode === 'siege'
@@ -1367,13 +1434,15 @@ export function WordBreakthrough({
           : `4/4 · 50M 狙击 (${contextIdx + 1}/${squadWords.length})`,
     extract_decision: `${VAULT_TIERS[Math.min(2, vaultTier)].tag} · 金库已爆开！`,
     summary:
-      gameMode === 'siege'
-        ? '基地防空守卫成功'
-        : gameMode === 'extraction'
-          ? '三角洲大红撤离成功'
-          : gameMode === 'tower'
-            ? '王者推塔 VICTORY'
-            : '3D 靶场突围完成',
+      gameMode === 'roam'
+        ? '3D 自由战场安全撤离'
+        : gameMode === 'siege'
+          ? '基地防空守卫成功'
+          : gameMode === 'extraction'
+            ? '三角洲大红撤离成功'
+            : gameMode === 'tower'
+              ? '王者推塔 VICTORY'
+              : '3D 靶场突围完成',
   };
 
   const previewOwned =
@@ -1390,262 +1459,279 @@ export function WordBreakthrough({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-      {/* ==================== PERSISTENT FULL-SIZE 3D WEBGL MULTI-MODE STAGE ==================== */}
-      <section className={`range3d-stage-shell ${phase !== 'map' ? 'combat-tall' : ''}`}>
-        <TacticalRange3D
-          weapon={activeRangeWeapon}
-          mode={range3DMode}
-          gameMode={gameMode}
-          targetLabels={active3DTargets}
-          armorPct={armorPct}
-          vaultTier={vaultTier}
-          vaultBreached={vaultBreached}
-          towerHpPct={towerHpPct}
-          urgency={snipeUrgency}
-          slowMoActive={slowMoActive}
-          overdriveActive={combo >= 3}
-          shotEvent={shotEvent}
-          adsActive={adsActive}
-          onToggleAds={(nextAds) => {
-            SFX.click();
-            setAdsActive(nextAds);
-          }}
-          onFreeFireHit={(isHead) => {
-            setLobbyHits((h) => h + 1);
-            if (isHead) {
-              setLobbyHeadshots((hs) => hs + 1);
-              triggerKillstreak(1, true);
-            }
-          }}
-          onShootTargetIndex={(idx, isHeadshot) => {
-            if (phase === 'snipe' && snipeOptions[idx]) {
-              handleSnipeChoice(snipeOptions[idx], idx, isHeadshot);
-            } else if (phase === 'context' && contextOptions[idx]) {
-              handleContextChoice(contextOptions[idx], idx, isHeadshot);
-            }
-          }}
+      {phase === 'roam_arena' ? (
+        <TacticalRoamArena3D
+          weapon={equippedWeapon}
+          sector={sector}
+          squadWords={squadWords}
+          squadTitle={squadTitle}
+          speechRate={state.speechRate}
+          onRecordAnswer={onRecordAnswer}
+          onCompleteRoam={handleCompleteRoam}
+          onAbort={() => setPhase('map')}
         />
+      ) : (
+        /* ==================== PERSISTENT FULL-SIZE 3D WEBGL MULTI-MODE STAGE ==================== */
+        <section className={`range3d-stage-shell ${phase !== 'map' ? 'combat-tall' : ''}`}>
+          <TacticalRange3D
+            weapon={activeRangeWeapon}
+            mode={range3DMode}
+            gameMode={gameMode === 'roam' ? 'extraction' : gameMode}
+            targetLabels={active3DTargets}
+            armorPct={armorPct}
+            vaultTier={vaultTier}
+            vaultBreached={vaultBreached}
+            towerHpPct={towerHpPct}
+            urgency={snipeUrgency}
+            slowMoActive={slowMoActive}
+            overdriveActive={combo >= 3}
+            shotEvent={shotEvent}
+            adsActive={adsActive}
+            onToggleAds={(nextAds) => {
+              SFX.click();
+              setAdsActive(nextAds);
+            }}
+            onFreeFireHit={(isHead) => {
+              setLobbyHits((h) => h + 1);
+              if (isHead) {
+                setLobbyHeadshots((hs) => hs + 1);
+                triggerKillstreak(1, true);
+              }
+            }}
+            onShootTargetIndex={(idx, isHeadshot) => {
+              if (phase === 'snipe' && snipeOptions[idx]) {
+                handleSnipeChoice(snipeOptions[idx], idx, isHeadshot);
+              } else if (phase === 'context' && contextOptions[idx]) {
+                handleContextChoice(contextOptions[idx], idx, isHeadshot);
+              }
+            }}
+          />
 
-        {/* FLOATING KILLSTREAK / HEADSHOT / SKILL ANNOUNCER */}
-        {killstreakBanner && (
-          <div className={`range3d-streak-callout ${killstreakBanner.tone}`}>
-            <div className="streak-title">{killstreakBanner.title}</div>
-            <div className="streak-sub">{killstreakBanner.sub}</div>
-          </div>
-        )}
+          {/* FLOATING KILLSTREAK / HEADSHOT / SKILL ANNOUNCER */}
+          {killstreakBanner && (
+            <div className={`range3d-streak-callout ${killstreakBanner.tone}`}>
+              <div className="streak-title">{killstreakBanner.title}</div>
+              <div className="streak-sub">{killstreakBanner.sub}</div>
+            </div>
+          )}
 
-        {/* ULTRA-CLEAN TOP HUD */}
-        <div className="range3d-hud-top">
-          <div className="range3d-hud-cluster">
-            <span
-              className="range3d-pill"
-              style={{
-                borderColor: activeRangeWeapon.accentColor,
-                color: RARITY_META[activeRangeWeapon.rarity].color,
-              }}
-            >
-              <strong>{activeRangeWeapon.code}</strong>
-            </span>
-            <span className="range3d-pill muted">
-              {phase === 'map' && !showArsenal
-                ? `${sector === 'G7' ? '初一地基' : sector} · ${unitClearedCount}/${unitWords.length} 已过`
-                : phaseTitleMap[phase]}
-            </span>
-            {phase !== 'map' && phase !== 'summary' && phase !== 'extract_decision' && (
+          {/* ULTRA-CLEAN TOP HUD */}
+          <div className="range3d-hud-top">
+            <div className="range3d-hud-cluster">
               <span
-                className={`range3d-pill ${operatorArmor <= 1 ? 'danger' : 'emerald'}`}
-                title="干员战术护甲（超时或打错目标会被敌方激光反击）"
+                className="range3d-pill"
+                style={{
+                  borderColor: activeRangeWeapon.accentColor,
+                  color: RARITY_META[activeRangeWeapon.rarity].color,
+                }}
               >
-                <Shield size={13} /> {operatorArmor}/3
+                <strong>{activeRangeWeapon.code}</strong>
               </span>
-            )}
-            {phase !== 'map' && phase !== 'summary' && gameMode === 'siege' && (
-              <span className={`range3d-pill ${baseHp <= 40 ? 'danger' : ''}`}>
-                <Radar size={13} /> 基地 {baseHp}%
+              <span className="range3d-pill muted">
+                {phase === 'map' && !showArsenal
+                  ? `${sector === 'G7' ? '初一地基' : sector} · ${unitClearedCount}/${unitWords.length} 已过`
+                  : phaseTitleMap[phase]}
               </span>
-            )}
-            {phase !== 'map' && phase !== 'summary' && gameMode === 'extraction' && (
-              <span className="range3d-pill hot">
-                <Gem size={13} /> 背包 {extractionBag.toLocaleString()}币 · B{vaultTier + 1}
-              </span>
-            )}
-            {phase !== 'map' && phase !== 'summary' && gameMode === 'tower' && (
-              <>
-                <span className={`range3d-pill ${towerHpPct <= 30 ? 'emerald' : 'danger'}`}>
-                  <Swords size={13} /> {towerHpPct === 0 ? '敌塔已摧毁' : `敌塔 ${towerHpPct}%`}
+              {phase !== 'map' && phase !== 'summary' && phase !== 'extract_decision' && (
+                <span
+                  className={`range3d-pill ${operatorArmor <= 1 ? 'danger' : 'emerald'}`}
+                  title="干员战术护甲（超时或打错目标会被敌方激光反击）"
+                >
+                  <Shield size={13} /> {operatorArmor}/3
                 </span>
-                <span className={`range3d-pill ${ultCharge >= 100 ? 'hot' : ''}`}>
-                  <Rocket size={13} /> 大招 {ultCharge}%
+              )}
+              {phase !== 'map' && phase !== 'summary' && gameMode === 'siege' && (
+                <span className={`range3d-pill ${baseHp <= 40 ? 'danger' : ''}`}>
+                  <Radar size={13} /> 基地 {baseHp}%
                 </span>
-              </>
-            )}
-            {combo >= 2 && (
-              <span className="range3d-pill hot">
-                <Flame size={13} /> {combo >= 3 ? `${combo}连杀 · 超频` : `${combo} 连杀`}
-              </span>
-            )}
-            {phase === 'map' && !showArsenal && lobbyHits > 0 && (
-              <span className="range3d-pill emerald">
-                命中 ×{lobbyHits}
-                {lobbyHeadshots > 0 ? ` · 爆头 ×${lobbyHeadshots}` : ''}
-              </span>
-            )}
-          </div>
-
-          <div className="range3d-hud-cluster">
-            {(phase === 'map' && !showArsenal) || phase === 'snipe' ? (
-              <button
-                id="btn-toggle-ads"
-                type="button"
-                className={`btn btn-sm ${adsActive ? 'btn-primary' : 'btn-secondary'}`}
-                onClick={() => {
-                  SFX.click();
-                  setAdsActive((v) => !v);
-                }}
-              >
-                <Focus size={13} /> {adsActive ? '退出开镜' : '开镜'}
-              </button>
-            ) : null}
-
-            {phase === 'map' && (
-              <button
-                id="btn-toggle-arsenal"
-                type="button"
-                className={`btn btn-sm ${showArsenal ? 'btn-primary' : 'btn-secondary'}`}
-                onClick={() => {
-                  SFX.click();
-                  setShowWordPicker(false);
-                  setPreviewWeaponId(equippedWeapon.id);
-                  setShowArsenal((v) => !v);
-                }}
-              >
-                <Crosshair size={13} /> {showArsenal ? '返回战场' : '3D 换枪'}
-              </button>
-            )}
-
-            {phase !== 'map' && (
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                onClick={() => {
-                  setPhase('map');
-                  setAdsActive(false);
-                  setVaultBreached(false);
-                }}
-              >
-                <RotateCcw size={13} /> 撤出
-              </button>
-            )}
-          </div>
-        </div>
-
-        {/* ULTRA-CLEAN LOBBY ACTION DOCK: 4 INSTANT 3D MODES + UNIT/WORD PICKER + LAUNCH */}
-        {phase === 'map' && !showArsenal && (
-          <div className="range3d-lobby-dock">
-            <div className="range3d-mode-bar" role="tablist" aria-label="选择 3D 玩法模式">
-              {GAME_MODES_3D.map((m) => {
-                const active = gameMode === m.id;
-                const ModeIcon =
-                  m.id === 'range'
-                    ? Crosshair
-                    : m.id === 'siege'
-                      ? Radar
-                      : m.id === 'extraction'
-                        ? Gem
-                        : Swords;
-                return (
-                  <button
-                    key={m.id}
-                    id={`btn-mode-${m.id}`}
-                    type="button"
-                    role="tab"
-                    aria-selected={active}
-                    className={`range3d-mode-pill ${active ? 'active' : ''}`}
-                    style={
-                      active
-                        ? { borderColor: m.accent, color: '#ffffff', boxShadow: `0 0 14px ${m.accent}44` }
-                        : undefined
-                    }
-                    onClick={() => {
-                      SFX.click();
-                      setGameMode(m.id);
-                      setVaultTier(0);
-                      setVaultBreached(false);
-                      setTowerHpPct(100);
-                    }}
-                  >
-                    <ModeIcon size={14} style={active ? { color: m.accent } : undefined} />
-                    <span>{m.label}</span>
-                  </button>
-                );
-              })}
+              )}
+              {phase !== 'map' && phase !== 'summary' && gameMode === 'extraction' && (
+                <span className="range3d-pill hot">
+                  <Gem size={13} /> 背包 {extractionBag.toLocaleString()}币 · B{vaultTier + 1}
+                </span>
+              )}
+              {phase !== 'map' && phase !== 'summary' && gameMode === 'tower' && (
+                <>
+                  <span className={`range3d-pill ${towerHpPct <= 30 ? 'emerald' : 'danger'}`}>
+                    <Swords size={13} /> {towerHpPct === 0 ? '敌塔已摧毁' : `敌塔 ${towerHpPct}%`}
+                  </span>
+                  <span className={`range3d-pill ${ultCharge >= 100 ? 'hot' : ''}`}>
+                    <Rocket size={13} /> 大招 {ultCharge}%
+                  </span>
+                </>
+              )}
+              {combo >= 2 && (
+                <span className="range3d-pill hot">
+                  <Flame size={13} /> {combo >= 3 ? `${combo}连杀 · 超频` : `${combo} 连杀`}
+                </span>
+              )}
+              {phase === 'map' && !showArsenal && lobbyHits > 0 && (
+                <span className="range3d-pill emerald">
+                  命中 ×{lobbyHits}
+                  {lobbyHeadshots > 0 ? ` · 爆头 ×${lobbyHeadshots}` : ''}
+                </span>
+              )}
             </div>
 
-            <div className="range3d-mode-caption">{activeGameMeta.hint}</div>
+            <div className="range3d-hud-cluster">
+              {(phase === 'map' && !showArsenal) || phase === 'snipe' ? (
+                <button
+                  id="btn-toggle-ads"
+                  type="button"
+                  className={`btn btn-sm ${adsActive ? 'btn-primary' : 'btn-secondary'}`}
+                  onClick={() => {
+                    SFX.click();
+                    setAdsActive((v) => !v);
+                  }}
+                >
+                  <Focus size={13} /> {adsActive ? '退出开镜' : '开镜'}
+                </button>
+              ) : null}
 
-            <div className="range3d-lobby-row">
-              <select
-                id="wb-unit-select"
-                aria-label="选择单元"
-                className="range3d-unit-select"
-                value={sector}
-                onChange={(e) => {
-                  const nextSec = e.target.value as SectorId;
-                  SFX.click();
-                  setSector(nextSec);
-                  onSelectSector?.(nextSec);
-                }}
-              >
-                {SECTORS.map((sec) => {
-                  const list = VOCAB_LIST.filter((w) => w.sector === sec.id);
-                  const done = list.filter((w) => (state.vocabMastery[w.id]?.spellingHits || 0) > 0).length;
+              {phase === 'map' && (
+                <button
+                  id="btn-toggle-arsenal"
+                  type="button"
+                  className={`btn btn-sm ${showArsenal ? 'btn-primary' : 'btn-secondary'}`}
+                  onClick={() => {
+                    SFX.click();
+                    setShowWordPicker(false);
+                    setPreviewWeaponId(equippedWeapon.id);
+                    setShowArsenal((v) => !v);
+                  }}
+                >
+                  <Crosshair size={13} /> {showArsenal ? '返回战场' : '3D 换枪'}
+                </button>
+              )}
+
+              {phase !== 'map' && (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => {
+                    setPhase('map');
+                    setAdsActive(false);
+                    setVaultBreached(false);
+                  }}
+                >
+                  <RotateCcw size={13} /> 撤出
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* ULTRA-CLEAN LOBBY ACTION DOCK: 4 INSTANT 3D MODES + UNIT/WORD PICKER + LAUNCH */}
+          {phase === 'map' && !showArsenal && (
+            <div className="range3d-lobby-dock">
+              <div className="range3d-mode-bar" role="tablist" aria-label="选择 3D 玩法模式">
+                {GAME_MODES_3D.map((m) => {
+                  const active = gameMode === m.id;
+                  const ModeIcon =
+                    m.id === 'roam'
+                      ? Compass
+                      : m.id === 'range'
+                        ? Crosshair
+                        : m.id === 'siege'
+                          ? Radar
+                          : m.id === 'extraction'
+                            ? Gem
+                            : Swords;
                   return (
-                    <option key={sec.id} value={sec.id}>
-                      {sec.id === 'G7' ? '初一地基' : sec.id} · {sec.titleZh} ({done}/{list.length})
-                    </option>
+                    <button
+                      key={m.id}
+                      id={`btn-mode-${m.id}`}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      className={`range3d-mode-pill ${active ? 'active' : ''}`}
+                      style={
+                        active
+                          ? { borderColor: m.accent, color: '#ffffff', boxShadow: `0 0 14px ${m.accent}44` }
+                          : undefined
+                      }
+                      onClick={() => {
+                        SFX.click();
+                        setGameMode(m.id);
+                        setVaultTier(0);
+                        setVaultBreached(false);
+                        setTowerHpPct(100);
+                      }}
+                    >
+                      <ModeIcon size={14} style={active ? { color: m.accent } : undefined} />
+                      <span className="mode-label-full">{m.label}</span>
+                      <span className="mode-label-short">{m.shortLabel}</span>
+                    </button>
                   );
                 })}
-              </select>
+              </div>
 
-              <button
-                id="btn-open-word-picker"
-                type="button"
-                className={`btn btn-sm ${selectedIds.length > 0 ? 'btn-emerald' : 'btn-secondary'}`}
-                onClick={() => {
-                  SFX.click();
-                  setShowWordPicker(true);
-                }}
-              >
-                <ListChecks size={15} />
-                <span>
-                  {selectedIds.length > 0 ? `已选 ${selectedIds.length} 词 · 修改` : '选词 / 单元全选'}
-                </span>
-              </button>
+              <div className="range3d-mode-caption">{activeGameMeta.hint}</div>
 
-              <button
-                id="btn-wb-random-5"
-                type="button"
-                className="btn btn-primary"
-                onClick={() => {
-                  if (selectedIds.length > 0) {
-                    launchSelectedWords(selectedIds.length > 5);
-                  } else {
-                    launchRandomFive(true);
-                  }
-                }}
-              >
-                <Crosshair size={16} />
-                <span>
-                  {selectedIds.length > 0
-                    ? selectedIds.length > 5
-                      ? `${activeGameMeta.ctaLabel}（已选 ${selectedIds.length} 词 · 5词/批）`
-                      : `${activeGameMeta.ctaLabel}（已选 ${selectedIds.length} 词）`
-                    : `${activeGameMeta.ctaLabel}（随机 5 词）`}
-                </span>
-              </button>
+              <div className="range3d-lobby-row">
+                <select
+                  id="wb-unit-select"
+                  aria-label="选择单元"
+                  className="range3d-unit-select"
+                  value={sector}
+                  onChange={(e) => {
+                    const nextSec = e.target.value as SectorId;
+                    SFX.click();
+                    setSector(nextSec);
+                    onSelectSector?.(nextSec);
+                  }}
+                >
+                  {SECTORS.map((sec) => {
+                    const list = VOCAB_LIST.filter((w) => w.sector === sec.id);
+                    const done = list.filter((w) => (state.vocabMastery[w.id]?.spellingHits || 0) > 0).length;
+                    return (
+                      <option key={sec.id} value={sec.id}>
+                        {sec.id === 'G7' ? '初一地基' : sec.id} · {sec.titleZh} ({done}/{list.length})
+                      </option>
+                    );
+                  })}
+                </select>
+
+                <div className="range3d-lobby-actions">
+                  <button
+                    id="btn-open-word-picker"
+                    type="button"
+                    className={`btn btn-sm ${selectedIds.length > 0 ? 'btn-emerald' : 'btn-secondary'}`}
+                    onClick={() => {
+                      SFX.click();
+                      setShowWordPicker(true);
+                    }}
+                  >
+                    <ListChecks size={15} />
+                    <span>
+                      {selectedIds.length > 0 ? `已选 ${selectedIds.length} 词` : '选词 / 全选'}
+                    </span>
+                  </button>
+
+                  <button
+                    id="btn-wb-random-5"
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={() => {
+                      if (selectedIds.length > 0) {
+                        launchSelectedWords(selectedIds.length > 5);
+                      } else {
+                        launchRandomFive(true);
+                      }
+                    }}
+                  >
+                    <Crosshair size={16} />
+                    <span>
+                      {selectedIds.length > 0
+                        ? selectedIds.length > 5
+                          ? `${activeGameMeta.ctaLabel} (${selectedIds.length}词)`
+                          : `${activeGameMeta.ctaLabel} (${selectedIds.length}词)`
+                        : `${activeGameMeta.ctaLabel} · 5词`}
+                    </span>
+                  </button>
+                </div>
+              </div>
             </div>
-          </div>
-        )}
+          )}
 
         {/* ==================== 360° 3D GUNSMITH SHOWROOM BOTTOM CONSOLE ==================== */}
         {phase === 'map' && showArsenal && (
@@ -1672,7 +1758,9 @@ export function WordBreakthrough({
                 <div style={{ fontSize: 18, fontWeight: 800, marginTop: 3 }}>
                   {activeRangeWeapon.name}
                 </div>
-                <div style={{ fontSize: 12, color: '#cbd5e1' }}>{activeRangeWeapon.description}</div>
+                <div className="range3d-armory-desc" style={{ fontSize: 12, color: '#cbd5e1' }}>
+                  {activeRangeWeapon.description}
+                </div>
               </div>
 
               <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
@@ -1846,16 +1934,26 @@ export function WordBreakthrough({
           <>
             <div className="range3d-intel-banner">
               <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', justifyContent: 'center' }}>
-                <span className="tag tag-amber">{currentSnipeWord.pos}</span>
-                <strong style={{ fontSize: 20, color: '#f8fafc' }}>{currentSnipeWord.zh}</strong>
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  style={{ fontFamily: 'var(--font-mono)', color: '#7dd3fc' }}
-                  onClick={() => speakEnglish(currentSnipeWord.word, state.speechRate)}
-                >
-                  <Headphones size={13} /> {currentSnipeWord.ipa}
-                </button>
+                {currentSnipeDir === 'en2zh' ? (
+                  <>
+                    <span className="tag tag-cyan">英 → 中</span>
+                    <strong style={{ fontSize: 22, color: '#f8fafc' }}>{currentSnipeWord.word}</strong>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      style={{ fontFamily: 'var(--font-mono)', color: '#7dd3fc' }}
+                      onClick={() => speakEnglish(currentSnipeWord.word, state.speechRate)}
+                    >
+                      <Headphones size={13} /> {currentSnipeWord.ipa}
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <span className="tag tag-amber">中 → 英</span>
+                    <span className="tag tag-amber">{currentSnipeWord.pos}</span>
+                    <strong style={{ fontSize: 20, color: '#f8fafc' }}>{currentSnipeWord.zh}</strong>
+                  </>
+                )}
                 <span
                   style={{
                     fontFamily: 'var(--font-mono)',
@@ -1890,12 +1988,12 @@ export function WordBreakthrough({
                           : gameMode === 'tower'
                             ? '机甲击破 · 大招充能！'
                             : '击倒目标！'}
-                      <strong>{snipeFeedback.correctWord.word}</strong> ({snipeFeedback.correctWord.zh})
+                      <strong>{snipeFeedback.correctWord.word}</strong> {snipeFeedback.correctWord.ipa} ({snipeFeedback.correctWord.zh})
                       {snipeFeedback.coinsDelta ? ` +${snipeFeedback.coinsDelta} 币` : ''}
                     </span>
                   ) : (
                     <span>
-                      遭敌方反击掉甲！正确目标已绿光锁定：<strong>{snipeFeedback.correctWord.word}</strong>（队尾复测）
+                      遭敌方反击掉甲！正确目标已绿光锁定：<strong>{snipeFeedback.correctWord.word}</strong> {snipeFeedback.correctWord.ipa} ({snipeFeedback.correctWord.zh})（队尾复测）
                     </span>
                   )}
                 </div>
@@ -1957,7 +2055,15 @@ export function WordBreakthrough({
                       onClick={() => handleSnipeChoice(opt, idx, false)}
                     >
                       <span className="kbd-key">{idx + 1}</span>
-                      <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 800 }}>{opt.word}</span>
+                      <span
+                        style={{
+                          fontFamily:
+                            currentSnipeDir === 'en2zh' ? 'var(--font-sans)' : 'var(--font-mono)',
+                          fontWeight: 800,
+                        }}
+                      >
+                        {currentSnipeDir === 'en2zh' ? opt.zh : opt.word}
+                      </span>
                     </button>
                   );
                 })}
@@ -2165,14 +2271,16 @@ export function WordBreakthrough({
           <>
             <div className="range3d-intel-banner">
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, justifyContent: 'center', flexWrap: 'wrap' }}>
-                <span className="tag tag-cyan">50M 狙击语境 ({contextIdx + 1}/{squadWords.length})</span>
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  onClick={() => speakEnglish(currentContextWord.example, state.speechRate)}
-                >
-                  <Headphones size={13} /> 重听电台句
-                </button>
+                <span className="tag tag-cyan">50M 狙击语境填空 ({contextIdx + 1}/{squadWords.length})</span>
+                {contextFeedback && (
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => speakEnglish(currentContextWord.example, state.speechRate)}
+                  >
+                    <Headphones size={13} /> 听完整例句
+                  </button>
+                )}
               </div>
               <div style={{ fontSize: 16, fontWeight: 700, color: '#f8fafc', marginTop: 4 }}>
                 {maskWordInSentence(currentContextWord.example, currentContextWord.word)}
@@ -2328,11 +2436,16 @@ export function WordBreakthrough({
 
               <div style={{ display: 'flex', justifyContent: 'center', gap: 16, marginTop: 8, flexWrap: 'wrap' }}>
                 <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 800, color: 'var(--accent-emerald)' }}>
-                  本轮攻克：{gameMode === 'extraction' ? sessionWordsCleared.length : squadWords.length} 词
+                  本轮攻克：{gameMode === 'roam' || gameMode === 'extraction' ? sessionWordsCleared.length : squadWords.length} 词
                 </span>
                 <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 800, color: 'var(--accent-cyan)' }}>
                   命中率：{firstTryPct}%
                 </span>
+                {gameMode === 'roam' && (
+                  <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 800, color: '#fda4af' }}>
+                    击毙敌军 ×{roamKills}
+                  </span>
+                )}
                 {gameMode === 'siege' && (
                   <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 800, color: '#7dd3fc' }}>
                     基地耐久：{baseHp}%{baseHp >= 80 ? ' (完美守城 +500币)' : ''}
@@ -2344,7 +2457,7 @@ export function WordBreakthrough({
                     {ultUsedCount > 0 ? ` · 轨道炮 ×${ultUsedCount}` : ''}
                   </span>
                 )}
-                {gameMode === 'extraction' && extractionRelics.length > 0 && (
+                {(gameMode === 'roam' || gameMode === 'extraction') && extractionRelics.length > 0 && (
                   <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 800, color: '#fde047' }}>
                     带出大红：{extractionRelics.join(' / ')}
                   </span>
@@ -2360,7 +2473,7 @@ export function WordBreakthrough({
               </div>
 
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, justifyContent: 'center', marginTop: 10 }}>
-                {(gameMode === 'extraction' ? sessionWordsCleared : squadWords).map((w) => {
+                {(gameMode === 'roam' || gameMode === 'extraction' ? sessionWordsCleared : squadWords).map((w) => {
                   const hadMiss = missedWordIds.includes(w.id);
                   return (
                     <button
@@ -2620,7 +2733,8 @@ export function WordBreakthrough({
             </div>
           </div>
         )}
-      </section>
+        </section>
+      )}
     </div>
   );
 }
