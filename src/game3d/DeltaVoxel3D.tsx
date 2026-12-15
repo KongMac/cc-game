@@ -7,6 +7,8 @@ import {
   Headphones,
   Heart,
   Lock,
+  Maximize2,
+  Minimize2,
   Package,
   PlaneTakeoff,
   Radar,
@@ -314,10 +316,21 @@ export function DeltaVoxel3D({
     rotateCamera: (dx: number, dy: number) => void;
   } | null>(null);
 
-  // Touch joystick state
-  const joyOriginRef = useRef<{ x: number; y: number } | null>(null);
+  // True dual-thumb multi-touch state + mobile immersive fullscreen toggle
+  const shellRef = useRef<HTMLDivElement | null>(null);
+  const [isImmersive, setIsImmersive] = useState<boolean>(
+    () => typeof window !== 'undefined' && window.innerWidth <= 820
+  );
+  const joyOriginRef = useRef<{ id: number; x: number; y: number } | null>(null);
   const [joyKnob, setJoyKnob] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const lookTouchRef = useRef<{ id: number; x: number; y: number } | null>(null);
+
+  useEffect(() => {
+    const id = window.requestAnimationFrame(() => {
+      window.dispatchEvent(new Event('resize'));
+    });
+    return () => window.cancelAnimationFrame(id);
+  }, [isImmersive]);
 
   const flashBanner = useCallback((text: string, tone: 'good' | 'bad' | 'loot') => {
     setHudFlash({ text, tone });
@@ -2047,33 +2060,71 @@ export function DeltaVoxel3D({
     }
   };
 
-  // ==================== TOUCH JOYSTICK & AIM HANDLERS (iPad / Tablet) ====================
+  // ==================== TRUE DUAL-THUMB MULTI-TOUCH HANDLERS (Phone & iPad) ====================
+  const toggleImmersive = () => {
+    SFX.click();
+    setIsImmersive((prev) => {
+      const next = !prev;
+      try {
+        if (next && shellRef.current?.requestFullscreen && !document.fullscreenElement) {
+          shellRef.current.requestFullscreen().catch(() => {});
+        } else if (!next && document.fullscreenElement) {
+          document.exitFullscreen?.().catch(() => {});
+        }
+      } catch {
+        // iOS Safari uses CSS 100dvh fixed fullscreen cleanly
+      }
+      return next;
+    });
+  };
+
   const onJoyStart = (e: React.TouchEvent) => {
-    const t = e.touches[0];
-    joyOriginRef.current = { x: t.clientX, y: t.clientY };
+    e.stopPropagation();
+    const t = e.changedTouches[0];
+    if (!t) return;
+    joyOriginRef.current = { id: t.identifier, x: t.clientX, y: t.clientY };
   };
   const onJoyMove = (e: React.TouchEvent) => {
+    e.stopPropagation();
     if (!joyOriginRef.current) return;
-    const t = e.touches[0];
-    const maxR = 42;
-    const dx = t.clientX - joyOriginRef.current.x;
-    const dy = t.clientY - joyOriginRef.current.y;
-    const dist = Math.hypot(dx, dy) || 1;
-    const clamped = Math.min(maxR, dist);
-    const kx = (dx / dist) * clamped;
-    const ky = (dy / dist) * clamped;
-    setJoyKnob({ x: kx, y: ky });
-    engineActionsRef.current?.setTouchMove(kx / maxR, ky / maxR);
+    for (let i = 0; i < e.changedTouches.length; i++) {
+      const t = e.changedTouches[i];
+      if (t.identifier === joyOriginRef.current.id) {
+        const maxR = 38;
+        const dx = t.clientX - joyOriginRef.current.x;
+        const dy = t.clientY - joyOriginRef.current.y;
+        const dist = Math.hypot(dx, dy) || 1;
+        const clamped = Math.min(maxR, dist);
+        const kx = (dx / dist) * clamped;
+        const ky = (dy / dist) * clamped;
+        setJoyKnob({ x: kx, y: ky });
+        engineActionsRef.current?.setTouchMove(kx / maxR, ky / maxR);
+        break;
+      }
+    }
   };
-  const onJoyEnd = () => {
-    joyOriginRef.current = null;
-    setJoyKnob({ x: 0, y: 0 });
-    engineActionsRef.current?.setTouchMove(0, 0);
+  const onJoyEnd = (e: React.TouchEvent) => {
+    e.stopPropagation();
+    if (!joyOriginRef.current) return;
+    for (let i = 0; i < e.changedTouches.length; i++) {
+      if (e.changedTouches[i].identifier === joyOriginRef.current.id) {
+        joyOriginRef.current = null;
+        setJoyKnob({ x: 0, y: 0 });
+        engineActionsRef.current?.setTouchMove(0, 0);
+        break;
+      }
+    }
   };
 
   const onCanvasTouchStart = (e: React.TouchEvent) => {
-    const t = e.changedTouches[0];
-    lookTouchRef.current = { id: t.identifier, x: t.clientX, y: t.clientY };
+    for (let i = 0; i < e.changedTouches.length; i++) {
+      const t = e.changedTouches[i];
+      if (joyOriginRef.current && t.identifier === joyOriginRef.current.id) continue;
+      if (!lookTouchRef.current) {
+        lookTouchRef.current = { id: t.identifier, x: t.clientX, y: t.clientY };
+        break;
+      }
+    }
   };
   const onCanvasTouchMove = (e: React.TouchEvent) => {
     if (!lookTouchRef.current) return;
@@ -2085,17 +2136,24 @@ export function DeltaVoxel3D({
           t.clientY - lookTouchRef.current.y
         );
         lookTouchRef.current = { id: t.identifier, x: t.clientX, y: t.clientY };
+        break;
       }
     }
   };
-  const onCanvasTouchEnd = () => {
-    lookTouchRef.current = null;
+  const onCanvasTouchEnd = (e: React.TouchEvent) => {
+    if (!lookTouchRef.current) return;
+    for (let i = 0; i < e.changedTouches.length; i++) {
+      if (e.changedTouches[i].identifier === lookTouchRef.current.id) {
+        lookTouchRef.current = null;
+        break;
+      }
+    }
   };
 
   const totalBagVal = backpack.reduce((s, i) => s + i.value, 0);
 
   return (
-    <div className="fps-stage-shell">
+    <div ref={shellRef} className={`fps-stage-shell ${isImmersive ? 'immersive' : ''}`}>
       {/* Live 60fps Three.js 3D WebGL Canvas */}
       <div
         ref={mountRef}
@@ -2103,6 +2161,7 @@ export function DeltaVoxel3D({
         onTouchStart={onCanvasTouchStart}
         onTouchMove={onCanvasTouchMove}
         onTouchEnd={onCanvasTouchEnd}
+        onTouchCancel={onCanvasTouchEnd}
       />
 
       {/* Shield Active Energy Rim */}
@@ -2134,19 +2193,19 @@ export function DeltaVoxel3D({
 
       {/* Top-Center Target Directive Bar (Live English Intel + Radio Listening!) */}
       <div className="fps-target-hud">
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, flexWrap: 'wrap' }}>
           <span className={`tag ${currentWave?.kind === 'listening' ? 'tag-cyan' : 'tag-amber'}`} style={{ fontSize: 11 }}>
             {currentWave?.kind === 'listening' && <Radio size={12} />}
-            {sectorInfo.code} · {sectorInfo.unitLabel} · 第 {waveNum} 波
-            {currentWave?.kind === 'listening' ? (radioSpeaking ? ' · 无线电播报中' : ' · 声纹截听波') : ' 敌军'}
+            {sectorInfo.unitLabel} · 第{waveNum}波
+            {currentWave?.kind === 'listening' ? (radioSpeaking ? ' 播报中' : ' 无线电') : ''}
           </span>
-          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
             {currentWave?.dialogueTurns && (
               <>
                 <button
                   type="button"
                   className="btn btn-secondary btn-sm"
-                  style={{ padding: '3px 8px', fontSize: 11.5 }}
+                  style={{ padding: '3px 7px', fontSize: 11 }}
                   onClick={() => {
                     setRadioSpeaking(true);
                     speakDialogue(currentWave.dialogueTurns!, {
@@ -2155,15 +2214,15 @@ export function DeltaVoxel3D({
                     });
                   }}
                 >
-                  <Headphones size={13} /> [R] 重听无线电
+                  <Headphones size={12} /> 重听
                 </button>
                 <button
                   type="button"
                   className="btn btn-secondary btn-sm"
-                  style={{ padding: '3px 8px', fontSize: 11.5 }}
+                  style={{ padding: '3px 7px', fontSize: 11 }}
                   onClick={() => setShowRadioScript((v) => !v)}
                 >
-                  {showRadioScript ? '隐藏破译字幕' : '破译字幕'}
+                  {showRadioScript ? '隐字' : '字幕'}
                 </button>
               </>
             )}
@@ -2171,22 +2230,32 @@ export function DeltaVoxel3D({
               <button
                 type="button"
                 className="btn btn-secondary btn-sm"
-                style={{ padding: '3px 8px', fontSize: 11.5 }}
+                style={{ padding: '3px 7px', fontSize: 11 }}
                 onClick={() => speakEnglish(currentWave.speakText!, state.speechRate)}
               >
-                <Volume2 size={13} /> [R] 重听声纹
+                <Volume2 size={12} /> 重听
               </button>
             )}
             <button
               type="button"
               className="btn btn-secondary btn-sm"
-              style={{ padding: '3px 8px', fontSize: 11.5 }}
+              style={{ padding: '3px 7px', fontSize: 11 }}
+              onClick={toggleImmersive}
+              title={isImmersive ? '退出全屏' : '全屏沉浸'}
+            >
+              {isImmersive ? <Minimize2 size={12} /> : <Maximize2 size={12} />}
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              style={{ padding: '3px 7px', fontSize: 11 }}
               onClick={() => {
                 stopSpeech();
+                if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
                 onExitToBriefing();
               }}
             >
-              返回选图
+              撤出
             </button>
           </div>
         </div>
@@ -2220,7 +2289,10 @@ export function DeltaVoxel3D({
           </div>
         )}
 
-        <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', marginTop: 4 }}>
+        <div
+          className="fps-controls-hint"
+          style={{ fontSize: 11.5, color: 'var(--text-secondary)', display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', marginTop: 4 }}
+        >
           <span>
             {pointerLocked
               ? '已锁定 3D 视角 · WASD走位 · 空格跳跃 · 左键射爆正确机甲 · E交互雷达/箱子 · ESC解锁'
@@ -2366,6 +2438,7 @@ export function DeltaVoxel3D({
             onTouchStart={onJoyStart}
             onTouchMove={onJoyMove}
             onTouchEnd={onJoyEnd}
+            onTouchCancel={onJoyEnd}
           >
             <div
               className="fps-joystick-knob"
@@ -2373,7 +2446,10 @@ export function DeltaVoxel3D({
             />
           </div>
 
-          <div className="fps-touch-actions">
+          <div
+            className="fps-touch-actions"
+            onTouchStart={(e) => e.stopPropagation()}
+          >
             <button
               type="button"
               className="btn btn-danger fps-fire-btn"

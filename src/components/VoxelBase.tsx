@@ -115,7 +115,7 @@ export function VoxelBase({ state, onBuildOrUpgrade, onCraftOrEquipGear }: Voxel
 
       {/* TAB 1: VOXEL BASE BUILDER (Real 3D Default + 2D Toggle) */}
       {subTab === 'base' && (
-        <div className="combat-arena" style={{ gridTemplateColumns: 'minmax(0, 1fr) 360px' }}>
+        <div className="combat-arena voxel-base-layout">
           <div className="panel">
             <div className="section-header">
               <h3 style={{ fontSize: 16 }}>

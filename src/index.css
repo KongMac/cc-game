@@ -1409,25 +1409,295 @@ h1, h2, h3, h4 {
   overflow-y: auto;
 }
 
+.fps-stage-shell.immersive {
+  position: fixed;
+  inset: 0;
+  z-index: 85;
+  width: 100vw;
+  height: 100dvh;
+  max-height: none;
+  min-height: 0;
+  border-radius: 0;
+  border: none;
+}
+
+.nav-label-short {
+  display: none;
+}
+
 @media (max-width: 860px) {
   .fps-stage-shell {
-    height: calc(100vh - 110px);
-    min-height: 490px;
+    height: calc(100dvh - 134px);
+    min-height: 460px;
   }
   .fps-minimap-box {
     display: none;
   }
+  .fps-controls-hint {
+    display: none !important;
+  }
   .fps-target-hud {
-    width: calc(100% - 24px);
-    top: 10px;
-    left: 12px;
+    width: calc(100% - 16px);
+    top: calc(8px + env(safe-area-inset-top));
+    left: 8px;
     transform: none;
+    padding: 7px 10px;
+    gap: 4px;
+  }
+  .fps-target-prompt {
+    font-size: 13px;
+    line-height: 1.3;
   }
   .fps-right-hud {
     top: auto;
-    bottom: 146px;
+    bottom: calc(144px + env(safe-area-inset-bottom));
+    left: 10px;
+    right: 10px;
+    width: auto;
+    flex-direction: row;
+    justify-content: space-between;
+    pointer-events: none;
+  }
+  .fps-right-hud .fps-hud-card {
+    pointer-events: auto;
+    padding: 5px 8px;
+    flex: 1;
+    max-width: 48.5%;
+  }
+  .fps-skills-dock {
+    bottom: calc(106px + env(safe-area-inset-bottom));
+    left: 50%;
+    width: calc(100% - 16px);
+    gap: 5px;
+  }
+  .fps-skills-dock .btn {
+    padding: 4px 8px;
+    font-size: 11px;
+  }
+  .fps-interact-prompt {
+    bottom: calc(208px + env(safe-area-inset-bottom));
+    max-width: calc(100% - 24px);
+  }
+  .fps-interact-prompt .btn {
+    font-size: 12.5px;
+    padding: 8px 12px;
+    white-space: normal;
+    text-align: center;
+  }
+  .fps-joystick {
+    left: 14px;
+    bottom: calc(12px + env(safe-area-inset-bottom));
+    width: 84px;
+    height: 84px;
+  }
+  .fps-joystick-knob {
+    width: 34px;
+    height: 34px;
+  }
+  .fps-touch-actions {
     right: 12px;
-    width: 164px;
+    bottom: calc(12px + env(safe-area-inset-bottom));
+    flex-direction: row-reverse;
+    align-items: flex-end;
+    gap: 8px;
+  }
+  .fps-fire-btn {
+    width: 66px;
+    height: 66px;
+    font-size: 12px;
+  }
+  .fps-flash-banner {
+    top: calc(108px + env(safe-area-inset-top));
+    font-size: 12.5px;
+    padding: 6px 12px;
+  }
+  .fps-modal-backdrop {
+    padding: 10px;
+    align-items: flex-end;
+  }
+  .fps-modal-card {
+    max-height: 86dvh;
+    padding: 14px;
+  }
+}
+
+.voxel-base-layout {
+  grid-template-columns: minmax(0, 1fr) 360px;
+}
+
+@media (max-width: 1024px) {
+  .voxel-base-layout {
+    grid-template-columns: 1fr;
+  }
+}
+
+.mobile-bottom-nav {
+  display: none;
+}
+
+/* Native Smartphone Bottom Tab Bar & Ultra-Slim Top Header (<= 768px) */
+@media (max-width: 768px) {
+  .top-hud-inner {
+    padding: 6px 10px;
+    gap: 6px;
+    flex-wrap: nowrap;
+  }
+  .brand-sub {
+    display: none;
+  }
+  .brand-title {
+    font-size: 13px;
+  }
+  .brand-emblem {
+    width: 28px;
+    height: 28px;
+  }
+  .hud-nav {
+    display: none;
+  }
+  .hud-timer-chip {
+    display: none;
+  }
+  .hud-status-group {
+    gap: 4px;
+  }
+  .hud-stat-chip {
+    padding: 3px 6px;
+    font-size: 10.5px;
+  }
+  .hud-icon-btn {
+    width: 28px;
+    height: 28px;
+  }
+
+  .mobile-bottom-nav {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 70;
+    display: flex;
+    align-items: center;
+    justify-content: space-around;
+    gap: 1px;
+    border-top: 1px solid var(--border-strong);
+    background: rgba(11, 14, 17, 0.96);
+    backdrop-filter: blur(16px);
+    padding: 4px 4px calc(5px + env(safe-area-inset-bottom));
+  }
+  .mobile-nav-btn {
+    position: relative;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    padding: 5px 2px;
+    font-size: 10px;
+    font-weight: 600;
+    color: var(--text-secondary);
+    border-radius: 6px;
+    white-space: nowrap;
+    transition: background 0.15s ease, color 0.15s ease;
+  }
+  .mobile-nav-btn.active {
+    background: var(--bg-elevated);
+    color: var(--accent-amber);
+  }
+  .mobile-nav-badge {
+    position: absolute;
+    top: 1px;
+    right: 5px;
+    background: var(--accent-crimson);
+    color: #fff;
+    font-family: var(--font-mono);
+    font-size: 9px;
+    font-weight: 700;
+    padding: 0 4px;
+    border-radius: 99px;
+  }
+
+  .main-content {
+    padding: 12px 10px calc(78px + env(safe-area-inset-bottom));
+  }
+  .panel {
+    padding: 14px;
+  }
+  .hero-title {
+    font-size: 22px;
+  }
+  .hero-actions .btn {
+    width: 100%;
+    justify-content: center;
+  }
+  /* Prevent iOS Safari input auto-zoom (requires >= 16px) */
+  .tactical-input,
+  .tactical-textarea,
+  .tactical-select,
+  .inline-chip-input {
+    font-size: 16px;
+  }
+  .inline-chip-input {
+    width: 106px;
+  }
+  .letter-tile {
+    min-width: 40px;
+    height: 42px;
+    font-size: 17px;
+  }
+}
+
+@media (max-width: 480px) {
+  .hud-rank-chip {
+    display: none;
+  }
+}
+
+/* Smartphone Landscape FPS Mode (e.g. 844x390 horizontal grip!) */
+@media (max-height: 500px) and (max-width: 960px) {
+  .fps-target-hud {
+    top: 6px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: min(460px, calc(100% - 220px));
+    padding: 5px 9px;
+  }
+  .fps-target-prompt {
+    font-size: 12px;
+  }
+  .fps-right-hud {
+    top: 6px;
+    bottom: auto;
+    left: auto;
+    right: 8px;
+    width: 168px;
+    flex-direction: column;
+  }
+  .fps-right-hud .fps-hud-card {
+    max-width: 100%;
+    padding: 5px 8px;
+  }
+  .fps-skills-dock {
+    bottom: 10px;
+    width: auto;
+  }
+  .fps-interact-prompt {
+    bottom: 58px;
+  }
+  .fps-joystick {
+    left: 16px;
+    bottom: 12px;
+    width: 82px;
+    height: 82px;
+  }
+  .fps-touch-actions {
+    right: 16px;
+    bottom: 12px;
+  }
+  .fps-fire-btn {
+    width: 64px;
+    height: 64px;
   }
 }
 
@@ -1482,4 +1752,5 @@ h1, h2, h3, h4 {
   from { height: 4px; }
   to { height: 18px; }
 }
+
 

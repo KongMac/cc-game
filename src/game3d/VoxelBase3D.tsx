@@ -334,6 +334,31 @@ export function VoxelBase3D({ baseGrid, selectedTile, onSelectTile }: VoxelBase3
       radius = Math.max(12, Math.min(34, radius + e.deltaY * 0.015));
       updateCamera();
     };
+    let lastPinchDist = 0;
+    const onTouchStart = (e: TouchEvent) => {
+      if (e.touches.length === 2) {
+        dragging = false;
+        lastPinchDist = Math.hypot(
+          e.touches[0].clientX - e.touches[1].clientX,
+          e.touches[0].clientY - e.touches[1].clientY
+        );
+      }
+    };
+    const onTouchMove = (e: TouchEvent) => {
+      if (e.touches.length === 2 && lastPinchDist > 0) {
+        e.preventDefault();
+        const dist = Math.hypot(
+          e.touches[0].clientX - e.touches[1].clientX,
+          e.touches[0].clientY - e.touches[1].clientY
+        );
+        radius = Math.max(12, Math.min(34, radius - (dist - lastPinchDist) * 0.05));
+        lastPinchDist = dist;
+        updateCamera();
+      }
+    };
+    const onTouchEnd = () => {
+      lastPinchDist = 0;
+    };
     const onResize = () => {
       if (!container) return;
       camera.aspect = Math.max(1, container.clientWidth) / Math.max(1, container.clientHeight);
@@ -346,6 +371,9 @@ export function VoxelBase3D({ baseGrid, selectedTile, onSelectTile }: VoxelBase3
     window.addEventListener('pointermove', onPointerMove);
     window.addEventListener('pointerup', onPointerUp);
     dom.addEventListener('wheel', onWheel, { passive: false });
+    dom.addEventListener('touchstart', onTouchStart, { passive: true });
+    dom.addEventListener('touchmove', onTouchMove, { passive: false });
+    dom.addEventListener('touchend', onTouchEnd);
     window.addEventListener('resize', onResize);
 
     let rafId = 0;
@@ -376,30 +404,45 @@ export function VoxelBase3D({ baseGrid, selectedTile, onSelectTile }: VoxelBase3
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);
       dom.removeEventListener('wheel', onWheel);
+      dom.removeEventListener('touchstart', onTouchStart);
+      dom.removeEventListener('touchmove', onTouchMove);
+      dom.removeEventListener('touchend', onTouchEnd);
       window.removeEventListener('resize', onResize);
       renderer.dispose();
     };
   }, [baseGrid, selectedTile]);
 
   return (
-    <div style={{ position: 'relative', width: '100%', height: 430, borderRadius: 12, overflow: 'hidden', border: '1px solid var(--border-strong)' }}>
-      <div ref={mountRef} style={{ width: '100%', height: '100%', cursor: 'grab' }} />
+    <div
+      style={{
+        position: 'relative',
+        width: '100%',
+        height: 'clamp(290px, 46vh, 430px)',
+        borderRadius: 12,
+        overflow: 'hidden',
+        border: '1px solid var(--border-strong)',
+        touchAction: 'none',
+      }}
+    >
+      <div ref={mountRef} style={{ width: '100%', height: '100%', cursor: 'grab', touchAction: 'none' }} />
       <div
         style={{
           position: 'absolute',
-          left: 12,
-          bottom: 12,
-          padding: '6px 11px',
+          left: 10,
+          right: 10,
+          bottom: 10,
+          padding: '6px 10px',
           borderRadius: 7,
           background: 'rgba(11,15,20,0.82)',
           border: '1px solid var(--border-hairline)',
-          fontSize: 12,
+          fontSize: 11.5,
           color: 'var(--text-secondary)',
           pointerEvents: 'none',
         }}
       >
-        3D 体素沙盒 · 拖拽 360° 旋转视角 · 滚轮缩放 · 点击任意草地/石块地皮建造升级！
+        3D 体素沙盒 · 单指拖拽 360° 旋转 · 双指捏合/滚轮缩放 · 点击任意地皮建造升级！
       </div>
     </div>
   );
 }
+
