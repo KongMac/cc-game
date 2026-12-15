@@ -283,12 +283,41 @@ export function stopSpeech() {
   }
 }
 
-/** Native Web Speech API English pronunciation engine (zero cost, works offline) */
+let mobileAudioUnlocked = false;
+
+/** Unlock Web Audio & iOS/WeChat SpeechSynthesis on first user touch/click gesture */
+export function unlockMobileAudio() {
+  if (mobileAudioUnlocked || typeof window === 'undefined') return;
+  mobileAudioUnlocked = true;
+  try {
+    getCtx();
+    if ('speechSynthesis' in window) {
+      window.speechSynthesis.getVoices();
+      // Silent primer utterance unlocks iOS Safari TTS for subsequent async playback
+      const primer = new SpeechSynthesisUtterance('');
+      primer.volume = 0;
+      window.speechSynthesis.speak(primer);
+    }
+  } catch {
+    // ignore
+  }
+}
+
+if (typeof window !== 'undefined') {
+  const onceUnlock = () => unlockMobileAudio();
+  window.addEventListener('pointerdown', onceUnlock, { once: true, passive: true });
+  window.addEventListener('touchstart', onceUnlock, { once: true, passive: true });
+}
+
+/** Native Web Speech API English pronunciation engine (zero cost, works offline & mobile-safe) */
 export function speakEnglish(text: string, rate = 0.92) {
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
   try {
     dialogueToken += 1;
-    window.speechSynthesis.cancel();
+    // Avoid iOS Safari bug where unconditional cancel() right before speak() drops audio
+    if (window.speechSynthesis.speaking || window.speechSynthesis.pending) {
+      window.speechSynthesis.cancel();
+    }
     const utter = new SpeechSynthesisUtterance(text);
     utter.lang = 'en-US';
     utter.rate = Math.max(0.65, Math.min(1.2, rate));

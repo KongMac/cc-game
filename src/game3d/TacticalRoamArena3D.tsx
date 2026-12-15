@@ -287,10 +287,12 @@ export function TacticalRoamArena3D({
   const [totalChecks, setTotalChecks] = useState(0);
   const [firstTryHits, setFirstTryHits] = useState(0);
   const [missedIds, setMissedIds] = useState<string[]>([]);
+  const [showMobileGuide, setShowMobileGuide] = useState(true);
 
   const spellInputRef = useRef<HTMLInputElement | null>(null);
   const repairInputRef = useRef<HTMLInputElement | null>(null);
   const calloutTimerRef = useRef<number | null>(null);
+  const fireHoldTimerRef = useRef<number | null>(null);
 
   // Refs synced to 3D loop (zero React re-render per frame!)
   const cratesRef = useRef<CrateData[]>(crates);
@@ -303,6 +305,22 @@ export function TacticalRoamArena3D({
   const keysRef = useRef<Record<string, boolean>>({});
   const fireFnRef = useRef<((clientX?: number, clientY?: number) => void) | null>(null);
   const openCrateFnRef = useRef<((idx: number) => void) | null>(null);
+  const openCrateModalRef = useRef<((idx: number) => void) | null>(null);
+
+  const stopAutoFire = useCallback(() => {
+    if (fireHoldTimerRef.current !== null) {
+      window.clearInterval(fireHoldTimerRef.current);
+      fireHoldTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    const t = window.setTimeout(() => setShowMobileGuide(false), 4800);
+    return () => {
+      window.clearTimeout(t);
+      stopAutoFire();
+    };
+  }, [stopAutoFire]);
 
   useEffect(() => {
     cratesRef.current = crates;
@@ -310,7 +328,8 @@ export function TacticalRoamArena3D({
 
   useEffect(() => {
     pausedRef.current = activeCrateIdx !== null;
-  }, [activeCrateIdx]);
+    if (activeCrateIdx !== null) stopAutoFire();
+  }, [activeCrateIdx, stopAutoFire]);
 
   useEffect(() => {
     adsRef.current = adsActive;
@@ -343,15 +362,19 @@ export function TacticalRoamArena3D({
       const crate = cratesRef.current[idx];
       if (!crate || crate.opened) return;
       SFX.click();
+      stopAutoFire();
       setActiveCrateIdx(idx);
       setQuizFeedback(null);
       setSpellInput('');
       setHintLevel(0);
       setRepairAttempt(null);
       setRepairText('');
-      setShowTilePad(false);
+      const isTouchMobile =
+        typeof window !== 'undefined' &&
+        (window.innerWidth <= 900 || window.matchMedia?.('(pointer: coarse)').matches);
 
       if (crate.tier === 'en2zh' || crate.tier === 'zh2en') {
+        setShowTilePad(false);
         const distractors = shuffle(
           unitPool.filter(
             (w) => w.id !== crate.word.id && w.word.toLowerCase() !== crate.word.word.toLowerCase()
@@ -368,11 +391,19 @@ export function TacticalRoamArena3D({
         }
       } else {
         setTiles(makeTiles(crate.word.word));
-        window.setTimeout(() => spellInputRef.current?.focus(), 70);
+        // On mobile touch browsers, auto-open tactile letter tiles so system keyboard neither covers modal nor leaks autocorrect!
+        setShowTilePad(isTouchMobile);
+        if (!isTouchMobile) {
+          window.setTimeout(() => spellInputRef.current?.focus(), 70);
+        }
       }
     },
-    [unitPool, speechRate]
+    [unitPool, speechRate, stopAutoFire]
   );
+
+  useEffect(() => {
+    openCrateModalRef.current = openCrateModal;
+  }, [openCrateModal]);
 
   const triggerExtraction = useCallback(
     (extractedAtPad: boolean) => {
@@ -699,6 +730,7 @@ export function TacticalRoamArena3D({
 
     // ==================== 3D SUPPLY CRATES (BLUE / PURPLE / GOLD) ====================
     const crates3D: Crate3D[] = [];
+    const crateHitboxes: THREE.Mesh[] = [];
     const tierColorHex: Record<CrateTier, number> = {
       en2zh: 0x38bdf8,
       zh2en: 0xa855f7,
@@ -750,6 +782,16 @@ export function TacticalRoamArena3D({
       );
       beacon.position.y = 4.1;
       root.add(beacon);
+
+      // Generous invisible tap hitbox so mobile players can tap a glowing crate directly!
+      const tapHitbox = new THREE.Mesh(
+        new THREE.BoxGeometry(2.1, 2.4, 1.8),
+        new THREE.MeshBasicMaterial({ visible: false })
+      );
+      tapHitbox.position.y = 1.1;
+      tapHitbox.userData = { crateIndex: idx };
+      root.add(tapHitbox);
+      crateHitboxes.push(tapHitbox);
 
       scene.add(root);
       crates3D.push({
@@ -974,45 +1016,66 @@ export function TacticalRoamArena3D({
         hits = raycaster.intersectObjects(aliveHitboxes, false);
       }
 
+      // Subtle magnetic mobile aim-assist: lock onto closest alive enemy inside a tight crosshair cone!
+      let assistedEnemy: Enemy3D | null = null;
+      let assistedPoint: THREE.Vector3 | null = null;
+      if (hits.length === 0) {
+        let bestScreenDist = 0.17;
+        const proj = new THREE.Vector3();
+        for (const en of enemies) {
+          if (!en.alive) continue;
+          const worldDist = Math.hypot(en.x - player.x, en.z - player.z);
+          if (worldDist > 26) continue;
+          proj.set(en.x, 1.32, en.z).project(camera);
+          if (proj.z >= 1 || proj.z <= -1) continue;
+          const sd = Math.hypot(proj.x - ndcX, proj.y - ndcY);
+          const sdCenter = Math.hypot(proj.x, proj.y);
+          const minSd = Math.min(sd, sdCenter);
+          if (minSd < bestScreenDist) {
+            bestScreenDist = minSd;
+            assistedEnemy = en;
+            assistedPoint = new THREE.Vector3(en.x, 1.32, en.z);
+          }
+        }
+      }
+
       const tracerHex =
         wp.archetype === 'railgun'
           ? 0x38bdf8
           : parseInt(wp.accentColor.replace('#', ''), 16) || 0xf59e0b;
 
-      if (hits.length > 0) {
-        const h = hits[0];
-        const enemyId = h.object.userData.enemyId as number;
-        const isHead = Boolean(h.object.userData.isHead);
-        const enemy = enemies[enemyId];
-        spawnTracer(tmpMuzzle, h.point, isHead ? 0xfde047 : tracerHex);
-        spawnSparks(h.point, isHead ? 0xfde047 : 0xff9248, isHead ? 28 : 16);
+      const hitEnemy = hits.length > 0 ? enemies[hits[0].object.userData.enemyId as number] : assistedEnemy;
+      const hitPoint = hits.length > 0 ? hits[0].point : assistedPoint;
+      const isHead = hits.length > 0 ? Boolean(hits[0].object.userData.isHead) : false;
 
-        if (enemy && enemy.alive) {
-          const dmg = isHead ? 100 : wp.archetype === 'awm' || wp.archetype === 'railgun' ? 85 : 46;
-          enemy.hp = Math.max(0, enemy.hp - dmg);
-          enemy.hitFlash = 0.25;
-          setHitmarker(isHead ? 'headshot' : 'hit');
-          hitmarkerTimer = 0.28;
-          SFX.hit(isHead ? 5 : 2);
+      if (hitEnemy && hitEnemy.alive && hitPoint) {
+        spawnTracer(tmpMuzzle, hitPoint, isHead ? 0xfde047 : tracerHex);
+        spawnSparks(hitPoint, isHead ? 0xfde047 : 0xff9248, isHead ? 28 : 16);
 
-          if (enemy.hp <= 0) {
-            enemy.alive = false;
-            enemy.root.visible = false;
-            enemy.respawnTimer = 18;
-            spawnSparks(new THREE.Vector3(enemy.x, 1.3, enemy.z), 0xfde047, 36);
-            const reward = Math.round((isHead ? 220 : 140) * (1 + wp.coinBonusPct / 100));
-            setKills((k) => k + 1);
-            if (isHead) setHeadshots((hs) => hs + 1);
-            setBagCoins((c) => c + reward);
-            setArmor((a) => Math.min(100, a + 15));
-            setHp((cur) => Math.min(100, cur + 10));
-            showToast(
-              isHead ? 'HEADSHOT · 一枪爆头击杀!' : '击毙巡逻敌军!',
-              `+${reward} 哈夫币 · 护甲 +15`,
-              isHead ? 'gold' : 'cyan',
-              1100
-            );
-          }
+        const dmg = isHead ? 100 : wp.archetype === 'awm' || wp.archetype === 'railgun' ? 85 : 46;
+        hitEnemy.hp = Math.max(0, hitEnemy.hp - dmg);
+        hitEnemy.hitFlash = 0.25;
+        setHitmarker(isHead ? 'headshot' : 'hit');
+        hitmarkerTimer = 0.28;
+        SFX.hit(isHead ? 5 : 2);
+
+        if (hitEnemy.hp <= 0) {
+          hitEnemy.alive = false;
+          hitEnemy.root.visible = false;
+          hitEnemy.respawnTimer = 18;
+          spawnSparks(new THREE.Vector3(hitEnemy.x, 1.3, hitEnemy.z), 0xfde047, 36);
+          const reward = Math.round((isHead ? 220 : 140) * (1 + wp.coinBonusPct / 100));
+          setKills((k) => k + 1);
+          if (isHead) setHeadshots((hs) => hs + 1);
+          setBagCoins((c) => c + reward);
+          setArmor((a) => Math.min(100, a + 15));
+          setHp((cur) => Math.min(100, cur + 10));
+          showToast(
+            isHead ? 'HEADSHOT · 一枪爆头击杀!' : '击毙巡逻敌军!',
+            `+${reward} 哈夫币 · 护甲 +15`,
+            isHead ? 'gold' : 'cyan',
+            1100
+          );
         }
       } else {
         const farPoint = camera.position.clone().addScaledVector(raycaster.ray.direction, 36);
@@ -1022,7 +1085,7 @@ export function TacticalRoamArena3D({
 
     fireFnRef.current = fireWeapon;
 
-    // Look Drag + Tap-to-Fire Handlers on 3D Canvas (Multi-touch safe!)
+    // Look Drag + Tap-to-Open-Crate / Tap-to-Fire Handlers on 3D Canvas (Multi-touch safe!)
     const dom = renderer.domElement;
     let lookPointerId: number | null = null;
     let lookStartX = 0;
@@ -1057,7 +1120,7 @@ export function TacticalRoamArena3D({
       if (Math.hypot(e.clientX - lookStartX, e.clientY - lookStartY) > 7) {
         lookDragged = true;
       }
-      const sens = adsRef.current ? 0.0028 : 0.0052;
+      const sens = adsRef.current ? 0.0028 : 0.0058;
       player.yaw -= dx * sens;
       player.pitch = Math.max(-0.55, Math.min(0.55, player.pitch - dy * sens));
     };
@@ -1066,6 +1129,20 @@ export function TacticalRoamArena3D({
       if (lookPointerId !== e.pointerId) return;
       lookPointerId = null;
       if (!lookDragged && !pausedRef.current) {
+        // Check if player tapped directly on a nearby glowing 3D supply crate!
+        const rect = dom.getBoundingClientRect();
+        const tx = ((e.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
+        const ty = -(((e.clientY - rect.top) / Math.max(1, rect.height)) * 2 - 1);
+        raycaster.setFromCamera(new THREE.Vector2(tx, ty), camera);
+        const crateHits = raycaster.intersectObjects(crateHitboxes, false);
+        if (crateHits.length > 0) {
+          const cIdx = crateHits[0].object.userData.crateIndex as number;
+          const c3 = crates3D[cIdx];
+          if (c3 && !c3.opened && Math.hypot(player.x - c3.x, player.z - c3.z) <= 7.8) {
+            openCrateModalRef.current?.(cIdx);
+            return;
+          }
+        }
         fireWeapon(e.clientX, e.clientY);
       }
     };
@@ -1090,6 +1167,7 @@ export function TacticalRoamArena3D({
     // ==================== MAIN 60FPS GAMEPLAY LOOP ====================
     let rafId = 0;
     let lastNow = performance.now();
+    let lastAttrSync = 0;
 
     const animate = (now: number) => {
       rafId = requestAnimationFrame(animate);
@@ -1135,6 +1213,13 @@ export function TacticalRoamArena3D({
           if (!collidesWithObstacle(player.x, player.z + vz)) player.z += vz;
           walkBob += dt * 11;
         }
+      }
+
+      if (now - lastAttrSync > 100) {
+        lastAttrSync = now;
+        host.dataset.playerX = player.x.toFixed(2);
+        host.dataset.playerZ = player.z.toFixed(2);
+        host.dataset.playerYaw = player.yaw.toFixed(3);
       }
 
       // Update Camera
@@ -1447,6 +1532,7 @@ export function TacticalRoamArena3D({
   // Virtual Multi-Touch Joystick Handlers (smooth 360° analog movement on phones!)
   const handleJoyDown = (e: React.PointerEvent<HTMLDivElement>) => {
     e.stopPropagation();
+    setShowMobileGuide(false);
     e.currentTarget.setPointerCapture(e.pointerId);
     const rect = e.currentTarget.getBoundingClientRect();
     joyPointerIdRef.current = e.pointerId;
@@ -1557,6 +1643,13 @@ export function TacticalRoamArena3D({
         </div>
       </div>
 
+      {/* AUTO-FADING MOBILE TOUCH GUIDE (DISAPPEARS ON FIRST MOVE OR AFTER 4.8S) */}
+      {showMobileGuide && activeCrateIdx === null && !callout && (
+        <div className="roam3d-mobile-tip">
+          左手摇杆走动 · 右屏滑屏转向 · 长按右侧连射 · 走近或直点光柱箱答题
+        </div>
+      )}
+
       {/* FLOATING CALLOUT BANNER */}
       {callout && (
         <div className={`range3d-streak-callout ${callout.tone}`}>
@@ -1576,7 +1669,7 @@ export function TacticalRoamArena3D({
           >
             <Lock size={16} />
             <span>
-              [F] 打开
+              <span className="roam3d-kbd-prefix">[F] </span>打开
               {nearbyCrate.tier === 'spell'
                 ? '金库大红箱（盲拼破译）'
                 : nearbyCrate.tier === 'zh2en'
@@ -1597,16 +1690,17 @@ export function TacticalRoamArena3D({
           >
             <PlaneTakeoff size={16} />
             <span>
-              [F] 呼叫直升机安全撤离（+{bagCoins.toLocaleString()}币 + 500 实地撤离奖）
+              <span className="roam3d-kbd-prefix">[F] </span>呼叫直升机安全撤离（+{bagCoins.toLocaleString()}币 + 500 实地撤离奖）
             </span>
           </button>
         </div>
       )}
 
-      {/* DUAL-THUMB TOUCH CONTROLS (VIRTUAL JOYSTICK + FIRE/ADS) */}
+      {/* DUAL-THUMB TOUCH CONTROLS (VIRTUAL JOYSTICK + HOLD-TO-FIRE/ADS) */}
       {activeCrateIdx === null && (
         <>
           <div
+            id="roam-joystick"
             className="roam3d-joystick"
             onPointerDown={handleJoyDown}
             onPointerMove={handleJoyMove}
@@ -1614,14 +1708,20 @@ export function TacticalRoamArena3D({
             onPointerCancel={handleJoyUp}
             aria-label="移动摇杆"
           >
+            <span className="roam3d-joy-pip up" aria-hidden="true">▲</span>
+            <span className="roam3d-joy-pip down" aria-hidden="true">▼</span>
+            <span className="roam3d-joy-pip left" aria-hidden="true">◀</span>
+            <span className="roam3d-joy-pip right" aria-hidden="true">▶</span>
             <div ref={joyKnobRef} className="roam3d-joy-knob" />
           </div>
 
           <div className="roam3d-action-pad">
             <button
+              id="btn-roam-ads"
               type="button"
               className={`roam3d-ads-btn ${adsActive ? 'active' : ''}`}
-              onClick={() => {
+              onPointerDown={(e) => {
+                e.stopPropagation();
                 SFX.click();
                 setAdsActive((v) => !v);
               }}
@@ -1635,7 +1735,21 @@ export function TacticalRoamArena3D({
               className="roam3d-fire-circle"
               onPointerDown={(e) => {
                 e.stopPropagation();
+                e.currentTarget.setPointerCapture?.(e.pointerId);
+                setShowMobileGuide(false);
                 fireFnRef.current?.();
+                stopAutoFire();
+                fireHoldTimerRef.current = window.setInterval(() => {
+                  fireFnRef.current?.();
+                }, 175);
+              }}
+              onPointerUp={(e) => {
+                e.stopPropagation();
+                stopAutoFire();
+              }}
+              onPointerCancel={(e) => {
+                e.stopPropagation();
+                stopAutoFire();
               }}
               aria-label="开火射击"
             >
@@ -1865,10 +1979,10 @@ export function TacticalRoamArena3D({
                             key={t.id}
                             type="button"
                             disabled={t.used}
-                            className="btn btn-secondary btn-sm"
-                            style={{ minWidth: 36, fontFamily: 'var(--font-mono)', fontSize: 16, fontWeight: 800, opacity: t.used ? 0.3 : 1 }}
+                            className="btn btn-secondary btn-sm roam3d-tile-key"
+                            style={{ minWidth: 40, minHeight: 40, fontFamily: 'var(--font-mono)', fontSize: 17, fontWeight: 800, opacity: t.used ? 0.28 : 1 }}
                             onClick={() => {
-                              SFX.click();
+                              SFX.keyTap();
                               setTiles((prev) => prev.map((x) => (x.id === t.id ? { ...x, used: true } : x)));
                               setSpellInput((prev) => prev + t.ch);
                             }}
@@ -1876,6 +1990,41 @@ export function TacticalRoamArena3D({
                             {t.ch}
                           </button>
                         ))}
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          style={{ minHeight: 40, fontWeight: 700 }}
+                          onClick={() => {
+                            if (!spellInput) return;
+                            SFX.click();
+                            const removed = spellInput.slice(-1).toLowerCase();
+                            setSpellInput((prev) => prev.slice(0, -1));
+                            setTiles((prev) => {
+                              let freed = false;
+                              return prev.map((x) => {
+                                if (!freed && x.used && x.ch === removed) {
+                                  freed = true;
+                                  return { ...x, used: false };
+                                }
+                                return x;
+                              });
+                            });
+                          }}
+                        >
+                          ⌫ 退格
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          style={{ minHeight: 40, fontWeight: 700 }}
+                          onClick={() => {
+                            SFX.click();
+                            setSpellInput('');
+                            setTiles((prev) => prev.map((x) => ({ ...x, used: false })));
+                          }}
+                        >
+                          重拼
+                        </button>
                       </div>
                     )}
                   </div>

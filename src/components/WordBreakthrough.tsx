@@ -491,6 +491,10 @@ export function WordBreakthrough({
     setEmpDisabledIds([]);
     setSlowMoActive(false);
     setTiles(makeTilesForWord(q[0].word));
+    const isTouchMobile =
+      typeof window !== 'undefined' &&
+      (window.innerWidth <= 900 || window.matchMedia?.('(pointer: coarse)').matches);
+    setShowTilePad(isTouchMobile);
     setPhase('spell');
     setAdsActive(false);
     SFX.reloadWeapon();
@@ -1078,8 +1082,12 @@ export function WordBreakthrough({
   // ==================== PHASE 3: 3D ARMORED CORE / MOTHERSHIP / VAULT / TURRET BLIND SPELLING ====================
   useEffect(() => {
     if (phase === 'spell') {
-      const targetRef = repairState ? repairInputRef.current : spellInputRef.current;
-      window.setTimeout(() => targetRef?.focus(), 60);
+      const isTouchMobile =
+        window.innerWidth <= 900 || Boolean(window.matchMedia?.('(pointer: coarse)').matches);
+      if (!isTouchMobile) {
+        const targetRef = repairState ? repairInputRef.current : spellInputRef.current;
+        window.setTimeout(() => targetRef?.focus(), 60);
+      }
     }
   }, [phase, spellIdx, repairState]);
 
@@ -2197,13 +2205,7 @@ export function WordBreakthrough({
                       disabled={Boolean(spellPassBanner)}
                       className="tactical-input"
                       style={{ fontFamily: 'var(--font-mono)', fontSize: 18, fontWeight: 800, letterSpacing: '0.06em' }}
-                      placeholder={
-                        gameMode === 'extraction'
-                          ? '盲拼破译金库锁芯（Enter 爆破金库！）'
-                          : gameMode === 'tower'
-                            ? '盲拼强攻敌方激光塔（Enter 暴击轰塔！）'
-                            : '盲拼敲下每个字母 = 实弹点射削甲（Enter 终结穿甲！）'
-                      }
+                      placeholder="盲拼输入英文单词..."
                       value={spellInput}
                       onChange={(e) => {
                         const val = e.target.value;
@@ -2243,13 +2245,14 @@ export function WordBreakthrough({
                           className="btn btn-secondary btn-sm"
                           style={{
                             minWidth: 38,
+                            minHeight: 38,
                             fontFamily: 'var(--font-mono)',
                             fontSize: 16,
                             fontWeight: 800,
                             opacity: t.used ? 0.3 : 1,
                           }}
                           onClick={() => {
-                            SFX.click();
+                            SFX.keyTap();
                             emitRangeShot(-1, true, { micro: true });
                             setTiles((prev) => prev.map((x) => (x.id === t.id ? { ...x, used: true } : x)));
                             setSpellInput((prev) => prev + t.ch);
@@ -2258,6 +2261,41 @@ export function WordBreakthrough({
                           {t.ch}
                         </button>
                       ))}
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        style={{ minHeight: 38, fontWeight: 700 }}
+                        onClick={() => {
+                          if (!spellInput) return;
+                          SFX.click();
+                          const removed = spellInput.slice(-1).toLowerCase();
+                          setSpellInput((prev) => prev.slice(0, -1));
+                          setTiles((prev) => {
+                            let freed = false;
+                            return prev.map((x) => {
+                              if (!freed && x.used && x.ch === removed) {
+                                freed = true;
+                                return { ...x, used: false };
+                              }
+                              return x;
+                            });
+                          });
+                        }}
+                      >
+                        ⌫ 退格
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        style={{ minHeight: 38, fontWeight: 700 }}
+                        onClick={() => {
+                          SFX.click();
+                          setSpellInput('');
+                          setTiles((prev) => prev.map((x) => ({ ...x, used: false })));
+                        }}
+                      >
+                        重拼
+                      </button>
                     </div>
                   )}
                 </div>

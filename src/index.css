@@ -63,6 +63,8 @@ body {
   line-height: 1.55;
   -webkit-font-smoothing: antialiased;
   overflow-x: hidden;
+  overscroll-behavior: none;
+  -webkit-tap-highlight-color: transparent;
 }
 
 button,
@@ -2867,6 +2869,26 @@ h1, h2, h3, h4 {
   border: 1.5px solid rgba(255, 255, 255, 0.65);
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5);
   pointer-events: none;
+  position: relative;
+  z-index: 2;
+}
+
+.roam3d-joy-pip {
+  position: absolute;
+  font-size: 9px;
+  line-height: 1;
+  color: rgba(248, 250, 252, 0.36);
+  pointer-events: none;
+  z-index: 1;
+}
+
+.roam3d-joy-pip.up { top: 6px; left: 50%; transform: translateX(-50%); }
+.roam3d-joy-pip.down { bottom: 6px; left: 50%; transform: translateX(-50%); }
+.roam3d-joy-pip.left { left: 7px; top: 50%; transform: translateY(-50%); }
+.roam3d-joy-pip.right { right: 7px; top: 50%; transform: translateY(-50%); }
+
+.roam3d-mobile-tip {
+  display: none;
 }
 
 .roam3d-action-pad {
@@ -2949,15 +2971,15 @@ h1, h2, h3, h4 {
 
 /* Supply Crate Unlock Quiz Modal (MUST Answer English to Unlock!) */
 .roam3d-quiz-backdrop {
-  position: absolute;
+  position: fixed;
   inset: 0;
-  z-index: 30;
-  background: rgba(7, 11, 18, 0.74);
+  z-index: 95;
+  background: rgba(7, 11, 18, 0.78);
   backdrop-filter: blur(7px);
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 14px;
+  padding: max(14px, env(safe-area-inset-top)) 14px max(14px, env(safe-area-inset-bottom));
 }
 
 .roam3d-quiz-card {
@@ -3233,10 +3255,34 @@ h1, h2, h3, h4 {
   .roam3d-desktop-hint {
     display: none;
   }
+  .roam3d-kbd-prefix {
+    display: none;
+  }
+  .roam3d-mobile-tip {
+    display: block;
+    position: absolute;
+    top: 84px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: calc(100% - 20px);
+    max-width: 350px;
+    z-index: 18;
+    padding: 5px 10px;
+    border-radius: 8px;
+    background: rgba(9, 14, 21, 0.84);
+    border: 1px solid rgba(45, 212, 138, 0.45);
+    color: #a7f3d0;
+    font-size: 11px;
+    font-weight: 700;
+    text-align: center;
+    pointer-events: none;
+  }
   .roam3d-quiz-backdrop {
-    padding: 8px;
+    align-items: flex-start;
+    padding: max(20px, env(safe-area-inset-top)) 10px 10px;
   }
   .roam3d-quiz-card {
+    max-height: calc(100dvh - 36px);
     padding: 13px 12px;
     gap: 9px;
   }
@@ -3323,12 +3369,19 @@ h1, h2, h3, h4 {
   .roam3d-interact-bar {
     bottom: 12px;
   }
-  .roam3d-desktop-hint {
+  .roam3d-desktop-hint,
+  .roam3d-kbd-prefix {
     display: none;
   }
   .roam3d-quiz-card {
     padding: 10px 14px;
     gap: 7px;
+  }
+}
+
+@media (pointer: coarse) {
+  .roam3d-kbd-prefix {
+    display: none;
   }
 }
 
