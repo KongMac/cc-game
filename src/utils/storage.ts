@@ -13,14 +13,62 @@ import type {
   WrongBounty,
 } from '../types/game';
 
-const STORAGE_KEY = 'delta_lexicon_save_v1';
+const STORAGE_PREFIX = 'delta_lexicon_save_v1_';
+const SESSION_KEY = 'delta_lexicon_active_account_v1';
 
-export function getTodayKey(): string {
+export interface PresetAccount {
+  username: string;
+  passcode: string;
+  displayName: string;
+  roleDesc: string;
+  isDemo: boolean;
+}
+
+export const PRESET_ACCOUNTS: PresetAccount[] = [
+  {
+    username: 'test',
+    passcode: '123456',
+    displayName: 'TEST-DEMO（家长/测试演示号）',
+    roleDesc: '预置第 5 天进度 · 荣耀黄金 2★ · 含大红藏品、黑名单追缉与家长学情报表',
+    isDemo: true,
+  },
+  {
+    username: 'cc',
+    passcode: '888888',
+    displayName: 'ALPHA-08（正式学习号）',
+    roleDesc: '干净的第 1 天开荒存档 · 零号大坝起航，数据与测试号完全隔离',
+    isDemo: false,
+  },
+];
+
+export function getActiveAccountId(): string | null {
+  try {
+    return localStorage.getItem(SESSION_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function setActiveAccountId(accountId: string | null) {
+  try {
+    if (accountId) localStorage.setItem(SESSION_KEY, accountId);
+    else localStorage.removeItem(SESSION_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+export function getDateKeyOffset(daysAgo = 0): string {
   const d = new Date();
+  d.setDate(d.getDate() - daysAgo);
   const yyyy = d.getFullYear();
   const mm = String(d.getMonth() + 1).padStart(2, '0');
   const dd = String(d.getDate()).padStart(2, '0');
   return `${yyyy}-${mm}-${dd}`;
+}
+
+export function getTodayKey(): string {
+  return getDateKeyOffset(0);
 }
 
 export function isTodayWeekend(): boolean {
@@ -46,14 +94,14 @@ export function createEmptyDailyLog(date = getTodayKey()): DailyStudyLog {
   };
 }
 
-export function createInitialPlayerState(): PlayerState {
+export function createInitialPlayerState(callsign = 'ALPHA-08'): PlayerState {
   const today = getTodayKey();
   const sectorProgress = Object.fromEntries(
     SECTORS.map((s) => [s.id, { raidsCleared: 0, bestScore: 0, writingCleared: false }])
   ) as PlayerState['sectorProgress'];
 
   return {
-    callsign: 'ALPHA-08',
+    callsign,
     rankIndex: 0,
     rankStars: 1,
     xp: 0,
@@ -107,12 +155,205 @@ export function createInitialPlayerState(): PlayerState {
   };
 }
 
-export function loadPlayerState(): PlayerState {
+/** Pre-populated realistic Day-5 showcase profile for `test` account */
+export function createDemoTestState(): PlayerState {
+  const base = createInitialPlayerState('TEST-DEMO');
+  const now = Date.now();
+  const d0 = getDateKeyOffset(0);
+  const d1 = getDateKeyOffset(1);
+  const d2 = getDateKeyOffset(2);
+  const d3 = getDateKeyOffset(3);
+  const d4 = getDateKeyOffset(4);
+
+  // Seed 26 spelled words + 10 recognition-only words so Parent Dashboard gap telemetry is immediately visible!
+  const vocabMastery: PlayerState['vocabMastery'] = {};
+  VOCAB_LIST.slice(0, 26).forEach((w) => {
+    vocabMastery[w.id] = {
+      wordId: w.id,
+      recognitionHits: 3,
+      recognitionMisses: 0,
+      spellingHits: 2,
+      spellingMisses: 0,
+      level: 3,
+      nextReviewAt: now + 36 * 3600 * 1000,
+      lastPracticedAt: now - 3600 * 1000,
+    };
+  });
+  VOCAB_LIST.slice(26, 36).forEach((w) => {
+    vocabMastery[w.id] = {
+      wordId: w.id,
+      recognitionHits: 2,
+      recognitionMisses: 1,
+      spellingHits: 0,
+      spellingMisses: 1,
+      level: 1,
+      nextReviewAt: now - 600 * 1000,
+      lastPracticedAt: now - 7200 * 1000,
+    };
+  });
+
+  return {
+    ...base,
+    callsign: 'TEST-DEMO',
+    rankIndex: 2, // 荣耀黄金
+    rankStars: 2,
+    xp: 1840,
+    havocCoins: 28600,
+    materials: {
+      stone: 28,
+      iron: 22,
+      redstone: 14,
+      lapis: 11,
+      diamond: 5,
+      netherite: 2,
+    },
+    baseGrid: [
+      { tileIndex: 8, buildingId: 'watchtower', level: 2 },
+      { tileIndex: 9, buildingId: 'enchant_table', level: 2 },
+      { tileIndex: 14, buildingId: 'armor_forge', level: 2 },
+      { tileIndex: 15, buildingId: 'redstone_lab', level: 2 },
+    ],
+    unlockedGear: ['wp-basic', 'wp-iron', 'ar-basic', 'ar-iron', 'gd-basic'],
+    equippedGear: {
+      weapon: 'wp-iron',
+      armor: 'ar-iron',
+      gadget: 'gd-basic',
+    },
+    mythicStash: {
+      'lt-l1': 1, // 曼德尔词境方砖
+      'lt-l2': 1, // 皇家金箔写作徽章
+      'lt-m1': 1, // 非洲之心·红晶词核
+    },
+    vocabMastery,
+    sectorProgress: {
+      ...base.sectorProgress,
+      G7: { raidsCleared: 3, bestScore: 86, writingCleared: true },
+      U1: { raidsCleared: 2, bestScore: 82, writingCleared: true },
+      U2: { raidsCleared: 1, bestScore: 76, writingCleared: false },
+    },
+    wrongBounties: [
+      {
+        id: 'demo-bty-1',
+        sourceType: 'grammar',
+        sector: 'U1',
+        prompt: 'Did you buy ___ for your grandparents during your holiday in Yunnan?',
+        correctAnswer: 'anything special',
+        userAnswer: 'special anything',
+        ruleOrTip: '疑问/否定句用 any-；形容词修饰不定代词必须“后置”！',
+        options: ['special something', 'something special', 'special anything', 'anything special'],
+        createdAt: now - 3600 * 1000,
+        defeated: false,
+        rewardCoins: 2200,
+      },
+      {
+        id: 'demo-bty-2',
+        sourceType: 'grammar',
+        sector: 'U2',
+        prompt: '— Could I borrow your scissors to make a paper-cut?\n— Sure, you ___. Here you are.',
+        correctAnswer: 'can',
+        userAnswer: 'could',
+        ruleOrTip: 'Could I / Could you...? 表礼貌请求 → 回答必用 can / can’t，不用 could！',
+        options: ['could', 'can', 'must', 'should'],
+        createdAt: now - 7200 * 1000,
+        defeated: false,
+        rewardCoins: 2200,
+      },
+      {
+        id: 'demo-bty-3',
+        sourceType: 'vocab',
+        sector: 'U1',
+        prompt: '武器箱密钥校准：舒适的；使人舒服的 (The hotel room is clean and ___.)',
+        correctAnswer: 'comfortable',
+        userAnswer: 'comfertable',
+        ruleOrTip: '词根 comfort（舒适）+ able → comfortable，副词 comfortably。',
+        createdAt: now - 10800 * 1000,
+        defeated: false,
+        rewardCoins: 2400,
+      },
+    ],
+    dimensionStats: {
+      vocab: { correct: 31, total: 40 },
+      grammar: { correct: 19, total: 26 },
+      cloze: { correct: 12, total: 18 },
+      reading: { correct: 9, total: 12 },
+      writing: { correct: 2, total: 2 },
+    },
+    sprintStartDate: d4,
+    dailyLogs: {
+      [d4]: {
+        date: d4,
+        activeSeconds: 3680,
+        raidsCompleted: 2,
+        vocabPracticed: 18,
+        grammarAnswered: 10,
+        writingCompleted: 1,
+        isWeekend: false,
+        phasesDone: { vocab: true, grammar: true, intel: true, writing: true },
+      },
+      [d3]: {
+        date: d3,
+        activeSeconds: 3740,
+        raidsCompleted: 2,
+        vocabPracticed: 16,
+        grammarAnswered: 9,
+        writingCompleted: 1,
+        isWeekend: false,
+        phasesDone: { vocab: true, grammar: true, intel: true, writing: true },
+      },
+      [d2]: {
+        date: d2,
+        activeSeconds: 3520,
+        raidsCompleted: 1,
+        vocabPracticed: 14,
+        grammarAnswered: 8,
+        writingCompleted: 0,
+        isWeekend: false,
+        phasesDone: { vocab: true, grammar: true, intel: true, writing: false },
+      },
+      [d1]: {
+        date: d1,
+        activeSeconds: 4120,
+        raidsCompleted: 2,
+        vocabPracticed: 20,
+        grammarAnswered: 12,
+        writingCompleted: 1,
+        isWeekend: true,
+        phasesDone: { vocab: true, grammar: true, intel: true, writing: true },
+      },
+      [d0]: {
+        date: d0,
+        activeSeconds: 1460,
+        raidsCompleted: 1,
+        vocabPracticed: 8,
+        grammarAnswered: 5,
+        writingCompleted: 0,
+        isWeekend: isTodayWeekend(),
+        phasesDone: { vocab: true, grammar: true, intel: true, writing: false },
+      },
+    },
+    savedEssays: [
+      {
+        id: 'demo-es-1',
+        sector: 'U1',
+        title: '一次难忘的假期 (My Unforgettable Holiday)',
+        text: 'During the last summer vacation, my family went somewhere special—an ancient town in Yunnan. On the first morning, we climbed the mountain and the amazing landscape took my breath away. Besides, we tasted steamed chicken soup and bought a silk scarf for Grandma. In short, it was a fantastic journey that reminded me of peaceful nature.',
+        score: 13,
+        createdAt: now - 86400 * 1000,
+      },
+    ],
+  };
+}
+
+export function loadPlayerState(accountId: string): PlayerState {
+  const key = `${STORAGE_PREFIX}${accountId.toLowerCase()}`;
+  const isDemo = accountId.toLowerCase() === 'test';
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return createInitialPlayerState();
+    const raw = localStorage.getItem(key);
+    if (!raw) {
+      return isDemo ? createDemoTestState() : createInitialPlayerState(accountId.toUpperCase());
+    }
     const parsed = JSON.parse(raw) as Partial<PlayerState>;
-    const base = createInitialPlayerState();
+    const base = isDemo ? createDemoTestState() : createInitialPlayerState(accountId.toUpperCase());
     return {
       ...base,
       ...parsed,
@@ -123,13 +364,14 @@ export function loadPlayerState(): PlayerState {
       aiSettings: { ...base.aiSettings, ...(parsed.aiSettings || {}) },
     };
   } catch {
-    return createInitialPlayerState();
+    return isDemo ? createDemoTestState() : createInitialPlayerState(accountId.toUpperCase());
   }
 }
 
-export function savePlayerState(state: PlayerState) {
+export function savePlayerState(accountId: string, state: PlayerState) {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    const key = `${STORAGE_PREFIX}${accountId.toLowerCase()}`;
+    localStorage.setItem(key, JSON.stringify(state));
   } catch {
     // Ignore quota errors
   }
@@ -167,7 +409,6 @@ export function computeOperatorStats(state: PlayerState) {
   return { maxHp, scannerCharges, lootLuck, coinBonusPct, safeBoxSlots, xpBonusPct };
 }
 
-/** Compute current Sprint Day (1..30) */
 export function getSprintDay(state: PlayerState): number {
   const start = new Date(state.sprintStartDate + 'T00:00:00');
   const now = new Date(getTodayKey() + 'T00:00:00');
@@ -180,7 +421,6 @@ export function getDaysLeftToExam(state: PlayerState): number {
   return Math.max(0, state.examTargetDays - day + 1);
 }
 
-/** Update SRS mastery record separating Recognition vs Spelling Production */
 export function updateVocabMastery(
   state: PlayerState,
   wordId: string,
@@ -209,7 +449,6 @@ export function updateVocabMastery(
     else next.spellingMisses += 1;
   }
 
-  // True mastery requires spelling! Recognition alone caps at level 2.
   if (correct) {
     if (mode === 'recognition') {
       next.level = Math.min(2, Math.max(next.level, prev.level + 1));
@@ -220,7 +459,6 @@ export function updateVocabMastery(
     next.level = Math.max(0, prev.level - 1);
   }
 
-  // Spaced repetition intervals (in hours): 0.25h, 4h, 12h, 36h, 72h, 168h
   const intervalsHours = [0.25, 4, 12, 36, 72, 168];
   next.nextReviewAt = now + intervalsHours[next.level] * 3600 * 1000;
 
@@ -233,7 +471,6 @@ export function updateVocabMastery(
   };
 }
 
-/** Pick prioritized words for SRS drills (overdue / unspelled / weak first!) */
 export function pickSmartVocab(
   state: PlayerState,
   sector: SectorId | 'ALL',
@@ -246,13 +483,13 @@ export function pickSmartVocab(
     const rec = state.vocabMastery[w.id];
     let priority = 50 + Math.random() * 15;
     if (!rec) {
-      priority += 30; // Unseen
+      priority += 30;
     } else {
-      if (rec.spellingHits === 0) priority += 40; // Never truly spelled!
+      if (rec.spellingHits === 0) priority += 40;
       if (rec.spellingMisses + rec.recognitionMisses > rec.spellingHits + rec.recognitionHits) {
-        priority += 50; // Weak word
+        priority += 50;
       }
-      if (rec.nextReviewAt <= now) priority += 35; // SRS due
+      if (rec.nextReviewAt <= now) priority += 35;
       priority -= rec.level * 12;
     }
     return { w, priority };
@@ -262,14 +499,14 @@ export function pickSmartVocab(
   return scored.slice(0, count).map((x) => x.w);
 }
 
-/** Roll Delta Force rarity loot influenced by combo, luck, and boss tier */
 export function rollExtractionLoot(
   combo: number,
   lootLuck: number,
   isBoss = false,
   overdrive = false
 ): LootItem {
-  const roll = Math.random() * 100 + combo * 4.5 + lootLuck * 0.65 + (isBoss ? 28 : 0) + (overdrive ? 22 : 0);
+  const roll =
+    Math.random() * 100 + combo * 4.5 + lootLuck * 0.65 + (isBoss ? 28 : 0) + (overdrive ? 22 : 0);
 
   let targetRarity: LootRarity = 'common';
   if (roll >= 122) targetRarity = 'mythic';
@@ -282,9 +519,11 @@ export function rollExtractionLoot(
   return candidates[Math.floor(Math.random() * candidates.length)] || LOOT_POOL[0];
 }
 
-/** Roll Minecraft building materials dropped on successful extraction */
-export function rollExtractedMaterials(scorePct: number, isBossCleared: boolean): Partial<Record<MaterialType, number>> {
-  const reward: Partial<Record<MaterialType, number>> = {
+export function rollExtractedMaterials(
+  scorePct: number,
+  isBossCleared: boolean
+): Partial<Record<MaterialType, number>> {
+  return {
     stone: 3 + Math.floor(Math.random() * 4),
     iron: 2 + Math.floor(Math.random() * 3),
     redstone: scorePct >= 60 ? 1 + Math.floor(Math.random() * 3) : 1,
@@ -292,10 +531,8 @@ export function rollExtractedMaterials(scorePct: number, isBossCleared: boolean)
     diamond: scorePct >= 80 || isBossCleared ? 1 + (scorePct >= 95 ? 1 : 0) : 0,
     netherite: isBossCleared && scorePct >= 85 ? 1 : 0,
   };
-  return reward;
 }
 
-/** Award Rank Stars and auto-promote along Honor of Kings ladder */
 export function addRankStars(state: PlayerState, starsDelta: number): PlayerState {
   let rankIndex = state.rankIndex;
   let rankStars = state.rankStars + starsDelta;
@@ -309,8 +546,10 @@ export function addRankStars(state: PlayerState, starsDelta: number): PlayerStat
   return { ...state, rankIndex, rankStars };
 }
 
-/** Record a wrong question into Bounty Revenge Board (deduplicated by prompt) */
-export function recordWrongBounty(state: PlayerState, bounty: Omit<WrongBounty, 'id' | 'createdAt' | 'defeated'>): PlayerState {
+export function recordWrongBounty(
+  state: PlayerState,
+  bounty: Omit<WrongBounty, 'id' | 'createdAt' | 'defeated'>
+): PlayerState {
   const existing = state.wrongBounties.find(
     (b) => !b.defeated && b.prompt === bounty.prompt && b.correctAnswer === bounty.correctAnswer
   );
@@ -328,7 +567,6 @@ export function recordWrongBounty(state: PlayerState, bounty: Omit<WrongBounty, 
   };
 }
 
-/** Record dimension accuracy telemetry */
 export function recordDimensionHit(
   state: PlayerState,
   dim: SkillDimension,
@@ -347,7 +585,6 @@ export function recordDimensionHit(
   };
 }
 
-/** Estimate current 100-point Beijing Grade 8 Final Exam score from real telemetry */
 export function estimateExamScore(state: PlayerState): {
   projected: number;
   dims: Record<SkillDimension, number>;
@@ -362,7 +599,6 @@ export function estimateExamScore(state: PlayerState): {
   const calcDim = (dim: SkillDimension, fallback: number) => {
     const s = state.dimensionStats[dim];
     if (s.total === 0) return fallback;
-    // Blend prior 50 baseline with observed accuracy as samples grow
     const weight = Math.min(1, s.total / 12);
     const acc = (s.correct / s.total) * 100;
     return Math.round(fallback * (1 - weight) + acc * weight);
@@ -376,21 +612,25 @@ export function estimateExamScore(state: PlayerState): {
     writing:
       state.savedEssays.length > 0
         ? Math.round(
-            (state.savedEssays.reduce((acc, e) => acc + e.score, 0) / state.savedEssays.length / 15) *
+            (state.savedEssays.reduce((acc, e) => acc + e.score, 0) /
+              state.savedEssays.length /
+              15) *
               100
           )
         : 48,
   };
 
-  // Beijing Grade 8 100-point exam weighting: Vocab/Listening 20%, Grammar 15%, Cloze 15%, Reading 35%, Writing 15%
   const projected = Math.round(
-    dims.vocab * 0.2 + dims.grammar * 0.15 + dims.cloze * 0.15 + dims.reading * 0.35 + dims.writing * 0.15
+    dims.vocab * 0.2 +
+      dims.grammar * 0.15 +
+      dims.cloze * 0.15 +
+      dims.reading * 0.35 +
+      dims.writing * 0.15
   );
 
   return { projected, dims, spelledCount, recognizedCount };
 }
 
-/** Generate printable Markdown study report for Parent Commander */
 export function generateParentReportMarkdown(state: PlayerState): string {
   const today = getTodayKey();
   const est = estimateExamScore(state);
@@ -426,14 +666,14 @@ export function generateParentReportMarkdown(state: PlayerState): string {
     '',
     '## 二、易错/只认不会拼高频单词默写纸条',
     weakWords.length === 0
-      ? '- 暂无薄弱拼写词，可进入「词汇军械库」继续开启拼写锻造！'
+      ? '- 暂无薄弱拼写词，可继续推进密钥拼写校准！'
       : weakWords
           .map((w, i) => `${i + 1}. **${w.word}** ${w.ipa} (${w.pos}) ${w.zh} — *${w.tip}*`)
           .join('\n'),
     '',
     '## 三、近期实战作文记录',
     state.savedEssays.length === 0
-      ? '- 尚未提交实战作文，建议完成本单元「写作工坊」。'
+      ? '- 尚未提交实战作文。'
       : state.savedEssays
           .slice(0, 5)
           .map((e) => `- **${e.title}** (${e.sector})：预估 **${e.score}/15 分**`)

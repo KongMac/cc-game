@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { BountyBoard } from './components/BountyBoard';
+import { LoginGate } from './components/LoginGate';
 import { MathPreview } from './components/MathPreview';
 import { OpsHub } from './components/OpsHub';
 import { ParentDashboard } from './components/ParentDashboard';
@@ -21,19 +22,39 @@ import type {
 import { setGlobalSoundEnabled } from './utils/sound';
 import {
   addRankStars,
+  createDemoTestState,
   createEmptyDailyLog,
   createInitialPlayerState,
+  getActiveAccountId,
   getBuildingUpgradeCost,
   getTodayKey,
   loadPlayerState,
   recordDimensionHit,
   recordWrongBounty,
   savePlayerState,
+  setActiveAccountId,
   updateVocabMastery,
 } from './utils/storage';
 
+function resolveInitialAccount(): string | null {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const qAcc = params.get('account')?.trim().toLowerCase();
+    if (qAcc) {
+      setActiveAccountId(qAcc);
+      return qAcc;
+    }
+  } catch {
+    // ignore
+  }
+  return getActiveAccountId();
+}
+
 export function App() {
-  const [state, setState] = useState<PlayerState>(() => loadPlayerState());
+  const [accountId, setAccountId] = useState<string | null>(() => resolveInitialAccount());
+  const [state, setState] = useState<PlayerState>(() =>
+    accountId ? loadPlayerState(accountId) : createInitialPlayerState()
+  );
   const [activeTab, setActiveTab] = useState<NavTab>('hub');
   const [activeSector, setActiveSector] = useState<SectorId>('U1');
   const [toast, setToast] = useState<string>('');
@@ -47,14 +68,31 @@ export function App() {
     }, 3400);
   }, []);
 
-  // Sync sound setting & persist state
+  const handleLogin = (acc: string) => {
+    setActiveAccountId(acc);
+    setAccountId(acc);
+    setState(loadPlayerState(acc));
+    setActiveTab('hub');
+    showToast(acc === 'test' ? '已接入测试演示账号（预置第 5 天完整战绩）' : `欢迎归队，干员 ${acc.toUpperCase()}！`);
+  };
+
+  const handleLogout = () => {
+    setActiveAccountId(null);
+    setAccountId(null);
+    setActiveTab('hub');
+  };
+
+  // Sync sound setting & persist per-account state
   useEffect(() => {
     setGlobalSoundEnabled(state.soundEnabled);
-    savePlayerState(state);
-  }, [state]);
+    if (accountId) {
+      savePlayerState(accountId, state);
+    }
+  }, [accountId, state]);
 
-  // Anti-AFK real active learning timer (ticks only while interacting within last 45s & tab visible)
+  // Anti-AFK real active learning timer (ticks only while logged in, interacting within 45s & tab visible)
   useEffect(() => {
+    if (!accountId) return;
     lastActivityRef.current = Date.now();
     const bump = () => {
       lastActivityRef.current = Date.now();
@@ -71,7 +109,6 @@ export function App() {
         return;
       }
       setIsSessionActive(true);
-      // Do not count time spent sitting in Parent Dashboard
       if (activeTab === 'parent') return;
 
       const today = getTodayKey();
@@ -94,7 +131,7 @@ export function App() {
       events.forEach((ev) => window.removeEventListener(ev, bump));
       window.clearInterval(timer);
     };
-  }, [activeTab]);
+  }, [accountId, activeTab]);
 
   const handleDeploySector = (sector: SectorId) => {
     setActiveSector(sector);
@@ -383,6 +420,10 @@ export function App() {
     }
   };
 
+  if (!accountId) {
+    return <LoginGate onLogin={handleLogin} />;
+  }
+
   return (
     <div className="app-shell">
       <TopHud
@@ -390,6 +431,7 @@ export function App() {
         activeTab={activeTab}
         onSelectTab={(t) => setActiveTab(t)}
         onToggleSound={() => setState((prev) => ({ ...prev, soundEnabled: !prev.soundEnabled }))}
+        onLogout={handleLogout}
         isSessionActive={isSessionActive}
       />
 
@@ -480,9 +522,12 @@ export function App() {
             onUpdateSettings={(patch) => setState((prev) => ({ ...prev, ...patch }))}
             onImportState={handleImportState}
             onResetProgress={() => {
-              const fresh = createInitialPlayerState();
+              const fresh =
+                accountId === 'test'
+                  ? createDemoTestState()
+                  : createInitialPlayerState(accountId.toUpperCase());
               setState(fresh);
-              showToast('已重置全部游戏与学习存档');
+              showToast('已重置当前账号的游戏与学习存档');
             }}
           />
         )}

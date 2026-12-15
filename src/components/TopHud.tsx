@@ -5,6 +5,7 @@ import {
   Coins,
   Crosshair,
   Hammer,
+  LogOut,
   PenTool,
   Settings,
   ShieldAlert,
@@ -21,6 +22,7 @@ interface TopHudProps {
   activeTab: NavTab;
   onSelectTab: (tab: NavTab) => void;
   onToggleSound: () => void;
+  onLogout: () => void;
   isSessionActive: boolean;
 }
 
@@ -29,6 +31,7 @@ export function TopHud({
   activeTab,
   onSelectTab,
   onToggleSound,
+  onLogout,
   isSessionActive,
 }: TopHudProps) {
   const rank = RANK_LADDER[state.rankIndex] || RANK_LADDER[0];
@@ -61,7 +64,7 @@ export function TopHud({
           <img src="./assets/operator-avatar.jpg" alt="Operator Emblem" className="brand-emblem" />
           <div>
             <div className="brand-title">三角洲：词境突围</div>
-            <div className="brand-sub">DELTA LEXICON · SEASON 01</div>
+            <div className="brand-sub">DELTA LEXICON · {state.callsign}</div>
           </div>
         </div>
 
@@ -140,6 +143,16 @@ export function TopHud({
             }
           >
             <Settings size={16} />
+          </button>
+
+          <button
+            id="btn-switch-account"
+            type="button"
+            className="hud-icon-btn"
+            onClick={onLogout}
+            title="切换干员账号"
+          >
+            <LogOut size={15} />
           </button>
         </div>
       </div>
