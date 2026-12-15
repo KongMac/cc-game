@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowRight,
   Award,
   Check,
@@ -9,15 +10,20 @@ import {
   Eye,
   Flame,
   Focus,
+  Gem,
   Headphones,
   Keyboard,
   ListChecks,
   Lock,
+  Plane,
+  Radar,
+  Rocket,
   RotateCcw,
   Shield,
   Shuffle,
   Sparkles,
   Square,
+  Swords,
   Timer,
   Volume2,
   X,
@@ -28,6 +34,7 @@ import { SECTOR_MAP, SECTORS } from '../data/sectors';
 import { VOCAB_LIST } from '../data/vocab';
 import {
   TacticalRange3D,
+  type GameMode3D,
   type Range3DMode,
   type RangeShotEvent,
 } from '../game3d/TacticalRange3D';
@@ -58,7 +65,50 @@ interface WordBreakthroughProps {
   onJumpToNextStage: (sector: SectorId) => void;
 }
 
-type SquadPhase = 'map' | 'brief' | 'snipe' | 'spell' | 'context' | 'summary';
+type SquadPhase = 'map' | 'brief' | 'snipe' | 'spell' | 'context' | 'extract_decision' | 'summary';
+
+const GAME_MODES_3D: {
+  id: GameMode3D;
+  label: string;
+  ctaLabel: string;
+  accent: string;
+  hint: string;
+}[] = [
+  {
+    id: 'range',
+    label: '极速靶场',
+    ctaLabel: '进靶场开火',
+    accent: '#e5a93c',
+    hint: '室内 3D 实弹靶场 · 爆头 ×2 钢靶 + 重甲 Boss',
+  },
+  {
+    id: 'siege',
+    label: '无人机围城',
+    ctaLabel: '开启守城拦截',
+    accent: '#38bdf8',
+    hint: '夜战防线守城 · 击坠俯冲无人机 + 盲拼击爆空中母舰',
+  },
+  {
+    id: 'extraction',
+    label: '三角洲摸金',
+    ctaLabel: '空降金库摸金',
+    accent: '#f59e0b',
+    hint: '破译金库搜刮大红 · 撤离落袋 或 深入下层翻倍对赌',
+  },
+  {
+    id: 'tower',
+    label: '王者推塔',
+    ctaLabel: '开启中路推塔',
+    accent: '#a855f7',
+    hint: '清兵线充能大招 · [R] 天基轨道炮轰塌敌方防御塔',
+  },
+];
+
+const VAULT_TIERS = [
+  { tier: 0, relic: '黄金怀表', bonusCoins: 1200, mult: 1, tag: 'B1 浅层金库' },
+  { tier: 1, relic: '曼德尔砖', bonusCoins: 2800, mult: 2, tag: 'B2 机密金库 ×2' },
+  { tier: 2, relic: '非洲之心', bonusCoins: 6500, mult: 3, tag: 'B3 绝密主库 ×3' },
+] as const;
 
 interface DiffCell {
   char: string;
@@ -149,6 +199,7 @@ export function WordBreakthrough({
   onJumpToNextStage,
 }: WordBreakthroughProps) {
   const [sector, setSector] = useState<SectorId>(initialSector);
+  const [gameMode, setGameMode] = useState<GameMode3D>('range');
   const [phase, setPhase] = useState<SquadPhase>('map');
   const [squadTitle, setSquadTitle] = useState('随机 5 词速通小队');
   const [isBossRun, setIsBossRun] = useState(false);
@@ -171,8 +222,24 @@ export function WordBreakthrough({
   const [killstreakBanner, setKillstreakBanner] = useState<null | {
     title: string;
     sub: string;
-    tone: 'gold' | 'cyan';
+    tone: 'gold' | 'cyan' | 'danger';
   }>(null);
+
+  // Mode 2: Drone Siege Base Defense HP
+  const [baseHp, setBaseHp] = useState(100);
+
+  // Mode 3: Delta Force Extraction Vault State (Risk vs Reward Loop)
+  const [vaultTier, setVaultTier] = useState(0);
+  const [vaultBreached, setVaultBreached] = useState(false);
+  const [extractionBag, setExtractionBag] = useState(0);
+  const [extractionRelics, setExtractionRelics] = useState<string[]>([]);
+  const [extractionDropped, setExtractionDropped] = useState(0);
+  const [sessionWordsCleared, setSessionWordsCleared] = useState<VocabWord[]>([]);
+
+  // Mode 4: MOBA Tower Clash Turret HP & Orbital Ultimate Charge
+  const [towerHpPct, setTowerHpPct] = useState(100);
+  const [ultCharge, setUltCharge] = useState(0);
+  const [ultUsedCount, setUltUsedCount] = useState(0);
 
   // Unit & cross-unit custom word selection
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -230,6 +297,11 @@ export function WordBreakthrough({
   const spellInputRef = useRef<HTMLInputElement | null>(null);
   const repairInputRef = useRef<HTMLInputElement | null>(null);
 
+  const activeGameMeta = useMemo(
+    () => GAME_MODES_3D.find((m) => m.id === gameMode) || GAME_MODES_3D[0],
+    [gameMode]
+  );
+
   const equippedWeapon: TacticalWeaponSpec = useMemo(() => {
     return (
       TACTICAL_WEAPONS.find((w) => w.id === state.equippedGear.weapon) || TACTICAL_WEAPONS[0]
@@ -243,24 +315,36 @@ export function WordBreakthrough({
     return equippedWeapon;
   }, [phase, showArsenal, previewWeaponId, equippedWeapon]);
 
-  const triggerKillstreak = useCallback((nextCombo: number, isHeadshot?: boolean) => {
-    let banner: { title: string; sub: string; tone: 'gold' | 'cyan' } | null = null;
-    if (nextCombo >= 5) {
-      banner = { title: 'ACE · 超神清场!', sub: '黄金超频 +50% 哈夫币', tone: 'gold' };
-    } else if (nextCombo === 4) {
-      banner = { title: 'QUADRA KILL · 四连杀!', sub: '超频弹道全开', tone: 'gold' };
-    } else if (nextCombo === 3) {
-      banner = { title: 'TRIPLE KILL · 火力超频!', sub: '连杀激活 +50% 赏金加成', tone: 'gold' };
-    } else if (nextCombo === 2) {
-      banner = { title: 'DOUBLE KILL · 双杀!', sub: isHeadshot ? '爆头暴击 ×2' : '手感火热', tone: 'cyan' };
-    } else if (isHeadshot) {
-      banner = { title: 'HEADSHOT · 爆头双倍!', sub: '精准击中头部钢靶 ×2 赏金', tone: 'gold' };
-    }
-    if (!banner) return;
-    setKillstreakBanner(banner);
-    if (streakTimerRef.current) window.clearTimeout(streakTimerRef.current);
-    streakTimerRef.current = window.setTimeout(() => setKillstreakBanner(null), 1350);
-  }, []);
+  const showCallout = useCallback(
+    (title: string, sub: string, tone: 'gold' | 'cyan' | 'danger', ms = 1450) => {
+      setKillstreakBanner({ title, sub, tone });
+      if (streakTimerRef.current) window.clearTimeout(streakTimerRef.current);
+      streakTimerRef.current = window.setTimeout(() => setKillstreakBanner(null), ms);
+    },
+    []
+  );
+
+  const triggerKillstreak = useCallback(
+    (nextCombo: number, isHeadshot?: boolean) => {
+      if (nextCombo >= 5) {
+        showCallout('ACE · 超神清场!', '黄金超频 +50% 哈夫币', 'gold', 1350);
+      } else if (nextCombo === 4) {
+        showCallout('QUADRA KILL · 四连杀!', '超频弹道全开', 'gold', 1350);
+      } else if (nextCombo === 3) {
+        showCallout('TRIPLE KILL · 火力超频!', '连杀激活 +50% 赏金加成', 'gold', 1350);
+      } else if (nextCombo === 2) {
+        showCallout(
+          'DOUBLE KILL · 双杀!',
+          isHeadshot ? '爆头暴击 ×2' : '手感火热',
+          'cyan',
+          1350
+        );
+      } else if (isHeadshot) {
+        showCallout('HEADSHOT · 爆头双倍!', '精准击中弱点 ×2 赏金', 'gold', 1350);
+      }
+    },
+    [showCallout]
+  );
 
   const emitRangeShot = useCallback(
     (
@@ -272,6 +356,7 @@ export function WordBreakthrough({
         micro?: boolean;
         loadMag?: boolean;
         empWave?: boolean;
+        orbitalUlt?: boolean;
         empEliminatedLanes?: number[];
         enemyCounterLane?: number;
         revealCorrectLane?: number;
@@ -287,6 +372,7 @@ export function WordBreakthrough({
         micro: opts?.micro,
         loadMag: opts?.loadMag,
         empWave: opts?.empWave,
+        orbitalUlt: opts?.orbitalUlt,
         empEliminatedLanes: opts?.empEliminatedLanes,
         enemyCounterLane: opts?.enemyCounterLane,
         revealCorrectLane: opts?.revealCorrectLane,
@@ -435,6 +521,7 @@ export function WordBreakthrough({
       setShowWordPicker(false);
       setAdsActive(false);
       setSquadWords(words);
+      setSessionWordsCleared(words);
       setSquadTitle(title);
       setIsBossRun(boss);
       setPendingBatchWords(nextQueue);
@@ -450,6 +537,17 @@ export function WordBreakthrough({
       setSlowMoActive(false);
       setHeadshotCount(0);
       setKillstreakBanner(null);
+
+      // Reset mode-specific 3D battle state
+      setBaseHp(100);
+      setVaultTier(0);
+      setVaultBreached(false);
+      setExtractionBag(0);
+      setExtractionRelics([]);
+      setExtractionDropped(0);
+      setTowerHpPct(100);
+      setUltCharge(0);
+      setUltUsedCount(0);
 
       if (boss) {
         enterSpellPhase(words);
@@ -470,14 +568,14 @@ export function WordBreakthrough({
       const rest = selectedWordsList.slice(5);
       launchSquad(
         first5,
-        `自选作战（第 1 批 · 共 ${selectedWordsList.length} 词）`,
+        `${activeGameMeta.label} · 自选第 1 批（共 ${selectedWordsList.length} 词）`,
         false,
         rest
       );
     } else {
       launchSquad(
         selectedWordsList,
-        `自选作战（全 ${selectedWordsList.length} 词）`,
+        `${activeGameMeta.label} · 自选全 ${selectedWordsList.length} 词`,
         false,
         []
       );
@@ -495,7 +593,7 @@ export function WordBreakthrough({
     } else {
       picked = shuffle(unitWords).slice(0, Math.min(5, unitWords.length));
     }
-    launchSquad(picked, `${sectorInfo.unitLabel} · 随机 5 词3D实弹突围`, false);
+    launchSquad(picked, `${sectorInfo.unitLabel} · ${activeGameMeta.label}`, false);
   };
 
   const launchUnitBoss = () => {
@@ -511,36 +609,172 @@ export function WordBreakthrough({
   };
 
   const finishSquad = useCallback(
-    (finalHits: number, finalChecks: number, finalCoins: number) => {
+    (finalHits: number, finalChecks: number, finalCoins: number, overrideReward?: number) => {
       const pct = finalChecks > 0 ? Math.round((finalHits / finalChecks) * 100) : 100;
       const bonusMul = 1 + equippedWeapon.coinBonusPct / 100;
-      const bonus = Math.round((isBossRun ? 1800 : 750) * bonusMul);
-      const totalReward = finalCoins + bonus;
+      const baseBonus = Math.round((isBossRun ? 1800 : 750) * bonusMul);
+      const modeBonus =
+        gameMode === 'siege' && baseHp >= 80
+          ? 500
+          : gameMode === 'tower' && towerHpPct === 0
+            ? 600
+            : 0;
+      const totalReward =
+        typeof overrideReward === 'number' ? overrideReward : finalCoins + baseBonus + modeBonus;
+      const wordsTotal =
+        gameMode === 'extraction' ? Math.max(squadWords.length, sessionWordsCleared.length) : squadWords.length;
+      const stars =
+        gameMode === 'tower' && towerHpPct === 0
+          ? 2
+          : gameMode === 'extraction'
+            ? Math.min(2, vaultTier + 1)
+            : isBossRun
+              ? pct >= 80
+                ? 2
+                : 1
+              : pct >= 80
+                ? 1
+                : 0;
+
       setEarnedCoins(totalReward);
       setPhase('summary');
       setAdsActive(false);
       SFX.extractSuccess();
       onCompleteSquad({
         sector,
-        wordsCount: squadWords.length,
+        wordsCount: wordsTotal,
         firstTryPct: pct,
-        isBoss: isBossRun,
+        isBoss: isBossRun || (gameMode === 'tower' && towerHpPct === 0),
         coinsEarned: totalReward,
-        starsDelta: isBossRun ? (pct >= 80 ? 2 : 1) : pct >= 80 ? 1 : 0,
+        starsDelta: stars,
       });
     },
-    [equippedWeapon.coinBonusPct, isBossRun, onCompleteSquad, sector, squadWords.length]
+    [
+      equippedWeapon.coinBonusPct,
+      isBossRun,
+      gameMode,
+      baseHp,
+      towerHpPct,
+      squadWords.length,
+      sessionWordsCleared.length,
+      vaultTier,
+      onCompleteSquad,
+      sector,
+    ]
   );
+
+  // Mode 3: Delta Force Extraction — Vault Breached Decision (Extract Safe vs Push Deeper!)
+  const enterExtractDecision = useCallback(
+    (finalHits: number, finalChecks: number, finalCoins: number) => {
+      const tierInfo = VAULT_TIERS[Math.min(2, vaultTier)];
+      const relicBonus = Math.round(tierInfo.bonusCoins * (1 + equippedWeapon.coinBonusPct / 100));
+      setVaultBreached(true);
+      setExtractionBag((bag) => bag + relicBonus);
+      setExtractionRelics((prev) =>
+        prev.includes(tierInfo.relic) ? prev : [...prev, tierInfo.relic]
+      );
+      setEarnedCoins(finalCoins + relicBonus);
+      setTotalChecks(finalChecks);
+      setFirstTryHits(finalHits);
+      setAdsActive(false);
+      setPhase('extract_decision');
+      SFX.extractSuccess();
+      showCallout(
+        `搜刮大红 · ${tierInfo.relic}!`,
+        `金库保险箱已爆开 · 战利品 +${relicBonus.toLocaleString()} 币！`,
+        'gold',
+        2100
+      );
+    },
+    [vaultTier, equippedWeapon.coinBonusPct, showCallout]
+  );
+
+  const handleExtractSafe = () => {
+    const finalLoot = Math.max(earnedCoins, extractionBag);
+    finishSquad(firstTryHits, totalChecks, finalLoot, finalLoot);
+  };
+
+  const handleExtractPushDeeper = () => {
+    const nextTier = Math.min(2, vaultTier + 1);
+    const tierInfo = VAULT_TIERS[nextTier];
+
+    let nextWords: VocabWord[] = [];
+    let nextQueue = pendingBatchWords;
+    if (pendingBatchWords.length > 0) {
+      nextWords = pendingBatchWords.slice(0, 5);
+      nextQueue = pendingBatchWords.slice(5);
+    } else {
+      const clearedIds = new Set(sessionWordsCleared.map((w) => w.id));
+      const freshInUnit = unitWords.filter((w) => !clearedIds.has(w.id));
+      const pool = freshInUnit.length >= 5 ? freshInUnit : unitWords;
+      nextWords = shuffle(pool).slice(0, Math.min(5, pool.length));
+    }
+    if (nextWords.length === 0) {
+      handleExtractSafe();
+      return;
+    }
+
+    SFX.reloadWeapon();
+    setVaultTier(nextTier);
+    setVaultBreached(false);
+    setOperatorArmor(3);
+    setEmpCharges(1);
+    setSlowMoCharges(1);
+    setEmpDisabledIds([]);
+    setSlowMoActive(false);
+    setPendingBatchWords(nextQueue);
+    setSquadWords(nextWords);
+    setSessionWordsCleared((prev) => {
+      const map = new Map(prev.map((w) => [w.id, w]));
+      nextWords.forEach((w) => map.set(w.id, w));
+      return Array.from(map.values());
+    });
+    setSquadTitle(`${sectorInfo.unitLabel} · ${tierInfo.tag}`);
+    setBriefIdx(0);
+    setPhase('brief');
+    emitRangeShot(-1, true, { loadMag: true });
+    speakEnglish(nextWords[0].word, state.speechRate);
+    showCallout(
+      `深入 ${tierInfo.tag}!`,
+      `目标大红「${tierInfo.relic}」· 全额赏金 ×${tierInfo.mult} 倍！`,
+      'gold',
+      1800
+    );
+  };
 
   const currentSnipeWord = snipeQueue[snipeIdx];
   const currentContextWord = squadWords[contextIdx];
+  const currentSpellWord = spellQueue[spellIdx];
 
-  // ==================== TACTICAL SKILLS: [Q] EMP & [E] BULLET-TIME ====================
-  const takeArmorDamage = useCallback((enemyLane = 0) => {
-    SFX.damage();
-    emitRangeShot(-1, false, { enemyCounterLane: enemyLane });
-    setOperatorArmor((prev) => (prev <= 1 ? 3 : prev - 1));
-  }, [emitRangeShot]);
+  // ==================== TACTICAL DAMAGE & SKILLS: [Q] EMP / [E] SLOW-MO / [R] ORBITAL ULT ====================
+  const applyDamagePenalty = useCallback(
+    (enemyLane = 0, fireCounterShot = false) => {
+      if (fireCounterShot) {
+        SFX.damage();
+        emitRangeShot(-1, false, { enemyCounterLane: enemyLane });
+      }
+      if (gameMode === 'siege') {
+        setBaseHp((hp) => Math.max(10, hp - 20));
+      }
+      if (operatorArmor <= 1) {
+        setOperatorArmor(3);
+        if (gameMode === 'extraction' && vaultTier >= 1 && extractionBag > 0) {
+          const lost = Math.round(extractionBag * 0.5);
+          setExtractionBag((b) => Math.max(0, b - lost));
+          setExtractionDropped((d) => d + lost);
+          showCallout(
+            '护甲击穿 · 战利品掉落!',
+            `深层金库掉落 -${lost.toLocaleString()} 币 · 紧急换甲继续！`,
+            'danger',
+            1800
+          );
+        }
+      } else {
+        setOperatorArmor((prev) => Math.max(1, prev - 1));
+      }
+    },
+    [emitRangeShot, gameMode, operatorArmor, vaultTier, extractionBag, showCallout]
+  );
 
   const activateEmpSkill = useCallback(() => {
     if (empCharges <= 0) return;
@@ -556,9 +790,7 @@ export function WordBreakthrough({
       SFX.scanner();
       SFX.shieldBlock();
       emitRangeShot(-3, true, { empWave: true, empEliminatedLanes: toBlast.map((x) => x.idx) });
-      setKillstreakBanner({ title: 'EMP 电磁排雷!', sub: '当场炸毁 2 个干扰靶 · 倒计时 +3.5s', tone: 'cyan' });
-      if (streakTimerRef.current) window.clearTimeout(streakTimerRef.current);
-      streakTimerRef.current = window.setTimeout(() => setKillstreakBanner(null), 1300);
+      showCallout('EMP 电磁排雷!', '当场炸毁 2 个干扰目标 · 倒计时 +3.5s', 'cyan', 1300);
     } else if (phase === 'context' && currentContextWord && !contextFeedback) {
       const wrongWithIdx = contextOptions
         .map((opt, idx) => ({ opt, idx }))
@@ -570,9 +802,7 @@ export function WordBreakthrough({
       SFX.scanner();
       SFX.shieldBlock();
       emitRangeShot(-3, true, { empWave: true, empEliminatedLanes: toBlast.map((x) => x.idx) });
-      setKillstreakBanner({ title: 'EMP 电磁排雷!', sub: '50M 阵地 2 个假目标已瘫痪', tone: 'cyan' });
-      if (streakTimerRef.current) window.clearTimeout(streakTimerRef.current);
-      streakTimerRef.current = window.setTimeout(() => setKillstreakBanner(null), 1300);
+      showCallout('EMP 电磁排雷!', '50M 阵地 2 个假目标已瘫痪', 'cyan', 1300);
     }
   }, [
     empCharges,
@@ -585,6 +815,7 @@ export function WordBreakthrough({
     contextFeedback,
     contextOptions,
     emitRangeShot,
+    showCallout,
   ]);
 
   const activateSlowMoSkill = useCallback(() => {
@@ -596,12 +827,68 @@ export function WordBreakthrough({
     const targetAudio =
       phase === 'snipe' ? currentSnipeWord?.word : currentContextWord?.example;
     if (targetAudio) speakEnglish(targetAudio, 0.72);
-    setKillstreakBanner({ title: '子弹时间 · SLOW-MO!', sub: '敌靶减速 70% · 清晰慢速重播发音', tone: 'cyan' });
-    if (streakTimerRef.current) window.clearTimeout(streakTimerRef.current);
-    streakTimerRef.current = window.setTimeout(() => setKillstreakBanner(null), 1300);
+    showCallout('子弹时间 · SLOW-MO!', '敌方减速 70% · 清晰慢速重播发音', 'cyan', 1300);
     if (slowMoTimerRef.current) window.clearTimeout(slowMoTimerRef.current);
     slowMoTimerRef.current = window.setTimeout(() => setSlowMoActive(false), 4800);
-  }, [slowMoCharges, slowMoActive, phase, currentSnipeWord, currentContextWord]);
+  }, [slowMoCharges, slowMoActive, phase, currentSnipeWord, currentContextWord, showCallout]);
+
+  // Mode 4: MOBA Tower Clash — [R] Sky-Splitting 3D Orbital Ultimate!
+  const activateOrbitalUlt = useCallback(() => {
+    if (gameMode !== 'tower' || ultCharge < 100) return;
+    if (phase !== 'snipe' && phase !== 'spell' && phase !== 'context') return;
+
+    setUltCharge(0);
+    setUltUsedCount((c) => c + 1);
+    setTowerHpPct((hp) => Math.max(0, hp - 38));
+    setEarnedCoins((c) => c + 400);
+
+    let blastedLanes: number[] = [];
+    if (phase === 'snipe' && currentSnipeWord && !snipeFeedback) {
+      const wrongWithIdx = snipeOptions
+        .map((opt, idx) => ({ opt, idx }))
+        .filter((x) => x.opt.id !== currentSnipeWord.id && !empDisabledIds.includes(x.opt.id));
+      const toBlast = shuffle(wrongWithIdx).slice(0, 2);
+      if (toBlast.length > 0) {
+        setEmpDisabledIds((prev) => [...prev, ...toBlast.map((x) => x.opt.id)]);
+        blastedLanes = toBlast.map((x) => x.idx);
+      }
+      setSnipeTimeLeft((t) => Math.min(10, t + 3.5));
+    } else if (phase === 'context' && currentContextWord && !contextFeedback) {
+      const wrongWithIdx = contextOptions
+        .map((opt, idx) => ({ opt, idx }))
+        .filter((x) => x.opt.id !== currentContextWord.id && !empDisabledIds.includes(x.opt.id));
+      const toBlast = shuffle(wrongWithIdx).slice(0, 2);
+      if (toBlast.length > 0) {
+        setEmpDisabledIds((prev) => [...prev, ...toBlast.map((x) => x.opt.id)]);
+        blastedLanes = toBlast.map((x) => x.idx);
+      }
+    } else if (phase === 'spell') {
+      setShowHintLevel(2);
+    }
+
+    SFX.weaponFire('railgun');
+    SFX.extractSuccess();
+    emitRangeShot(-4, true, { orbitalUlt: true, empEliminatedLanes: blastedLanes });
+    showCallout(
+      '天基轨道炮 · ORBITAL STRIKE!',
+      '敌方防御塔重创 -38% · +400 哈夫币！',
+      'gold',
+      1750
+    );
+  }, [
+    gameMode,
+    ultCharge,
+    phase,
+    currentSnipeWord,
+    snipeFeedback,
+    snipeOptions,
+    empDisabledIds,
+    currentContextWord,
+    contextFeedback,
+    contextOptions,
+    emitRangeShot,
+    showCallout,
+  ]);
 
   // ==================== PHASE 2: 3D SNIPE COUNTDOWN & ANSWER ====================
   useEffect(() => {
@@ -611,15 +898,14 @@ export function WordBreakthrough({
       setSnipeTimeLeft((prev) => {
         const next = Math.max(0, Number((prev - step).toFixed(2)));
         if (next === 0 && prev > 0) {
-          // Enemy shoots back when player hesitates too long!
-          takeArmorDamage(Math.floor(Math.random() * 4));
+          applyDamagePenalty(Math.floor(Math.random() * 4), true);
           return 7.5;
         }
         return next;
       });
     }, 100);
     return () => window.clearInterval(timer);
-  }, [phase, snipeFeedback, snipeIdx, slowMoActive, takeArmorDamage]);
+  }, [phase, snipeFeedback, snipeIdx, slowMoActive, applyDamagePenalty]);
 
   const handleSnipeChoice = useCallback(
     (chosen: VocabWord, laneIdx?: number, isHeadshot = false) => {
@@ -639,8 +925,9 @@ export function WordBreakthrough({
       const overdriveMul = nextCombo >= 3 ? 1.5 : 1;
       const headshotMul = ok && isHeadshot ? 2 : 1;
       const weaponMul = 1 + equippedWeapon.coinBonusPct / 100;
+      const vaultMul = gameMode === 'extraction' ? VAULT_TIERS[Math.min(2, vaultTier)].mult : 1;
       const deltaCoins = ok
-        ? Math.round((snipeTimeLeft >= 5 ? 160 : 120) * weaponMul * overdriveMul * headshotMul)
+        ? Math.round((snipeTimeLeft >= 5 ? 160 : 120) * weaponMul * overdriveMul * headshotMul * vaultMul)
         : 0;
 
       setTotalChecks(nextChecks);
@@ -663,12 +950,22 @@ export function WordBreakthrough({
       if (ok) {
         setCombo(nextCombo);
         setEarnedCoins((c) => c + deltaCoins);
+        if (gameMode === 'extraction') {
+          setExtractionBag((b) => b + deltaCoins);
+        }
+        if (gameMode === 'siege' && (isHeadshot || nextCombo >= 3)) {
+          setBaseHp((hp) => Math.min(100, hp + 5));
+        }
+        if (gameMode === 'tower') {
+          setTowerHpPct((hp) => Math.max(0, hp - 8));
+          setUltCharge((u) => Math.min(100, u + (isHeadshot ? 45 : 34)));
+        }
         if (isHeadshot) setHeadshotCount((h) => h + 1);
         SFX.hit(isHeadshot ? nextCombo + 3 : nextCombo);
         triggerKillstreak(nextCombo, isHeadshot);
       } else {
         setCombo(0);
-        setOperatorArmor((prev) => (prev <= 1 ? 3 : prev - 1));
+        applyDamagePenalty(resolvedLane, false);
         setMissedWordIds((prev) =>
           prev.includes(currentSnipeWord.id) ? prev : [...prev, currentSnipeWord.id]
         );
@@ -712,8 +1009,11 @@ export function WordBreakthrough({
       snipeTimeLeft,
       combo,
       equippedWeapon,
+      gameMode,
+      vaultTier,
       emitRangeShot,
       triggerKillstreak,
+      applyDamagePenalty,
       state.speechRate,
       onRecordAnswer,
       snipeIdx,
@@ -725,9 +1025,7 @@ export function WordBreakthrough({
     ]
   );
 
-  // ==================== PHASE 3: 3D ARMORED CORE BLIND SPELLING ====================
-  const currentSpellWord = spellQueue[spellIdx];
-
+  // ==================== PHASE 3: 3D ARMORED CORE / MOTHERSHIP / VAULT / TURRET BLIND SPELLING ====================
   useEffect(() => {
     if (phase === 'spell') {
       const targetRef = repairState ? repairInputRef.current : spellInputRef.current;
@@ -740,9 +1038,20 @@ export function WordBreakthrough({
       const nextIdx = spellIdx + 1;
       const totalLen = wasMiss ? spellQueue.length + 1 : spellQueue.length;
       if (nextIdx >= totalLen) {
+        if (gameMode === 'extraction') {
+          setVaultBreached(true);
+          SFX.craft();
+        }
         if (isBossRun) {
-          finishSquad(currentHits, currentChecks, currentCoins);
+          if (gameMode === 'extraction') {
+            enterExtractDecision(currentHits, currentChecks, currentCoins);
+          } else {
+            finishSquad(currentHits, currentChecks, currentCoins);
+          }
         } else {
+          if (gameMode === 'extraction') {
+            showCallout('金库密码门已爆破!', '清除 50M 追兵即可搜刮大红撤离！', 'gold', 1550);
+          }
           enterContextPhase(squadWords);
         }
       } else {
@@ -759,8 +1068,11 @@ export function WordBreakthrough({
     [
       spellIdx,
       spellQueue,
+      gameMode,
       isBossRun,
+      enterExtractDecision,
       finishSquad,
+      showCallout,
       enterContextPhase,
       squadWords,
       currentSpellWord,
@@ -779,7 +1091,8 @@ export function WordBreakthrough({
     const nextChecks = totalChecks + 1;
     const nextHits = firstTryHits + (ok ? 1 : 0);
     const bonusMul = 1 + equippedWeapon.coinBonusPct / 100;
-    const deltaCoins = ok ? Math.round((showHintLevel === 0 ? 220 : 140) * bonusMul) : 0;
+    const vaultMul = gameMode === 'extraction' ? VAULT_TIERS[Math.min(2, vaultTier)].mult : 1;
+    const deltaCoins = ok ? Math.round((showHintLevel === 0 ? 220 : 140) * bonusMul * vaultMul) : 0;
     const nextCoins = earnedCoins + deltaCoins;
 
     setTotalChecks(nextChecks);
@@ -792,8 +1105,23 @@ export function WordBreakthrough({
       const nextCombo = combo + 1;
       setCombo(nextCombo);
       setEarnedCoins(nextCoins);
+      if (gameMode === 'extraction') {
+        setExtractionBag((b) => b + deltaCoins);
+      }
+      if (gameMode === 'tower') {
+        setTowerHpPct((hp) => Math.max(0, hp - 18));
+        setUltCharge((u) => Math.min(100, u + 34));
+      }
       SFX.hit(nextCombo + 1);
-      setSpellPassBanner(`穿甲击爆！${currentSpellWord.word} (+${deltaCoins} 币)`);
+      const hitVerb =
+        gameMode === 'siege'
+          ? '母舰护盾击穿！'
+          : gameMode === 'extraction'
+            ? '金库锁芯破译！'
+            : gameMode === 'tower'
+              ? '敌塔重创 -18%！'
+              : '穿甲击爆！';
+      setSpellPassBanner(`${hitVerb} ${currentSpellWord.word} (+${deltaCoins} 币)`);
       onRecordAnswer({
         dimension: 'vocab',
         correct: true,
@@ -806,6 +1134,7 @@ export function WordBreakthrough({
       }, 650);
     } else {
       setCombo(0);
+      applyDamagePenalty(0, false);
       setMissedWordIds((prev) =>
         prev.includes(currentSpellWord.id) ? prev : [...prev, currentSpellWord.id]
       );
@@ -871,7 +1200,8 @@ export function WordBreakthrough({
     const overdriveMul = nextCombo >= 3 ? 1.5 : 1;
     const headshotMul = ok && isHeadshot ? 2 : 1;
     const weaponMul = 1 + equippedWeapon.coinBonusPct / 100;
-    const deltaCoins = ok ? Math.round(180 * weaponMul * overdriveMul * headshotMul) : 0;
+    const vaultMul = gameMode === 'extraction' ? VAULT_TIERS[Math.min(2, vaultTier)].mult : 1;
+    const deltaCoins = ok ? Math.round(180 * weaponMul * overdriveMul * headshotMul * vaultMul) : 0;
     const nextCoins = earnedCoins + deltaCoins;
 
     setTotalChecks(nextChecks);
@@ -894,12 +1224,19 @@ export function WordBreakthrough({
     if (ok) {
       setCombo(nextCombo);
       setEarnedCoins(nextCoins);
+      if (gameMode === 'extraction') {
+        setExtractionBag((b) => b + deltaCoins);
+      }
+      if (gameMode === 'tower') {
+        setTowerHpPct((hp) => Math.max(0, hp - 12));
+        setUltCharge((u) => Math.min(100, u + (isHeadshot ? 45 : 34)));
+      }
       if (isHeadshot) setHeadshotCount((h) => h + 1);
       SFX.hit(isHeadshot ? nextCombo + 4 : nextCombo + 2);
       triggerKillstreak(nextCombo, isHeadshot);
     } else {
       setCombo(0);
-      setOperatorArmor((prev) => (prev <= 1 ? 3 : prev - 1));
+      applyDamagePenalty(resolvedLane, false);
       SFX.ricochet();
       SFX.damage();
     }
@@ -915,7 +1252,11 @@ export function WordBreakthrough({
     window.setTimeout(() => {
       const nextIdx = contextIdx + 1;
       if (nextIdx >= squadWords.length) {
-        finishSquad(nextHits, nextChecks, nextCoins);
+        if (gameMode === 'extraction') {
+          enterExtractDecision(nextHits, nextChecks, nextCoins);
+        } else {
+          finishSquad(nextHits, nextChecks, nextCoins);
+        }
       } else {
         setContextIdx(nextIdx);
         setContextFeedback(null);
@@ -928,7 +1269,7 @@ export function WordBreakthrough({
     }, ok ? 680 : 1250);
   };
 
-  // Hotkeys: 1-4 shoot, Q = EMP Blast, E = Bullet Time, Space = Brief Next
+  // Hotkeys: 1-4 shoot, Q = EMP Blast, E = Bullet Time, R = Orbital Ultimate, Space = Brief Next
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
@@ -943,6 +1284,16 @@ export function WordBreakthrough({
         } else {
           enterSnipePhase(squadWords);
         }
+        return;
+      }
+      if (
+        gameMode === 'tower' &&
+        ultCharge >= 100 &&
+        (phase === 'snipe' || phase === 'spell' || phase === 'context') &&
+        (e.key === 'r' || e.key === 'R')
+      ) {
+        e.preventDefault();
+        activateOrbitalUlt();
         return;
       }
       if ((phase === 'snipe' || phase === 'context') && (e.key === 'q' || e.key === 'Q')) {
@@ -1007,12 +1358,39 @@ export function WordBreakthrough({
   }, [phase, currentSpellWord, spellPassBanner, repairState, spellInput]);
 
   const phaseTitleMap: Record<SquadPhase, string> = {
-    map: showArsenal ? '3D 军械改枪台 · 360° 实景检视' : '3D 实弹靶场 · 待命',
+    map: showArsenal ? '3D 军械改枪台 · 360° 实景检视' : `${activeGameMeta.label} · 待命`,
     brief: `1/4 · 3D 装弹建档 (${briefIdx + 1}/${squadWords.length})`,
-    snipe: `2/4 · 3D 实弹清靶 (${snipeIdx + 1}/${snipeQueue.length})`,
-    spell: `3/4 · 3D 重甲 Boss (${spellIdx + 1}/${spellQueue.length})`,
-    context: `4/4 · 50M 狙击 (${contextIdx + 1}/${squadWords.length})`,
-    summary: '3D 突围撤离完成',
+    snipe:
+      gameMode === 'siege'
+        ? `2/4 · 拦截俯冲无人机 (${snipeIdx + 1}/${snipeQueue.length})`
+        : gameMode === 'extraction'
+          ? `2/4 · 金库伏击战 (${snipeIdx + 1}/${snipeQueue.length})`
+          : gameMode === 'tower'
+            ? `2/4 · 清剿机甲兵线 (${snipeIdx + 1}/${snipeQueue.length})`
+            : `2/4 · 3D 实弹清靶 (${snipeIdx + 1}/${snipeQueue.length})`,
+    spell:
+      gameMode === 'siege'
+        ? `3/4 · 击坠空中母舰 (${spellIdx + 1}/${spellQueue.length})`
+        : gameMode === 'extraction'
+          ? `3/4 · 破译金库密码门 (${spellIdx + 1}/${spellQueue.length})`
+          : gameMode === 'tower'
+            ? `3/4 · 强攻敌方防御塔 (${spellIdx + 1}/${spellQueue.length})`
+            : `3/4 · 3D 重甲 Boss (${spellIdx + 1}/${spellQueue.length})`,
+    context:
+      gameMode === 'extraction'
+        ? `4/4 · 50M 撤离掩护 (${contextIdx + 1}/${squadWords.length})`
+        : gameMode === 'tower'
+          ? `4/4 · 50M 推塔总攻 (${contextIdx + 1}/${squadWords.length})`
+          : `4/4 · 50M 狙击 (${contextIdx + 1}/${squadWords.length})`,
+    extract_decision: `${VAULT_TIERS[Math.min(2, vaultTier)].tag} · 金库已爆开！`,
+    summary:
+      gameMode === 'siege'
+        ? '基地防空守卫成功'
+        : gameMode === 'extraction'
+          ? '三角洲大红撤离成功'
+          : gameMode === 'tower'
+            ? '王者推塔 VICTORY'
+            : '3D 靶场突围完成',
   };
 
   const previewOwned =
@@ -1029,13 +1407,17 @@ export function WordBreakthrough({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-      {/* ==================== PERSISTENT FULL-SIZE 3D WEBGL TACTICAL RANGE STAGE ==================== */}
+      {/* ==================== PERSISTENT FULL-SIZE 3D WEBGL MULTI-MODE STAGE ==================== */}
       <section className={`range3d-stage-shell ${phase !== 'map' ? 'combat-tall' : ''}`}>
         <TacticalRange3D
           weapon={activeRangeWeapon}
           mode={range3DMode}
+          gameMode={gameMode}
           targetLabels={active3DTargets}
           armorPct={armorPct}
+          vaultTier={vaultTier}
+          vaultBreached={vaultBreached}
+          towerHpPct={towerHpPct}
           urgency={snipeUrgency}
           slowMoActive={slowMoActive}
           overdriveActive={combo >= 3}
@@ -1086,13 +1468,33 @@ export function WordBreakthrough({
                 ? `${sector === 'G7' ? '初一地基' : sector} · ${unitClearedCount}/${unitWords.length} 已过`
                 : phaseTitleMap[phase]}
             </span>
-            {phase !== 'map' && phase !== 'summary' && (
+            {phase !== 'map' && phase !== 'summary' && phase !== 'extract_decision' && (
               <span
                 className={`range3d-pill ${operatorArmor <= 1 ? 'danger' : 'emerald'}`}
                 title="干员战术护甲（超时或打错目标会被敌方激光反击）"
               >
                 <Shield size={13} /> {operatorArmor}/3
               </span>
+            )}
+            {phase !== 'map' && phase !== 'summary' && gameMode === 'siege' && (
+              <span className={`range3d-pill ${baseHp <= 40 ? 'danger' : ''}`}>
+                <Radar size={13} /> 基地 {baseHp}%
+              </span>
+            )}
+            {phase !== 'map' && phase !== 'summary' && gameMode === 'extraction' && (
+              <span className="range3d-pill hot">
+                <Gem size={13} /> 背包 {extractionBag.toLocaleString()}币 · B{vaultTier + 1}
+              </span>
+            )}
+            {phase !== 'map' && phase !== 'summary' && gameMode === 'tower' && (
+              <>
+                <span className={`range3d-pill ${towerHpPct <= 30 ? 'emerald' : 'danger'}`}>
+                  <Swords size={13} /> {towerHpPct === 0 ? '敌塔已摧毁' : `敌塔 ${towerHpPct}%`}
+                </span>
+                <span className={`range3d-pill ${ultCharge >= 100 ? 'hot' : ''}`}>
+                  <Rocket size={13} /> 大招 {ultCharge}%
+                </span>
+              </>
             )}
             {combo >= 2 && (
               <span className="range3d-pill hot">
@@ -1134,7 +1536,7 @@ export function WordBreakthrough({
                   setShowArsenal((v) => !v);
                 }}
               >
-                <Crosshair size={13} /> {showArsenal ? '返回靶场' : '3D 换枪'}
+                <Crosshair size={13} /> {showArsenal ? '返回战场' : '3D 换枪'}
               </button>
             )}
 
@@ -1145,6 +1547,7 @@ export function WordBreakthrough({
                 onClick={() => {
                   setPhase('map');
                   setAdsActive(false);
+                  setVaultBreached(false);
                 }}
               >
                 <RotateCcw size={13} /> 撤出
@@ -1153,68 +1556,111 @@ export function WordBreakthrough({
           </div>
         </div>
 
-        {/* ULTRA-CLEAN LOBBY ACTION DOCK (ONLY 4 CONTROLS — ZERO CLUTTER!) */}
+        {/* ULTRA-CLEAN LOBBY ACTION DOCK: 4 INSTANT 3D MODES + UNIT/WORD PICKER + LAUNCH */}
         {phase === 'map' && !showArsenal && (
           <div className="range3d-lobby-dock">
-            <select
-              id="wb-unit-select"
-              aria-label="选择单元"
-              className="range3d-unit-select"
-              value={sector}
-              onChange={(e) => {
-                const nextSec = e.target.value as SectorId;
-                SFX.click();
-                setSector(nextSec);
-                onSelectSector?.(nextSec);
-              }}
-            >
-              {SECTORS.map((sec) => {
-                const list = VOCAB_LIST.filter((w) => w.sector === sec.id);
-                const done = list.filter((w) => (state.vocabMastery[w.id]?.spellingHits || 0) > 0).length;
+            <div className="range3d-mode-bar" role="tablist" aria-label="选择 3D 玩法模式">
+              {GAME_MODES_3D.map((m) => {
+                const active = gameMode === m.id;
+                const ModeIcon =
+                  m.id === 'range'
+                    ? Crosshair
+                    : m.id === 'siege'
+                      ? Radar
+                      : m.id === 'extraction'
+                        ? Gem
+                        : Swords;
                 return (
-                  <option key={sec.id} value={sec.id}>
-                    {sec.id === 'G7' ? '初一地基' : sec.id} · {sec.titleZh} ({done}/{list.length})
-                  </option>
+                  <button
+                    key={m.id}
+                    id={`btn-mode-${m.id}`}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    className={`range3d-mode-pill ${active ? 'active' : ''}`}
+                    style={
+                      active
+                        ? { borderColor: m.accent, color: '#ffffff', boxShadow: `0 0 14px ${m.accent}44` }
+                        : undefined
+                    }
+                    onClick={() => {
+                      SFX.click();
+                      setGameMode(m.id);
+                      setVaultTier(0);
+                      setVaultBreached(false);
+                      setTowerHpPct(100);
+                    }}
+                  >
+                    <ModeIcon size={14} style={active ? { color: m.accent } : undefined} />
+                    <span>{m.label}</span>
+                  </button>
                 );
               })}
-            </select>
+            </div>
 
-            <button
-              id="btn-open-word-picker"
-              type="button"
-              className={`btn btn-sm ${selectedIds.length > 0 ? 'btn-emerald' : 'btn-secondary'}`}
-              onClick={() => {
-                SFX.click();
-                setShowWordPicker(true);
-              }}
-            >
-              <ListChecks size={15} />
-              <span>
-                {selectedIds.length > 0 ? `已选 ${selectedIds.length} 词 · 修改` : '选词 / 单元全选'}
-              </span>
-            </button>
+            <div className="range3d-mode-caption">{activeGameMeta.hint}</div>
 
-            <button
-              id="btn-wb-random-5"
-              type="button"
-              className="btn btn-primary"
-              onClick={() => {
-                if (selectedIds.length > 0) {
-                  launchSelectedWords(selectedIds.length > 5);
-                } else {
-                  launchRandomFive(true);
-                }
-              }}
-            >
-              <Crosshair size={16} />
-              <span>
-                {selectedIds.length > 0
-                  ? selectedIds.length > 5
-                    ? `开始突围（已选 ${selectedIds.length} 词 · 5词/批）`
-                    : `开始突围（已选 ${selectedIds.length} 词）`
-                  : '随机 5 词开始突围'}
-              </span>
-            </button>
+            <div className="range3d-lobby-row">
+              <select
+                id="wb-unit-select"
+                aria-label="选择单元"
+                className="range3d-unit-select"
+                value={sector}
+                onChange={(e) => {
+                  const nextSec = e.target.value as SectorId;
+                  SFX.click();
+                  setSector(nextSec);
+                  onSelectSector?.(nextSec);
+                }}
+              >
+                {SECTORS.map((sec) => {
+                  const list = VOCAB_LIST.filter((w) => w.sector === sec.id);
+                  const done = list.filter((w) => (state.vocabMastery[w.id]?.spellingHits || 0) > 0).length;
+                  return (
+                    <option key={sec.id} value={sec.id}>
+                      {sec.id === 'G7' ? '初一地基' : sec.id} · {sec.titleZh} ({done}/{list.length})
+                    </option>
+                  );
+                })}
+              </select>
+
+              <button
+                id="btn-open-word-picker"
+                type="button"
+                className={`btn btn-sm ${selectedIds.length > 0 ? 'btn-emerald' : 'btn-secondary'}`}
+                onClick={() => {
+                  SFX.click();
+                  setShowWordPicker(true);
+                }}
+              >
+                <ListChecks size={15} />
+                <span>
+                  {selectedIds.length > 0 ? `已选 ${selectedIds.length} 词 · 修改` : '选词 / 单元全选'}
+                </span>
+              </button>
+
+              <button
+                id="btn-wb-random-5"
+                type="button"
+                className="btn btn-primary"
+                onClick={() => {
+                  if (selectedIds.length > 0) {
+                    launchSelectedWords(selectedIds.length > 5);
+                  } else {
+                    launchRandomFive(true);
+                  }
+                }}
+              >
+                <Crosshair size={16} />
+                <span>
+                  {selectedIds.length > 0
+                    ? selectedIds.length > 5
+                      ? `${activeGameMeta.ctaLabel}（已选 ${selectedIds.length} 词 · 5词/批）`
+                      : `${activeGameMeta.ctaLabel}（已选 ${selectedIds.length} 词）`
+                    : `${activeGameMeta.ctaLabel}（随机 5 词）`}
+                </span>
+              </button>
+            </div>
           </div>
         )}
 
@@ -1400,7 +1846,15 @@ export function WordBreakthrough({
                   ) : (
                     <>
                       <Crosshair size={16} />
-                      <span>装弹完毕 · 进 3D 实弹清靶！</span>
+                      <span>
+                        {gameMode === 'siege'
+                          ? '装弹完毕 · 拦截俯冲无人机！'
+                          : gameMode === 'extraction'
+                            ? '装弹完毕 · 空降突入金库！'
+                            : gameMode === 'tower'
+                              ? '装弹完毕 · 进中路清兵推塔！'
+                              : '装弹完毕 · 进 3D 实弹清靶！'}
+                      </span>
                     </>
                   )}
                 </button>
@@ -1450,7 +1904,13 @@ export function WordBreakthrough({
                 <div className={`range3d-killfeed ${snipeFeedback.ok ? 'ok' : 'miss'}`}>
                   {snipeFeedback.ok ? (
                     <span>
-                      {snipeFeedback.headshot ? 'HEADSHOT 爆头双倍！' : '击倒目标！'}
+                      {snipeFeedback.headshot
+                        ? 'HEADSHOT 暴击双倍！'
+                        : gameMode === 'siege'
+                          ? '无人机坠毁！'
+                          : gameMode === 'tower'
+                            ? '机甲击破 · 大招充能！'
+                            : '击倒目标！'}
                       <strong>{snipeFeedback.correctWord.word}</strong> ({snipeFeedback.correctWord.zh})
                       {snipeFeedback.coinsDelta ? ` +${snipeFeedback.coinsDelta} 币` : ''}
                     </span>
@@ -1481,6 +1941,18 @@ export function WordBreakthrough({
                 >
                   <Timer size={13} /> [E] {slowMoActive ? '子弹时间生效中' : `子弹时间 (${slowMoCharges})`}
                 </button>
+                {gameMode === 'tower' && (
+                  <button
+                    id="btn-skill-ult"
+                    type="button"
+                    className={`range3d-skill-chip ${ultCharge >= 100 ? 'ult-ready' : ''}`}
+                    disabled={ultCharge < 100}
+                    onClick={activateOrbitalUlt}
+                  >
+                    <Rocket size={13} />{' '}
+                    {ultCharge >= 100 ? '[R] 天基核爆大招 READY!' : `[R] 大招充能 ${ultCharge}%`}
+                  </button>
+                )}
               </div>
 
               <div className="range3d-quick-fire-bar">
@@ -1515,12 +1987,20 @@ export function WordBreakthrough({
           </>
         )}
 
-        {/* ==================== PHASE 3 OVERLAY: 3D ARMORED CORE BLIND SPELLING ==================== */}
+        {/* ==================== PHASE 3 OVERLAY: BOSS CORE / MOTHERSHIP / VAULT / TURRET BLIND SPELLING ==================== */}
         {phase === 'spell' && currentSpellWord && (
           <>
             <div className="range3d-intel-banner">
               <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', justifyContent: 'center' }}>
-                <span className="tag tag-cyan">3D 重甲核心 · ARMOR {armorPct}%</span>
+                <span className="tag tag-cyan">
+                  {gameMode === 'siege'
+                    ? `3D 空中母舰 · 护盾 ${armorPct}%`
+                    : gameMode === 'extraction'
+                      ? `${VAULT_TIERS[Math.min(2, vaultTier)].tag} · 锁芯 ${armorPct}%`
+                      : gameMode === 'tower'
+                        ? `敌方激光防御塔 · HP ${towerHpPct}%`
+                        : `3D 重甲核心 · ARMOR ${armorPct}%`}
+                </span>
                 <strong style={{ fontSize: 19, color: '#f8fafc' }}>
                   {currentSpellWord.pos} {currentSpellWord.zh}
                 </strong>
@@ -1538,6 +2018,18 @@ export function WordBreakthrough({
                     onClick={() => setShowHintLevel((v) => Math.min(2, v + 1))}
                   >
                     <Eye size={13} /> {showHintLevel === 0 ? '首尾提示' : '音节提示'}
+                  </button>
+                )}
+                {gameMode === 'tower' && (
+                  <button
+                    id="btn-skill-ult-spell"
+                    type="button"
+                    className={`range3d-skill-chip ${ultCharge >= 100 ? 'ult-ready' : ''}`}
+                    disabled={ultCharge < 100}
+                    onClick={activateOrbitalUlt}
+                  >
+                    <Rocket size={13} />{' '}
+                    {ultCharge >= 100 ? '[R] 放天基核爆大招!' : `大招 ${ultCharge}%`}
                   </button>
                 )}
               </div>
@@ -1619,7 +2111,13 @@ export function WordBreakthrough({
                       disabled={Boolean(spellPassBanner)}
                       className="tactical-input"
                       style={{ fontFamily: 'var(--font-mono)', fontSize: 18, fontWeight: 800, letterSpacing: '0.06em' }}
-                      placeholder="盲拼敲下每个字母 = 实弹点射削甲（Enter 终结穿甲！）"
+                      placeholder={
+                        gameMode === 'extraction'
+                          ? '盲拼破译金库锁芯（Enter 爆破金库！）'
+                          : gameMode === 'tower'
+                            ? '盲拼强攻敌方激光塔（Enter 暴击轰塔！）'
+                            : '盲拼敲下每个字母 = 实弹点射削甲（Enter 终结穿甲！）'
+                      }
                       value={spellInput}
                       onChange={(e) => {
                         const val = e.target.value;
@@ -1636,7 +2134,8 @@ export function WordBreakthrough({
                       className="btn btn-primary"
                       disabled={Boolean(spellPassBanner) || !spellInput.trim()}
                     >
-                      <Crosshair size={16} /> 穿甲击爆
+                      <Crosshair size={16} />{' '}
+                      {gameMode === 'extraction' ? '破译爆破' : gameMode === 'tower' ? '轰击敌塔' : '穿甲击爆'}
                     </button>
                     <button
                       type="button"
@@ -1737,6 +2236,18 @@ export function WordBreakthrough({
                 >
                   <Timer size={13} /> [E] {slowMoActive ? '子弹时间中' : `子弹时间 (${slowMoCharges})`}
                 </button>
+                {gameMode === 'tower' && (
+                  <button
+                    id="btn-skill-ult-ctx"
+                    type="button"
+                    className={`range3d-skill-chip ${ultCharge >= 100 ? 'ult-ready' : ''}`}
+                    disabled={ultCharge < 100}
+                    onClick={activateOrbitalUlt}
+                  >
+                    <Rocket size={13} />{' '}
+                    {ultCharge >= 100 ? '[R] 天基核爆大招 READY!' : `[R] 大招 ${ultCharge}%`}
+                  </button>
+                )}
               </div>
 
               <div className="range3d-quick-fire-bar">
@@ -1771,22 +2282,93 @@ export function WordBreakthrough({
           </>
         )}
 
+        {/* ==================== MODE 3 DELTA FORCE EXTRACTION DECISION: SAFE EXTRACT vs PUSH DEEPER ==================== */}
+        {phase === 'extract_decision' && (
+          <div className="range3d-combat-bottom">
+            <div className="range3d-extract-card">
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <Gem size={20} color="#fde047" />
+                <strong style={{ fontSize: 20, color: '#fde047' }}>
+                  {VAULT_TIERS[Math.min(2, vaultTier)].tag} 已破开 · 大红入包！
+                </strong>
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'center', gap: 14, flexWrap: 'wrap', marginTop: 8 }}>
+                <span className="tag tag-amber" style={{ fontSize: 13.5, padding: '4px 10px' }}>
+                  战术背包：+{extractionBag.toLocaleString()} 哈夫币
+                </span>
+                {extractionRelics.map((relic) => (
+                  <span key={relic} className="tag tag-emerald" style={{ fontSize: 13, padding: '4px 10px' }}>
+                    大红 · {relic}
+                  </span>
+                ))}
+              </div>
+
+              {extractionDropped > 0 && (
+                <div style={{ fontSize: 12, color: '#fda4af', marginTop: 6 }}>
+                  本局曾破甲掉落 -{extractionDropped.toLocaleString()} 币，立即撤离可锁定当前剩余全部战利品
+                </div>
+              )}
+
+              <div style={{ display: 'flex', justifyContent: 'center', gap: 10, flexWrap: 'wrap', marginTop: 12 }}>
+                <button
+                  id="btn-extract-safe"
+                  type="button"
+                  className="btn btn-emerald"
+                  onClick={handleExtractSafe}
+                >
+                  <Plane size={16} /> 呼叫直升机安全撤离（锁定 +{extractionBag.toLocaleString()} 币）
+                </button>
+
+                {vaultTier < 2 && (
+                  <button
+                    id="btn-extract-deeper"
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={handleExtractPushDeeper}
+                  >
+                    <AlertTriangle size={16} /> 深入 {VAULT_TIERS[vaultTier + 1].tag}（抢「{VAULT_TIERS[vaultTier + 1].relic}」+{VAULT_TIERS[vaultTier + 1].bonusCoins.toLocaleString()}币 · 破甲掉半包）
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* ==================== PHASE 5 OVERLAY: 3D EXTRACTION VICTORY ==================== */}
         {phase === 'summary' && (
           <div className="range3d-combat-bottom">
             <div className="range3d-brief-card" style={{ textAlign: 'center' }}>
               <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
                 <Award size={20} color="var(--accent-amber)" />
-                <strong style={{ fontSize: 20 }}>3D 靶场清剿完成 · {squadTitle}</strong>
+                <strong style={{ fontSize: 20 }}>
+                  {phaseTitleMap.summary} · {squadTitle}
+                </strong>
               </div>
 
-              <div style={{ display: 'flex', justifyContent: 'center', gap: 18, marginTop: 8, flexWrap: 'wrap' }}>
+              <div style={{ display: 'flex', justifyContent: 'center', gap: 16, marginTop: 8, flexWrap: 'wrap' }}>
                 <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 800, color: 'var(--accent-emerald)' }}>
-                  本轮攻克：{squadWords.length} 词
+                  本轮攻克：{gameMode === 'extraction' ? sessionWordsCleared.length : squadWords.length} 词
                 </span>
                 <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 800, color: 'var(--accent-cyan)' }}>
                   命中率：{firstTryPct}%
                 </span>
+                {gameMode === 'siege' && (
+                  <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 800, color: '#7dd3fc' }}>
+                    基地耐久：{baseHp}%{baseHp >= 80 ? ' (完美守城 +500币)' : ''}
+                  </span>
+                )}
+                {gameMode === 'tower' && (
+                  <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 800, color: '#d8b4fe' }}>
+                    {towerHpPct === 0 ? '敌塔摧毁 (+2星 +600币)' : `敌塔剩余 ${towerHpPct}%`}
+                    {ultUsedCount > 0 ? ` · 轨道炮 ×${ultUsedCount}` : ''}
+                  </span>
+                )}
+                {gameMode === 'extraction' && extractionRelics.length > 0 && (
+                  <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 800, color: '#fde047' }}>
+                    带出大红：{extractionRelics.join(' / ')}
+                  </span>
+                )}
                 {headshotCount > 0 && (
                   <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 800, color: '#fde047' }}>
                     爆头暴击 ×{headshotCount}
@@ -1798,7 +2380,7 @@ export function WordBreakthrough({
               </div>
 
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, justifyContent: 'center', marginTop: 10 }}>
-                {squadWords.map((w) => {
+                {(gameMode === 'extraction' ? sessionWordsCleared : squadWords).map((w) => {
                   const hadMiss = missedWordIds.includes(w.id);
                   return (
                     <button
@@ -1823,14 +2405,14 @@ export function WordBreakthrough({
                     onClick={() => {
                       const next5 = pendingBatchWords.slice(0, 5);
                       const rest = pendingBatchWords.slice(5);
-                      launchSquad(next5, `自选队列继续（剩 ${pendingBatchWords.length} 词）`, false, rest);
+                      launchSquad(next5, `${activeGameMeta.label} · 队列继续（剩 ${pendingBatchWords.length} 词）`, false, rest);
                     }}
                   >
                     <ArrowRight size={15} /> 继续下一批 5 词（剩 {pendingBatchWords.length} 词）
                   </button>
                 ) : (
                   <button type="button" className="btn btn-primary" onClick={() => launchRandomFive(true)}>
-                    <Shuffle size={15} /> 再抽 5 词继续 3D 突围
+                    <Shuffle size={15} /> 再抽 5 词继续「{activeGameMeta.label}」
                   </button>
                 )}
                 <button
@@ -1840,8 +2422,15 @@ export function WordBreakthrough({
                 >
                   <Zap size={15} /> 进入本单元听力 & 语法
                 </button>
-                <button type="button" className="btn btn-secondary" onClick={() => setPhase('map')}>
-                  <RotateCcw size={14} /> 返回选词 & 换枪
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => {
+                    setPhase('map');
+                    setVaultBreached(false);
+                  }}
+                >
+                  <RotateCcw size={14} /> 切换玩法 / 选词换枪
                 </button>
               </div>
             </div>

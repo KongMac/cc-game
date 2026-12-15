@@ -4,23 +4,41 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import type { TacticalWeaponSpec } from '../data/gameCatalog';
 import { SFX } from '../utils/sound';
+import {
+  buildDroneSiegeWorld,
+  buildExtractionVaultWorld,
+  buildTowerClashWorld,
+  paintHoloTag,
+  type GameMode3D,
+} from './modes3d';
 import { buildTacticalWeapon3D, type BuiltWeapon3D } from './weapons3d';
+
+export type { GameMode3D };
 
 export interface RangeShotEvent {
   seq: number;
-  lane: number; // 0..3 targets, -1 armor core, -2 armory test fire, -3 EMP wave
+  lane: number; // 0..3 targets, -1 armor core/boss, -2 armory test fire, -3 EMP wave, -4 Orbital Ult
   hit: boolean;
   headshot?: boolean;
   overdrive?: boolean;
   micro?: boolean;
   loadMag?: boolean;
   empWave?: boolean;
+  orbitalUlt?: boolean;
   empEliminatedLanes?: number[];
   enemyCounterLane?: number;
   revealCorrectLane?: number;
 }
 
-export type Range3DMode = 'lobby' | 'armory' | 'brief' | 'snipe' | 'spell' | 'context' | 'victory';
+export type Range3DMode =
+  | 'lobby'
+  | 'armory'
+  | 'brief'
+  | 'snipe'
+  | 'spell'
+  | 'context'
+  | 'extract_decision'
+  | 'victory';
 
 export interface Range3DTargetLabel {
   id: string;
@@ -32,9 +50,13 @@ export interface Range3DTargetLabel {
 interface TacticalRange3DProps {
   weapon: TacticalWeaponSpec;
   mode: Range3DMode;
+  gameMode?: GameMode3D;
   targetLabels?: Range3DTargetLabel[];
   armorPct?: number;
-  /** 0..1 progress of countdown urgency (targets creep closer as urgency rises!) */
+  vaultTier?: number;
+  vaultBreached?: boolean;
+  towerHpPct?: number;
+  /** 0..1 progress of countdown urgency (targets/drones creep closer as urgency rises!) */
   urgency?: number;
   slowMoActive?: boolean;
   overdriveActive?: boolean;
@@ -372,8 +394,12 @@ function paintTargetPlate(
 export function TacticalRange3D({
   weapon,
   mode,
+  gameMode = 'range',
   targetLabels = [],
   armorPct = 100,
+  vaultTier = 0,
+  vaultBreached = false,
+  towerHpPct = 100,
   urgency = 0,
   slowMoActive = false,
   overdriveActive = false,
@@ -392,8 +418,12 @@ export function TacticalRange3D({
   const stateRef = useRef({
     weapon,
     mode,
+    gameMode,
     targetLabels,
     armorPct,
+    vaultTier,
+    vaultBreached,
+    towerHpPct,
     urgency,
     slowMoActive,
     overdriveActive,
@@ -407,8 +437,12 @@ export function TacticalRange3D({
     stateRef.current = {
       weapon,
       mode,
+      gameMode,
       targetLabels,
       armorPct,
+      vaultTier,
+      vaultBreached,
+      towerHpPct,
       urgency,
       slowMoActive,
       overdriveActive,
@@ -790,6 +824,24 @@ export function TacticalRange3D({
     scene.add(empDome);
     let empWaveLife = 0;
 
+    // ==================== 3 ADDITIONAL FULL 3D GAME WORLDS (SIEGE / EXTRACTION / TOWER CLASH!) ====================
+    const siegeWorld = buildDroneSiegeWorld();
+    scene.add(siegeWorld.envGroup);
+
+    const vaultWorld = buildExtractionVaultWorld();
+    scene.add(vaultWorld.envGroup);
+
+    const towerWorld = buildTowerClashWorld();
+    scene.add(towerWorld.envGroup);
+
+    // Move flying drone fleet into its own top-level group so Siege, Extraction ambush & Tower minions share it seamlessly!
+    siegeWorld.envGroup.remove(siegeWorld.dronesGroup);
+    scene.add(siegeWorld.dronesGroup);
+    siegeWorld.dronesGroup.visible = false;
+
+    let orbitalUltLife = 0;
+    let vaultDoorAngle = 0;
+
     // ==================== FIRST-PERSON 3D WEAPON RIG + LASER + MUZZLE FLASH ====================
     const weaponRig = new THREE.Group();
     camera.add(weaponRig);
@@ -879,6 +931,9 @@ export function TacticalRange3D({
     const tmpAimWorld = new THREE.Vector3();
 
     const allHitboxes = targetRigs.flatMap((r) => [r.headHitbox, r.bodyHitbox]);
+    const droneHitboxes = siegeWorld.drones.flatMap((d) => [d.headHitbox, d.hitbox]);
+    const getActiveHitboxes = () =>
+      stateRef.current.gameMode === 'range' ? allHitboxes : droneHitboxes;
 
     const spawnSparks = (pos: THREE.Vector3, colorHex: number, count: number, speed = 8.2) => {
       const mat = new THREE.MeshBasicMaterial({ color: colorHex });
@@ -997,22 +1052,57 @@ export function TacticalRange3D({
       const isRail = wp.archetype === 'railgun';
       const isAwm = wp.archetype === 'awm';
 
-      // EMP Shockwave Dome blast eliminating 2 wrong decoy targets!
+      const useDrones = st.gameMode !== 'range';
+
+      // [R] SKY-SPLITTING 3D ORBITAL ULTIMATE BEAM ON ENEMY TURRET!
+      if (ev.orbitalUlt) {
+        orbitalUltLife = 1.25;
+        towerWorld.orbitalBeam.visible = true;
+        towerWorld.orbitalRing.visible = true;
+        const turretPos = new THREE.Vector3(0, 4.2, -21.5);
+        spawnSparks(turretPos, 0x38bdf8, 42, 16);
+        spawnSparks(turretPos, 0xfde047, 36, 14);
+        spawnShockRing(new THREE.Vector3(0, 1.8, -21.5), 0x38bdf8, 6.2);
+        spawnShockRing(new THREE.Vector3(0, 1.8, -21.5), 0xfde047, 8.5);
+        (ev.empEliminatedLanes || []).forEach((laneIdx) => {
+          const dr = siegeWorld.drones[laneIdx];
+          if (!dr) return;
+          dr.crashing = true;
+          dr.crashVel.set((Math.random() - 0.5) * 5, -5.5, -2.5);
+          spawnSparks(dr.root.position.clone(), 0xfde047, 26, 11);
+          spawnShockRing(dr.root.position.clone(), 0x38bdf8, 3.0);
+        });
+        recoilPitch = 0.14;
+        setHitmarker('headshot');
+        hitmarkerTimer = 0.55;
+        return;
+      }
+
+      // EMP Shockwave Dome blast eliminating 2 wrong decoy targets or drones!
       if (ev.empWave) {
         empWaveLife = 0.72;
         empDome.visible = true;
         empDome.scale.setScalar(0.5);
         (ev.empEliminatedLanes || []).forEach((laneIdx) => {
-          const rig = targetRigs[laneIdx];
-          if (!rig) return;
-          rig.targetKnock = -1.46;
-          const p = new THREE.Vector3(
-            rig.root.position.x,
-            rig.root.position.y + 1.6,
-            rig.root.position.z + 0.15
-          );
-          spawnSparks(p, 0x38bdf8, 28, 10.5);
-          spawnShockRing(p, 0x38bdf8, 2.8);
+          if (useDrones) {
+            const dr = siegeWorld.drones[laneIdx];
+            if (!dr) return;
+            dr.crashing = true;
+            dr.crashVel.set((Math.random() - 0.5) * 4, -5.5, -2);
+            spawnSparks(dr.root.position.clone(), 0x38bdf8, 30, 11);
+            spawnShockRing(dr.root.position.clone(), 0x38bdf8, 2.8);
+          } else {
+            const rig = targetRigs[laneIdx];
+            if (!rig) return;
+            rig.targetKnock = -1.46;
+            const p = new THREE.Vector3(
+              rig.root.position.x,
+              rig.root.position.y + 1.6,
+              rig.root.position.z + 0.15
+            );
+            spawnSparks(p, 0x38bdf8, 28, 10.5);
+            spawnShockRing(p, 0x38bdf8, 2.8);
+          }
         });
         return;
       }
@@ -1025,20 +1115,19 @@ export function TacticalRange3D({
 
       // Enemy crimson laser counter-fire on timeout or miss!
       if (typeof ev.enemyCounterLane === 'number' && ev.enemyCounterLane >= 0) {
-        const enemyRig = targetRigs[ev.enemyCounterLane];
-        if (enemyRig) {
-          const fromEnemy = new THREE.Vector3(
-            enemyRig.root.position.x,
-            enemyRig.root.position.y + 2.2,
-            enemyRig.root.position.z + 0.2
-          );
-          const toPlayer = new THREE.Vector3(0, 1.42, -0.3);
-          spawnTracer(fromEnemy, toPlayer, 0xf43f5e, true);
-          recoilPitch = 0.12;
-          recoilRoll = (Math.random() - 0.5) * 0.08;
-          setDamageFlash(true);
-          damageTimer = 0.34;
-        }
+        const fromEnemy = useDrones
+          ? (siegeWorld.drones[ev.enemyCounterLane]?.root.position.clone() || new THREE.Vector3(0, 2.5, -12))
+          : new THREE.Vector3(
+              targetRigs[ev.enemyCounterLane]?.root.position.x || 0,
+              (targetRigs[ev.enemyCounterLane]?.root.position.y || 0) + 2.2,
+              (targetRigs[ev.enemyCounterLane]?.root.position.z || -10) + 0.2
+            );
+        const toPlayer = new THREE.Vector3(0, 1.42, -0.3);
+        spawnTracer(fromEnemy, toPlayer, 0xf43f5e, true);
+        recoilPitch = 0.12;
+        recoilRoll = (Math.random() - 0.5) * 0.08;
+        setDamageFlash(true);
+        damageTimer = 0.34;
         if (ev.lane < 0) return;
       }
 
@@ -1074,56 +1163,87 @@ export function TacticalRange3D({
         return;
       }
 
-      if (ev.lane >= 0 && ev.lane < targetRigs.length) {
-        const rig = targetRigs[ev.lane];
-        const hitY = ev.headshot ? 2.42 : 1.54;
-        targetWorld.set(
-          rig.root.position.x,
-          rig.root.position.y + hitY * rig.root.scale.y,
-          rig.root.position.z + 0.14
-        );
-        spawnTracer(tmpMuzzleWorld, targetWorld, ev.hit ? tracerColor : 0xf43f5e, isRail || Boolean(ev.headshot));
+      if (ev.lane >= 0 && ev.lane < 4) {
+        if (useDrones) {
+          const dr = siegeWorld.drones[ev.lane];
+          targetWorld.copy(dr.root.position).add(new THREE.Vector3(0, ev.headshot ? 0.28 : -0.35, 0.2));
+          spawnTracer(tmpMuzzleWorld, targetWorld, ev.hit ? tracerColor : 0xf43f5e, isRail || Boolean(ev.headshot));
 
-        if (ev.hit) {
-          rig.targetKnock = -1.46;
-          rig.hitFlash = 0.7;
-          if (st.mode === 'lobby') rig.resetTimer = 1.45;
-          spawnSparks(
-            targetWorld,
-            ev.headshot ? 0xfde047 : isRail ? 0x38bdf8 : 0xffc857,
-            ev.headshot ? 46 : 28,
-            ev.headshot ? 12.0 : 9.2
-          );
-          spawnShockRing(targetWorld, ev.headshot ? 0xfde047 : 0x2dd48a, ev.headshot ? 3.2 : 2.2);
-          if (ev.headshot) {
-            spawnShockRing(targetWorld, 0xf59e0b, 4.4);
+          if (ev.hit) {
+            dr.crashing = true;
+            dr.crashVel.set((Math.random() - 0.5) * 4.5, 2.2, -3.5);
+            spawnSparks(targetWorld, ev.headshot ? 0xfde047 : 0xff8c32, ev.headshot ? 48 : 32, 12);
+            spawnShockRing(targetWorld, ev.headshot ? 0xfde047 : 0x2dd48a, ev.headshot ? 3.4 : 2.4);
+            setHitmarker(ev.headshot ? 'headshot' : 'hit');
+            hitmarkerTimer = 0.34;
+          } else {
+            spawnSparks(targetWorld, 0xf43f5e, 20, 8.5);
+            spawnTracer(targetWorld, new THREE.Vector3(0, 1.4, -0.35), 0xf43f5e, true);
+            setDamageFlash(true);
+            damageTimer = 0.32;
+            setHitmarker('miss');
+            hitmarkerTimer = 0.36;
           }
-          setHitmarker(ev.headshot ? 'headshot' : 'hit');
-          hitmarkerTimer = 0.34;
         } else {
-          rig.hitFlash = -0.8;
-          rig.knockAngle = -0.2;
-          spawnSparks(targetWorld, 0xf43f5e, 20, 8.5);
-          // Enemy target fires crimson return laser!
-          const toPlayer = new THREE.Vector3(0, 1.4, -0.35);
-          spawnTracer(targetWorld, toPlayer, 0xf43f5e, true);
-          setDamageFlash(true);
-          damageTimer = 0.3;
-          setHitmarker('miss');
-          hitmarkerTimer = 0.36;
-          if (
-            typeof ev.revealCorrectLane === 'number' &&
-            ev.revealCorrectLane >= 0 &&
-            ev.revealCorrectLane < targetRigs.length
-          ) {
-            targetRigs[ev.revealCorrectLane].hitFlash = 0.95;
+          const rig = targetRigs[ev.lane];
+          const hitY = ev.headshot ? 2.42 : 1.54;
+          targetWorld.set(
+            rig.root.position.x,
+            rig.root.position.y + hitY * rig.root.scale.y,
+            rig.root.position.z + 0.14
+          );
+          spawnTracer(tmpMuzzleWorld, targetWorld, ev.hit ? tracerColor : 0xf43f5e, isRail || Boolean(ev.headshot));
+
+          if (ev.hit) {
+            rig.targetKnock = -1.46;
+            rig.hitFlash = 0.7;
+            if (st.mode === 'lobby') rig.resetTimer = 1.45;
+            spawnSparks(
+              targetWorld,
+              ev.headshot ? 0xfde047 : isRail ? 0x38bdf8 : 0xffc857,
+              ev.headshot ? 46 : 28,
+              ev.headshot ? 12.0 : 9.2
+            );
+            spawnShockRing(targetWorld, ev.headshot ? 0xfde047 : 0x2dd48a, ev.headshot ? 3.2 : 2.2);
+            if (ev.headshot) {
+              spawnShockRing(targetWorld, 0xf59e0b, 4.4);
+            }
+            setHitmarker(ev.headshot ? 'headshot' : 'hit');
+            hitmarkerTimer = 0.34;
+          } else {
+            rig.hitFlash = -0.8;
+            rig.knockAngle = -0.2;
+            spawnSparks(targetWorld, 0xf43f5e, 20, 8.5);
+            const toPlayer = new THREE.Vector3(0, 1.4, -0.35);
+            spawnTracer(targetWorld, toPlayer, 0xf43f5e, true);
+            setDamageFlash(true);
+            damageTimer = 0.3;
+            setHitmarker('miss');
+            hitmarkerTimer = 0.36;
+            if (
+              typeof ev.revealCorrectLane === 'number' &&
+              ev.revealCorrectLane >= 0 &&
+              ev.revealCorrectLane < targetRigs.length
+            ) {
+              targetRigs[ev.revealCorrectLane].hitFlash = 0.95;
+            }
           }
         }
       } else {
+        // Phase 3 Center Boss Target: Mothership (Siege) / Vault Door (Extraction) / Enemy Turret (Tower) / Armored Core (Range)
+        const bossCenter =
+          st.gameMode === 'siege'
+            ? siegeWorld.mothershipGroup.position
+            : st.gameMode === 'extraction'
+              ? new THREE.Vector3(0, 2.35, -14.5)
+              : st.gameMode === 'tower'
+                ? new THREE.Vector3(0, 4.6, -21.2)
+                : armorCoreGroup.position;
+
         targetWorld.set(
-          armorCoreGroup.position.x + (ev.micro ? (Math.random() - 0.5) * 0.75 : 0),
-          armorCoreGroup.position.y + (ev.micro ? (Math.random() - 0.5) * 0.65 : 0),
-          armorCoreGroup.position.z + 0.65
+          bossCenter.x + (ev.micro ? (Math.random() - 0.5) * 0.85 : 0),
+          bossCenter.y + (ev.micro ? (Math.random() - 0.5) * 0.65 : 0),
+          bossCenter.z + 0.65
         );
         spawnTracer(tmpMuzzleWorld, targetWorld, ev.hit ? tracerColor : 0xf43f5e, isRail || !ev.micro);
 
@@ -1132,14 +1252,14 @@ export function TacticalRange3D({
           spawnSparks(targetWorld, tracerColor, 10, 6.8);
         } else if (ev.hit) {
           armorExploded = true;
-          armorShake = 0.52;
+          armorShake = 0.55;
           for (const p of armorPetals) {
             const dir = p.basePos.clone().normalize();
             p.vel.set(dir.x * (5.8 + Math.random() * 3.5), dir.y * 5.2 + 2.8, 3.2 + Math.random() * 2.5);
             p.rotVel.set((Math.random() - 0.5) * 14, (Math.random() - 0.5) * 14, (Math.random() - 0.5) * 12);
           }
-          spawnSparks(targetWorld, 0xfde047, 48, 12.2);
-          spawnShockRing(targetWorld, 0x2dd48a, 4.0);
+          spawnSparks(targetWorld, 0xfde047, 50, 12.6);
+          spawnShockRing(targetWorld, 0x2dd48a, 4.2);
           setHitmarker('headshot');
           hitmarkerTimer = 0.4;
         } else {
@@ -1175,7 +1295,7 @@ export function TacticalRange3D({
       const curMode = stateRef.current.mode;
       if (curMode === 'lobby' || curMode === 'snipe' || curMode === 'context') {
         raycaster.setFromCamera(new THREE.Vector2(pointerNdcX, pointerNdcY), camera);
-        const hits = raycaster.intersectObjects(allHitboxes, false);
+        const hits = raycaster.intersectObjects(getActiveHitboxes(), false);
         const idx = hits.length > 0 ? (hits[0].object.userData.targetIndex as number) : -1;
         const isHead = hits.length > 0 ? Boolean(hits[0].object.userData.isHeadshot) : false;
         if (idx !== hoveredTargetIdx || isHead !== hoveredIsHead) {
@@ -1296,11 +1416,43 @@ export function TacticalRange3D({
 
       const isShowcase = curMode === 'armory' || curMode === 'victory';
       const isNarrow = camera.aspect < 1.15;
+      const gMode = st.gameMode;
+      const useDrones = gMode !== 'range';
+
+      // Seamless 0ms switching between all 4 complete 3D environments!
+      rangeEnvGroup.visible = gMode === 'range' || isShowcase;
+      siegeWorld.envGroup.visible = gMode === 'siege' && !isShowcase;
+      vaultWorld.envGroup.visible = gMode === 'extraction' && !isShowcase;
+      towerWorld.envGroup.visible = gMode === 'tower' && !isShowcase;
 
       armoryPedestalGroup.visible = isShowcase;
-      benchGroup.visible = !isShowcase;
-      targetsGroup.visible = curMode === 'lobby' || curMode === 'snipe' || curMode === 'context';
-      armorCoreGroup.visible = curMode === 'spell';
+      benchGroup.visible = gMode === 'range' && !isShowcase;
+
+      const showWaveTargets = curMode === 'lobby' || curMode === 'snipe' || curMode === 'context';
+      targetsGroup.visible = !useDrones && showWaveTargets;
+      siegeWorld.dronesGroup.visible =
+        useDrones &&
+        !isShowcase &&
+        (curMode === 'snipe' ||
+          curMode === 'context' ||
+          (curMode === 'lobby' && (gMode === 'siege' || gMode === 'tower')));
+
+      armorCoreGroup.visible = gMode === 'range' && curMode === 'spell';
+      siegeWorld.mothershipGroup.visible = gMode === 'siege' && curMode === 'spell';
+
+      // Dynamic Sky / Fog Tint per 3D World!
+      const wantBgHex =
+        isShowcase || gMode === 'range'
+          ? 0x111722
+          : gMode === 'siege'
+            ? 0x0a1324
+            : gMode === 'extraction'
+              ? 0x141219
+              : 0x111829;
+      (scene.background as THREE.Color).setHex(wantBgHex);
+      if (scene.fog instanceof THREE.FogExp2) {
+        scene.fog.color.setHex(wantBgHex);
+      }
 
       if (isShowcase && builtWeapon.root.parent !== armoryPivot) {
         builtWeapon.handsGroup.visible = false;
@@ -1365,7 +1517,6 @@ export function TacticalRange3D({
           weaponRig.rotation.y += (0.72 + Math.sin(t * 1.1) * 0.08 - weaponRig.rotation.y) * Math.min(1, rawDt * 7);
           weaponRig.rotation.z += (-0.18 - weaponRig.rotation.z) * Math.min(1, rawDt * 7);
         } else {
-          // Pull weapon cleanly into view on BOTH desktop and narrow mobile portrait!
           const hipPos = new THREE.Vector3(
             isNarrow ? builtWeapon.hipOffset.x * 0.56 : builtWeapon.hipOffset.x * 0.86,
             isNarrow ? builtWeapon.hipOffset.y + 0.02 : builtWeapon.hipOffset.y + 0.02,
@@ -1384,14 +1535,14 @@ export function TacticalRange3D({
           );
         }
 
-        // Update Tactical Laser Sight
-        const showLaser = curMode !== 'brief' && curMode !== 'context';
+        const showLaser =
+          curMode !== 'brief' && curMode !== 'context' && curMode !== 'extract_decision';
         laserLine.visible = showLaser;
         laserDot.visible = showLaser;
         if (showLaser) {
           builtWeapon.laserOrigin.getWorldPosition(tmpLaserWorld);
           raycaster.setFromCamera(new THREE.Vector2(pointerNdcX, pointerNdcY), camera);
-          const laserTargets = curMode === 'spell' ? [coreSphere] : allHitboxes;
+          const laserTargets = curMode === 'spell' ? [coreSphere] : getActiveHitboxes();
           const hits = raycaster.intersectObjects(laserTargets, false);
           if (hits.length > 0) {
             tmpAimWorld.copy(hits[0].point);
@@ -1460,7 +1611,6 @@ export function TacticalRange3D({
         if (damageTimer === 0) setDamageFlash(false);
       }
 
-      // EMP Shockwave Dome Expansion
       if (empWaveLife > 0) {
         empWaveLife = Math.max(0, empWaveLife - rawDt);
         const prog = 1 - empWaveLife / 0.72;
@@ -1469,7 +1619,143 @@ export function TacticalRange3D({
         if (empWaveLife === 0) empDome.visible = false;
       }
 
-      // ==================== UPDATE 4 MOTORIZED 3D TARGETS (WITH ADVANCING PRESSURE & ZERO OVERLAP!) ====================
+      // ==================== MODE 2: DRONE SIEGE ANIMATIONS ====================
+      if (siegeWorld.envGroup.visible) {
+        siegeWorld.radarDish.rotation.y += dt * 1.1;
+        if (siegeWorld.mothershipGroup.visible) {
+          siegeWorld.mothershipGroup.position.y = 2.65 + Math.sin(t * 2.0) * 0.18;
+          siegeWorld.mothershipGroup.position.x =
+            Math.sin(t * 0.9) * 0.8 + (armorShake > 0 ? (Math.random() - 0.5) * armorShake : 0);
+          siegeWorld.mothershipRotors.forEach((r) => {
+            r.rotation.z += dt * 14;
+          });
+          siegeWorld.mothershipCoreMat.emissiveIntensity = 1.8 + Math.sin(t * 6) * 0.6;
+        }
+      }
+
+      // ==================== MODE 3: EXTRACTION VAULT DOOR & MYTHIC RELICS ====================
+      if (vaultWorld.envGroup.visible) {
+        const wantDoor = st.vaultBreached || curMode === 'lobby' ? -1.42 : 0;
+        vaultDoorAngle += (wantDoor - vaultDoorAngle) * Math.min(1, rawDt * 3.5);
+        vaultWorld.vaultDoorPivot.rotation.y = vaultDoorAngle;
+        vaultWorld.laserGrid.visible = !st.vaultBreached && curMode !== 'lobby';
+        vaultWorld.beaconBeam.visible = st.vaultBreached || curMode === 'lobby';
+        vaultWorld.relicPivot.rotation.y += rawDt * 1.15;
+        vaultWorld.relicPivot.position.y = 2.25 + Math.sin(t * 2.2) * 0.09;
+        const activeRelicIdx = Math.max(0, Math.min(2, st.vaultTier));
+        vaultWorld.relicMeshes.forEach((m, idx) => {
+          m.visible = idx === activeRelicIdx;
+        });
+      }
+
+      // ==================== MODE 4: TOWER CLASH ENEMY TURRET & ORBITAL ULTIMATE ====================
+      if (towerWorld.envGroup.visible) {
+        const hpFrac = Math.max(0, Math.min(1, st.towerHpPct / 100));
+        towerWorld.turretHead.rotation.y += dt * (1.2 + (1 - hpFrac) * 2.5);
+        towerWorld.turretCrystal.rotation.y -= dt * 2.2;
+        towerWorld.turretCrystal.position.y = 5.85 + Math.sin(t * 3.0) * 0.14;
+        towerWorld.turretCrystal.visible = hpFrac > 0.01;
+        towerWorld.turretShield.visible = hpFrac > 0.15;
+        (towerWorld.turretShield.material as THREE.MeshBasicMaterial).opacity = 0.1 + hpFrac * 0.22;
+
+        if (orbitalUltLife > 0) {
+          orbitalUltLife = Math.max(0, orbitalUltLife - rawDt);
+          const prog = 1 - orbitalUltLife / 1.25;
+          const beamAlpha = prog < 0.2 ? prog / 0.2 : Math.max(0, 1 - (prog - 0.2) / 0.8);
+          (towerWorld.orbitalBeam.material as THREE.MeshBasicMaterial).opacity = beamAlpha * 0.92;
+          towerWorld.orbitalBeam.scale.set(1 + Math.sin(t * 38) * 0.14, 1, 1 + Math.sin(t * 38) * 0.14);
+          (towerWorld.orbitalRing.material as THREE.MeshBasicMaterial).opacity = beamAlpha;
+          towerWorld.orbitalRing.scale.setScalar(1 + prog * 6.5);
+          if (orbitalUltLife === 0) {
+            towerWorld.orbitalBeam.visible = false;
+            towerWorld.orbitalRing.visible = false;
+          }
+        }
+      }
+
+      // ==================== UPDATE 4 FLYING 3D DRONES (SIEGE / EXTRACTION AMBUSH / TOWER MINIONS) ====================
+      if (siegeWorld.dronesGroup.visible) {
+        const isSniper50m = curMode === 'context';
+        const advanceZ = curMode === 'snipe' ? st.urgency * 3.6 : 0;
+        const prefix = gMode === 'tower' ? 'MECH' : gMode === 'extraction' ? 'GUARD' : 'DRONE';
+        const contextZ = gMode === 'extraction' ? -13.0 : gMode === 'tower' ? -17.2 : -22.5;
+        const baseSnipeZ = gMode === 'extraction' ? -11.4 : -12.8;
+
+        for (let i = 0; i < siegeWorld.drones.length; i++) {
+          const dr = siegeWorld.drones[i];
+          const labelObj = st.targetLabels[i];
+
+          dr.rotors.forEach((r) => {
+            r.rotation.z += rawDt * 22;
+          });
+
+          if (!labelObj?.destroyed && !labelObj?.empDisabled && dr.crashing && curMode !== 'lobby') {
+            dr.crashing = false;
+            dr.bodyGroup.rotation.set(0, 0, 0);
+          }
+
+          if (dr.crashing) {
+            dr.crashVel.y -= 12 * rawDt;
+            dr.root.position.addScaledVector(dr.crashVel, rawDt);
+            dr.bodyGroup.rotation.x += rawDt * 6.5;
+            dr.bodyGroup.rotation.z += rawDt * 8.2;
+            if (curMode === 'lobby' && dr.root.position.y < -1.5) {
+              dr.crashing = false;
+              dr.bodyGroup.rotation.set(0, 0, 0);
+              dr.root.position.set(dr.baseX, dr.baseY + 2, -16);
+            }
+          } else {
+            let wantX = dr.baseX + Math.sin(t * (st.slowMoActive ? 0.55 : 1.8) + i * 1.7) * 0.35;
+            let wantY = dr.baseY + Math.cos(t * 2.1 + i * 1.3) * 0.22;
+            let wantZ = (isSniper50m ? contextZ : baseSnipeZ) + advanceZ;
+            let wantScale = isSniper50m ? (gMode === 'extraction' ? 0.88 : 1.05) : 1.0;
+
+            if (isNarrow) {
+              const isTop = i < 2;
+              wantX = (i % 2 === 0 ? -1.3 : 1.3) + Math.sin(t * 1.4 + i) * 0.16;
+              wantY = isTop ? 3.55 : 1.65;
+              wantZ = (isTop ? -10.8 : -9.4) + advanceZ * 0.45;
+              wantScale = 0.88;
+            }
+
+            dr.root.position.x += (wantX - dr.root.position.x) * Math.min(1, dt * 6);
+            dr.root.position.y += (wantY - dr.root.position.y) * Math.min(1, dt * 6);
+            dr.root.position.z += (wantZ - dr.root.position.z) * Math.min(1, dt * 5);
+            dr.root.scale.setScalar(
+              dr.root.scale.x + (wantScale - dr.root.scale.x) * Math.min(1, dt * 6)
+            );
+            dr.bodyGroup.rotation.z = Math.sin(t * 1.8 + i) * 0.08;
+          }
+
+          const status: 'normal' | 'hit' | 'miss' | 'emp' | 'lobby' = labelObj?.empDisabled
+            ? 'emp'
+            : labelObj?.destroyed
+              ? 'hit'
+              : curMode === 'lobby'
+                ? 'lobby'
+                : 'normal';
+          const wordText =
+            curMode === 'lobby' ? `${prefix} 0${i + 1}` : labelObj?.word || `${prefix} ${i + 1}`;
+          const key = `${wordText}|${i}|${hoveredTargetIdx === i ? 1 : 0}|${hoveredIsHead ? 1 : 0}|${status}|${prefix}`;
+          if (dr.lastKey !== key) {
+            dr.lastKey = key;
+            paintHoloTag(
+              dr.canvas,
+              dr.ctx,
+              dr.texture,
+              wordText,
+              i + 1,
+              hoveredTargetIdx === i,
+              hoveredTargetIdx === i && hoveredIsHead,
+              status,
+              st.weapon.accentColor,
+              prefix
+            );
+          }
+        }
+      }
+
+      // ==================== UPDATE 4 MOTORIZED 3D TARGETS (RANGE MODE) ====================
       if (targetsGroup.visible) {
         const isSniper50m = curMode === 'context';
         const isCombat = curMode === 'snipe' || curMode === 'context';
@@ -1484,12 +1770,10 @@ export function TacticalRange3D({
           let wantZ = isSniper50m ? -24.0 : -10.6 + advanceZ;
           let wantScale = isSniper50m ? 1.42 : 1.02;
 
-          // Subtle lateral tactical strafe during live combat (slows down in Bullet Time!)
           const strafe = isCombat ? Math.sin(t * (st.slowMoActive ? 0.5 : 1.65) + i * 1.55) : 0;
 
           if (isNarrow) {
             const isTopRow = i < 2;
-            // HIDE floor base & vertical struts on elevated upper row so NOTHING crosses lower targets!
             rig.baseMount.visible = !isTopRow;
             const col = i % 2 === 0 ? -1.24 : 1.24;
             wantX = col + strafe * 0.14;
@@ -1508,7 +1792,6 @@ export function TacticalRange3D({
             rig.root.scale.x + (wantScale - rig.root.scale.x) * Math.min(1, dt * 6)
           );
 
-          // Pulse Headshot ×2 Gong brighter when hovered!
           rig.headMat.color.setHex(
             hoveredTargetIdx === i && hoveredIsHead ? 0xfef08a : 0xffffff
           );
