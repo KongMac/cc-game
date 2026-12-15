@@ -129,6 +129,7 @@ export function createInitialPlayerState(callsign = 'ALPHA-08'): PlayerState {
     sectorProgress,
     wrongBounties: [],
     dimensionStats: {
+      listening: { correct: 0, total: 0 },
       vocab: { correct: 0, total: 0 },
       grammar: { correct: 0, total: 0 },
       cloze: { correct: 0, total: 0 },
@@ -272,6 +273,7 @@ export function createDemoTestState(): PlayerState {
       },
     ],
     dimensionStats: {
+      listening: { correct: 15, total: 20 },
       vocab: { correct: 31, total: 40 },
       grammar: { correct: 19, total: 26 },
       cloze: { correct: 12, total: 18 },
@@ -597,7 +599,7 @@ export function estimateExamScore(state: PlayerState): {
   ).length;
 
   const calcDim = (dim: SkillDimension, fallback: number) => {
-    const s = state.dimensionStats[dim];
+    const s = state.dimensionStats[dim] || { correct: 0, total: 0 };
     if (s.total === 0) return fallback;
     const weight = Math.min(1, s.total / 12);
     const acc = (s.correct / s.total) * 100;
@@ -605,6 +607,7 @@ export function estimateExamScore(state: PlayerState): {
   };
 
   const dims: Record<SkillDimension, number> = {
+    listening: calcDim('listening', 50),
     vocab: Math.min(100, calcDim('vocab', 52) + Math.min(10, Math.floor(spelledCount / 15))),
     grammar: calcDim('grammar', 48),
     cloze: calcDim('cloze', 46),
@@ -620,11 +623,14 @@ export function estimateExamScore(state: PlayerState): {
         : 48,
   };
 
+  // Authentic Beijing Haidian Grade 8 Final 100-pt weighting:
+  // Listening 25% + Vocab/Grammar/Passage-Fill 20% + Cloze 12% + Reading(Match+ABCD+Task) 28% + Writing 15%
   const projected = Math.round(
-    dims.vocab * 0.2 +
-      dims.grammar * 0.15 +
-      dims.cloze * 0.15 +
-      dims.reading * 0.35 +
+    dims.listening * 0.25 +
+      dims.vocab * 0.1 +
+      dims.grammar * 0.1 +
+      dims.cloze * 0.12 +
+      dims.reading * 0.28 +
       dims.writing * 0.15
   );
 
@@ -646,11 +652,11 @@ export function generateParentReportMarkdown(state: PlayerState): string {
   }).slice(0, 25);
 
   const lines: string[] = [
-    `# 《三角洲：词境突围》学习战报与早背晚默纸条 (${today})`,
+    `# 《三角洲：词境突围》海淀初二期末学习战报 (${today})`,
     '',
     `- **特战代号**：${state.callsign} | **当前段位**：${rank.name} (${state.rankStars}★)`,
     `- **累计真实专注时长**：${totalMinutes} 分钟`,
-    `- **预估百分制期末成绩**：**${est.projected} / 100**（词汇 ${est.dims.vocab}% · 语法 ${est.dims.grammar}% · 完形 ${est.dims.cloze}% · 阅读 ${est.dims.reading}% · 写作 ${est.dims.writing}%）`,
+    `- **海淀初二上期末预估分（满分100）**：**${est.projected} / 100**（听力理解 ${est.dims.listening}%[25分] · 词汇 ${est.dims.vocab}% · 语法/短文填空 ${est.dims.grammar}% · 完形 ${est.dims.cloze}% · 阅读/匹配/阅读表达 ${est.dims.reading}% · 写作 ${est.dims.writing}%）`,
     `- **单词真掌握度**：已认读 ${est.recognizedCount} 词 / **已实拼过关 ${est.spelledCount} 词**（目标：2025新版八上+初一核心 ${VOCAB_LIST.length} 词）`,
     '',
     '## 一、高危错题复盘清单（待家长抽查）',

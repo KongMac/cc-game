@@ -1,13 +1,29 @@
 import { useMemo, useState } from 'react';
-import { BookOpen, CheckCircle2, Flame, Headphones, Keyboard, Search, Sparkles, Volume2 } from 'lucide-react';
+import {
+  BookOpen,
+  Bug,
+  CheckCircle2,
+  Flame,
+  Headphones,
+  Keyboard,
+  Radio,
+  Search,
+  Sparkles,
+  Volume2,
+  Wrench,
+} from 'lucide-react';
 import { SECTORS } from '../data/sectors';
 import { VOCAB_LIST } from '../data/vocab';
 import type { PlayerState, SectorId, SkillDimension, VocabWord, WrongBounty } from '../types/game';
 import { SFX, speakEnglish } from '../utils/sound';
 import { pickSmartVocab } from '../utils/storage';
+import { HaidianOpsLab, type HaidianOpsSubMode } from './HaidianOpsLab';
 
 interface VocabArmoryProps {
   state: PlayerState;
+  initialMode?: 'browse' | 'ops';
+  initialOpsMode?: HaidianOpsSubMode;
+  initialSector?: SectorId;
   onRecordAnswer: (payload: {
     dimension: SkillDimension;
     correct: boolean;
@@ -18,18 +34,90 @@ interface VocabArmoryProps {
   }) => void;
 }
 
-export function VocabArmory({ state, onRecordAnswer }: VocabArmoryProps) {
+interface GrammarMorphTask {
+  id: string;
+  sector: SectorId;
+  tag: string;
+  sentence: string;
+  baseWord: string;
+  answer: string;
+  formula: string;
+}
+
+interface ErrorSniperTask {
+  id: string;
+  sector: SectorId;
+  tag: string;
+  tokens: string[];
+  bugIndex: number;
+  fixWord: string;
+  formula: string;
+}
+
+/** Hands-on Beijing exam "用括号内所给词的适当形式填空" tasks (G7 + 2025 PEP 8A U1-U8) */
+const GRAMMAR_MORPH_TASKS: GrammarMorphTask[] = [
+  { id: 'gm-1', sector: 'G7', tag: '一般现在时·三单', sentence: 'My brother usually ___ (review) words for 20 minutes every night.', baseWord: 'review', answer: 'reviews', formula: 'usually 标志一般现在时 + 主语三单 → 动词加 s！' },
+  { id: 'gm-2', sector: 'G7', tag: 'did 后接动词原形', sentence: 'Did your team ___ (visit) the ancient town yesterday?', baseWord: 'visit', answer: 'visit', formula: '助动词 did / didn’t 后面实义动词立刻打回原形！' },
+  { id: 'gm-3', sector: 'G7', tag: '不规则过去式', sentence: 'My father ___ (buy) a new tactical backpack for me last week.', baseWord: 'buy', answer: 'bought', formula: '不规则动词：buy → bought（注意和 bring → brought 区分）' },
+  { id: 'gm-4', sector: 'U1', tag: '不规则过去式 take', sentence: 'The Sea of Clouds ___ (take) my breath away when I saw it.', baseWord: 'take', answer: 'took', formula: '主从句时态一致：when I saw (过去) → take 变过去式 took！' },
+  { id: 'gm-5', sector: 'U1', tag: '复合不定代词主语', sentence: 'Everything in the ancient town ___ (look) peaceful and relaxing.', baseWord: 'look', answer: 'looks', formula: 'everything / everyone / nothing 作主语永远视为单数！' },
+  { id: 'gm-6', sector: 'U2', tag: '动词变名词词形转换', sentence: 'We cleaned the living room for Grandma’s ___ (arrive).', baseWord: 'arrive', answer: 'arrival', formula: '所有格 Grandma’s 后接名词：arrive 去 e 加 -al → arrival！' },
+  { id: 'gm-7', sector: 'U2', tag: 'Could 礼貌请求回答', sentence: '— Could I borrow your glue? — Sure, you ___ (could).', baseWord: 'could', answer: 'can', formula: 'Could I...? 表礼貌请求，回答必须回归 can / can’t！' },
+  { id: 'gm-8', sector: 'U3', tag: '多音节比较级', sentence: 'Kevin is much ___ (outgoing) than me in class.', baseWord: 'outgoing', answer: 'more outgoing', formula: 'much + 多音节形容词比较级：more outgoing！' },
+  { id: 'gm-9', sector: 'U3', tag: '形容词变名词', sentence: 'Can you find the main ___ (different) between the two plans?', baseWord: 'different', answer: 'difference', formula: 'the main 后接名词：different → difference！' },
+  { id: 'gm-10', sector: 'U4', tag: '最高级变形', sentence: 'The cheetah is one of the ___ (fast) animals on Earth.', baseWord: 'fast', answer: 'fastest', formula: 'one of the + 形容词最高级 + 复数名词 → fastest！' },
+  { id: 'gm-11', sector: 'U4', tag: '介词后 V-ing', sentence: 'Every teenager plays an active role in ___ (protect) nature.', baseWord: 'protect', answer: 'protecting', formula: 'play a role in + V-ing（介词 in 后动词必加 -ing）！' },
+  { id: 'gm-12', sector: 'U5', tag: '不可数名词量词', sentence: 'Add two ___ (tablespoon) of butter into the hot pan.', baseWord: 'tablespoon', answer: 'tablespoons', formula: '数词 two 后可数量词必须用复数 tablespoons！' },
+  { id: 'gm-13', sector: 'U6', tag: '反身代词', sentence: 'Make a realistic plan for ___ (you) and stick to it.', baseWord: 'you', answer: 'yourself', formula: '为你自己制定计划：反身代词 yourself！' },
+  { id: 'gm-14', sector: 'U6', tag: 'keep on doing', sentence: 'If you keep on ___ (work) hard, you will achieve your dream.', baseWord: 'work', answer: 'working', formula: 'keep on + V-ing（持续不断做某事）！' },
+  { id: 'gm-15', sector: 'U7', tag: 'less vs fewer', sentence: 'In 20 years, there will be ___ (little) pollution and cleaner skies.', baseWord: 'little', answer: 'less', formula: 'pollution 不可数，little 的比较级用 less（可数复数才用 fewer）！' },
+  { id: 'gm-16', sector: 'U8', tag: 'if 主将从现三单', sentence: 'If everything ___ (go) well, I will meet you at 7:15.', baseWord: 'go', answer: 'goes', formula: 'if 条件从句主将从现 + everything 单数 → goes！' },
+  { id: 'gm-17', sector: 'U8', tag: 'look forward to doing', sentence: 'We are looking forward to ___ (hear) your speech soon.', baseWord: 'hear', answer: 'hearing', formula: 'look forward to 后接 V-ing（to 是介词，超高频坑！）' },
+];
+
+/** Hands-on Error Sniper ("病句排雷" — click the exact buggy word in a sentence!) */
+const ERROR_SNIPER_TASKS: ErrorSniperTask[] = [
+  { id: 'es-1', sector: 'G7', tag: '连词铁律', tokens: ['Although', 'the mission', 'was tough,', 'but', 'we extracted', 'safely.'], bugIndex: 3, fixWord: '删除 but', formula: '英语铁律：although / though 和 but 绝对不能同时出现！' },
+  { id: 'es-2', sector: 'G7', tag: '中式英语排雷', tokens: ['I', 'very', 'like', 'building', 'voxel towers', 'on weekends.'], bugIndex: 1, fixWord: '改为 really（或句尾 very much）', formula: 'very 不能直接修饰动词 like！必须用 really like 或 like ... very much！' },
+  { id: 'es-3', sector: 'U1', tag: '不定代词语序', tokens: ['Did', 'you buy', 'special', 'anything', 'during your', 'vacation?'], bugIndex: 2, fixWord: '改为 anything special', formula: '形容词修饰 composite 不定代词（anything/something）必须后置！' },
+  { id: 'es-4', sector: 'U2', tag: 'Could 请求回答陷阱', tokens: ['— Could I', 'use your', 'radar?', '— Sure,', 'you', 'could.'], bugIndex: 5, fixWord: '改为 can', formula: 'Could I...? 表示委婉请求，肯定/否定回答必须用 can / can’t！' },
+  { id: 'es-5', sector: 'U3', tag: '双重比较级排雷', tokens: ['My new', 'AWM sniper', 'is', 'more', 'faster', 'than yours.'], bugIndex: 3, fixWord: '改为 much / a lot', formula: '严禁 more + -er 双重比较级！修饰比较级请用 much / a lot！' },
+  { id: 'es-6', sector: 'U3', tag: '人口大小修饰词', tokens: ['Beijing', 'has a', 'more', 'population', 'than', 'Vancouver.'], bugIndex: 2, fixWord: '改为 larger', formula: '形容 population（人口）多少只能用 large / small，不能用 many / more！' },
+  { id: 'es-7', sector: 'U5', tag: '不可数感叹句', tokens: ['What a', 'sweet', 'honey', 'the bees', 'made for', 'us!'], bugIndex: 0, fixWord: '改为 What（去掉 a）', formula: 'honey 是不可数名词，感叹句绝对不能加 a！' },
+  { id: 'es-8', sector: 'U7', tag: 'There will be 陷阱', tokens: ['There', 'will', 'have', 'more smart', 'robots in', '2046.'], bugIndex: 2, fixWord: '改为 be', formula: 'There be 句型将来时是 There will be，绝不能混用 have！' },
+  { id: 'es-9', sector: 'U7', tag: 'fewer vs less 陷阱', tokens: ['There will', 'be', 'less', 'fuel cars', 'on the', 'road.'], bugIndex: 2, fixWord: '改为 fewer', formula: 'cars 是可数名词复数，必须用 fewer，不可数名词才用 less！' },
+  { id: 'es-10', sector: 'U8', tag: 'if 主将从现铁律', tokens: ['If', 'it', 'will rain', 'tomorrow,', 'we will', 'stay inside.'], bugIndex: 2, fixWord: '改为 rains', formula: 'if 条件状语从句“主将从现”——if 后面绝不用 will，三单用 rains！' },
+];
+
+export function VocabArmory({
+  state,
+  initialMode = 'browse',
+  initialOpsMode = 'radio',
+  initialSector = 'U1',
+  onRecordAnswer,
+}: VocabArmoryProps) {
   const [sectorFilter, setSectorFilter] = useState<SectorId | 'ALL'>('ALL');
   const [statusFilter, setStatusFilter] = useState<'all' | 'unspelled' | 'weak'>('all');
   const [query, setQuery] = useState('');
 
-  const [drillMode, setDrillMode] = useState<'browse' | 'spelling' | 'listening'>('browse');
+  // 5 Interactive Hands-On Drill Modes + Fused Special Ops!
+  const [drillMode, setDrillMode] = useState<'browse' | 'spelling' | 'listening' | 'morph' | 'sniper' | 'ops'>(
+    initialMode
+  );
+  const [dictationTier, setDictationTier] = useState<1 | 2 | 3>(2);
   const [drillQueue, setDrillQueue] = useState<VocabWord[]>([]);
   const [drillIdx, setDrillIdx] = useState(0);
   const [drillInput, setDrillInput] = useState('');
+  const [drillTiles, setDrillTiles] = useState<{ char: string; used: boolean }[]>([]);
   const [drillResult, setDrillResult] = useState<{ correct: boolean; answer: string } | null>(null);
+  const [healFixMode, setHealFixMode] = useState(false);
   const [drillOptions, setDrillOptions] = useState<VocabWord[]>([]);
   const [drillScore, setDrillScore] = useState(0);
+
+  // Hands-on Grammar Morph & Error Sniper states
+  const [morphQueue, setMorphQueue] = useState<GrammarMorphTask[]>([]);
+  const [sniperQueue, setSniperQueue] = useState<ErrorSniperTask[]>([]);
+  const [sniperPicked, setSniperPicked] = useState<number | null>(null);
 
   const filteredWords = useMemo(() => {
     return VOCAB_LIST.filter((w) => {
@@ -52,14 +140,28 @@ export function VocabArmory({ state, onRecordAnswer }: VocabArmoryProps) {
     (m) => m.recognitionHits > 0 || m.spellingHits > 0
   ).length;
 
-  const startBlitz = (mode: 'spelling' | 'listening') => {
+  const makeTilesForWord = (word: string) => {
+    const extras = 'aeiourstnlc';
+    return [
+      ...word.toLowerCase().split(''),
+      extras[Math.floor(Math.random() * extras.length)],
+      extras[Math.floor(Math.random() * extras.length)],
+    ]
+      .sort(() => Math.random() - 0.5)
+      .map((char) => ({ char, used: false }));
+  };
+
+  const startBlitz = (mode: 'spelling' | 'listening', tier: 1 | 2 | 3 = dictationTier) => {
     SFX.click();
     const list = pickSmartVocab(state, sectorFilter, 8);
     if (list.length === 0) return;
+    setDictationTier(tier);
     setDrillQueue(list);
     setDrillIdx(0);
     setDrillInput('');
+    setDrillTiles(makeTilesForWord(list[0].word));
     setDrillResult(null);
+    setHealFixMode(false);
     setDrillScore(0);
     setDrillMode(mode);
 
@@ -72,34 +174,158 @@ export function VocabArmory({ state, onRecordAnswer }: VocabArmoryProps) {
     speakEnglish(list[0].word, state.speechRate);
   };
 
+  const startGrammarMorph = () => {
+    SFX.click();
+    const pool =
+      sectorFilter === 'ALL'
+        ? GRAMMAR_MORPH_TASKS
+        : GRAMMAR_MORPH_TASKS.filter((t) => t.sector === sectorFilter || t.sector === 'G7');
+    const picked = [...(pool.length >= 4 ? pool : GRAMMAR_MORPH_TASKS)]
+      .sort(() => Math.random() - 0.5)
+      .slice(0, 6);
+    setMorphQueue(picked);
+    setDrillIdx(0);
+    setDrillInput('');
+    setDrillResult(null);
+    setHealFixMode(false);
+    setDrillScore(0);
+    setDrillMode('morph');
+  };
+
+  const startErrorSniper = () => {
+    SFX.click();
+    const picked = [...ERROR_SNIPER_TASKS].sort(() => Math.random() - 0.5).slice(0, 6);
+    setSniperQueue(picked);
+    setDrillIdx(0);
+    setSniperPicked(null);
+    setDrillScore(0);
+    setDrillMode('sniper');
+  };
+
   const currentDrill = drillQueue[drillIdx];
+  const currentMorph = morphQueue[drillIdx];
+  const currentSniper = sniperQueue[drillIdx];
 
   const submitSpelling = () => {
-    if (!currentDrill || drillResult || !drillInput.trim()) return;
+    if (!currentDrill || !drillInput.trim()) return;
     const correct = drillInput.trim().toLowerCase() === currentDrill.word.toLowerCase();
-    setDrillResult({ correct, answer: currentDrill.word });
+
+    if (healFixMode) {
+      if (correct) {
+        SFX.heal();
+        setHealFixMode(false);
+        setDrillResult({ correct: true, answer: currentDrill.word });
+      } else {
+        SFX.damage();
+        setDrillInput('');
+      }
+      return;
+    }
+
+    if (drillResult) return;
+
     if (correct) {
       SFX.hit(drillScore + 1);
       setDrillScore((s) => s + 1);
+      setDrillResult({ correct: true, answer: currentDrill.word });
+      onRecordAnswer({
+        dimension: 'vocab',
+        correct: true,
+        vocabId: currentDrill.id,
+        vocabMode: 'spelling',
+        coinsBonus: dictationTier === 3 ? 850 : dictationTier === 2 ? 600 : 450,
+      });
     } else {
       SFX.damage();
+      // Force active correction retrieval: type it correctly once to seal memory!
+      setHealFixMode(true);
+      setDrillInput('');
+      setDrillTiles(makeTilesForWord(currentDrill.word));
+      speakEnglish(currentDrill.word, 0.72);
+      onRecordAnswer({
+        dimension: 'vocab',
+        correct: false,
+        vocabId: currentDrill.id,
+        vocabMode: 'spelling',
+        wrongBounty: {
+          sourceType: 'vocab',
+          sector: currentDrill.sector,
+          prompt: `实拼默写：${currentDrill.zh} (${currentDrill.exampleBlank})`,
+          correctAnswer: currentDrill.word,
+          userAnswer: drillInput.trim(),
+          ruleOrTip: currentDrill.tip,
+          rewardCoins: 2200,
+        },
+      });
+    }
+  };
+
+  const submitMorph = () => {
+    if (!currentMorph || !drillInput.trim()) return;
+    const correct = drillInput.trim().toLowerCase() === currentMorph.answer.toLowerCase();
+
+    if (healFixMode) {
+      if (correct) {
+        SFX.heal();
+        setHealFixMode(false);
+        setDrillResult({ correct: true, answer: currentMorph.answer });
+      } else {
+        SFX.damage();
+        setDrillInput('');
+      }
+      return;
+    }
+
+    if (drillResult) return;
+    if (correct) {
+      SFX.hit(drillScore + 1);
+      setDrillScore((s) => s + 1);
+      setDrillResult({ correct: true, answer: currentMorph.answer });
+      onRecordAnswer({ dimension: 'grammar', correct: true, coinsBonus: 700 });
+    } else {
+      SFX.damage();
+      setHealFixMode(true);
+      setDrillInput('');
+      onRecordAnswer({
+        dimension: 'grammar',
+        correct: false,
+        wrongBounty: {
+          sourceType: 'grammar',
+          sector: currentMorph.sector,
+          prompt: `词形手打变形：${currentMorph.sentence}`,
+          correctAnswer: currentMorph.answer,
+          userAnswer: drillInput.trim(),
+          ruleOrTip: currentMorph.formula,
+          rewardCoins: 2400,
+        },
+      });
+    }
+  };
+
+  const submitSniper = (tokenIdx: number) => {
+    if (!currentSniper || sniperPicked !== null) return;
+    setSniperPicked(tokenIdx);
+    const correct = tokenIdx === currentSniper.bugIndex;
+    if (correct) {
+      SFX.hit(drillScore + 2);
+      setDrillScore((s) => s + 1);
+    } else {
+      SFX.ricochet();
     }
     onRecordAnswer({
-      dimension: 'vocab',
+      dimension: 'grammar',
       correct,
-      vocabId: currentDrill.id,
-      vocabMode: 'spelling',
-      coinsBonus: correct ? 450 : 0,
+      coinsBonus: correct ? 650 : 0,
       wrongBounty: correct
         ? undefined
         : {
-            sourceType: 'vocab',
-            sector: currentDrill.sector,
-            prompt: `武器箱密钥校准：${currentDrill.zh} (${currentDrill.exampleBlank})`,
-            correctAnswer: currentDrill.word,
-            userAnswer: drillInput.trim(),
-            ruleOrTip: currentDrill.tip,
-            rewardCoins: 2000,
+            sourceType: 'grammar',
+            sector: currentSniper.sector,
+            prompt: `病句排雷：${currentSniper.tokens.join(' ')}`,
+            correctAnswer: `${currentSniper.tokens[currentSniper.bugIndex]} (${currentSniper.fixWord})`,
+            userAnswer: currentSniper.tokens[tokenIdx],
+            ruleOrTip: currentSniper.formula,
+            rewardCoins: 2400,
           },
     });
   };
@@ -119,17 +345,41 @@ export function VocabArmory({ state, onRecordAnswer }: VocabArmoryProps) {
       correct,
       vocabId: currentDrill.id,
       vocabMode: 'recognition',
-      coinsBonus: correct ? 250 : 0,
+      coinsBonus: correct ? 300 : 0,
     });
   };
 
-  const nextDrillWord = () => {
+  const nextDrillItem = () => {
     SFX.click();
+    if (drillMode === 'morph') {
+      if (drillIdx + 1 < morphQueue.length) {
+        setDrillIdx(drillIdx + 1);
+        setDrillInput('');
+        setDrillResult(null);
+        setHealFixMode(false);
+      } else {
+        SFX.extractSuccess();
+        setDrillMode('browse');
+      }
+      return;
+    }
+    if (drillMode === 'sniper') {
+      if (drillIdx + 1 < sniperQueue.length) {
+        setDrillIdx(drillIdx + 1);
+        setSniperPicked(null);
+      } else {
+        SFX.extractSuccess();
+        setDrillMode('browse');
+      }
+      return;
+    }
     if (drillIdx + 1 < drillQueue.length) {
       const nextW = drillQueue[drillIdx + 1];
       setDrillIdx(drillIdx + 1);
       setDrillInput('');
+      setDrillTiles(makeTilesForWord(nextW.word));
       setDrillResult(null);
+      setHealFixMode(false);
       if (drillMode === 'listening') {
         const others = VOCAB_LIST.filter((w) => w.id !== nextW.id)
           .sort(() => Math.random() - 0.5)
@@ -143,17 +393,164 @@ export function VocabArmory({ state, onRecordAnswer }: VocabArmoryProps) {
     }
   };
 
-  if (drillMode !== 'browse' && currentDrill) {
+  // ==================== DRILL VIEW: GRAMMAR MORPH FORGE ====================
+  if (drillMode === 'morph' && currentMorph) {
+    return (
+      <div className="panel" style={{ maxWidth: 760, margin: '0 auto' }}>
+        <div className="section-header">
+          <div>
+            <span className="tag tag-emerald">
+              语法词形手打锻造 ({drillIdx + 1}/{morphQueue.length}) · {currentMorph.tag}
+            </span>
+            <h2 style={{ fontSize: 22, marginTop: 6 }}>亲手敲出括号内单词的正确语法变形（+700 币/题）</h2>
+          </div>
+          <button type="button" className="btn btn-secondary btn-sm" onClick={() => setDrillMode('browse')}>
+            返回军械库
+          </button>
+        </div>
+
+        <div className="panel-inset" style={{ fontSize: 18, fontWeight: 700, padding: '22px 18px', marginBottom: 14 }}>
+          {currentMorph.sentence}
+        </div>
+
+        <div style={{ display: 'flex', gap: 10, maxWidth: 460, margin: '0 auto 14px' }}>
+          <input
+            type="text"
+            className="tactical-input"
+            placeholder={
+              healFixMode
+                ? `亲手敲出正确变形「${currentMorph.answer}」修复记忆...`
+                : `把 (${currentMorph.baseWord}) 变形成正确形式并按回车...`
+            }
+            value={drillInput}
+            disabled={!!drillResult}
+            onChange={(e) => {
+              SFX.keyTap();
+              setDrillInput(e.target.value);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                if (drillResult) nextDrillItem();
+                else submitMorph();
+              }
+            }}
+            autoFocus
+            autoComplete="off"
+            autoCorrect="off"
+            autoCapitalize="off"
+            spellCheck={false}
+          />
+          {!drillResult && (
+            <button type="button" className={`btn ${healFixMode ? 'btn-emerald' : 'btn-primary'}`} onClick={submitMorph}>
+              {healFixMode ? '手敲修复' : '校准'}
+            </button>
+          )}
+        </div>
+
+        {healFixMode && (
+          <div className="killcam-box miss">
+            <div style={{ fontWeight: 700 }}>
+              变形偏差！正确答案为 <span style={{ color: 'var(--accent-emerald)' }}>{currentMorph.answer}</span> —— 请亲手完整敲对一遍立即过关！
+            </div>
+            <div className="formula-pill">{currentMorph.formula}</div>
+          </div>
+        )}
+
+        {drillResult && (
+          <div className="killcam-box">
+            <div style={{ fontWeight: 700 }}>
+              变形精准命中！答案：{currentMorph.answer}（+700 哈夫币）
+            </div>
+            <div className="formula-pill">{currentMorph.formula}</div>
+            <button type="button" className="btn btn-primary btn-sm" style={{ marginTop: 10 }} onClick={nextDrillItem}>
+              {drillIdx + 1 < morphQueue.length ? '下一道语法变形 →' : `完成锻造（首次命中 ${drillScore}/${morphQueue.length}）`}
+            </button>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  // ==================== DRILL VIEW: GRAMMAR ERROR SNIPER ====================
+  if (drillMode === 'sniper' && currentSniper) {
+    const isHit = sniperPicked === currentSniper.bugIndex;
+    return (
+      <div className="panel" style={{ maxWidth: 780, margin: '0 auto' }}>
+        <div className="section-header">
+          <div>
+            <span className="tag tag-crimson">
+              语法病句排雷狙击 ({drillIdx + 1}/{sniperQueue.length}) · {currentSniper.tag}
+            </span>
+            <h2 style={{ fontSize: 22, marginTop: 6 }}>直接点击下面句子里藏着的“语法地雷词”引爆排雷！</h2>
+          </div>
+          <button type="button" className="btn btn-secondary btn-sm" onClick={() => setDrillMode('browse')}>
+            返回军械库
+          </button>
+        </div>
+
+        <div
+          className="panel-inset"
+          style={{ display: 'flex', flexWrap: 'wrap', gap: 10, justifyContent: 'center', padding: '26px 18px', marginBottom: 14 }}
+        >
+          {currentSniper.tokens.map((tok, idx) => {
+            const isBug = idx === currentSniper.bugIndex;
+            let btnCls = 'btn btn-secondary';
+            if (sniperPicked !== null) {
+              if (isBug) btnCls = 'btn btn-emerald';
+              else if (idx === sniperPicked) btnCls = 'btn btn-danger';
+            }
+            return (
+              <button
+                key={`${tok}-${idx}`}
+                type="button"
+                className={btnCls}
+                style={{ fontSize: 17, padding: '10px 16px' }}
+                disabled={sniperPicked !== null}
+                onClick={() => submitSniper(idx)}
+              >
+                {tok}
+              </button>
+            );
+          })}
+        </div>
+
+        {sniperPicked !== null && (
+          <div className={`killcam-box ${isHit ? '' : 'miss'}`}>
+            <div style={{ fontWeight: 700 }}>
+              {isHit
+                ? `地雷引爆成功！+650 哈夫币 —— 「${currentSniper.tokens[currentSniper.bugIndex]}」→ ${currentSniper.fixWord}`
+                : `踩雷了！真正地雷是「${currentSniper.tokens[currentSniper.bugIndex]}」→ ${currentSniper.fixWord}`}
+            </div>
+            <div className="formula-pill">{currentSniper.formula}</div>
+            <button type="button" className="btn btn-primary btn-sm" style={{ marginTop: 10 }} onClick={nextDrillItem}>
+              {drillIdx + 1 < sniperQueue.length ? '排雷下一句 →' : `排雷完成（命中 ${drillScore}/${sniperQueue.length}）`}
+            </button>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  // ==================== DRILL VIEW: 3-TIER SPELLING / LISTENING ====================
+  if ((drillMode === 'spelling' || drillMode === 'listening') && currentDrill) {
     return (
       <div className="panel" style={{ maxWidth: 740, margin: '0 auto' }}>
         <div className="section-header">
           <div>
             <span className="tag tag-amber">
-              {drillMode === 'spelling' ? '军械箱密钥校准' : '声纹盲听狙击'} (
-              {drillIdx + 1}/{drillQueue.length})
+              {drillMode === 'spelling'
+                ? `Lv.${dictationTier} 动手默写校准`
+                : '声纹盲听狙击'}{' '}
+              ({drillIdx + 1}/{drillQueue.length})
             </span>
             <h2 style={{ fontSize: 22, marginTop: 6 }}>
-              {drillMode === 'spelling' ? '听声纹 + 看情报，键入完整密钥解锁赏金' : '纯声纹锁定目标信号，命中即爆币'}
+              {drillMode === 'spelling'
+                ? dictationTier === 3
+                  ? '纯听声纹 + 中文零提示全盲默写（+850 币/词！）'
+                  : dictationTier === 2
+                    ? '半盲手打默写（仅给首字母与字长，+600 币/词）'
+                    : '音节字母块锻造拼写（+450 币/词）'
+                : '纯声纹锁定目标信号，命中即爆币'}
             </h2>
           </div>
           <button type="button" className="btn btn-secondary btn-sm" onClick={() => setDrillMode('browse')}>
@@ -161,7 +558,22 @@ export function VocabArmory({ state, onRecordAnswer }: VocabArmoryProps) {
           </button>
         </div>
 
-        <div className="panel-inset" style={{ textAlign: 'center', padding: '24px 18px', marginBottom: 16 }}>
+        {drillMode === 'spelling' && (
+          <div style={{ display: 'flex', gap: 6, marginBottom: 12, flexWrap: 'wrap' }}>
+            {([1, 2, 3] as const).map((t) => (
+              <button
+                key={t}
+                type="button"
+                className={`btn btn-sm ${dictationTier === t ? 'btn-primary' : 'btn-secondary'}`}
+                onClick={() => setDictationTier(t)}
+              >
+                {t === 1 ? 'Lv.1 字母块锻造' : t === 2 ? 'Lv.2 半盲手打' : 'Lv.3 终极全盲默写'}
+              </button>
+            ))}
+          </div>
+        )}
+
+        <div className="panel-inset" style={{ textAlign: 'center', padding: '22px 18px', marginBottom: 16 }}>
           <div style={{ display: 'flex', justifyContent: 'center', gap: 10, marginBottom: 14 }}>
             <button
               type="button"
@@ -184,15 +596,17 @@ export function VocabArmory({ state, onRecordAnswer }: VocabArmoryProps) {
               <div style={{ fontSize: 24, fontWeight: 700, color: '#fff' }}>
                 {currentDrill.zh}{' '}
                 <span style={{ fontSize: 14, color: 'var(--accent-amber)', fontFamily: 'var(--font-mono)' }}>
-                  {currentDrill.pos} {currentDrill.ipa}
+                  {currentDrill.pos} {dictationTier < 3 ? currentDrill.ipa : ''}
                 </span>
               </div>
               <div style={{ marginTop: 8, color: 'var(--text-secondary)', fontSize: 14.5 }}>
                 {currentDrill.exampleBlank}
               </div>
-              <div style={{ marginTop: 4, color: 'var(--text-muted)', fontSize: 13 }}>
-                信号线索：首字母「{currentDrill.word[0]}」，共 {currentDrill.word.length} 位
-              </div>
+              {dictationTier === 2 && !healFixMode && (
+                <div style={{ marginTop: 6, color: 'var(--accent-amber)', fontSize: 13, fontFamily: 'var(--font-mono)' }}>
+                  首字母「{currentDrill.word[0]}」 · 共 {currentDrill.word.length} 位
+                </div>
+              )}
             </>
           ) : (
             <div style={{ fontSize: 14.5, color: 'var(--text-secondary)' }}>
@@ -203,30 +617,83 @@ export function VocabArmory({ state, onRecordAnswer }: VocabArmoryProps) {
 
         {drillMode === 'spelling' ? (
           <div>
-            <div style={{ display: 'flex', gap: 10, maxWidth: 460, margin: '0 auto' }}>
+            {(dictationTier < 3 || healFixMode) && (
+              <div className="spelling-slots" style={{ margin: '10px 0 14px' }}>
+                {currentDrill.word.split('').map((ch, idx) => {
+                  const typed = drillInput[idx] || '';
+                  const hint = healFixMode ? ch : dictationTier === 2 && idx === 0 ? ch : '';
+                  return (
+                    <div
+                      key={idx}
+                      className={`letter-slot ${typed ? 'filled' : ''}`}
+                      style={{ opacity: !typed && healFixMode ? 0.55 : 1 }}
+                    >
+                      {typed || hint}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            <div style={{ display: 'flex', gap: 10, maxWidth: 480, margin: '0 auto' }}>
               <input
                 type="text"
                 className="tactical-input"
-                placeholder="键入密钥后按回车解锁..."
+                placeholder={
+                  healFixMode
+                    ? `请亲手完整敲对「${currentDrill.word}」完成肌肉记忆纠正...`
+                    : '亲手拼写完整英文单词后按回车...'
+                }
                 value={drillInput}
                 disabled={!!drillResult}
-                onChange={(e) => setDrillInput(e.target.value)}
+                onChange={(e) => {
+                  SFX.keyTap();
+                  setDrillInput(e.target.value);
+                }}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') {
-                    if (drillResult) nextDrillWord();
+                    if (drillResult) nextDrillItem();
                     else submitSpelling();
                   }
                 }}
                 autoFocus
                 autoComplete="off"
+                autoCorrect="off"
+                autoCapitalize="off"
                 spellCheck={false}
               />
               {!drillResult && (
-                <button type="button" className="btn btn-primary" onClick={submitSpelling}>
-                  解锁
+                <button
+                  type="button"
+                  className={`btn ${healFixMode ? 'btn-emerald' : 'btn-primary'}`}
+                  onClick={submitSpelling}
+                >
+                  {healFixMode ? '完成纠正' : '解锁'}
                 </button>
               )}
             </div>
+
+            {dictationTier === 1 && !drillResult && (
+              <div className="letter-bank">
+                {drillTiles.map((tile, idx) => (
+                  <button
+                    key={`${tile.char}-${idx}`}
+                    type="button"
+                    className="letter-tile"
+                    disabled={tile.used}
+                    onClick={() => {
+                      SFX.keyTap();
+                      setDrillInput((prev) => prev + tile.char);
+                      setDrillTiles((prev) =>
+                        prev.map((t, i) => (i === idx ? { ...t, used: true } : t))
+                      );
+                    }}
+                  >
+                    {tile.char}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         ) : (
           <div className="option-grid">
@@ -253,24 +720,59 @@ export function VocabArmory({ state, onRecordAnswer }: VocabArmoryProps) {
           </div>
         )}
 
+        {healFixMode && (
+          <div className="killcam-box miss">
+            <div style={{ fontWeight: 700 }}>
+              拼写偏差！正确密钥为 <span style={{ color: 'var(--accent-emerald)' }}>{currentDrill.word}</span>（{currentDrill.zh}）—— 请亲手完整手打 1 遍立刻解锁下一把！
+            </div>
+            <div className="formula-pill">速记暗号：{currentDrill.tip}</div>
+          </div>
+        )}
+
         {drillResult && (
           <div className={`killcam-box ${drillResult.correct ? '' : 'miss'}`}>
             <div style={{ fontWeight: 700 }}>
               {drillResult.correct
-                ? `密钥解锁成功！+450 哈夫币 (${currentDrill.word})`
-                : `校验偏差！标准密钥：${currentDrill.word} (${currentDrill.zh})`}
+                ? `密钥解锁成功！(${currentDrill.word})`
+                : `正确暗号：${currentDrill.word} (${currentDrill.zh})`}
             </div>
             <div style={{ fontSize: 13.5, marginTop: 4, color: 'var(--text-secondary)' }}>
               实战句：{currentDrill.example}
             </div>
             <div className="formula-pill">战术速记：{currentDrill.tip}</div>
             <div style={{ marginTop: 12 }}>
-              <button type="button" className="btn btn-primary btn-sm" onClick={nextDrillWord}>
-                {drillIdx + 1 < drillQueue.length ? '校准下一把 →' : `完成本轮刷金（命中 ${drillScore}/${drillQueue.length}）`}
+              <button type="button" className="btn btn-primary btn-sm" onClick={nextDrillItem}>
+                {drillIdx + 1 < drillQueue.length ? '下一个目标 →' : `完成本轮刷金（首次全对 ${drillScore}/${drillQueue.length}）`}
               </button>
             </div>
           </div>
         )}
+      </div>
+    );
+  }
+
+  if (drillMode === 'ops') {
+    return (
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+          <span className="tag tag-cyan">特种情报订单 · 无线电截听 × 空投派单 × 芯片修复 × 档案审讯</span>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={() => {
+              SFX.click();
+              setDrillMode('browse');
+            }}
+          >
+            ← 返回军械密钥 & 语法靶场
+          </button>
+        </div>
+        <HaidianOpsLab
+          state={state}
+          initialMode={initialOpsMode}
+          initialSector={sectorFilter === 'ALL' ? initialSector : sectorFilter}
+          onRecordAnswer={onRecordAnswer}
+        />
       </div>
     );
   }
@@ -280,17 +782,34 @@ export function VocabArmory({ state, onRecordAnswer }: VocabArmoryProps) {
       <div className="panel">
         <div className="section-header">
           <div>
-            <span className="tag tag-amber">ARMORY CIPHER VAULT · 战区暗号与密钥库</span>
+            <span className="tag tag-amber">HANDS-ON TRAINING RANGE · 3阶听写 × 语法手打 × 无线电截听 & 派单</span>
             <h1 style={{ fontSize: 24, marginTop: 6, display: 'flex', alignItems: 'center', gap: 8 }}>
-              <BookOpen size={22} color="var(--accent-amber)" /> 军械密钥库 · 解锁密钥秒赚哈夫币
+              <BookOpen size={22} color="var(--accent-amber)" /> 军械密钥 & 特种情报靶场
             </h1>
           </div>
-          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-            <button id="btn-vocab-spelling-blitz" type="button" className="btn btn-primary" onClick={() => startBlitz('spelling')}>
-              <Keyboard size={16} /> 密钥拼写校准 (8把 · 高额币)
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <button
+              id="btn-open-special-ops"
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={() => {
+                SFX.radioBeep();
+                setDrillMode('ops');
+              }}
+            >
+              <Radio size={15} /> 无线电截听 & 情报订单
             </button>
-            <button id="btn-vocab-listening-blitz" type="button" className="btn btn-emerald" onClick={() => startBlitz('listening')}>
-              <Headphones size={16} /> 声纹盲听狙击 (8目标)
+            <button id="btn-vocab-spelling-blitz" type="button" className="btn btn-emerald btn-sm" onClick={() => startBlitz('spelling', 2)}>
+              <Keyboard size={15} /> 3阶单词默写 (8词)
+            </button>
+            <button id="btn-grammar-morph" type="button" className="btn btn-secondary btn-sm" onClick={startGrammarMorph}>
+              <Wrench size={15} /> 语法词形变形 (6题)
+            </button>
+            <button id="btn-grammar-sniper" type="button" className="btn btn-danger btn-sm" onClick={startErrorSniper}>
+              <Bug size={15} /> 病句排雷狙击 (6句)
+            </button>
+            <button id="btn-vocab-listening-blitz" type="button" className="btn btn-secondary btn-sm" onClick={() => startBlitz('listening', 1)}>
+              <Headphones size={15} /> 声纹盲听 (8词)
             </button>
           </div>
         </div>
@@ -309,7 +828,7 @@ export function VocabArmory({ state, onRecordAnswer }: VocabArmoryProps) {
             </div>
           </div>
           <div className="panel-inset">
-            <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>已满级校准（可开绝密箱）</div>
+            <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>已满级实拼校准</div>
             <div style={{ fontFamily: 'var(--font-mono)', fontSize: 22, fontWeight: 700, color: 'var(--accent-emerald)' }}>
               {totalSpelled} / {VOCAB_LIST.length}
             </div>
@@ -346,16 +865,16 @@ export function VocabArmory({ state, onRecordAnswer }: VocabArmoryProps) {
               className={`btn btn-sm ${statusFilter === 'unspelled' ? 'btn-emerald' : 'btn-secondary'}`}
               onClick={() => setStatusFilter(statusFilter === 'unspelled' ? 'all' : 'unspelled')}
             >
-              <Flame size={13} /> 仅看待解锁密钥
+              <Flame size={13} /> 仅看待默写校准
             </button>
             <button
               type="button"
               className={`btn btn-sm ${statusFilter === 'weak' ? 'btn-danger' : 'btn-secondary'}`}
               onClick={() => setStatusFilter(statusFilter === 'weak' ? 'all' : 'weak')}
             >
-              干扰项回顾
+              易错回头看
             </button>
-            <div style={{ position: 'relative', width: 200 }}>
+            <div style={{ position: 'relative', width: 190 }}>
               <Search
                 size={14}
                 style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }}
@@ -427,10 +946,10 @@ export function VocabArmory({ state, onRecordAnswer }: VocabArmoryProps) {
                 <span className={`tag ${spelled ? 'tag-emerald' : 'tag-amber'}`}>
                   {spelled ? (
                     <>
-                      <CheckCircle2 size={11} /> 已校准 Lv.{level}
+                      <CheckCircle2 size={11} /> 已实拼 Lv.{level}
                     </>
                   ) : (
-                    '待校准'
+                    '待默写校准'
                   )}
                 </span>
                 <button

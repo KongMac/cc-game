@@ -27,11 +27,12 @@ interface ParentDashboardProps {
 }
 
 const DIM_LABELS: Record<SkillDimension, string> = {
-  vocab: '词汇拼写与听辨',
-  grammar: '初一/八上核心语法',
-  cloze: '完形填空语境推演',
-  reading: '阅读理解证据定位',
-  writing: '三段式书面表达',
+  listening: '听力理解与听说（海淀25分）',
+  vocab: '词汇3阶默写与拼写',
+  grammar: '初一/八上语法与短文填空',
+  cloze: '完形填空语境推演（12分）',
+  reading: '阅读选择/信息匹配/阅读表达（28分）',
+  writing: '三段式书面表达（15分）',
 };
 
 export function ParentDashboard({
@@ -242,10 +243,10 @@ export function ParentDashboard({
         )}
       </div>
 
-      {/* 5-Dimension Ability Breakdown + Daily Active Logs */}
+      {/* 6-Dimension Haidian Ability Breakdown + Daily Active Logs */}
       <div className="grid-2">
         <div className="panel">
-          <h3 style={{ fontSize: 16, marginBottom: 14 }}>英语五维实战战力诊断</h3>
+          <h3 style={{ fontSize: 16, marginBottom: 14 }}>海淀初二期末六维实战战力诊断</h3>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
             {(Object.keys(DIM_LABELS) as SkillDimension[]).map((dim) => {
               const score = est.dims[dim];

@@ -7,6 +7,7 @@ import {
   Flame,
   Hammer,
   PenTool,
+  Radio,
   ShieldAlert,
   Sparkles,
   Target,
@@ -24,14 +25,16 @@ import {
   getTodayKey,
   isTodayWeekend,
 } from '../utils/storage';
+import type { HaidianOpsSubMode } from './HaidianOpsLab';
 
 interface OpsHubProps {
   state: PlayerState;
   onDeploySector: (sector: SectorId) => void;
   onNavigate: (tab: NavTab, sector?: SectorId) => void;
+  onOpenSpecialOps: (mode: HaidianOpsSubMode, sector?: SectorId) => void;
 }
 
-export function OpsHub({ state, onDeploySector, onNavigate }: OpsHubProps) {
+export function OpsHub({ state, onDeploySector, onNavigate, onOpenSpecialOps }: OpsHubProps) {
   const sprintDay = getSprintDay(state);
   const daysLeft = getDaysLeftToExam(state);
   const [inspectDay, setInspectDay] = useState<number>(sprintDay);
@@ -52,20 +55,20 @@ export function OpsHub({ state, onDeploySector, onNavigate }: OpsHubProps) {
   const contracts = [
     {
       key: 'vocab',
-      title: '合约 01 · 空投武器箱解密',
+      title: '合约 01 · 声纹截听 & 密钥破译',
       reward: '+3,600 币',
       done: (todayLog?.vocabPracticed || 0) >= 6 || !!todayLog?.phasesDone.vocab,
-      desc: '校准 6 个信号密钥，开启高爆率补给箱',
-      actionLabel: '开启密钥校准',
-      onClick: () => onNavigate('vocab'),
+      desc: '接听前线无线电频段或 3 阶手敲密钥，赢高额启动赏金',
+      actionLabel: '接通无线电/靶场',
+      onClick: () => onOpenSpecialOps('radio', todayPlan.primarySector),
     },
     {
       key: 'grammar',
-      title: '合约 02 · 突破敌军火力点',
+      title: '合约 02 · 突破 3D 敌军火力点',
       reward: '+精炼铁锭',
       done: (todayLog?.grammarAnswered || 0) >= 4 || !!todayLog?.phasesDone.grammar,
-      desc: `潜入 ${SECTOR_MAP[todayPlan.primarySector].unitLabel} 连续击破敌方哨站`,
-      actionLabel: '立即空降进图',
+      desc: `空降 ${SECTOR_MAP[todayPlan.primarySector].unitLabel} 3D 战场，听无线电+击破机甲波次`,
+      actionLabel: '空降 3D 战场',
       onClick: () => onDeploySector(todayPlan.primarySector),
     },
     {
@@ -73,8 +76,8 @@ export function OpsHub({ state, onDeploySector, onNavigate }: OpsHubProps) {
       title: '合约 03 · 绝密摸金成功撤离',
       reward: '+排位星 & 钻石',
       done: (todayLog?.raidsCompleted || 0) >= 1 || !!todayLog?.phasesDone.intel,
-      desc: '打穿加密电台与保险箱 Boss，召唤直升机带出战利品',
-      actionLabel: '发起撤离行动',
+      desc: '炸开声纹雷达塔与红光保险箱，冲进绿烟乘 3D 直升机撤离',
+      actionLabel: '发起 3D 撤离',
       onClick: () => onDeploySector(todayPlan.primarySector),
     },
     {
@@ -117,7 +120,7 @@ export function OpsHub({ state, onDeploySector, onNavigate }: OpsHubProps) {
               <strong>
                 {SECTOR_MAP[todayPlan.primarySector].unitLabel}（{SECTOR_MAP[todayPlan.primarySector].titleEn}）
               </strong>
-              。进图破译情报、摸出红色「大红」绝密件，用带出的方块升级你的战术基地并冲刺最强王者！
+              。空降 3D 战场听无线电狙击机甲、破解声纹雷达塔与黄金武器箱、摸出红色「大红」绝密件并升级你的 3D 方块基地！
             </p>
 
             <div className="hero-actions">
@@ -131,17 +134,28 @@ export function OpsHub({ state, onDeploySector, onNavigate }: OpsHubProps) {
                 }}
               >
                 <Crosshair size={18} />
-                <span>空降 {SECTOR_MAP[todayPlan.primarySector].unitLabel} · 开始摸金</span>
+                <span>空降 3D 战场（{SECTOR_MAP[todayPlan.primarySector].unitLabel}）· 立刻开打！</span>
+              </button>
+              <button
+                id="btn-hero-radio-ops"
+                type="button"
+                className="btn btn-emerald"
+                onClick={() => {
+                  SFX.radioBeep();
+                  onOpenSpecialOps('radio', todayPlan.primarySector);
+                }}
+              >
+                <Radio size={16} /> 无线电截听 & 派单
               </button>
               <button
                 type="button"
-                className="btn btn-emerald"
+                className="btn btn-secondary"
                 onClick={() => {
                   SFX.click();
                   onNavigate('base');
                 }}
               >
-                <Hammer size={16} /> 方块基地 ({state.baseGrid.length} 建筑)
+                <Hammer size={16} /> 3D 方块基地 ({state.baseGrid.length} 建筑)
               </button>
               <button
                 type="button"

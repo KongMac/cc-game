@@ -43,10 +43,10 @@ export function TopHud({
 
   const navItems: { id: NavTab; label: string; icon: typeof Target; badge?: number }[] = [
     { id: 'hub', label: '指挥大厅', icon: Target },
-    { id: 'raid', label: '撤离行动', icon: Crosshair },
-    { id: 'vocab', label: '军械密钥库', icon: BookOpen },
+    { id: 'raid', label: '3D 摸金战场', icon: Crosshair },
+    { id: 'vocab', label: '靶场&情报', icon: BookOpen },
     { id: 'writing', label: '加密电报室', icon: PenTool },
-    { id: 'base', label: '方块基地', icon: Hammer },
+    { id: 'base', label: '3D 方块基地', icon: Hammer },
     { id: 'bounty', label: '追缉&排位', icon: ShieldAlert, badge: pendingBounties },
     { id: 'math', label: '弹道解算', icon: Calculator },
   ];

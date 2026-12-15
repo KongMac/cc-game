@@ -119,27 +119,27 @@ h1, h2, h3, h4 {
 }
 
 .top-hud-inner {
-  max-width: 1320px;
+  max-width: 1440px;
   margin: 0 auto;
-  padding: 9px 16px;
+  padding: 7px 14px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
   flex-wrap: wrap;
 }
 
 .brand-lockup {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 7px;
   cursor: pointer;
   flex-shrink: 0;
 }
 
 .brand-emblem {
-  width: 34px;
-  height: 34px;
+  width: 31px;
+  height: 31px;
   border-radius: 7px;
   object-fit: cover;
   border: 1px solid var(--border-strong);
@@ -149,24 +149,24 @@ h1, h2, h3, h4 {
 .brand-title {
   font-family: var(--font-hud);
   font-weight: 700;
-  font-size: 14.5px;
+  font-size: 13.5px;
   color: var(--text-primary);
-  letter-spacing: 0.03em;
+  letter-spacing: 0.02em;
   white-space: nowrap;
 }
 
 .brand-sub {
   font-family: var(--font-mono);
-  font-size: 9.5px;
+  font-size: 9px;
   color: var(--accent-amber);
-  letter-spacing: 0.06em;
+  letter-spacing: 0.05em;
   white-space: nowrap;
 }
 
 .hud-nav {
   display: flex;
   align-items: center;
-  gap: 3px;
+  gap: 2px;
   background: var(--bg-inset);
   padding: 3px;
   border-radius: var(--radius-md);
@@ -178,10 +178,10 @@ h1, h2, h3, h4 {
 .hud-nav-btn {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 6px 9px;
+  gap: 4px;
+  padding: 5px 7.5px;
   border-radius: 7px;
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--text-secondary);
   white-space: nowrap;
@@ -212,20 +212,20 @@ h1, h2, h3, h4 {
 .hud-status-group {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   flex-shrink: 0;
 }
 
 .hud-stat-chip {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 5px 8px;
+  gap: 4px;
+  padding: 4px 7px;
   background: var(--bg-surface);
   border: 1px solid var(--border-hairline);
   border-radius: var(--radius-sm);
   font-family: var(--font-mono);
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 700;
   white-space: nowrap;
 }
@@ -243,8 +243,8 @@ h1, h2, h3, h4 {
 }
 
 .hud-icon-btn {
-  width: 34px;
-  height: 34px;
+  width: 30px;
+  height: 30px;
   border-radius: var(--radius-sm);
   background: var(--bg-surface);
   border: 1px solid var(--border-hairline);
@@ -288,6 +288,8 @@ h1, h2, h3, h4 {
   font-weight: 700;
   font-size: 14px;
   letter-spacing: 0.03em;
+  white-space: nowrap;
+  flex-shrink: 0;
   transition: transform 0.12s ease, background 0.16s ease, filter 0.16s ease;
   box-shadow: var(--shadow-btn);
 }
@@ -1083,3 +1085,401 @@ h1, h2, h3, h4 {
     width: 100%;
   }
 }
+
+
+/* ==================== 3D FPS Delta-Voxel Arena HUD ==================== */
+
+.fps-stage-shell {
+  position: relative;
+  width: 100%;
+  height: calc(100vh - 96px);
+  min-height: 520px;
+  max-height: 760px;
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-card);
+  background: #090d12;
+  user-select: none;
+  touch-action: none;
+}
+
+.fps-canvas-host {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  cursor: crosshair;
+}
+
+.fps-shield-rim {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  box-shadow: inset 0 0 54px rgba(45, 212, 138, 0.45);
+  z-index: 6;
+}
+
+.fps-crosshair {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 34px;
+  height: 34px;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  z-index: 8;
+}
+
+.fps-crosshair .ch-line {
+  position: absolute;
+  background: rgba(255, 255, 255, 0.9);
+  box-shadow: 0 0 4px rgba(0, 0, 0, 0.8);
+  transition: background 0.1s, transform 0.1s;
+}
+
+.fps-crosshair .ch-top {
+  left: 50%;
+  top: 0;
+  width: 2px;
+  height: 9px;
+  transform: translateX(-50%);
+}
+
+.fps-crosshair .ch-bottom {
+  left: 50%;
+  bottom: 0;
+  width: 2px;
+  height: 9px;
+  transform: translateX(-50%);
+}
+
+.fps-crosshair .ch-left {
+  top: 50%;
+  left: 0;
+  width: 9px;
+  height: 2px;
+  transform: translateY(-50%);
+}
+
+.fps-crosshair .ch-right {
+  top: 50%;
+  right: 0;
+  width: 9px;
+  height: 2px;
+  transform: translateY(-50%);
+}
+
+.fps-crosshair .ch-dot {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 4px;
+  height: 4px;
+  border-radius: 99px;
+  background: var(--accent-emerald);
+  transform: translate(-50%, -50%);
+}
+
+.fps-crosshair.mark-hit .ch-line,
+.fps-crosshair.mark-hit .ch-dot {
+  background: #2dd48a;
+  transform: scale(1.25);
+}
+
+.fps-crosshair.mark-miss .ch-line,
+.fps-crosshair.mark-miss .ch-dot {
+  background: #f43f5e;
+}
+
+.fps-minimap-box {
+  position: absolute;
+  top: 14px;
+  left: 14px;
+  z-index: 12;
+  background: rgba(10, 14, 20, 0.88);
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.fps-minimap-box canvas {
+  border-radius: 6px;
+  display: block;
+}
+
+.fps-minimap-legend {
+  display: flex;
+  gap: 6px;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.fps-target-hud {
+  position: absolute;
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 12;
+  width: min(560px, calc(100% - 340px));
+  min-width: 280px;
+  background: rgba(11, 16, 23, 0.88);
+  backdrop-filter: blur(10px);
+  border: 1px solid rgba(229, 169, 60, 0.45);
+  border-radius: 10px;
+  padding: 10px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.fps-target-prompt {
+  font-size: 15.5px;
+  font-weight: 700;
+  color: #ffffff;
+  line-height: 1.35;
+}
+
+.fps-right-hud {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  z-index: 12;
+  width: 200px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.fps-hud-card {
+  background: rgba(11, 16, 23, 0.88);
+  backdrop-filter: blur(10px);
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  padding: 9px 11px;
+}
+
+.fps-flash-banner {
+  position: absolute;
+  top: 126px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 15;
+  padding: 8px 18px;
+  border-radius: 8px;
+  font-family: var(--font-hud);
+  font-weight: 700;
+  font-size: 15px;
+  pointer-events: none;
+  animation: popIn 0.2s ease;
+  white-space: nowrap;
+  max-width: 92%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.fps-flash-banner.tone-good {
+  background: rgba(16, 62, 42, 0.92);
+  border: 1px solid var(--accent-emerald);
+  color: #dcffef;
+}
+
+.fps-flash-banner.tone-loot {
+  background: rgba(68, 46, 8, 0.92);
+  border: 1px solid var(--accent-amber);
+  color: #fef3c7;
+}
+
+.fps-flash-banner.tone-bad {
+  background: rgba(74, 18, 24, 0.92);
+  border: 1px solid var(--accent-crimson);
+  color: #ffe4e6;
+}
+
+.fps-killcam-toast {
+  position: absolute;
+  left: 16px;
+  bottom: 150px;
+  z-index: 14;
+  max-width: 380px;
+  padding: 10px 14px;
+  border-radius: 9px;
+  background: rgba(13, 18, 25, 0.92);
+  border-left: 4px solid var(--accent-amber);
+  font-size: 13px;
+  color: #eef2f6;
+  pointer-events: none;
+}
+
+.fps-interact-prompt {
+  position: absolute;
+  left: 50%;
+  bottom: 84px;
+  transform: translateX(-50%);
+  z-index: 16;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  background: rgba(10, 14, 20, 0.82);
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(229, 169, 60, 0.45);
+}
+
+.fps-skills-dock {
+  position: absolute;
+  left: 50%;
+  bottom: 16px;
+  transform: translateX(-50%);
+  z-index: 14;
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.fps-joystick {
+  position: absolute;
+  left: 20px;
+  bottom: 22px;
+  z-index: 14;
+  width: 108px;
+  height: 108px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 2px solid rgba(255, 255, 255, 0.22);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  backdrop-filter: blur(4px);
+}
+
+.fps-joystick-knob {
+  width: 44px;
+  height: 44px;
+  border-radius: 999px;
+  background: rgba(229, 169, 60, 0.85);
+  border: 2px solid #fff;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
+  pointer-events: none;
+}
+
+.fps-touch-actions {
+  position: absolute;
+  right: 20px;
+  bottom: 22px;
+  z-index: 14;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 10px;
+}
+
+.fps-fire-btn {
+  width: 82px;
+  height: 82px;
+  border-radius: 999px;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 13px;
+  padding: 0;
+  border: 2px solid rgba(255, 255, 255, 0.35);
+}
+
+.fps-modal-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  background: rgba(5, 8, 12, 0.78);
+  backdrop-filter: blur(8px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.fps-modal-card {
+  width: 100%;
+  max-width: 640px;
+  max-height: 92%;
+  overflow-y: auto;
+}
+
+@media (max-width: 860px) {
+  .fps-stage-shell {
+    height: calc(100vh - 110px);
+    min-height: 490px;
+  }
+  .fps-minimap-box {
+    display: none;
+  }
+  .fps-target-hud {
+    width: calc(100% - 24px);
+    top: 10px;
+    left: 12px;
+    transform: none;
+  }
+  .fps-right-hud {
+    top: auto;
+    bottom: 146px;
+    right: 12px;
+    width: 164px;
+  }
+}
+
+.inline-chip-input {
+  display: inline-block;
+  width: 118px;
+  padding: 2px 8px;
+  margin: 0 4px;
+  border-radius: 6px;
+  border: 1.5px solid rgba(56, 189, 248, 0.55);
+  background: rgba(11, 17, 25, 0.9);
+  color: #f8fafc;
+  font-family: var(--font-mono);
+  font-size: 14px;
+  font-weight: 700;
+  text-align: center;
+  outline: none;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.inline-chip-input:focus {
+  border-color: var(--accent-amber);
+  box-shadow: 0 0 0 2px rgba(229, 169, 60, 0.25);
+}
+
+.radio-eq-bars {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 3px;
+  height: 18px;
+}
+
+.radio-eq-bars span {
+  display: block;
+  width: 3px;
+  height: 5px;
+  border-radius: 2px;
+  background: rgba(148, 163, 184, 0.5);
+}
+
+.radio-eq-bars.active span {
+  background: var(--accent-cyan);
+  animation: radioEqPulse 0.72s ease-in-out infinite alternate;
+}
+
+.radio-eq-bars.active span:nth-child(2) { animation-delay: 0.14s; }
+.radio-eq-bars.active span:nth-child(3) { animation-delay: 0.28s; }
+.radio-eq-bars.active span:nth-child(4) { animation-delay: 0.18s; }
+.radio-eq-bars.active span:nth-child(5) { animation-delay: 0.36s; }
+
+@keyframes radioEqPulse {
+  from { height: 4px; }
+  to { height: 18px; }
+}
+

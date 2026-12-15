@@ -14,7 +14,7 @@ export type LootRarity = 'common' | 'uncommon' | 'rare' | 'epic' | 'legendary' |
 
 export type MaterialType = 'stone' | 'iron' | 'redstone' | 'lapis' | 'diamond' | 'netherite';
 
-export type SkillDimension = 'vocab' | 'grammar' | 'cloze' | 'reading' | 'writing';
+export type SkillDimension = 'listening' | 'vocab' | 'grammar' | 'cloze' | 'reading' | 'writing';
 
 export interface SectorInfo {
   id: SectorId;
@@ -194,7 +194,7 @@ export interface VocabMasteryRecord {
 
 export interface WrongBounty {
   id: string;
-  sourceType: 'vocab' | 'grammar' | 'cloze' | 'reading';
+  sourceType: 'listening' | 'vocab' | 'grammar' | 'cloze' | 'reading';
   sector: SectorId;
   prompt: string;
   correctAnswer: string;

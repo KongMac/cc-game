@@ -6,6 +6,7 @@ import {
   Crosshair,
   Eye,
   Flame,
+  Gamepad2,
   Heart,
   Lock,
   Package,
@@ -22,6 +23,7 @@ import { GRAMMAR_QUESTIONS } from '../data/grammar';
 import { READING_PASSAGES } from '../data/reading';
 import { SECTOR_MAP, SECTORS } from '../data/sectors';
 import { VOCAB_LIST } from '../data/vocab';
+import { DeltaVoxel3D } from '../game3d/DeltaVoxel3D';
 import type {
   LootItem,
   MaterialType,
@@ -90,6 +92,7 @@ export function RaidMission({
   onJumpToWriting,
 }: RaidMissionProps) {
   const [selectedSector, setSelectedSector] = useState<SectorId>(initialSector);
+  const [playMode, setPlayMode] = useState<'3d' | '2d'>('3d');
   const [phase, setPhase] = useState<'briefing' | 'active' | 'summary'>('briefing');
 
   const stats = useMemo(() => computeOperatorStats(state), [state]);
@@ -205,8 +208,15 @@ export function RaidMission({
     return shuffle([...clean.split(''), ...extraChars]).map((char) => ({ char, used: false }));
   };
 
-  const startRaid = () => {
+  const startRaid = (mode: '3d' | '2d' = playMode) => {
     SFX.click();
+    setPlayMode(mode);
+    setSummaryData(null);
+    if (mode === '3d') {
+      setPhase('active');
+      return;
+    }
+
     const picked = pickSmartVocab(state, selectedSector, 8);
     const rWords = picked.slice(0, 4);
     const sWords = picked.slice(4, 7).length >= 3 ? picked.slice(4, 7) : picked.slice(0, 3);
@@ -244,7 +254,6 @@ export function RaidMission({
     setOverdriveUsed(false);
     setBackpack([]);
     setLastDrop(null);
-    setSummaryData(null);
     setPhase('active');
 
     speakEnglish(rWords[0].word, state.speechRate);
@@ -618,10 +627,26 @@ export function RaidMission({
               </span>
               <h1 style={{ fontSize: 26, marginTop: 4 }}>选择突围战区并检查战术配装</h1>
             </div>
-            <button id="btn-deploy-raid" type="button" className="btn btn-primary btn-lg" onClick={startRaid}>
-              <Crosshair size={18} />
-              <span>立即空降进图（{sectorInfo.unitLabel}）</span>
-            </button>
+            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+              <button
+                id="btn-deploy-raid"
+                type="button"
+                className="btn btn-primary btn-lg"
+                onClick={() => startRaid('3d')}
+              >
+                <Gamepad2 size={18} />
+                <span>空降 3D 战场（{sectorInfo.unitLabel}）· 推荐</span>
+              </button>
+              <button
+                id="btn-deploy-raid-2d"
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => startRaid('2d')}
+              >
+                <Crosshair size={16} />
+                <span>2D 极速特训</span>
+              </button>
+            </div>
           </div>
 
           <div className="grid-3" style={{ marginTop: 12 }}>
@@ -680,8 +705,8 @@ export function RaidMission({
             </p>
             <div className="panel-inset" style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 13 }}>
               <div>
-                <strong style={{ color: 'var(--accent-amber)' }}>推进路线（约 10–15 分钟/局）：</strong>
-                空投声纹辨识 → 武器箱密钥校准 → 火力哨站破防 → 加密电台修复 → 保险箱 Boss → 直升机撤离
+                <strong style={{ color: 'var(--accent-amber)' }}>3D 战场真实操作（PC 键鼠 + iPad 摇杆触屏）：</strong>
+                WASD/摇杆走位躲激光弹 → 听耳机<strong>双人无线电情报</strong>+瞄准射爆对应机甲 → 按 <code>E</code> 破译<strong>黄金箱 3 阶听写</strong>（错词敲对回血 +15 HP）→ 接入<strong>青金声纹塔</strong>听广播敲 4 位暗号 → 修蓝电台召 <strong>3D 降落伞空投</strong> → 开红光保险箱锁证爆大红 → 冲进绿烟等 <strong>3D 直升机降落撤离</strong>！
               </div>
               <div>
                 <strong style={{ color: 'var(--accent-emerald)' }}>摸金撤离规则：</strong>
@@ -832,7 +857,32 @@ export function RaidMission({
     );
   }
 
-  // ==================== ACTIVE COMBAT RAID ====================
+  // ==================== 3D FIRST-PERSON VOXEL EXTRACTION ARENA ====================
+  if (phase === 'active' && playMode === '3d') {
+    return (
+      <DeltaVoxel3D
+        state={state}
+        sector={selectedSector}
+        onRecordAnswer={onRecordAnswer}
+        onExitToBriefing={() => setPhase('briefing')}
+        onCompleteRaid={(payload) => {
+          setSummaryData({
+            extracted: payload.extracted,
+            securedLoot: payload.securedLoot,
+            lostLoot: [],
+            materials: payload.materials,
+            coinsEarned: payload.coinsEarned,
+            starsDelta: payload.starsDelta,
+            accuracyPct: payload.accuracyPct,
+          });
+          setPhase('summary');
+          onCompleteRaid(payload);
+        }}
+      />
+    );
+  }
+
+  // ==================== ACTIVE COMBAT RAID (2D QUICK MODE) ====================
   return (
     <div>
       {/* Top Raid Combat HUD */}

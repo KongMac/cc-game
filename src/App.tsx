@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { BountyBoard } from './components/BountyBoard';
+import type { HaidianOpsSubMode } from './components/HaidianOpsLab';
 import { LoginGate } from './components/LoginGate';
 import { MathPreview } from './components/MathPreview';
 import { OpsHub } from './components/OpsHub';
@@ -57,6 +58,11 @@ export function App() {
   );
   const [activeTab, setActiveTab] = useState<NavTab>('hub');
   const [activeSector, setActiveSector] = useState<SectorId>('U1');
+  const [armoryLaunch, setArmoryLaunch] = useState<{
+    key: number;
+    mode: 'browse' | 'ops';
+    opsMode: HaidianOpsSubMode;
+  }>({ key: 0, mode: 'browse', opsMode: 'radio' });
   const [toast, setToast] = useState<string>('');
   const [isSessionActive, setIsSessionActive] = useState(true);
   const lastActivityRef = useRef<number>(0);
@@ -141,7 +147,17 @@ export function App() {
 
   const handleNavigate = (tab: NavTab, sector?: SectorId) => {
     if (sector) setActiveSector(sector);
+    if (tab === 'vocab') {
+      setArmoryLaunch((prev) => ({ key: prev.key + 1, mode: 'browse', opsMode: 'radio' }));
+    }
     setActiveTab(tab);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleOpenSpecialOps = (opsMode: HaidianOpsSubMode, sector?: SectorId) => {
+    if (sector) setActiveSector(sector);
+    setArmoryLaunch((prev) => ({ key: prev.key + 1, mode: 'ops', opsMode }));
+    setActiveTab('vocab');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -463,6 +479,7 @@ export function App() {
             state={state}
             onDeploySector={handleDeploySector}
             onNavigate={handleNavigate}
+            onOpenSpecialOps={handleOpenSpecialOps}
           />
         )}
 
@@ -478,7 +495,14 @@ export function App() {
         )}
 
         {activeTab === 'vocab' && (
-          <VocabArmory state={state} onRecordAnswer={handleRecordAnswer} />
+          <VocabArmory
+            key={`${armoryLaunch.key}-${activeSector}`}
+            state={state}
+            initialMode={armoryLaunch.mode}
+            initialOpsMode={armoryLaunch.opsMode}
+            initialSector={activeSector}
+            onRecordAnswer={handleRecordAnswer}
+          />
         )}
 
         {activeTab === 'writing' && (

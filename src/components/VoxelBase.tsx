@@ -7,6 +7,7 @@ import {
   MATERIAL_META,
   RARITY_META,
 } from '../data/gameCatalog';
+import { VoxelBase3D } from '../game3d/VoxelBase3D';
 import type { MaterialType, PlayerState } from '../types/game';
 import { SFX } from '../utils/sound';
 import { computeOperatorStats, getBuildingUpgradeCost } from '../utils/storage';
@@ -20,8 +21,9 @@ interface VoxelBaseProps {
 const TOTAL_TILES = 24; // 6 x 4 tactical voxel outpost grid
 
 export function VoxelBase({ state, onBuildOrUpgrade, onCraftOrEquipGear }: VoxelBaseProps) {
-  const [selectedTile, setSelectedTile] = useState<number>(0);
+  const [selectedTile, setSelectedTile] = useState<number>(8);
   const [subTab, setSubTab] = useState<'base' | 'armory' | 'vault'>('base');
+  const [viewMode, setViewMode] = useState<'3d' | '2d'>('3d');
 
   const stats = useMemo(() => computeOperatorStats(state), [state]);
   const placedMap = useMemo(
@@ -54,9 +56,9 @@ export function VoxelBase({ state, onBuildOrUpgrade, onCraftOrEquipGear }: Voxel
       <div className="panel">
         <div className="section-header">
           <div>
-            <span className="tag tag-emerald">我的世界建造 × 三角洲军械锻造 × 大红收藏馆</span>
+            <span className="tag tag-emerald">3D 我的世界体素沙盒 × 三角洲军械锻造 × 大红收藏馆</span>
             <h1 style={{ fontSize: 24, marginTop: 6, display: 'flex', alignItems: 'center', gap: 8 }}>
-              <Hammer size={22} color="var(--accent-emerald)" /> 方块战术基地 · 用英语战利品武装自己
+              <Hammer size={22} color="var(--accent-emerald)" /> 3D 方块战术基地 · 用战利品实时搭建堡垒
             </h1>
           </div>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -65,7 +67,7 @@ export function VoxelBase({ state, onBuildOrUpgrade, onCraftOrEquipGear }: Voxel
               className={`btn btn-sm ${subTab === 'base' ? 'btn-primary' : 'btn-secondary'}`}
               onClick={() => setSubTab('base')}
             >
-              基地建造 (6×4)
+              3D 基地建造
             </button>
             <button
               id="btn-voxel-armory"
@@ -111,49 +113,75 @@ export function VoxelBase({ state, onBuildOrUpgrade, onCraftOrEquipGear }: Voxel
         </div>
       </div>
 
-      {/* TAB 1: VOXEL BASE BUILDER */}
+      {/* TAB 1: VOXEL BASE BUILDER (Real 3D Default + 2D Toggle) */}
       {subTab === 'base' && (
         <div className="combat-arena" style={{ gridTemplateColumns: 'minmax(0, 1fr) 360px' }}>
           <div className="panel">
             <div className="section-header">
-              <h3 style={{ fontSize: 16 }}>点击任意地块：建造或升级方块战术建筑</h3>
-              <span style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>
-                已建建筑：{state.baseGrid.length} / {TOTAL_TILES}
-              </span>
+              <h3 style={{ fontSize: 16 }}>
+                {viewMode === '3d' ? '3D 体素浮空基地（拖拽旋转 · 点击地皮建造）' : '2D 俯视网格视图'}
+              </h3>
+              <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                <button
+                  type="button"
+                  className={`btn btn-sm ${viewMode === '3d' ? 'btn-primary' : 'btn-secondary'}`}
+                  onClick={() => setViewMode('3d')}
+                >
+                  3D 立体视角
+                </button>
+                <button
+                  type="button"
+                  className={`btn btn-sm ${viewMode === '2d' ? 'btn-primary' : 'btn-secondary'}`}
+                  onClick={() => setViewMode('2d')}
+                >
+                  2D 平面图
+                </button>
+              </div>
             </div>
 
-            <div className="voxel-grid">
-              {Array.from({ length: TOTAL_TILES }).map((_, idx) => {
-                const placed = placedMap[idx];
-                const def = placed ? BASE_BUILDINGS.find((b) => b.id === placed.buildingId) : null;
-                const isSel = selectedTile === idx;
-                return (
-                  <button
-                    key={idx}
-                    type="button"
-                    className={`voxel-tile ${isSel ? 'selected' : ''} ${placed ? 'occupied' : ''}`}
-                    onClick={() => {
-                      SFX.click();
-                      setSelectedTile(idx);
-                    }}
-                  >
-                    {placed && def ? (
-                      <>
-                        <span className="voxel-lvl-badge">Lv.{placed.level}</span>
-                        <span style={{ fontSize: 26 }}>{def.icon}</span>
-                        <span style={{ fontSize: 11, fontWeight: 700, color: def.color }}>
-                          {def.name.slice(0, 4)}
+            {viewMode === '3d' ? (
+              <VoxelBase3D
+                baseGrid={state.baseGrid}
+                selectedTile={selectedTile}
+                onSelectTile={(idx) => {
+                  SFX.click();
+                  setSelectedTile(idx);
+                }}
+              />
+            ) : (
+              <div className="voxel-grid">
+                {Array.from({ length: TOTAL_TILES }).map((_, idx) => {
+                  const placed = placedMap[idx];
+                  const def = placed ? BASE_BUILDINGS.find((b) => b.id === placed.buildingId) : null;
+                  const isSel = selectedTile === idx;
+                  return (
+                    <button
+                      key={idx}
+                      type="button"
+                      className={`voxel-tile ${isSel ? 'selected' : ''} ${placed ? 'occupied' : ''}`}
+                      onClick={() => {
+                        SFX.click();
+                        setSelectedTile(idx);
+                      }}
+                    >
+                      {placed && def ? (
+                        <>
+                          <span className="voxel-lvl-badge">Lv.{placed.level}</span>
+                          <span style={{ fontSize: 26 }}>{def.icon}</span>
+                          <span style={{ fontSize: 11, fontWeight: 700, color: def.color }}>
+                            {def.name.slice(0, 4)}
+                          </span>
+                        </>
+                      ) : (
+                        <span style={{ fontSize: 11, color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>
+                          +{idx + 1}
                         </span>
-                      </>
-                    ) : (
-                      <span style={{ fontSize: 11, color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>
-                        +{idx + 1}
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
 
             <div className="grid-4" style={{ marginTop: 14 }}>
               <div className="panel-inset">
