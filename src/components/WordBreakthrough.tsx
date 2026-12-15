@@ -40,6 +40,7 @@ import {
 } from '../game3d/TacticalRange3D';
 import type { PlayerState, SectorId, SkillDimension, VocabWord, WrongBounty } from '../types/game';
 import { SFX, speakEnglish } from '../utils/sound';
+import { splitSyllables } from '../utils/syllables';
 
 interface WordBreakthroughProps {
   state: PlayerState;
@@ -122,24 +123,6 @@ function shuffle<T>(arr: T[]): T[] {
     [copy[i], copy[j]] = [copy[j], copy[i]];
   }
   return copy;
-}
-
-function splitSyllables(word: string): string[] {
-  const clean = word.trim();
-  if (clean.includes(' ')) return clean.split(' ');
-  if (clean.includes('-')) return clean.split('-');
-  if (clean.length <= 5) return [clean];
-  const chunks = clean.match(/[^aeiouy]*[aeiouy]+(?:[^aeiouy](?![aeiouy]))*/gi);
-  if (!chunks || chunks.length <= 1) return [clean];
-  const merged: string[] = [];
-  for (const c of chunks) {
-    if (merged.length > 0 && c.length === 1) {
-      merged[merged.length - 1] += c;
-    } else {
-      merged.push(c);
-    }
-  }
-  return merged;
 }
 
 function buildLetterDiff(attempt: string, target: string): {
@@ -1793,13 +1776,8 @@ export function WordBreakthrough({
                   <div style={{ fontSize: 11.5, color: 'var(--accent-cyan)', fontFamily: 'var(--font-mono)' }}>
                     AP CARTRIDGE {briefIdx + 1}/{squadWords.length} · {squadTitle}
                   </div>
-                  <div className="wb-syllable-word" style={{ justifyContent: 'flex-start', marginTop: 2 }}>
-                    {splitSyllables(briefWord.word).map((chunk, i, arr) => (
-                      <span key={`${chunk}-${i}`} className="wb-syllable-chunk">
-                        <span>{chunk}</span>
-                        {i < arr.length - 1 && <span className="wb-syllable-dot">·</span>}
-                      </span>
-                    ))}
+                  <div className="wb-syllable-word" style={{ marginTop: 2 }}>
+                    {briefWord.word}
                   </div>
                 </div>
                 <button
