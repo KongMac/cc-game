@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   Crosshair,
   Eye,
+  Flame,
   Focus,
   Headphones,
   Heart,
@@ -13,34 +14,52 @@ import {
   Lock,
   Package,
   PlaneTakeoff,
+  Radio,
   RotateCcw,
   Shield,
+  Skull,
   Volume2,
   X,
+  Zap,
 } from 'lucide-react';
+import {
+  assignCrateSupplyTypes,
+  CRATE_SUPPLY_META,
+  getSkinSpec,
+  type CampaignStageDef,
+  type CrateSupplyType,
+  type UnifiedTacticalTask,
+} from '../data/campaignSystem';
 import type { TacticalWeaponSpec } from '../data/gameCatalog';
-import { VOCAB_LIST } from '../data/vocab';
-import type { SectorId, SkillDimension, VocabWord, WrongBounty } from '../types/game';
-import { SFX, speakEnglish } from '../utils/sound';
+import type { SkillDimension, WeaponSkinId, WrongBounty } from '../types/game';
+import { SFX, speakDialogue, speakEnglish, stopSpeech } from '../utils/sound';
 import { splitSyllables } from '../utils/syllables';
-import { buildTacticalWeapon3D, type BuiltWeapon3D } from './weapons3d';
+import { applyWeaponSkin3D, buildTacticalWeapon3D, type BuiltWeapon3D } from './weapons3d';
 
 export interface RoamArenaResult {
-  wordsCleared: VocabWord[];
-  missedIds: string[];
+  stageKey: string;
+  stageCleared: boolean;
+  bossDefeated: boolean;
+  cratesOpened: number;
+  totalCrates: number;
+  missedTaskIds: string[];
   firstTryPct: number;
+  score: number;
   coinsEarned: number;
   enemiesDefeated: number;
   headshots: number;
   relics: string[];
   extractedAtPad: boolean;
+  medevacFailed: boolean;
 }
 
 interface TacticalRoamArena3DProps {
   weapon: TacticalWeaponSpec;
-  sector: SectorId;
-  squadWords: VocabWord[];
-  squadTitle: string;
+  skinId: WeaponSkinId;
+  damageBonusPct: number;
+  armorBonus: number;
+  stageDef: CampaignStageDef;
+  tasks: UnifiedTacticalTask[];
   speechRate: number;
   onRecordAnswer: (payload: {
     dimension: SkillDimension;
@@ -54,12 +73,10 @@ interface TacticalRoamArena3DProps {
   onAbort: () => void;
 }
 
-type CrateTier = 'en2zh' | 'zh2en' | 'spell';
-
 interface CrateData {
   id: string;
-  word: VocabWord;
-  tier: CrateTier;
+  supplyType: CrateSupplyType;
+  task: UnifiedTacticalTask;
   x: number;
   z: number;
   opened: boolean;
@@ -76,10 +93,14 @@ interface ObstacleBox {
 
 interface Enemy3D {
   id: number;
+  name: string;
+  isBoss: boolean;
+  isElite: boolean;
   root: THREE.Group;
   leftLeg: THREE.Mesh;
   rightLeg: THREE.Mesh;
   hpBarFill: THREE.Mesh;
+  shieldDome?: THREE.Mesh;
   bodyHitbox: THREE.Mesh;
   headHitbox: THREE.Mesh;
   x: number;
@@ -91,6 +112,9 @@ interface Enemy3D {
   speed: number;
   hp: number;
   maxHp: number;
+  shieldLayers: number;
+  maxShieldLayers: number;
+  stunTimer: number;
   alive: boolean;
   respawnTimer: number;
   fireCooldown: number;
@@ -106,7 +130,7 @@ interface Crate3D {
   openAngle: number;
   x: number;
   z: number;
-  tier: CrateTier;
+  supplyType: CrateSupplyType;
 }
 
 interface Tracer3D {
@@ -129,21 +153,34 @@ interface DiffCell {
   ok: boolean;
 }
 
-const ARENA_HALF = 25;
-const EXTRACT_POS = { x: 0, z: -20.5 };
+interface AimLockInfo {
+  locked: boolean;
+  isHead: boolean;
+  name: string;
+  hpPct: number;
+  isBoss: boolean;
+  shieldLayers: number;
+  stunned: boolean;
+}
 
+const ARENA_HALF = 26;
+const EXTRACT_POS = { x: 0, z: -22.2 };
+
+// 10 clean, unobstructed crate anchors spanning near-spawn to the North Boss courtyard!
 const CRATE_ANCHORS: [number, number][] = [
-  [-2.1, 14.0],
-  [6.8, 9.6],
-  [-11.8, 8.2],
-  [0.0, -4.5],
-  [0.0, -14.8],
-  [-11.0, -13.5],
-  [11.0, -13.5],
-  [14.5, -1.5],
+  [-2.4, 14.2],
+  [6.6, 11.0],
+  [-11.8, 9.2],
+  [12.2, 3.2],
+  [-12.2, -1.8],
+  [0.0, 2.2],
+  [-6.8, -11.2],
+  [7.2, -11.2],
+  [-16.2, -15.0],
+  [16.2, -15.0],
 ];
 
-const RELIC_NAMES = ['黄金怀表', '曼德尔砖', '非洲之心', '加密雷达芯', '绝密怀表'];
+const RELIC_NAMES = ['黄金怀表', '曼德尔砖', '非洲之心', '龙焰加密芯', '绝密怀表'];
 
 function shuffle<T>(arr: T[]): T[] {
   const copy = [...arr];
@@ -184,14 +221,15 @@ function makeTiles(word: string) {
   }));
 }
 
-function createGroundTexture(): THREE.CanvasTexture {
+function createBrightGroundTexture(): THREE.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = 512;
   c.height = 512;
   const ctx = c.getContext('2d')!;
-  ctx.fillStyle = '#293444';
+  // Brighter slate concrete so dark-trimmed enemies & crates pop with high contrast!
+  ctx.fillStyle = '#3b4a5e';
   ctx.fillRect(0, 0, 512, 512);
-  ctx.strokeStyle = 'rgba(148, 163, 184, 0.14)';
+  ctx.strokeStyle = 'rgba(203, 213, 225, 0.22)';
   ctx.lineWidth = 3;
   for (let i = 0; i <= 512; i += 64) {
     ctx.beginPath();
@@ -203,8 +241,8 @@ function createGroundTexture(): THREE.CanvasTexture {
     ctx.lineTo(512, i);
     ctx.stroke();
   }
-  ctx.fillStyle = 'rgba(255,255,255,0.03)';
-  for (let i = 0; i < 900; i++) {
+  ctx.fillStyle = 'rgba(255,255,255,0.04)';
+  for (let i = 0; i < 700; i++) {
     ctx.fillRect((i * 73) % 512, (i * 137) % 512, 2, 2);
   }
   const tex = new THREE.CanvasTexture(c);
@@ -217,9 +255,11 @@ function createGroundTexture(): THREE.CanvasTexture {
 
 export function TacticalRoamArena3D({
   weapon,
-  sector,
-  squadWords,
-  squadTitle,
+  skinId,
+  damageBonusPct,
+  armorBonus,
+  stageDef,
+  tasks,
   speechRate,
   onRecordAnswer,
   onCompleteRoam,
@@ -229,36 +269,35 @@ export function TacticalRoamArena3D({
   const minimapRef = useRef<HTMLCanvasElement | null>(null);
   const joyKnobRef = useRef<HTMLDivElement | null>(null);
 
-  // Build crates directly from the active squad words (3 tiers: Blue en->zh, Purple zh->en silent, Gold spell!)
+  const skinSpec = useMemo(() => getSkinSpec(skinId), [skinId]);
+  const maxArmor = 100 + armorBonus;
+
+  // Build 8-10 tactical supply crates strictly from this stage's focused knowledge tasks!
   const initialCrates = useMemo<CrateData[]>(() => {
-    const words = squadWords.slice(0, CRATE_ANCHORS.length);
-    return words.map((word, idx) => {
-      // Distribute tiers cleanly: at least 1 en2zh (audio), 1 zh2en (silent), and last 1-2 Gold blind-spell crates!
-      let tier: CrateTier;
-      if (words.length <= 2) {
-        tier = idx === 0 ? 'en2zh' : 'spell';
-      } else if (idx >= words.length - Math.max(1, Math.floor(words.length / 3))) {
-        tier = 'spell';
-      } else {
-        tier = idx % 2 === 0 ? 'en2zh' : 'zh2en';
-      }
+    const count = Math.min(CRATE_ANCHORS.length, Math.max(tasks.length, stageDef.crateCount));
+    const supplyTypes = assignCrateSupplyTypes(count, stageDef.stage);
+    return Array.from({ length: count }, (_, idx) => {
+      const task = tasks[idx % tasks.length];
+      const supplyType = supplyTypes[idx];
+      const meta = CRATE_SUPPLY_META[supplyType];
       const [x, z] = CRATE_ANCHORS[idx % CRATE_ANCHORS.length];
       return {
-        id: `crate-${word.id}-${idx}`,
-        word,
-        tier,
+        id: `crate-${stageDef.key}-${idx}`,
+        supplyType,
+        task,
         x,
         z,
         opened: false,
-        rewardCoins: tier === 'spell' ? 900 : tier === 'zh2en' ? 420 : 280,
-        relicName: tier === 'spell' ? RELIC_NAMES[idx % RELIC_NAMES.length] : undefined,
+        rewardCoins: meta.rewardCoins,
+        relicName: supplyType === 'mythic_vault' ? RELIC_NAMES[idx % RELIC_NAMES.length] : undefined,
       };
     });
-  }, [squadWords]);
+  }, [tasks, stageDef]);
 
   const [crates, setCrates] = useState<CrateData[]>(initialCrates);
   const [hp, setHp] = useState(100);
-  const [armor, setArmor] = useState(100);
+  const [armor, setArmor] = useState(maxArmor);
+  const [ammoBoostSec, setAmmoBoostSec] = useState(0);
   const [bagCoins, setBagCoins] = useState(0);
   const [relics, setRelics] = useState<string[]>([]);
   const [kills, setKills] = useState(0);
@@ -266,16 +305,37 @@ export function TacticalRoamArena3D({
   const [adsActive, setAdsActive] = useState(false);
   const [hitmarker, setHitmarker] = useState<'none' | 'hit' | 'headshot'>('none');
   const [damageFlash, setDamageFlash] = useState(false);
+  const [dmgPopup, setDmgPopup] = useState<null | { text: string; tone: 'normal' | 'crit' | 'shield' }>(null);
+  const [aimLock, setAimLock] = useState<AimLockInfo>({
+    locked: false,
+    isHead: false,
+    name: '',
+    hpPct: 0,
+    isBoss: false,
+    shieldLayers: 0,
+    stunned: false,
+  });
+
+  // Live Boss HUD Telemetry
+  const [bossHud, setBossHud] = useState({
+    hp: stageDef.bossHp,
+    maxHp: stageDef.bossHp,
+    shieldLayers: stageDef.bossShieldLayers,
+    maxShieldLayers: stageDef.bossShieldLayers,
+    stunned: false,
+    defeated: false,
+  });
+
   const [callout, setCallout] = useState<null | { title: string; sub: string; tone: 'gold' | 'cyan' | 'danger' }>(
     null
   );
   const [nearbyCrateIdx, setNearbyCrateIdx] = useState<number>(-1);
   const [atExtractPad, setAtExtractPad] = useState(false);
+  const [showMobileGuide, setShowMobileGuide] = useState(true);
 
-  // Crate Quiz Modal state (MUST answer to open supply crate!)
+  // Supply Crate Decryption Terminal State
   const [activeCrateIdx, setActiveCrateIdx] = useState<number | null>(null);
-  const [quizOptions, setQuizOptions] = useState<VocabWord[]>([]);
-  const [quizFeedback, setQuizFeedback] = useState<null | { ok: boolean; chosenId?: string; msg: string }>(null);
+  const [quizFeedback, setQuizFeedback] = useState<null | { ok: boolean; chosenIdx?: number; msg: string }>(null);
   const [spellInput, setSpellInput] = useState('');
   const [hintLevel, setHintLevel] = useState(0);
   const [showTilePad, setShowTilePad] = useState(false);
@@ -286,19 +346,24 @@ export function TacticalRoamArena3D({
   // Scoring trackers
   const [totalChecks, setTotalChecks] = useState(0);
   const [firstTryHits, setFirstTryHits] = useState(0);
-  const [missedIds, setMissedIds] = useState<string[]>([]);
-  const [showMobileGuide, setShowMobileGuide] = useState(true);
+  const [missedTaskIds, setMissedTaskIds] = useState<string[]>([]);
 
   const spellInputRef = useRef<HTMLInputElement | null>(null);
   const repairInputRef = useRef<HTMLInputElement | null>(null);
   const calloutTimerRef = useRef<number | null>(null);
+  const dmgPopupTimerRef = useRef<number | null>(null);
   const fireHoldTimerRef = useRef<number | null>(null);
+  const finishedRef = useRef(false);
 
-  // Refs synced to 3D loop (zero React re-render per frame!)
+  // Refs synced to 60FPS 3D loop (zero React re-render per frame!)
   const cratesRef = useRef<CrateData[]>(crates);
   const pausedRef = useRef(false);
   const adsRef = useRef(false);
+  const ammoBoostRef = useRef(0);
   const weaponRef = useRef(weapon);
+  const skinRef = useRef(skinSpec);
+  const dmgBonusRef = useRef(damageBonusPct);
+  const maxArmorRef = useRef(maxArmor);
   const joyVecRef = useRef({ x: 0, y: 0 });
   const joyPointerIdRef = useRef<number | null>(null);
   const joyOriginRef = useRef({ x: 0, y: 0 });
@@ -306,6 +371,8 @@ export function TacticalRoamArena3D({
   const fireFnRef = useRef<((clientX?: number, clientY?: number) => void) | null>(null);
   const openCrateFnRef = useRef<((idx: number) => void) | null>(null);
   const openCrateModalRef = useRef<((idx: number) => void) | null>(null);
+  const breakBossShieldFnRef = useRef<((fullLayers: number, chipOnly?: boolean) => void) | null>(null);
+  const medevacTriggerRef = useRef<(() => void) | null>(null);
 
   const stopAutoFire = useCallback(() => {
     if (fireHoldTimerRef.current !== null) {
@@ -315,12 +382,29 @@ export function TacticalRoamArena3D({
   }, []);
 
   useEffect(() => {
-    const t = window.setTimeout(() => setShowMobileGuide(false), 4800);
+    const t = window.setTimeout(() => setShowMobileGuide(false), 5200);
     return () => {
       window.clearTimeout(t);
       stopAutoFire();
+      stopSpeech();
     };
   }, [stopAutoFire]);
+
+  useEffect(() => {
+    if (ammoBoostSec <= 0) {
+      ammoBoostRef.current = 0;
+      return;
+    }
+    ammoBoostRef.current = ammoBoostSec;
+    const id = window.setInterval(() => {
+      setAmmoBoostSec((prev) => {
+        const next = Math.max(0, prev - 1);
+        ammoBoostRef.current = next;
+        return next;
+      });
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [ammoBoostSec > 0]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     cratesRef.current = crates;
@@ -339,8 +423,20 @@ export function TacticalRoamArena3D({
     weaponRef.current = weapon;
   }, [weapon]);
 
+  useEffect(() => {
+    skinRef.current = skinSpec;
+  }, [skinSpec]);
+
+  useEffect(() => {
+    dmgBonusRef.current = damageBonusPct;
+  }, [damageBonusPct]);
+
+  useEffect(() => {
+    maxArmorRef.current = maxArmor;
+  }, [maxArmor]);
+
   const showToast = useCallback(
-    (title: string, sub: string, tone: 'gold' | 'cyan' | 'danger' = 'gold', ms = 1500) => {
+    (title: string, sub: string, tone: 'gold' | 'cyan' | 'danger' = 'gold', ms = 1750) => {
       setCallout({ title, sub, tone });
       if (calloutTimerRef.current) window.clearTimeout(calloutTimerRef.current);
       calloutTimerRef.current = window.setTimeout(() => setCallout(null), ms);
@@ -348,14 +444,73 @@ export function TacticalRoamArena3D({
     []
   );
 
-  const unitPool = useMemo(() => {
-    const unit = VOCAB_LIST.filter((w) => w.sector === sector);
-    return unit.length >= 4 ? unit : VOCAB_LIST;
-  }, [sector]);
+  const flashDmgPopup = useCallback((text: string, tone: 'normal' | 'crit' | 'shield' = 'normal') => {
+    setDmgPopup({ text, tone });
+    if (dmgPopupTimerRef.current) window.clearTimeout(dmgPopupTimerRef.current);
+    dmgPopupTimerRef.current = window.setTimeout(() => setDmgPopup(null), 580);
+  }, []);
 
   const openedCount = useMemo(() => crates.filter((c) => c.opened).length, [crates]);
-  const allCratesOpened = openedCount >= crates.length && crates.length > 0;
   const activeCrate = activeCrateIdx !== null ? crates[activeCrateIdx] : null;
+  const canExtract = bossHud.defeated || openedCount >= Math.min(crates.length, 4);
+
+  const triggerExtraction = useCallback(
+    (extractedAtPad: boolean, medevacFailed = false) => {
+      if (finishedRef.current) return;
+      finishedRef.current = true;
+      stopAutoFire();
+      stopSpeech();
+
+      const pct = totalChecks > 0 ? Math.round((firstTryHits / totalChecks) * 100) : 100;
+      const bossBonus = bossHud.defeated ? 1200 + stageDef.stage * 350 : 0;
+      const padBonus = extractedAtPad && !medevacFailed ? 500 : 0;
+      const finalCoins = medevacFailed ? Math.round(bagCoins * 0.45) : bagCoins + bossBonus + padBonus;
+      const score = Math.round(
+        openedCount * 260 + kills * 120 + headshots * 90 + (bossHud.defeated ? 1400 : 0) + pct * 8
+      );
+      const stageCleared = !medevacFailed && (bossHud.defeated || openedCount >= crates.length);
+
+      if (medevacFailed) SFX.damage();
+      else SFX.extractSuccess();
+
+      onCompleteRoam({
+        stageKey: stageDef.key,
+        stageCleared,
+        bossDefeated: bossHud.defeated,
+        cratesOpened: openedCount,
+        totalCrates: crates.length,
+        missedTaskIds,
+        firstTryPct: pct,
+        score,
+        coinsEarned: finalCoins,
+        enemiesDefeated: kills,
+        headshots,
+        relics,
+        extractedAtPad,
+        medevacFailed,
+      });
+    },
+    [
+      stopAutoFire,
+      totalChecks,
+      firstTryHits,
+      bossHud.defeated,
+      stageDef.stage,
+      stageDef.key,
+      bagCoins,
+      openedCount,
+      kills,
+      headshots,
+      crates.length,
+      onCompleteRoam,
+      missedTaskIds,
+      relics,
+    ]
+  );
+
+  useEffect(() => {
+    medevacTriggerRef.current = () => triggerExtraction(false, true);
+  }, [triggerExtraction]);
 
   const openCrateModal = useCallback(
     (idx: number) => {
@@ -363,69 +518,48 @@ export function TacticalRoamArena3D({
       if (!crate || crate.opened) return;
       SFX.click();
       stopAutoFire();
+      stopSpeech();
       setActiveCrateIdx(idx);
       setQuizFeedback(null);
       setSpellInput('');
       setHintLevel(0);
       setRepairAttempt(null);
       setRepairText('');
+
       const isTouchMobile =
         typeof window !== 'undefined' &&
         (window.innerWidth <= 900 || window.matchMedia?.('(pointer: coarse)').matches);
 
-      if (crate.tier === 'en2zh' || crate.tier === 'zh2en') {
-        setShowTilePad(false);
-        const distractors = shuffle(
-          unitPool.filter(
-            (w) => w.id !== crate.word.id && w.word.toLowerCase() !== crate.word.word.toLowerCase()
-          )
-        ).slice(0, 3);
-        const fallback =
-          distractors.length < 3
-            ? shuffle(VOCAB_LIST.filter((w) => w.id !== crate.word.id)).slice(0, 3 - distractors.length)
-            : [];
-        setQuizOptions(shuffle([crate.word, ...distractors, ...fallback]).slice(0, 4));
-        // STRICT AUDIO RULE: ONLY auto-speak on English -> Chinese (en2zh); NEVER on Chinese -> English (zh2en)!
-        if (crate.tier === 'en2zh') {
-          speakEnglish(crate.word.word, speechRate);
-        }
-      } else {
-        setTiles(makeTiles(crate.word.word));
-        // On mobile touch browsers, auto-open tactile letter tiles so system keyboard neither covers modal nor leaks autocorrect!
+      const task = crate.task;
+      if (task.kind === 'spell' && task.spellTarget) {
+        setTiles(makeTiles(task.spellTarget));
         setShowTilePad(isTouchMobile);
         if (!isTouchMobile) {
           window.setTimeout(() => spellInputRef.current?.focus(), 70);
         }
+      } else {
+        setShowTilePad(false);
+        // STRICT ANTI-SPOILER AUDIO RULE:
+        // - vocab_audio (en->zh): speak English aloud!
+        // - listening: play English radio dispatch!
+        // - vocab_silent (zh->en), grammar, cloze, reading, spell: 100% SILENT before answering!
+        if (!task.silentBeforeAnswer) {
+          if (task.kind === 'listening' && task.dialogueTurns && task.dialogueTurns.length > 0) {
+            speakDialogue(task.dialogueTurns, { rate: speechRate });
+          } else if (task.audioText) {
+            speakEnglish(task.audioText, speechRate);
+          }
+        }
       }
     },
-    [unitPool, speechRate, stopAutoFire]
+    [speechRate, stopAutoFire]
   );
 
   useEffect(() => {
     openCrateModalRef.current = openCrateModal;
   }, [openCrateModal]);
 
-  const triggerExtraction = useCallback(
-    (extractedAtPad: boolean) => {
-      const openedWords = crates.filter((c) => c.opened).map((c) => c.word);
-      const padBonus = extractedAtPad ? 500 : 0;
-      const pct = totalChecks > 0 ? Math.round((firstTryHits / totalChecks) * 100) : 100;
-      SFX.extractSuccess();
-      onCompleteRoam({
-        wordsCleared: openedWords.length > 0 ? openedWords : squadWords,
-        missedIds,
-        firstTryPct: pct,
-        coinsEarned: bagCoins + padBonus,
-        enemiesDefeated: kills,
-        headshots,
-        relics,
-        extractedAtPad,
-      });
-    },
-    [crates, totalChecks, firstTryHits, onCompleteRoam, squadWords, missedIds, bagCoins, kills, headshots, relics]
-  );
-
-  // Unlock crate reward upon correct answer
+  // Unlock supply crate & apply real combat gear/heal/Boss shield break!
   const unlockActiveCrate = useCallback(
     (crateIdx: number, crate: CrateData, wasFirstTry: boolean) => {
       const mul = 1 + weapon.coinBonusPct / 100;
@@ -433,251 +567,292 @@ export function TacticalRoamArena3D({
       setCrates((prev) => prev.map((c, i) => (i === crateIdx ? { ...c, opened: true } : c)));
       openCrateFnRef.current?.(crateIdx);
       setBagCoins((c) => c + gained);
-      setArmor((a) => Math.min(100, a + 25));
       if (crate.relicName) {
         setRelics((prev) => (prev.includes(crate.relicName!) ? prev : [...prev, crate.relicName!]));
       }
+
+      let supplyToastTitle = `${CRATE_SUPPLY_META[crate.supplyType].name}已解锁!`;
+      let supplyToastSub = `+${gained} 哈夫币`;
+
+      if (crate.supplyType === 'medkit') {
+        setHp((h) => Math.min(100, h + 45));
+        setArmor((a) => Math.min(maxArmorRef.current, a + 40));
+        supplyToastTitle = '生命与护甲紧急补给!';
+        supplyToastSub = `+45 生命 · +40 护甲 · +${gained} 币`;
+      } else if (crate.supplyType === 'ammo') {
+        setAmmoBoostSec(18);
+        setArmor((a) => Math.min(maxArmorRef.current, a + 25));
+        supplyToastTitle = '穿甲弹药过载激活!';
+        supplyToastSub = `18秒 +55% 穿甲伤害 · +25 护甲`;
+      } else if (crate.supplyType === 'shield_breaker') {
+        breakBossShieldFnRef.current?.(1, false);
+        setArmor((a) => Math.min(maxArmorRef.current, a + 25));
+        supplyToastTitle = '电磁干扰引爆 · BOSS 破盾!';
+        supplyToastSub = `炸毁 BOSS 1层护盾并暴露弱点 8 秒（2.5× 伤害）！`;
+      } else if (crate.supplyType === 'mythic_vault') {
+        setHp(100);
+        setArmor(maxArmorRef.current);
+        setAmmoBoostSec(20);
+        breakBossShieldFnRef.current?.(1, false);
+        supplyToastTitle = `绝密大红入包 · ${crate.relicName || '绝密金箱'}!`;
+        supplyToastSub = `满血满甲 + 穿甲过载 + 炸毁 BOSS 1层护盾！`;
+      } else {
+        setArmor((a) => Math.min(maxArmorRef.current, a + 20));
+        breakBossShieldFnRef.current?.(0, true);
+        supplyToastTitle = '军械补给芯片到手!';
+        supplyToastSub = `+${gained} 币 · +20 护甲 · 削弱 BOSS 护盾`;
+      }
+
       SFX.craft();
       SFX.extractSuccess();
       onRecordAnswer({
-        dimension: 'vocab',
+        dimension: crate.task.dimension,
         correct: wasFirstTry,
-        vocabId: crate.word.id,
-        vocabMode: crate.tier === 'spell' ? 'spelling' : 'recognition',
+        vocabId: crate.task.vocabId,
+        vocabMode: crate.task.kind === 'spell' ? 'spelling' : 'recognition',
         coinsBonus: gained,
       });
 
-      const nextOpened = cratesRef.current.filter((c, i) => c.opened || i === crateIdx).length;
-      const total = cratesRef.current.length;
       showToast(
-        crate.relicName ? `大红物资入包 · ${crate.relicName}!` : '物资箱已开启!',
-        nextOpened >= total
-          ? `全部 ${total} 个物资箱搜刮完毕！快去绿色直升机撤离点 [LZ]！`
-          : `+${gained} 哈夫币 · 护甲 +25（已搜刮 ${nextOpened}/${total}）`,
-        crate.tier === 'spell' ? 'gold' : 'cyan',
-        2100
+        supplyToastTitle,
+        supplyToastSub,
+        crate.supplyType === 'shield_breaker' || crate.supplyType === 'mythic_vault' ? 'gold' : 'cyan',
+        2200
       );
     },
     [weapon.coinBonusPct, onRecordAnswer, showToast]
   );
 
-  const handleOptionAnswer = (chosen: VocabWord) => {
+  const handleOptionAnswer = (optIdx: number) => {
     if (activeCrateIdx === null || !activeCrate || quizFeedback) return;
-    const ok = chosen.id === activeCrate.word.id;
+    const task = activeCrate.task;
+    const ok = optIdx === task.answerIndex;
     setTotalChecks((c) => c + 1);
 
     if (ok) {
       setFirstTryHits((h) => h + 1);
-      // Reinforce English pronunciation right AFTER answering zh->en!
-      if (activeCrate.tier === 'zh2en') {
-        speakEnglish(activeCrate.word.word, speechRate);
+      // Speak English AFTER answering silent zh->en!
+      if (task.kind === 'vocab_silent' && task.audioText) {
+        speakEnglish(task.audioText, speechRate);
       }
-      setQuizFeedback({
-        ok: true,
-        chosenId: chosen.id,
-        msg: `密码正确！${activeCrate.word.word} ${activeCrate.word.ipa}（${activeCrate.word.zh}）`,
-      });
+      setQuizFeedback({ ok: true, chosenIdx: optIdx, msg: `解码成功！${task.explanation}` });
       unlockActiveCrate(activeCrateIdx, activeCrate, true);
       window.setTimeout(() => {
+        stopSpeech();
         setActiveCrateIdx(null);
         setQuizFeedback(null);
-      }, 720);
+      }, 950);
     } else {
       SFX.ricochet();
-      SFX.damage();
-      speakEnglish(activeCrate.word.word, speechRate);
-      setMissedIds((prev) => (prev.includes(activeCrate.word.id) ? prev : [...prev, activeCrate.word.id]));
-      setArmor((a) => Math.max(0, a - 15));
+      setMissedTaskIds((prev) => (prev.includes(task.id) ? prev : [...prev, task.id]));
+      if (task.audioText) {
+        speakEnglish(task.audioText, speechRate);
+      }
+      onRecordAnswer({
+        dimension: task.dimension,
+        correct: false,
+        vocabId: task.vocabId,
+        vocabMode: 'recognition',
+        wrongBounty: {
+          sourceType: task.dimension === 'writing' ? 'grammar' : task.dimension,
+          sector: stageDef.sector,
+          prompt: task.passageExcerpt ? `${task.passageExcerpt} — ${task.prompt}` : task.prompt,
+          correctAnswer: task.options?.[task.answerIndex ?? 0] || task.spellTarget || '',
+          userAnswer: task.options?.[optIdx] || '',
+          ruleOrTip: task.explanation,
+          options: task.options,
+          rewardCoins: 1800,
+        },
+      });
       setQuizFeedback({
         ok: false,
-        chosenId: chosen.id,
-        msg: `触发防盗警报！正确答案：${activeCrate.word.word} ${activeCrate.word.ipa}（${activeCrate.word.zh}）— 再选一次解锁！`,
+        chosenIdx: optIdx,
+        msg: `密钥错误！提示：${task.hint || task.explanation} — 再选一次开启补给箱`,
       });
-      onRecordAnswer({
-        dimension: 'vocab',
-        correct: false,
-        vocabId: activeCrate.word.id,
-        vocabMode: 'recognition',
-      });
-      window.setTimeout(() => {
-        setQuizFeedback(null);
-      }, 1350);
+      window.setTimeout(() => setQuizFeedback(null), 1350);
     }
   };
 
   const handleSpellCrateSubmit = (e?: React.FormEvent) => {
     e?.preventDefault();
-    if (activeCrateIdx === null || !activeCrate || repairAttempt || quizFeedback) return;
+    if (activeCrateIdx === null || !activeCrate || quizFeedback || repairAttempt) return;
+    const task = activeCrate.task;
+    const target = (task.spellTarget || '').trim();
     const clean = spellInput.trim().toLowerCase();
-    if (!clean) return;
-    const targetClean = activeCrate.word.word.trim().toLowerCase();
-    const ok = clean === targetClean;
+    if (!clean || !target) return;
+
+    const accepted = task.acceptedAnswers?.map((x) => x.toLowerCase()) || [target.toLowerCase()];
+    const ok = accepted.includes(clean);
     setTotalChecks((c) => c + 1);
 
     if (ok) {
       setFirstTryHits((h) => h + 1);
-      speakEnglish(activeCrate.word.word, speechRate);
-      setQuizFeedback({
-        ok: true,
-        msg: `大红金库已破译！${activeCrate.word.word} ${activeCrate.word.ipa}`,
-      });
+      if (task.audioText) speakEnglish(task.audioText, speechRate);
+      setQuizFeedback({ ok: true, msg: `主库解锁！${task.explanation}` });
       unlockActiveCrate(activeCrateIdx, activeCrate, true);
       window.setTimeout(() => {
         setActiveCrateIdx(null);
         setQuizFeedback(null);
-      }, 760);
+      }, 980);
     } else {
       SFX.ricochet();
-      SFX.damage();
-      speakEnglish(activeCrate.word.word, speechRate);
-      setMissedIds((prev) => (prev.includes(activeCrate.word.id) ? prev : [...prev, activeCrate.word.id]));
-      onRecordAnswer({
-        dimension: 'vocab',
-        correct: false,
-        vocabId: activeCrate.word.id,
-        vocabMode: 'spelling',
-        wrongBounty: {
-          sourceType: 'vocab',
-          sector: activeCrate.word.sector,
-          prompt: `物资箱盲拼破译：${activeCrate.word.zh} (${activeCrate.word.pos})`,
-          userAnswer: clean,
-          correctAnswer: activeCrate.word.word,
-          ruleOrTip: `音节拆分：${splitSyllables(activeCrate.word.word).join('·')}｜${activeCrate.word.tip}`,
-          rewardCoins: 350,
-        },
-      });
+      setMissedTaskIds((prev) => (prev.includes(task.id) ? prev : [...prev, task.id]));
+      if (task.audioText) speakEnglish(task.audioText, speechRate);
       setRepairAttempt(clean);
       setRepairText('');
-      window.setTimeout(() => repairInputRef.current?.focus(), 60);
+      onRecordAnswer({
+        dimension: task.dimension,
+        correct: false,
+        vocabId: task.vocabId,
+        vocabMode: 'spelling',
+        wrongBounty: {
+          sourceType: task.dimension === 'writing' ? 'grammar' : task.dimension,
+          sector: stageDef.sector,
+          prompt: `${task.codename}：${task.prompt}`,
+          correctAnswer: target,
+          userAnswer: clean,
+          ruleOrTip: task.explanation,
+          rewardCoins: 2400,
+        },
+      });
     }
   };
 
   const handleRepairCrateSubmit = (e?: React.FormEvent) => {
     e?.preventDefault();
     if (activeCrateIdx === null || !activeCrate || !repairAttempt) return;
-    if (repairText.trim().toLowerCase() === activeCrate.word.word.trim().toLowerCase()) {
+    const target = (activeCrate.task.spellTarget || '').trim().toLowerCase();
+    const accepted = activeCrate.task.acceptedAnswers?.map((x) => x.toLowerCase()) || [target];
+    if (accepted.includes(repairText.trim().toLowerCase())) {
       setRepairAttempt(null);
-      setQuizFeedback({ ok: true, msg: `修复破译成功！${activeCrate.word.word}` });
+      setQuizFeedback({ ok: true, msg: `校准复核通过！${activeCrate.task.explanation}` });
       unlockActiveCrate(activeCrateIdx, activeCrate, false);
       window.setTimeout(() => {
         setActiveCrateIdx(null);
         setQuizFeedback(null);
-      }, 740);
+      }, 900);
     } else {
       SFX.ricochet();
+      setRepairText('');
     }
   };
 
-  // ==================== FULL 3D WALKABLE TACTICAL COMPOUND ENGINE ====================
+  // ==================== 60FPS HIGH-CLARITY 3D FREE-ROAM COMPOUND & BOSS ENGINE ====================
   useEffect(() => {
     const host = hostRef.current;
     if (!host) return;
 
-    const width = Math.max(300, host.clientWidth);
-    const height = Math.max(260, host.clientHeight);
+    const width = Math.max(320, host.clientWidth || 760);
+    const height = Math.max(260, host.clientHeight || 520);
 
     const renderer = new THREE.WebGLRenderer({
       antialias: true,
-      alpha: false,
       powerPreference: 'high-performance',
+      alpha: false,
     });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     renderer.setSize(width, height);
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.15;
-    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMappingExposure = 1.22;
     renderer.shadowMap.enabled = false;
-
     host.innerHTML = '';
     host.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x18263b);
-    scene.fog = new THREE.FogExp2(0x18263b, 0.014);
+    // Bright crisp tactical dusk-daylight sky for razor-sharp target contrast!
+    scene.background = new THREE.Color(0x22344d);
+    scene.fog = new THREE.FogExp2(0x22344d, 0.0082);
 
     const pmrem = new THREE.PMREMGenerator(renderer);
     const envRT = pmrem.fromScene(new RoomEnvironment(), 0.04);
     scene.environment = envRT.texture;
+    scene.environmentIntensity = 0.95;
     pmrem.dispose();
 
-    const camera = new THREE.PerspectiveCamera(62, width / height, 0.08, 130);
+    const camera = new THREE.PerspectiveCamera(62, width / height, 0.06, 130);
     scene.add(camera);
 
-    // Bright crisp military twilight daylight lighting (ZERO murky darkness!)
-    const hemi = new THREE.HemisphereLight(0xdbeafe, 0x334155, 1.45);
-    scene.add(hemi);
-    const sun = new THREE.DirectionalLight(0xfff5e0, 2.2);
-    sun.position.set(16, 28, 18);
+    // High-clarity daylight rig (3 lights = silky 60fps & zero dark muddy enemies!)
+    scene.add(new THREE.HemisphereLight(0xf0f7ff, 0x334155, 1.25));
+    const sun = new THREE.DirectionalLight(0xfff4e0, 1.9);
+    sun.position.set(18, 34, 20);
     scene.add(sun);
-    const rim = new THREE.DirectionalLight(0x38bdf8, 0.95);
-    rim.position.set(-18, 14, -20);
-    scene.add(rim);
 
-    // First-person sculpted PBR 3D Weapon Rig mounted directly to camera!
-    const weaponRig = new THREE.Group();
-    camera.add(weaponRig);
-    let builtWeapon: BuiltWeapon3D = buildTacticalWeapon3D(weaponRef.current.archetype);
-    weaponRig.add(builtWeapon.root);
-
-    const muzzleFlashLight = new THREE.PointLight(0xffb24c, 0, 8, 2);
+    const muzzleFlashLight = new THREE.PointLight(0xffb84d, 0, 8, 1.8);
+    muzzleFlashLight.position.set(0.2, -0.05, -1.0);
     camera.add(muzzleFlashLight);
 
-    // Ground & Tactical Compound Architecture
+    // First-person PBR Weapon with Equipped 3D Skin!
+    const weaponRig = new THREE.Group();
+    camera.add(weaponRig);
+    const builtWeapon: BuiltWeapon3D = buildTacticalWeapon3D(weaponRef.current.archetype);
+    applyWeaponSkin3D(builtWeapon, skinRef.current);
+    weaponRig.add(builtWeapon.root);
+
+    // Bright High-Contrast Tactical Courtyard Ground
+    const groundTex = createBrightGroundTexture();
     const ground = new THREE.Mesh(
-      new THREE.PlaneGeometry(76, 76),
-      new THREE.MeshStandardMaterial({ map: createGroundTexture(), roughness: 0.85, metalness: 0.12 })
+      new THREE.PlaneGeometry(ARENA_HALF * 2.2, ARENA_HALF * 2.2),
+      new THREE.MeshStandardMaterial({ map: groundTex, roughness: 0.82, metalness: 0.08 })
     );
     ground.rotation.x = -Math.PI / 2;
     scene.add(ground);
 
-    // Perimeter fortified walls
-    const wallMat = new THREE.MeshStandardMaterial({ color: 0x324052, roughness: 0.65, metalness: 0.35 });
-    const stripeMat = new THREE.MeshBasicMaterial({ color: 0xe5a93c });
-    const wallCoords: [number, number, number, number][] = [
-      [0, -ARENA_HALF - 0.5, 54, 1],
-      [0, ARENA_HALF + 0.5, 54, 1],
-      [-ARENA_HALF - 0.5, 0, 1, 54],
-      [ARENA_HALF + 0.5, 0, 1, 54],
-    ];
-    wallCoords.forEach(([wx, wz, ww, wd]) => {
-      const m = new THREE.Mesh(new THREE.BoxGeometry(ww, 4.2, wd), wallMat);
-      m.position.set(wx, 2.1, wz);
+    // Perimeter Compound Walls
+    const wallMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.72, metalness: 0.25 });
+    const stripeMat = new THREE.MeshBasicMaterial({ color: 0xfbbf24 });
+    const addWall = (x: number, z: number, w: number, d: number) => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, 4.4, d), wallMat);
+      m.position.set(x, 2.2, z);
       scene.add(m);
-      const topStrip = new THREE.Mesh(new THREE.BoxGeometry(ww, 0.14, wd), stripeMat);
-      topStrip.position.set(wx, 4.26, wz);
-      scene.add(topStrip);
+      const s = new THREE.Mesh(new THREE.BoxGeometry(w + 0.04, 0.16, d + 0.04), stripeMat);
+      s.position.set(x, 3.6, z);
+      scene.add(s);
+    };
+    addWall(0, -ARENA_HALF - 0.6, ARENA_HALF * 2 + 2, 1.2);
+    addWall(0, ARENA_HALF + 0.6, ARENA_HALF * 2 + 2, 1.2);
+    addWall(-ARENA_HALF - 0.6, 0, 1.2, ARENA_HALF * 2 + 2);
+    addWall(ARENA_HALF + 0.6, 0, 1.2, ARENA_HALF * 2 + 2);
+
+    // Distant city silhouette towers
+    const towerMat = new THREE.MeshStandardMaterial({ color: 0x1e2c40, roughness: 0.9 });
+    [
+      [-34, -36, 10, 22, 10],
+      [0, -40, 14, 28, 10],
+      [34, -34, 11, 24, 11],
+      [-38, 0, 9, 18, 16],
+      [38, -4, 10, 20, 14],
+    ].forEach(([tx, tz, tw, th, td]) => {
+      const b = new THREE.Mesh(new THREE.BoxGeometry(tw, th, td), towerMat);
+      b.position.set(tx, th / 2, tz);
+      scene.add(b);
     });
 
-    // Distant skyline / mountains for open-world depth
-    const ridgeMat = new THREE.MeshStandardMaterial({ color: 0x111c2d, roughness: 0.95 });
-    for (let i = 0; i < 12; i++) {
-      const ang = (i / 12) * Math.PI * 2;
-      const dist = 46 + (i % 3) * 6;
-      const h = 8 + (i % 4) * 4;
-      const bld = new THREE.Mesh(new THREE.BoxGeometry(9 + (i % 3) * 4, h, 8), ridgeMat);
-      bld.position.set(Math.cos(ang) * dist, h / 2, Math.sin(ang) * dist);
-      bld.rotation.y = ang;
-      scene.add(bld);
-    }
-
-    // Walkable Cover Obstacles (Shipping Containers + Concrete Barricades + Central Bunker!)
+    // Tactical Cover Containers & Concrete Barriers (with clean AABB collision!)
     const obstacles: ObstacleBox[] = [];
     const containerMats = [
-      new THREE.MeshStandardMaterial({ color: 0x2b4b3f, metalness: 0.55, roughness: 0.45 }),
-      new THREE.MeshStandardMaterial({ color: 0x284366, metalness: 0.55, roughness: 0.45 }),
-      new THREE.MeshStandardMaterial({ color: 0x6b3a2e, metalness: 0.55, roughness: 0.48 }),
+      new THREE.MeshStandardMaterial({ color: 0x346b5c, roughness: 0.52, metalness: 0.35 }),
+      new THREE.MeshStandardMaterial({ color: 0x2c5282, roughness: 0.52, metalness: 0.35 }),
+      new THREE.MeshStandardMaterial({ color: 0x8c5a2b, roughness: 0.55, metalness: 0.32 }),
     ];
-    const concreteMat = new THREE.MeshStandardMaterial({ color: 0x515f70, roughness: 0.8, metalness: 0.15 });
+    const concreteMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.85, metalness: 0.05 });
 
-    const addCover = (cx: number, cz: number, w: number, h: number, d: number, kind: 'container' | 'concrete', idx = 0) => {
-      const mat = kind === 'container' ? containerMats[idx % containerMats.length] : concreteMat;
-      const mesh = new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 2, 0.08), mat);
+    const addCover = (
+      cx: number,
+      cz: number,
+      w: number,
+      h: number,
+      d: number,
+      style: 'container' | 'concrete',
+      colorIdx = 0
+    ) => {
+      const mat = style === 'container' ? containerMats[colorIdx % containerMats.length] : concreteMat;
+      const mesh = new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 2, 0.06), mat);
       mesh.position.set(cx, h / 2, cz);
       scene.add(mesh);
-
-      if (kind === 'container') {
-        const trim = new THREE.Mesh(new THREE.BoxGeometry(w + 0.06, 0.12, d + 0.06), stripeMat);
-        trim.position.set(cx, h - 0.25, cz);
+      if (style === 'container') {
+        const trim = new THREE.Mesh(new THREE.BoxGeometry(w + 0.04, 0.14, d + 0.04), stripeMat);
+        trim.position.set(cx, h - 0.2, cz);
         scene.add(trim);
       }
       obstacles.push({
@@ -688,22 +863,22 @@ export function TacticalRoamArena3D({
       });
     };
 
-    // Strategic Delta-Force style cover layout (wide sightlines + flanking alleys!)
-    addCover(-7.5, 4.5, 5.2, 2.7, 2.4, 'container', 0);
-    addCover(7.5, 4.5, 5.2, 2.7, 2.4, 'container', 1);
-    addCover(-14.5, -8.5, 2.6, 2.7, 5.6, 'container', 2);
-    addCover(14.5, -8.5, 2.6, 2.7, 5.6, 'container', 0);
-    addCover(0, -10.5, 4.4, 1.5, 1.4, 'concrete');
-    addCover(-6.5, -5.0, 2.8, 1.35, 1.1, 'concrete');
-    addCover(6.5, -5.0, 2.8, 1.35, 1.1, 'concrete');
-    addCover(4.2, 12.0, 3.2, 1.25, 1.0, 'concrete');
+    // Open tactical lanes + cover positions around Boss Courtyard
+    addCover(-8.0, 5.2, 5.0, 2.6, 2.3, 'container', 0);
+    addCover(8.0, 5.2, 5.0, 2.6, 2.3, 'container', 1);
+    addCover(-15.5, -7.8, 2.5, 2.6, 5.2, 'container', 2);
+    addCover(15.5, -7.8, 2.5, 2.6, 5.2, 'container', 0);
+    addCover(-6.5, -4.5, 2.8, 1.35, 1.1, 'concrete');
+    addCover(6.5, -4.5, 2.8, 1.35, 1.1, 'concrete');
+    addCover(4.4, 12.2, 3.0, 1.25, 1.0, 'concrete');
+    addCover(0, -8.5, 3.8, 1.45, 1.2, 'concrete');
 
-    // Emerald Helicopter Extraction Pad (LZ) at North end (0, -20.5)
+    // Emerald Helicopter Extraction Pad (LZ) at North end
     const padGroup = new THREE.Group();
     padGroup.position.set(EXTRACT_POS.x, 0.03, EXTRACT_POS.z);
     const padDisc = new THREE.Mesh(
       new THREE.CylinderGeometry(3.4, 3.6, 0.08, 28),
-      new THREE.MeshStandardMaterial({ color: 0x142621, roughness: 0.6, metalness: 0.4 })
+      new THREE.MeshStandardMaterial({ color: 0x16322b, roughness: 0.58, metalness: 0.4 })
     );
     padGroup.add(padDisc);
     const padRing = new THREE.Mesh(
@@ -718,7 +893,7 @@ export function TacticalRoamArena3D({
       new THREE.MeshBasicMaterial({
         color: 0x2dd48a,
         transparent: true,
-        opacity: 0.2,
+        opacity: 0.22,
         side: THREE.DoubleSide,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
@@ -728,67 +903,59 @@ export function TacticalRoamArena3D({
     padGroup.add(padBeam);
     scene.add(padGroup);
 
-    // ==================== 3D SUPPLY CRATES (BLUE / PURPLE / GOLD) ====================
+    // ==================== 8-10 COLOR-CODED 3D SUPPLY CRATES ====================
     const crates3D: Crate3D[] = [];
     const crateHitboxes: THREE.Mesh[] = [];
-    const tierColorHex: Record<CrateTier, number> = {
-      en2zh: 0x38bdf8,
-      zh2en: 0xa855f7,
-      spell: 0xf59e0b,
-    };
 
     cratesRef.current.forEach((cd, idx) => {
-      const col = tierColorHex[cd.tier];
+      const col = CRATE_SUPPLY_META[cd.supplyType].colorHex;
       const root = new THREE.Group();
       root.position.set(cd.x, 0, cd.z);
 
       const boxMat = new THREE.MeshStandardMaterial({
-        color: cd.tier === 'spell' ? 0x3f2e12 : 0x1e293b,
-        metalness: 0.72,
+        color: cd.supplyType === 'mythic_vault' ? 0x45121d : cd.supplyType === 'shield_breaker' ? 0x3f2e12 : 0x1e293b,
+        metalness: 0.68,
         roughness: 0.32,
       });
       const glowMat = new THREE.MeshBasicMaterial({ color: col, toneMapped: false });
 
-      const base = new THREE.Mesh(new RoundedBoxGeometry(1.35, 0.72, 0.92, 2, 0.05), boxMat);
-      base.position.y = 0.36;
+      const base = new THREE.Mesh(new RoundedBoxGeometry(1.4, 0.76, 0.96, 2, 0.05), boxMat);
+      base.position.y = 0.38;
       root.add(base);
 
-      const trim = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.09, 0.96), glowMat);
-      trim.position.y = 0.66;
+      const trim = new THREE.Mesh(new THREE.BoxGeometry(1.46, 0.11, 1.0), glowMat);
+      trim.position.y = 0.7;
       root.add(trim);
 
-      // Hinged lid that flips open when unlocked!
       const lidPivot = new THREE.Group();
-      lidPivot.position.set(0, 0.72, -0.45);
-      const lid = new THREE.Mesh(new RoundedBoxGeometry(1.38, 0.22, 0.94, 2, 0.04), boxMat);
-      lid.position.set(0, 0.11, 0.45);
+      lidPivot.position.set(0, 0.76, -0.47);
+      const lid = new THREE.Mesh(new RoundedBoxGeometry(1.42, 0.22, 0.96, 2, 0.04), boxMat);
+      lid.position.set(0, 0.11, 0.47);
       lidPivot.add(lid);
-      const lockBadge = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.14, 0.08), glowMat);
-      lockBadge.position.set(0, 0.08, 0.93);
+      const lockBadge = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.16, 0.08), glowMat);
+      lockBadge.position.set(0, 0.08, 0.95);
       lidPivot.add(lockBadge);
       root.add(lidPivot);
 
-      // Vertical glowing loot pillar so crates are unmistakable from across the map!
       const beacon = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.14, 0.32, 7.5, 12, 1, true),
+        new THREE.CylinderGeometry(0.16, 0.36, 8.2, 12, 1, true),
         new THREE.MeshBasicMaterial({
           color: col,
           transparent: true,
-          opacity: 0.28,
+          opacity: 0.32,
           side: THREE.DoubleSide,
           blending: THREE.AdditiveBlending,
           depthWrite: false,
         })
       );
-      beacon.position.y = 4.1;
+      beacon.position.y = 4.4;
       root.add(beacon);
 
-      // Generous invisible tap hitbox so mobile players can tap a glowing crate directly!
       const tapHitbox = new THREE.Mesh(
-        new THREE.BoxGeometry(2.1, 2.4, 1.8),
+        new THREE.BoxGeometry(2.2, 2.5, 1.9),
         new THREE.MeshBasicMaterial({ visible: false })
       );
-      tapHitbox.position.y = 1.1;
+      tapHitbox.position.y = 1.15;
       tapHitbox.userData = { crateIndex: idx };
       root.add(tapHitbox);
       crateHitboxes.push(tapHitbox);
@@ -803,7 +970,7 @@ export function TacticalRoamArena3D({
         openAngle: 0,
         x: cd.x,
         z: cd.z,
-        tier: cd.tier,
+        supplyType: cd.supplyType,
       });
     });
 
@@ -814,125 +981,260 @@ export function TacticalRoamArena3D({
       c3.beacon.visible = false;
     };
 
-    // ==================== 6 PATROLLING 3D ARMORED ENEMY OPERATORS ====================
+    // ==================== HIGH-VISIBILITY ENEMIES + ELITES + MULTI-PHASE SECTOR BOSS ====================
     const enemies: Enemy3D[] = [];
-    const enemyHitboxes: THREE.Mesh[] = [];
-    const enemySpawns: [number, number, number][] = [
+    const spawnCoords: [number, number, number][] = [
       [-9.5, 2.0, 4.2],
       [9.5, 2.0, 4.2],
-      [-11.0, -9.0, 4.5],
-      [11.0, -9.0, 4.5],
-      [0.0, -6.5, 3.8],
-      [0.0, -15.5, 4.8],
+      [-11.5, -8.5, 4.4],
+      [11.5, -8.5, 4.4],
+      [0.0, -3.5, 3.8],
+      [-4.2, 8.5, 3.6],
+      [4.5, -14.0, 4.0],
     ];
 
-    const botArmorMat = new THREE.MeshStandardMaterial({ color: 0x263242, metalness: 0.72, roughness: 0.35 });
-    const botChestMat = new THREE.MeshStandardMaterial({ color: 0x7f1d1d, metalness: 0.5, roughness: 0.42 });
-    const botVisorMat = new THREE.MeshBasicMaterial({ color: 0xf43f5e, toneMapped: false });
-    const botGunMat = new THREE.MeshStandardMaterial({ color: 0x111827, metalness: 0.85, roughness: 0.28 });
+    const limbMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.55, roughness: 0.35 });
+    const trooperMat = new THREE.MeshStandardMaterial({
+      color: 0xe11d48,
+      emissive: 0x4c0519,
+      emissiveIntensity: 0.45,
+      metalness: 0.4,
+      roughness: 0.35,
+    });
+    const eliteMat = new THREE.MeshStandardMaterial({
+      color: 0xd97706,
+      emissive: 0x451a03,
+      emissiveIntensity: 0.5,
+      metalness: 0.65,
+      roughness: 0.25,
+    });
+    const bossMat = new THREE.MeshStandardMaterial({
+      color: 0x991b1b,
+      emissive: 0x7f1d1d,
+      emissiveIntensity: 0.65,
+      metalness: 0.78,
+      roughness: 0.22,
+    });
+    const visorWhiteMat = new THREE.MeshBasicMaterial({ color: 0x7dd3fc, toneMapped: false });
+    const visorGoldMat = new THREE.MeshBasicMaterial({ color: 0xfde047, toneMapped: false });
+    const botGunMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, metalness: 0.85, roughness: 0.25 });
 
-    enemySpawns.forEach(([ex, ez, radius], idx) => {
+    const createSoldier = (opts: {
+      id: number;
+      name: string;
+      x: number;
+      z: number;
+      patrolRadius: number;
+      isElite: boolean;
+      isBoss: boolean;
+      maxHp: number;
+      shieldLayers: number;
+    }): Enemy3D => {
+      const scale = opts.isBoss ? 2.05 : opts.isElite ? 1.22 : 1.05;
       const root = new THREE.Group();
-      root.position.set(ex, 0, ez);
+      root.position.set(opts.x, 0, opts.z);
+      root.scale.setScalar(scale);
 
-      // Animated Legs
-      const leftLeg = new THREE.Mesh(new RoundedBoxGeometry(0.24, 0.82, 0.26, 2, 0.04), botArmorMat);
-      leftLeg.position.set(-0.18, 0.41, 0);
+      const chestMat = opts.isBoss ? bossMat : opts.isElite ? eliteMat : trooperMat;
+      const visorMat = opts.isBoss || opts.isElite ? visorGoldMat : visorWhiteMat;
+
+      const leftLeg = new THREE.Mesh(new RoundedBoxGeometry(0.25, 0.84, 0.27, 2, 0.04), limbMat);
+      leftLeg.position.set(-0.19, 0.42, 0);
       root.add(leftLeg);
-      const rightLeg = new THREE.Mesh(new RoundedBoxGeometry(0.24, 0.82, 0.26, 2, 0.04), botArmorMat);
-      rightLeg.position.set(0.18, 0.41, 0);
+      const rightLeg = new THREE.Mesh(new RoundedBoxGeometry(0.25, 0.84, 0.27, 2, 0.04), limbMat);
+      rightLeg.position.set(0.19, 0.42, 0);
       root.add(rightLeg);
 
-      // Tactical Armored Torso + Crimson Vest
-      const torso = new THREE.Mesh(new RoundedBoxGeometry(0.68, 0.76, 0.38, 2, 0.06), botChestMat);
-      torso.position.set(0, 1.18, 0);
+      const torso = new THREE.Mesh(new RoundedBoxGeometry(0.74, 0.8, 0.42, 2, 0.06), chestMat);
+      torso.position.set(0, 1.2, 0);
       root.add(torso);
 
-      // Helmet + Glowing Red Tactical Visor
-      const head = new THREE.Mesh(new RoundedBoxGeometry(0.38, 0.36, 0.38, 2, 0.08), botArmorMat);
-      head.position.set(0, 1.76, 0);
+      // High-visibility glowing shoulder pauldrons for Elites & Boss
+      if (opts.isElite || opts.isBoss) {
+        const pauldronGeo = new RoundedBoxGeometry(0.26, 0.24, 0.44, 2, 0.05);
+        const lp = new THREE.Mesh(pauldronGeo, visorGoldMat);
+        lp.position.set(-0.48, 1.44, 0);
+        root.add(lp);
+        const rp = new THREE.Mesh(pauldronGeo, visorGoldMat);
+        rp.position.set(0.48, 1.44, 0);
+        root.add(rp);
+      }
+
+      const head = new THREE.Mesh(new RoundedBoxGeometry(0.42, 0.4, 0.42, 2, 0.08), limbMat);
+      head.position.set(0, 1.8, 0);
       root.add(head);
-      const visor = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.1, 0.06), botVisorMat);
-      visor.position.set(0, 1.77, 0.18);
+      const visor = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.12, 0.08), visorMat);
+      visor.position.set(0, 1.81, 0.2);
       root.add(visor);
 
-      // Enemy Rifle held forward
-      const rifle = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.12, 0.76), botGunMat);
-      rifle.position.set(0.32, 1.18, 0.38);
+      const rifle = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.13, 0.85), botGunMat);
+      rifle.position.set(0.36, 1.2, 0.42);
       root.add(rifle);
 
-      // Overhead Crisp Health Bar
+      // Translucent pulsing Energy Shield Dome on Boss!
+      let shieldDome: THREE.Mesh | undefined;
+      if (opts.isBoss && opts.shieldLayers > 0) {
+        shieldDome = new THREE.Mesh(
+          new THREE.SphereGeometry(1.38, 22, 16),
+          new THREE.MeshBasicMaterial({
+            color: 0x38bdf8,
+            transparent: true,
+            opacity: 0.24,
+            wireframe: false,
+            side: THREE.DoubleSide,
+            depthWrite: false,
+          })
+        );
+        shieldDome.position.set(0, 1.2, 0);
+        root.add(shieldDome);
+      }
+
+      // High-contrast Overhead HP Bar
       const hpBg = new THREE.Mesh(
-        new THREE.PlaneGeometry(0.95, 0.12),
-        new THREE.MeshBasicMaterial({ color: 0x0f172a, side: THREE.DoubleSide })
+        new THREE.PlaneGeometry(1.12, 0.14),
+        new THREE.MeshBasicMaterial({ color: 0x090f1a, side: THREE.DoubleSide })
       );
-      hpBg.position.set(0, 2.22, 0);
+      hpBg.position.set(0, 2.34, 0);
       root.add(hpBg);
 
       const hpBarFill = new THREE.Mesh(
-        new THREE.PlaneGeometry(0.9, 0.08),
-        new THREE.MeshBasicMaterial({ color: 0xf43f5e, side: THREE.DoubleSide })
+        new THREE.PlaneGeometry(1.06, 0.1),
+        new THREE.MeshBasicMaterial({
+          color: opts.isBoss ? 0xfacc15 : opts.isElite ? 0xfb923c : 0xf43f5e,
+          side: THREE.DoubleSide,
+        })
       );
-      hpBarFill.position.set(0, 2.22, 0.01);
+      hpBarFill.position.set(0, 2.34, 0.01);
       root.add(hpBarFill);
 
-      // Generous Body & Head Raycast Hitboxes (feels snappy on mobile & desktop!)
+      // Generous raycast hitboxes
       const bodyHitbox = new THREE.Mesh(
-        new THREE.BoxGeometry(0.95, 1.45, 0.75),
+        new THREE.BoxGeometry(1.05, 1.5, 0.85),
         new THREE.MeshBasicMaterial({ visible: false })
       );
-      bodyHitbox.position.set(0, 0.85, 0);
-      bodyHitbox.userData = { enemyId: idx, isHead: false };
+      bodyHitbox.position.set(0, 0.88, 0);
+      bodyHitbox.userData = { enemyId: opts.id, isHead: false };
       root.add(bodyHitbox);
 
       const headHitbox = new THREE.Mesh(
-        new THREE.BoxGeometry(0.62, 0.52, 0.62),
+        new THREE.BoxGeometry(0.68, 0.56, 0.68),
         new THREE.MeshBasicMaterial({ visible: false })
       );
-      headHitbox.position.set(0, 1.78, 0);
-      headHitbox.userData = { enemyId: idx, isHead: true };
+      headHitbox.position.set(0, 1.82, 0);
+      headHitbox.userData = { enemyId: opts.id, isHead: true };
       root.add(headHitbox);
 
-      enemyHitboxes.push(headHitbox, bodyHitbox);
       scene.add(root);
-
-      enemies.push({
-        id: idx,
+      return {
+        id: opts.id,
+        name: opts.name,
+        isBoss: opts.isBoss,
+        isElite: opts.isElite,
         root,
         leftLeg,
         rightLeg,
         hpBarFill,
+        shieldDome,
         bodyHitbox,
         headHitbox,
-        x: ex,
-        z: ez,
-        homeX: ex,
-        homeZ: ez,
-        patrolAngle: idx * 1.1,
-        patrolRadius: radius,
-        speed: 1.55 + (idx % 3) * 0.32,
-        hp: 100,
-        maxHp: 100,
+        x: opts.x,
+        z: opts.z,
+        homeX: opts.x,
+        homeZ: opts.z,
+        patrolAngle: opts.id * 1.15,
+        patrolRadius: opts.patrolRadius,
+        speed: opts.isBoss ? 1.85 : opts.isElite ? 2.25 : 1.75 + (opts.id % 3) * 0.25,
+        hp: opts.maxHp,
+        maxHp: opts.maxHp,
+        shieldLayers: opts.shieldLayers,
+        maxShieldLayers: opts.shieldLayers,
+        stunTimer: 0,
         alive: true,
         respawnTimer: 0,
-        fireCooldown: 1.8 + idx * 0.4,
+        fireCooldown: opts.isBoss ? 1.6 : 1.5 + opts.id * 0.3,
         hitFlash: 0,
-      });
+      };
+    };
+
+    const regularTotal = Math.min(spawnCoords.length, stageDef.enemyCount);
+    for (let i = 0; i < regularTotal; i++) {
+      const [ex, ez, rad] = spawnCoords[i];
+      const isElite = i < stageDef.eliteCount;
+      enemies.push(
+        createSoldier({
+          id: i,
+          name: isElite ? `重装精英 #${i + 1}` : `武装巡逻兵`,
+          x: ex,
+          z: ez,
+          patrolRadius: rad,
+          isElite,
+          isBoss: false,
+          maxHp: isElite ? 190 + stageDef.stage * 20 : 105 + stageDef.stage * 12,
+          shieldLayers: 0,
+        })
+      );
+    }
+
+    // Spawn the Towering Multi-Phase Sector Boss guarding the North Compound!
+    const bossEnemy = createSoldier({
+      id: enemies.length,
+      name: stageDef.bossName,
+      x: 0,
+      z: -15.6,
+      patrolRadius: 4.5,
+      isElite: true,
+      isBoss: true,
+      maxHp: stageDef.bossHp,
+      shieldLayers: stageDef.bossShieldLayers,
     });
+    enemies.push(bossEnemy);
+
+    let shieldChipPool = 0;
+    const syncBossHud = () => {
+      setBossHud({
+        hp: Math.max(0, Math.round(bossEnemy.hp)),
+        maxHp: bossEnemy.maxHp,
+        shieldLayers: bossEnemy.shieldLayers,
+        maxShieldLayers: bossEnemy.maxShieldLayers,
+        stunned: bossEnemy.stunTimer > 0,
+        defeated: !bossEnemy.alive,
+      });
+    };
+
+    breakBossShieldFnRef.current = (fullLayers: number, chipOnly = false) => {
+      if (!bossEnemy.alive) return;
+      if (chipOnly) {
+        shieldChipPool += 1;
+        if (shieldChipPool >= 2 && bossEnemy.shieldLayers > 0) {
+          shieldChipPool = 0;
+          bossEnemy.shieldLayers = Math.max(0, bossEnemy.shieldLayers - 1);
+          bossEnemy.stunTimer = 6;
+        }
+      } else if (fullLayers > 0) {
+        bossEnemy.shieldLayers = Math.max(0, bossEnemy.shieldLayers - fullLayers);
+        bossEnemy.stunTimer = 8.5;
+        spawnSparks(new THREE.Vector3(bossEnemy.x, 2.5, bossEnemy.z), 0x38bdf8, 42);
+      }
+      if (bossEnemy.shieldDome) {
+        bossEnemy.shieldDome.visible = bossEnemy.shieldLayers > 0;
+      }
+      syncBossHud();
+    };
 
     // Tracers & Sparks pools
     const tracers: Tracer3D[] = [];
     const sparks: Spark3D[] = [];
-    const sparkGeo = new THREE.BoxGeometry(0.06, 0.06, 0.06);
+    const sparkGeo = new THREE.BoxGeometry(0.07, 0.07, 0.07);
 
-    const spawnTracer = (from: THREE.Vector3, to: THREE.Vector3, colorHex: number) => {
+    const spawnTracer = (from: THREE.Vector3, to: THREE.Vector3, colorHex: number, thick = false) => {
       const dist = Math.max(0.2, from.distanceTo(to));
-      const geo = new THREE.CylinderGeometry(0.016, 0.016, dist, 6);
+      const r = thick ? 0.036 : 0.018;
+      const geo = new THREE.CylinderGeometry(r, r, dist, 6);
       geo.rotateX(Math.PI / 2);
       const mat = new THREE.MeshBasicMaterial({
         color: colorHex,
         transparent: true,
-        opacity: 0.95,
+        opacity: 0.96,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       });
@@ -940,7 +1242,7 @@ export function TacticalRoamArena3D({
       mesh.position.copy(from).lerp(to, 0.5);
       mesh.lookAt(to);
       scene.add(mesh);
-      tracers.push({ mesh, life: 0.14, maxLife: 0.14 });
+      tracers.push({ mesh, life: thick ? 0.2 : 0.14, maxLife: thick ? 0.2 : 0.14 });
     };
 
     const spawnSparks = (pos: THREE.Vector3, colorHex: number, count = 18) => {
@@ -951,9 +1253,9 @@ export function TacticalRoamArena3D({
         scene.add(mesh);
         sparks.push({
           mesh,
-          vx: (Math.random() - 0.5) * 9,
-          vy: 1.5 + Math.random() * 6,
-          vz: (Math.random() - 0.5) * 9,
+          vx: (Math.random() - 0.5) * 9.5,
+          vy: 1.5 + Math.random() * 6.5,
+          vz: (Math.random() - 0.5) * 9.5,
           life: 0.45 + Math.random() * 0.25,
           maxLife: 0.7,
         });
@@ -961,7 +1263,7 @@ export function TacticalRoamArena3D({
     };
 
     // Player Physics State
-    const player = { x: 0, z: 18.5, yaw: 0, pitch: 0 };
+    const player = { x: 0, z: 19.5, yaw: 0, pitch: 0 };
     let recoilZ = 0;
     let recoilPitch = 0;
     let boltSlide = 0;
@@ -972,9 +1274,11 @@ export function TacticalRoamArena3D({
     let walkBob = 0;
     let lastNearbyIdx = -1;
     let lastAtPad = false;
+    let lastLockKey = '';
 
     const raycaster = new THREE.Raycaster();
     const tmpMuzzle = new THREE.Vector3();
+    const tmpProj = new THREE.Vector3();
 
     const collidesWithObstacle = (nx: number, nz: number) => {
       if (nx < -ARENA_HALF + 0.9 || nx > ARENA_HALF - 0.9 || nz < -ARENA_HALF + 0.9 || nz > ARENA_HALF - 0.9) {
@@ -986,13 +1290,68 @@ export function TacticalRoamArena3D({
       return false;
     };
 
-    // Player Live Fire Function (works via Center Crosshair OR Direct Tap/Click on Enemy!)
+    // Helper: find locked target under center crosshair (or cone assist) for crystal-clear aiming HUD & firing!
+    const findAimedTarget = (ndcX = 0, ndcY = 0) => {
+      const aliveHitboxes = enemies.filter((e) => e.alive).flatMap((e) => [e.headHitbox, e.bodyHitbox]);
+      raycaster.setFromCamera(new THREE.Vector2(ndcX, ndcY), camera);
+      const hits = raycaster.intersectObjects(aliveHitboxes, false);
+      if (hits.length > 0) {
+        const en = enemies[hits[0].object.userData.enemyId as number];
+        if (en && en.alive) {
+          return { enemy: en, point: hits[0].point, isHead: Boolean(hits[0].object.userData.isHead) };
+        }
+      }
+
+      // Generous mobile-friendly reticle cone lock (shows RED-GOLD LOCK before you even shoot!)
+      let bestDist = adsRef.current ? 0.14 : 0.17;
+      let bestEn: Enemy3D | null = null;
+      let bestHead = false;
+      for (const en of enemies) {
+        if (!en.alive) continue;
+        const distW = Math.hypot(en.x - player.x, en.z - player.z);
+        if (distW > 34) continue;
+        const headY = en.isBoss ? 3.55 : en.isElite ? 2.1 : 1.82;
+        const chestY = en.isBoss ? 2.3 : en.isElite ? 1.4 : 1.25;
+        tmpProj.set(en.x, headY, en.z).project(camera);
+        if (tmpProj.z > -1 && tmpProj.z < 1) {
+          const hd = Math.hypot(tmpProj.x - ndcX, tmpProj.y - ndcY);
+          if (hd < bestDist * 0.65) {
+            bestDist = hd;
+            bestEn = en;
+            bestHead = true;
+            continue;
+          }
+        }
+        tmpProj.set(en.x, chestY, en.z).project(camera);
+        if (tmpProj.z > -1 && tmpProj.z < 1) {
+          const cd = Math.hypot(tmpProj.x - ndcX, tmpProj.y - ndcY);
+          if (cd < bestDist) {
+            bestDist = cd;
+            bestEn = en;
+            bestHead = false;
+          }
+        }
+      }
+      if (bestEn) {
+        const ty = bestHead
+          ? bestEn.isBoss
+            ? 3.55
+            : 1.85
+          : bestEn.isBoss
+            ? 2.3
+            : 1.28;
+        return { enemy: bestEn, point: new THREE.Vector3(bestEn.x, ty, bestEn.z), isHead: bestHead };
+      }
+      return null;
+    };
+
+    // Player Live Fire Function (scales with Weapon Level + Skin + Range Power + Ammo Overdrive!)
     const fireWeapon = (clientX?: number, clientY?: number) => {
-      if (pausedRef.current) return;
+      if (pausedRef.current || finishedRef.current) return;
       const wp = weaponRef.current;
       SFX.weaponFire(wp.archetype);
-      recoilZ = Math.min(0.22, recoilZ + 0.09);
-      recoilPitch = Math.min(0.16, recoilPitch + 0.06);
+      recoilZ = Math.min(0.2, recoilZ + 0.085);
+      recoilPitch = Math.min(0.14, recoilPitch + 0.05);
       boltSlide = 1.0;
       flashLife = 0.07;
       muzzleFlashLight.intensity = 16;
@@ -1005,87 +1364,94 @@ export function TacticalRoamArena3D({
         ndcY = -(((clientY - rect.top) / Math.max(1, rect.height)) * 2 - 1);
       }
 
-      builtWeapon.muzzlePoint.getWorldPosition(tmpMuzzle);
-      raycaster.setFromCamera(new THREE.Vector2(ndcX, ndcY), camera);
-
-      const aliveHitboxes = enemies.filter((e) => e.alive).flatMap((e) => [e.headHitbox, e.bodyHitbox]);
-      let hits = raycaster.intersectObjects(aliveHitboxes, false);
-      // If user clicked slightly off-center, also check center crosshair ray as generous mobile assist!
-      if (hits.length === 0 && (Math.abs(ndcX) > 0.02 || Math.abs(ndcY) > 0.02)) {
-        raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
-        hits = raycaster.intersectObjects(aliveHitboxes, false);
+      if (weaponRig.visible) {
+        builtWeapon.muzzlePoint.getWorldPosition(tmpMuzzle);
+      } else {
+        tmpMuzzle.copy(camera.position).add(new THREE.Vector3(0, -0.14, 0));
       }
 
-      // Subtle magnetic mobile aim-assist: lock onto closest alive enemy inside a tight crosshair cone!
-      let assistedEnemy: Enemy3D | null = null;
-      let assistedPoint: THREE.Vector3 | null = null;
-      if (hits.length === 0) {
-        let bestScreenDist = 0.17;
-        const proj = new THREE.Vector3();
-        for (const en of enemies) {
-          if (!en.alive) continue;
-          const worldDist = Math.hypot(en.x - player.x, en.z - player.z);
-          if (worldDist > 26) continue;
-          proj.set(en.x, 1.32, en.z).project(camera);
-          if (proj.z >= 1 || proj.z <= -1) continue;
-          const sd = Math.hypot(proj.x - ndcX, proj.y - ndcY);
-          const sdCenter = Math.hypot(proj.x, proj.y);
-          const minSd = Math.min(sd, sdCenter);
-          if (minSd < bestScreenDist) {
-            bestScreenDist = minSd;
-            assistedEnemy = en;
-            assistedPoint = new THREE.Vector3(en.x, 1.32, en.z);
-          }
-        }
-      }
-
+      const target = findAimedTarget(ndcX, ndcY) || (ndcX !== 0 || ndcY !== 0 ? findAimedTarget(0, 0) : null);
       const tracerHex =
-        wp.archetype === 'railgun'
+        ammoBoostRef.current > 0
           ? 0x38bdf8
-          : parseInt(wp.accentColor.replace('#', ''), 16) || 0xf59e0b;
+          : skinRef.current.id !== 'default'
+            ? skinRef.current.tracerHex
+            : parseInt(wp.accentColor.replace('#', ''), 16) || 0xfbbf24;
 
-      const hitEnemy = hits.length > 0 ? enemies[hits[0].object.userData.enemyId as number] : assistedEnemy;
-      const hitPoint = hits.length > 0 ? hits[0].point : assistedPoint;
-      const isHead = hits.length > 0 ? Boolean(hits[0].object.userData.isHead) : false;
+      if (target && target.enemy.alive) {
+        const { enemy, point, isHead } = target;
+        spawnTracer(tmpMuzzle, point, isHead ? 0xfde047 : tracerHex, ammoBoostRef.current > 0);
+        spawnSparks(point, isHead ? 0xfde047 : 0xff9248, isHead ? 28 : 16);
 
-      if (hitEnemy && hitEnemy.alive && hitPoint) {
-        spawnTracer(tmpMuzzle, hitPoint, isHead ? 0xfde047 : tracerHex);
-        spawnSparks(hitPoint, isHead ? 0xfde047 : 0xff9248, isHead ? 28 : 16);
+        const baseGunDmg = wp.archetype === 'awm' || wp.archetype === 'railgun' ? 88 : wp.archetype === 'scarh' ? 62 : 48;
+        const powerMul = 1 + dmgBonusRef.current / 100;
+        const overdriveMul = ammoBoostRef.current > 0 ? 1.55 : 1;
+        const headMul = isHead ? 1.9 : 1;
 
-        const dmg = isHead ? 100 : wp.archetype === 'awm' || wp.archetype === 'railgun' ? 85 : 46;
-        hitEnemy.hp = Math.max(0, hitEnemy.hp - dmg);
-        hitEnemy.hitFlash = 0.25;
-        setHitmarker(isHead ? 'headshot' : 'hit');
+        let finalDmg = Math.round(baseGunDmg * powerMul * overdriveMul * headMul);
+        let dmgTone: 'normal' | 'crit' | 'shield' = isHead ? 'crit' : 'normal';
+        let popupLabel = isHead ? `爆头 -${finalDmg}!` : `-${finalDmg}`;
+
+        // Boss Shield Mechanics: MUST crack Supply Crates to shatter Boss shields!
+        if (enemy.isBoss && enemy.shieldLayers > 0) {
+          finalDmg = Math.max(8, Math.round(finalDmg * 0.22));
+          dmgTone = 'shield';
+          popupLabel = `护盾减伤 -${finalDmg}（快开破盾箱!）`;
+        } else if (enemy.isBoss && enemy.stunTimer > 0) {
+          finalDmg = Math.round(finalDmg * 2.2);
+          dmgTone = 'crit';
+          popupLabel = `破盾虚弱暴击 -${finalDmg}!`;
+        }
+
+        enemy.hp = Math.max(0, enemy.hp - finalDmg);
+        enemy.hitFlash = 0.25;
+        setHitmarker(isHead || dmgTone === 'crit' ? 'headshot' : 'hit');
         hitmarkerTimer = 0.28;
-        SFX.hit(isHead ? 5 : 2);
+        flashDmgPopup(popupLabel, dmgTone);
+        SFX.hit(isHead || dmgTone === 'crit' ? 5 : 2);
+        if (enemy.isBoss) syncBossHud();
 
-        if (hitEnemy.hp <= 0) {
-          hitEnemy.alive = false;
-          hitEnemy.root.visible = false;
-          hitEnemy.respawnTimer = 18;
-          spawnSparks(new THREE.Vector3(hitEnemy.x, 1.3, hitEnemy.z), 0xfde047, 36);
-          const reward = Math.round((isHead ? 220 : 140) * (1 + wp.coinBonusPct / 100));
+        if (enemy.hp <= 0) {
+          enemy.alive = false;
+          enemy.root.visible = false;
+          enemy.respawnTimer = enemy.isBoss ? 99999 : 16;
+          spawnSparks(new THREE.Vector3(enemy.x, enemy.isBoss ? 2.4 : 1.3, enemy.z), 0xfde047, enemy.isBoss ? 65 : 36);
+          const reward = Math.round(
+            (enemy.isBoss ? 1100 : enemy.isElite ? 280 : isHead ? 210 : 140) * (1 + wp.coinBonusPct / 100)
+          );
           setKills((k) => k + 1);
           if (isHead) setHeadshots((hs) => hs + 1);
           setBagCoins((c) => c + reward);
-          setArmor((a) => Math.min(100, a + 15));
-          setHp((cur) => Math.min(100, cur + 10));
-          showToast(
-            isHead ? 'HEADSHOT · 一枪爆头击杀!' : '击毙巡逻敌军!',
-            `+${reward} 哈夫币 · 护甲 +15`,
-            isHead ? 'gold' : 'cyan',
-            1100
-          );
+          setArmor((a) => Math.min(maxArmorRef.current, a + (enemy.isBoss ? 60 : 15)));
+          setHp((cur) => Math.min(100, cur + (enemy.isBoss ? 40 : 8)));
+          if (enemy.isBoss) {
+            SFX.extractSuccess();
+            syncBossHud();
+            showToast(
+              `BOSS 已击破 · ${stageDef.bossName}!`,
+              `+${reward} 币！快前往绿色 H 直升机撤离点带出战利品！`,
+              'gold',
+              3200
+            );
+          } else {
+            showToast(
+              isHead ? 'HEADSHOT · 一枪爆头!' : enemy.isElite ? '击毙重装精英!' : '击毙巡逻敌军!',
+              `+${reward} 哈夫币 · 护甲 +15`,
+              isHead || enemy.isElite ? 'gold' : 'cyan',
+              1100
+            );
+          }
         }
       } else {
-        const farPoint = camera.position.clone().addScaledVector(raycaster.ray.direction, 36);
+        raycaster.setFromCamera(new THREE.Vector2(ndcX, ndcY), camera);
+        const farPoint = camera.position.clone().addScaledVector(raycaster.ray.direction, 38);
         spawnTracer(tmpMuzzle, farPoint, tracerHex);
       }
     };
 
     fireFnRef.current = fireWeapon;
 
-    // Look Drag + Tap-to-Open-Crate / Tap-to-Fire Handlers on 3D Canvas (Multi-touch safe!)
+    // Look Drag + Tap-to-Open-Crate (Touch NEVER misfires gunshots!)
     const dom = renderer.domElement;
     let lookPointerId: number | null = null;
     let lookStartX = 0;
@@ -1124,16 +1490,16 @@ export function TacticalRoamArena3D({
       if (Math.hypot(e.clientX - lookStartX, e.clientY - lookStartY) > 7) {
         lookDragged = true;
       }
-      const sens = adsRef.current ? 0.0028 : 0.0058;
-      player.yaw -= dx * sens;
-      player.pitch = Math.max(-0.55, Math.min(0.55, player.pitch - dy * sens));
+      const sensX = adsRef.current ? 0.0024 : 0.0054;
+      const sensY = adsRef.current ? 0.0018 : 0.0036;
+      player.yaw -= dx * sensX;
+      player.pitch = Math.max(-0.42, Math.min(0.45, player.pitch - dy * sensY));
     };
 
     const onPointerUp = (e: PointerEvent) => {
       if (lookPointerId !== e.pointerId) return;
       lookPointerId = null;
       if (!lookDragged && !pausedRef.current) {
-        // Check if player tapped directly on a nearby glowing 3D supply crate!
         const rect = dom.getBoundingClientRect();
         const tx = ((e.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
         const ty = -(((e.clientY - rect.top) / Math.max(1, rect.height)) * 2 - 1);
@@ -1142,12 +1508,12 @@ export function TacticalRoamArena3D({
         if (crateHits.length > 0) {
           const cIdx = crateHits[0].object.userData.crateIndex as number;
           const c3 = crates3D[cIdx];
-          if (c3 && !c3.opened && Math.hypot(player.x - c3.x, player.z - c3.z) <= 7.8) {
+          if (c3 && !c3.opened && Math.hypot(player.x - c3.x, player.z - c3.z) <= 8.2) {
             openCrateModalRef.current?.(cIdx);
             return;
           }
         }
-        // On touch devices, shooting is strictly handled by the dedicated FIRE button (never misfire on screen touch!)
+        // Mobile touch strictly uses dedicated FIRE button — zero accidental shots!
         if (e.pointerType === 'mouse') {
           fireWeapon(e.clientX, e.clientY);
         }
@@ -1164,7 +1530,7 @@ export function TacticalRoamArena3D({
 
     const resizeObs = new ResizeObserver(() => {
       const nw = Math.max(300, host.clientWidth);
-      const nh = Math.max(260, host.clientHeight);
+      const nh = Math.max(240, host.clientHeight);
       camera.aspect = nw / nh;
       camera.updateProjectionMatrix();
       renderer.setSize(nw, nh);
@@ -1175,6 +1541,7 @@ export function TacticalRoamArena3D({
     let rafId = 0;
     let lastNow = performance.now();
     let lastAttrSync = 0;
+    let lastLockSync = 0;
 
     const animate = (now: number) => {
       rafId = requestAnimationFrame(animate);
@@ -1185,12 +1552,10 @@ export function TacticalRoamArena3D({
       const dt = Math.min(0.05, (now - lastNow) / 1000);
       lastNow = now;
       const t = now * 0.001;
-
-      // Sync weapon if swapped
       const isNarrow = camera.aspect < 1.15;
 
-      // Movement (Keyboard WASD/Arrows + Mobile Virtual Joystick)
-      if (!pausedRef.current) {
+      // Player Movement (Keyboard WASD/Arrows + Mobile Virtual Joystick)
+      if (!pausedRef.current && !finishedRef.current) {
         const ks = keysRef.current;
         const turnSpeed = 2.0;
         if (ks.KeyQ) player.yaw += turnSpeed * dt;
@@ -1203,14 +1568,13 @@ export function TacticalRoamArena3D({
         if (ks.KeyD || ks.ArrowRight) strafe += 1;
         if (ks.KeyA || ks.ArrowLeft) strafe -= 1;
 
-        // Combine analog virtual joystick
         forward += -joyVecRef.current.y;
         strafe += joyVecRef.current.x;
 
         const mag = Math.hypot(forward, strafe);
         if (mag > 0.06) {
           const norm = mag > 1 ? 1 / mag : 1;
-          const speed = (adsRef.current ? 4.4 : 7.6) * norm;
+          const speed = (adsRef.current ? 4.6 : 7.8) * norm;
           const sinY = Math.sin(player.yaw);
           const cosY = Math.cos(player.yaw);
           const vx = (-sinY * forward + cosY * strafe) * speed * dt;
@@ -1229,20 +1593,21 @@ export function TacticalRoamArena3D({
         host.dataset.playerYaw = player.yaw.toFixed(3);
       }
 
-      // Update Camera
-      camera.position.set(player.x, 1.62 + Math.sin(walkBob) * 0.035, player.z);
+      // Camera & Clean Transparent ADS Zoom (hides 3D gun metal in ADS so aiming is 100% crystal clear!)
+      camera.position.set(player.x, 1.65 + Math.sin(walkBob) * 0.032, player.z);
       camera.rotation.order = 'YXZ';
       camera.rotation.y = player.yaw;
-      camera.rotation.x = player.pitch + recoilPitch * 0.4;
+      camera.rotation.x = player.pitch + recoilPitch * 0.35;
 
-      const wantFov = adsRef.current ? 36 : 62;
+      const wantFov = adsRef.current ? 28 : 62;
       if (Math.abs(wantFov - camera.fov) > 0.05) {
-        camera.fov += (wantFov - camera.fov) * Math.min(1, dt * 12);
+        camera.fov += (wantFov - camera.fov) * Math.min(1, dt * 13);
         camera.updateProjectionMatrix();
       }
 
-      // First-person PBR Weapon sway, ADS & recoil
-      adsLerp += ((adsRef.current ? 1 : 0) - adsLerp) * Math.min(1, dt * 12);
+      adsLerp += ((adsRef.current ? 1 : 0) - adsLerp) * Math.min(1, dt * 13);
+      weaponRig.visible = adsLerp < 0.72;
+
       recoilZ *= Math.exp(-14 * dt);
       recoilPitch *= Math.exp(-12 * dt);
       boltSlide = Math.max(0, boltSlide - dt * 8);
@@ -1267,7 +1632,6 @@ export function TacticalRoamArena3D({
       } else {
         muzzleFlashLight.intensity = 0;
       }
-
       if (hitmarkerTimer > 0) {
         hitmarkerTimer = Math.max(0, hitmarkerTimer - dt);
         if (hitmarkerTimer === 0) setHitmarker('none');
@@ -1277,15 +1641,48 @@ export function TacticalRoamArena3D({
         if (damageTimer === 0) setDamageFlash(false);
       }
 
+      // Live Center Reticle Target Lock HUD (throttled ~12Hz for zero jank!)
+      if (!pausedRef.current && now - lastLockSync > 85) {
+        lastLockSync = now;
+        const aimed = findAimedTarget(0, 0);
+        const nextKey = aimed
+          ? `${aimed.enemy.id}:${aimed.isHead ? 1 : 0}:${Math.round((aimed.enemy.hp / aimed.enemy.maxHp) * 100)}:${aimed.enemy.shieldLayers}:${aimed.enemy.stunTimer > 0 ? 1 : 0}`
+          : 'none';
+        if (nextKey !== lastLockKey) {
+          lastLockKey = nextKey;
+          if (aimed) {
+            setAimLock({
+              locked: true,
+              isHead: aimed.isHead,
+              name: aimed.enemy.name,
+              hpPct: Math.max(1, Math.round((aimed.enemy.hp / aimed.enemy.maxHp) * 100)),
+              isBoss: aimed.enemy.isBoss,
+              shieldLayers: aimed.enemy.shieldLayers,
+              stunned: aimed.enemy.stunTimer > 0,
+            });
+          } else {
+            setAimLock({
+              locked: false,
+              isHead: false,
+              name: '',
+              hpPct: 0,
+              isBoss: false,
+              shieldLayers: 0,
+              stunned: false,
+            });
+          }
+        }
+      }
+
       // Animate Supply Crates & detect nearest locked crate
       let nearestIdx = -1;
-      let nearestDist = 4.85;
+      let nearestDist = 5.0;
       for (const c3 of crates3D) {
         const wantLid = c3.opened ? -1.65 : 0;
         c3.openAngle += (wantLid - c3.openAngle) * Math.min(1, dt * 6);
         c3.lidPivot.rotation.x = c3.openAngle;
         if (!c3.opened) {
-          c3.beacon.rotation.y += dt * 1.4;
+          c3.beacon.rotation.y += dt * 1.6;
           const d = Math.hypot(player.x - c3.x, player.z - c3.z);
           if (d < nearestDist) {
             nearestDist = d;
@@ -1298,19 +1695,17 @@ export function TacticalRoamArena3D({
         setNearbyCrateIdx(nearestIdx);
       }
 
-      // Extraction Pad animation & proximity check
-      padRing.rotation.z = t * 0.8;
-      const distToPad = Math.hypot(player.x - EXTRACT_POS.x, player.z - EXTRACT_POS.z);
-      const onPad = distToPad < 3.8;
+      padRing.rotation.z = t * 0.9;
+      const onPad = Math.hypot(player.x - EXTRACT_POS.x, player.z - EXTRACT_POS.z) < 4.0;
       if (onPad !== lastAtPad) {
         lastAtPad = onPad;
         setAtExtractPad(onPad);
       }
 
-      // Animate Patrolling 3D Enemies & AI Counter-Fire!
+      // Animate Enemies, Elites & Multi-Phase Sector Boss (Harder Tactical Combat!)
       for (const en of enemies) {
         if (!en.alive) {
-          if (!pausedRef.current) {
+          if (!pausedRef.current && !en.isBoss) {
             en.respawnTimer -= dt;
             if (en.respawnTimer <= 0) {
               en.alive = true;
@@ -1324,62 +1719,98 @@ export function TacticalRoamArena3D({
           continue;
         }
 
-        if (!pausedRef.current) {
-          const distPlayer = Math.hypot(player.x - en.x, player.z - en.z);
-          if (distPlayer < 17.5) {
-            // Face player & strafe slowly while engaging!
-            const faceAng = Math.atan2(player.x - en.x, player.z - en.z);
-            en.root.rotation.y = faceAng;
-            en.fireCooldown -= dt;
-            if (en.fireCooldown <= 0) {
-              en.fireCooldown = 2.4 + Math.random() * 1.0;
-              const from = new THREE.Vector3(en.x, 1.35, en.z);
-              const to = new THREE.Vector3(
-                player.x + (Math.random() - 0.5) * 0.7,
-                1.35 + (Math.random() - 0.5) * 0.35,
-                player.z
-              );
-              spawnTracer(from, to, 0xf43f5e);
-              // Hit probability drops if player is moving fast!
-              if (Math.random() < 0.55) {
-                SFX.damage();
-                setDamageFlash(true);
-                damageTimer = 0.28;
-                setArmor((prevA) => {
-                  if (prevA >= 12) return prevA - 12;
-                  setHp((prevHp) => Math.max(20, prevHp - 10));
-                  return 0;
-                });
-              }
-            }
+        if (en.shieldDome && en.shieldDome.visible) {
+          en.shieldDome.rotation.y += dt * 1.2;
+          const pulse = 0.2 + Math.sin(t * 5) * 0.08;
+          (en.shieldDome.material as THREE.MeshBasicMaterial).opacity = pulse;
+        }
+
+        if (!pausedRef.current && !finishedRef.current) {
+          if (en.stunTimer > 0) {
+            en.stunTimer = Math.max(0, en.stunTimer - dt);
+            if (en.isBoss && en.stunTimer === 0) syncBossHud();
           } else {
-            // Smooth patrol orbit around assigned compound sector
-            en.patrolAngle += dt * (en.speed / Math.max(2.2, en.patrolRadius));
-            const nx = en.homeX + Math.cos(en.patrolAngle) * en.patrolRadius;
-            const nz = en.homeZ + Math.sin(en.patrolAngle) * en.patrolRadius;
-            if (!collidesWithObstacle(nx, nz)) {
-              const dx = nx - en.x;
-              const dz = nz - en.z;
-              en.x = nx;
-              en.z = nz;
-              en.root.position.set(en.x, 0, en.z);
-              en.root.rotation.y = Math.atan2(dx, dz);
-              en.leftLeg.rotation.x = Math.sin(t * 7 + en.id) * 0.45;
-              en.rightLeg.rotation.x = -Math.sin(t * 7 + en.id) * 0.45;
+            const distPlayer = Math.hypot(player.x - en.x, player.z - en.z);
+            const engageDist = en.isBoss ? 25 : en.isElite ? 21 : 18.5;
+            if (distPlayer < engageDist) {
+              const faceAng = Math.atan2(player.x - en.x, player.z - en.z);
+              en.root.rotation.y = faceAng;
+
+              // Elites & Boss actively close distance / strafe to pressure the player!
+              if ((en.isElite || en.isBoss) && distPlayer > 8.5) {
+                const step = en.speed * 0.55 * dt;
+                const nx = en.x + Math.sin(faceAng) * step;
+                const nz = en.z + Math.cos(faceAng) * step;
+                if (!collidesWithObstacle(nx, nz)) {
+                  en.x = nx;
+                  en.z = nz;
+                  en.root.position.set(en.x, 0, en.z);
+                  en.leftLeg.rotation.x = Math.sin(t * 8 + en.id) * 0.45;
+                  en.rightLeg.rotation.x = -Math.sin(t * 8 + en.id) * 0.45;
+                }
+              }
+
+              en.fireCooldown -= dt;
+              if (en.fireCooldown <= 0) {
+                const stageRateBoost = Math.max(0.65, 1 - stageDef.stage * 0.06);
+                en.fireCooldown = (en.isBoss ? 1.55 : en.isElite ? 1.85 : 2.15) * stageRateBoost + Math.random() * 0.5;
+                const from = new THREE.Vector3(en.x, en.isBoss ? 2.4 : 1.38, en.z);
+                const to = new THREE.Vector3(
+                  player.x + (Math.random() - 0.5) * 0.65,
+                  1.35 + (Math.random() - 0.5) * 0.3,
+                  player.z
+                );
+                spawnTracer(from, to, en.isBoss ? 0xf59e0b : 0xf43f5e, en.isBoss);
+
+                // Real incoming damage — encourages using cover & cracking Medkit Crates!
+                const hitChance = en.isBoss ? 0.66 : en.isElite ? 0.58 : 0.48;
+                if (Math.random() < hitChance) {
+                  SFX.damage();
+                  setDamageFlash(true);
+                  damageTimer = 0.28;
+                  const armorDmg = en.isBoss ? 22 : en.isElite ? 16 : 12;
+                  const hpDmg = en.isBoss ? 16 : en.isElite ? 12 : 9;
+                  setArmor((prevA) => {
+                    if (prevA >= armorDmg) return prevA - armorDmg;
+                    const bleed = hpDmg + Math.round((armorDmg - prevA) * 0.45);
+                    setHp((prevHp) => {
+                      const nextHp = Math.max(0, prevHp - bleed);
+                      if (nextHp === 0) {
+                        window.setTimeout(() => medevacTriggerRef.current?.(), 150);
+                      }
+                      return nextHp;
+                    });
+                    return 0;
+                  });
+                }
+              }
+            } else {
+              en.patrolAngle += dt * (en.speed / Math.max(2.2, en.patrolRadius));
+              const nx = en.homeX + Math.cos(en.patrolAngle) * en.patrolRadius;
+              const nz = en.homeZ + Math.sin(en.patrolAngle) * en.patrolRadius;
+              if (!collidesWithObstacle(nx, nz)) {
+                const dx = nx - en.x;
+                const dz = nz - en.z;
+                en.x = nx;
+                en.z = nz;
+                en.root.position.set(en.x, 0, en.z);
+                en.root.rotation.y = Math.atan2(dx, dz);
+                en.leftLeg.rotation.x = Math.sin(t * 7 + en.id) * 0.45;
+                en.rightLeg.rotation.x = -Math.sin(t * 7 + en.id) * 0.45;
+              }
             }
           }
         }
 
-        // Scale overhead HP bar cleanly & face camera
         const hpFrac = Math.max(0.01, en.hp / en.maxHp);
         en.hpBarFill.scale.x = hpFrac;
-        en.hpBarFill.position.x = -(1 - hpFrac) * 0.45;
+        en.hpBarFill.position.x = -(1 - hpFrac) * 0.53;
         en.hpBarFill.parent?.children.forEach((ch) => {
-          if (ch.position.y > 2.1) ch.lookAt(camera.position);
+          if (ch.position.y > 2.2) ch.lookAt(camera.position);
         });
       }
 
-      // Update Tracers & Sparks
+      // Tracers & Sparks
       for (let i = tracers.length - 1; i >= 0; i--) {
         const tr = tracers[i];
         tr.life -= dt;
@@ -1392,6 +1823,7 @@ export function TacticalRoamArena3D({
         }
         (tr.mesh.material as THREE.MeshBasicMaterial).opacity = tr.life / tr.maxLife;
       }
+
       for (let i = sparks.length - 1; i >= 0; i--) {
         const sp = sparks[i];
         sp.life -= dt;
@@ -1403,76 +1835,73 @@ export function TacticalRoamArena3D({
         }
         sp.vy -= 16 * dt;
         sp.mesh.position.x += sp.vx * dt;
-        sp.mesh.position.y = Math.max(0.05, sp.mesh.position.y + sp.vy * dt);
+        sp.mesh.position.y = Math.max(0.04, sp.mesh.position.y + sp.vy * dt);
         sp.mesh.position.z += sp.vz * dt;
       }
 
-      // Draw Live Tactical Minimap Radar (zero React overhead!)
+      // Live Tactical Minimap Radar
       const mm = minimapRef.current;
       if (mm) {
-        const mctx = mm.getContext('2d');
-        if (mctx) {
+        const ctx = mm.getContext('2d');
+        if (ctx) {
           const S = mm.width;
-          mctx.clearRect(0, 0, S, S);
-          mctx.fillStyle = 'rgba(8, 14, 23, 0.86)';
-          mctx.fillRect(0, 0, S, S);
+          const toMap = (v: number) => ((v + ARENA_HALF) / (ARENA_HALF * 2)) * (S - 10) + 5;
+          ctx.clearRect(0, 0, S, S);
+          ctx.fillStyle = 'rgba(8, 13, 22, 0.9)';
+          ctx.fillRect(0, 0, S, S);
 
-          const toMap = (wx: number, wz: number): [number, number] => [
-            ((wx + ARENA_HALF) / (ARENA_HALF * 2)) * (S - 12) + 6,
-            ((wz + ARENA_HALF) / (ARENA_HALF * 2)) * (S - 12) + 6,
-          ];
-
-          // Cover silhouettes
-          mctx.fillStyle = 'rgba(100, 116, 139, 0.45)';
-          for (const b of obstacles) {
-            const [x1, z1] = toMap(b.minX + 0.65, b.minZ + 0.65);
-            const [x2, z2] = toMap(b.maxX - 0.65, b.maxZ - 0.65);
-            mctx.fillRect(x1, z1, Math.max(3, x2 - x1), Math.max(3, z2 - z1));
+          ctx.fillStyle = 'rgba(148, 163, 184, 0.38)';
+          for (const box of obstacles) {
+            const x1 = toMap(box.minX + 0.65);
+            const z1 = toMap(box.minZ + 0.65);
+            const x2 = toMap(box.maxX - 0.65);
+            const z2 = toMap(box.maxZ - 0.65);
+            ctx.fillRect(x1, z1, Math.max(2, x2 - x1), Math.max(2, z2 - z1));
           }
 
-          // Green Extraction Pad (H)
-          const [ex, ez] = toMap(EXTRACT_POS.x, EXTRACT_POS.z);
-          mctx.fillStyle = '#2dd48a';
-          mctx.beginPath();
-          mctx.arc(ex, ez, 6, 0, Math.PI * 2);
-          mctx.fill();
-          mctx.fillStyle = '#052e16';
-          mctx.font = 'bold 9px monospace';
-          mctx.textAlign = 'center';
-          mctx.textBaseline = 'middle';
-          mctx.fillText('H', ex, ez + 0.5);
+          // Helipad H
+          const hx = toMap(EXTRACT_POS.x);
+          const hz = toMap(EXTRACT_POS.z);
+          ctx.fillStyle = '#2dd48a';
+          ctx.beginPath();
+          ctx.arc(hx, hz, 5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#071510';
+          ctx.font = 'bold 8px monospace';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText('H', hx, hz);
 
-          // Supply Crates
+          // Unopened Supply Crates
           for (const c3 of crates3D) {
             if (c3.opened) continue;
-            const [cx, cz] = toMap(c3.x, c3.z);
-            mctx.fillStyle = c3.tier === 'spell' ? '#f59e0b' : c3.tier === 'zh2en' ? '#a855f7' : '#38bdf8';
-            mctx.fillRect(cx - 3.5, cz - 3.5, 7, 7);
+            ctx.fillStyle = CRATE_SUPPLY_META[c3.supplyType].cssColor;
+            ctx.fillRect(toMap(c3.x) - 2.5, toMap(c3.z) - 2.5, 5, 5);
           }
 
-          // Alive Enemies (Crimson Dots)
-          mctx.fillStyle = '#f43f5e';
+          // Enemies & Boss Skull Dot
           for (const en of enemies) {
             if (!en.alive) continue;
-            const [bx, bz] = toMap(en.x, en.z);
-            mctx.beginPath();
-            mctx.arc(bx, bz, 3.2, 0, Math.PI * 2);
-            mctx.fill();
+            ctx.fillStyle = en.isBoss ? '#facc15' : en.isElite ? '#fb923c' : '#f43f5e';
+            ctx.beginPath();
+            ctx.arc(toMap(en.x), toMap(en.z), en.isBoss ? 4.8 : 2.6, 0, Math.PI * 2);
+            ctx.fill();
           }
 
-          // Player Facing Arrow
-          const [px, pz] = toMap(player.x, player.z);
-          mctx.save();
-          mctx.translate(px, pz);
-          mctx.rotate(-player.yaw);
-          mctx.fillStyle = '#fef08a';
-          mctx.beginPath();
-          mctx.moveTo(0, -6);
-          mctx.lineTo(4.5, 5);
-          mctx.lineTo(-4.5, 5);
-          mctx.closePath();
-          mctx.fill();
-          mctx.restore();
+          // Player facing arrow
+          const px = toMap(player.x);
+          const pz = toMap(player.z);
+          ctx.save();
+          ctx.translate(px, pz);
+          ctx.rotate(-player.yaw);
+          ctx.fillStyle = '#ffffff';
+          ctx.beginPath();
+          ctx.moveTo(0, -5.5);
+          ctx.lineTo(4, 4.5);
+          ctx.lineTo(-4, 4.5);
+          ctx.closePath();
+          ctx.fill();
+          ctx.restore();
         }
       }
 
@@ -1492,23 +1921,19 @@ export function TacticalRoamArena3D({
       envRT.dispose();
       renderer.dispose();
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [stageDef, flashDmgPopup, showToast]);
 
-  // Desktop Keyboard Listeners (WASD, F to interact/extract, Space to shoot, 1-4 in quiz modal!)
+  // Desktop Keyboard Controls (WASD, F to interact, Space to shoot, 1-4 in quiz modal)
   useEffect(() => {
     const onDown = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
       keysRef.current[e.code] = true;
 
       if (activeCrateIdx !== null && activeCrate) {
-        if (
-          (activeCrate.tier === 'en2zh' || activeCrate.tier === 'zh2en') &&
-          !quizFeedback &&
-          ['1', '2', '3', '4'].includes(e.key)
-        ) {
+        const opts = activeCrate.task.options;
+        if (opts && !quizFeedback && ['1', '2', '3', '4'].includes(e.key)) {
           const idx = Number(e.key) - 1;
-          if (quizOptions[idx]) handleOptionAnswer(quizOptions[idx]);
+          if (idx < opts.length) handleOptionAnswer(idx);
         }
         return;
       }
@@ -1520,8 +1945,8 @@ export function TacticalRoamArena3D({
         e.preventDefault();
         if (nearbyCrateIdx >= 0) {
           openCrateModal(nearbyCrateIdx);
-        } else if (atExtractPad && openedCount > 0) {
-          triggerExtraction(true);
+        } else if (atExtractPad && canExtract) {
+          triggerExtraction(true, false);
         }
       }
     };
@@ -1536,14 +1961,14 @@ export function TacticalRoamArena3D({
     };
   });
 
-  // Virtual Multi-Touch Joystick Handlers (smooth 360° analog movement on phones!)
+  // Virtual Multi-Touch Joystick Handlers
   const handleJoyDown = (e: React.PointerEvent<HTMLDivElement>) => {
     e.stopPropagation();
     setShowMobileGuide(false);
     try {
       e.currentTarget.setPointerCapture(e.pointerId);
     } catch {
-      // ignore on older Safari / WebView
+      // ignore
     }
     const rect = e.currentTarget.getBoundingClientRect();
     joyPointerIdRef.current = e.pointerId;
@@ -1584,7 +2009,10 @@ export function TacticalRoamArena3D({
 
   const nearbyCrate = nearbyCrateIdx >= 0 ? crates[nearbyCrateIdx] : null;
   const repairDiff =
-    repairAttempt && activeCrate ? buildLetterDiff(repairAttempt, activeCrate.word.word) : null;
+    repairAttempt && activeCrate?.task.spellTarget
+      ? buildLetterDiff(repairAttempt, activeCrate.task.spellTarget)
+      : null;
+  const bossHpPct = Math.max(0, Math.round((bossHud.hp / Math.max(1, bossHud.maxHp)) * 100));
 
   return (
     <section className="range3d-stage-shell combat-tall roam3d-shell">
@@ -1593,23 +2021,49 @@ export function TacticalRoamArena3D({
         <div ref={hostRef} className="range3d-webgl-mount" />
         {damageFlash && <div className="range3d-damage-rim" aria-hidden="true" />}
 
-        {/* Fixed Center FPS Crosshair */}
+        {/* CRYSTAL-CLEAR TRANSPARENT HOLOGRAPHIC ADS SCOPE (0% 3D GUN BLOCKING!) */}
+        {activeCrateIdx === null && adsActive && (
+          <div className="roam3d-ads-scope" aria-hidden="true">
+            <div className="roam-scope-ring" />
+            <div className="roam-scope-h" />
+            <div className="roam-scope-v" />
+            <span className="roam-scope-tag">2.4× HOLO · {weapon.code}</span>
+          </div>
+        )}
+
+        {/* RAZOR-SHARP DYNAMIC TACTICAL CROSSHAIR + LIVE TARGET LOCK HUD */}
         {activeCrateIdx === null && (
           <div
-            className={`roam3d-crosshair ${hitmarker !== 'none' ? `hm-${hitmarker}` : ''}`}
+            className={`roam3d-crosshair ${aimLock.locked ? 'target-locked' : ''} ${aimLock.isHead ? 'head-locked' : ''} ${hitmarker !== 'none' ? `hm-${hitmarker}` : ''}`}
             aria-hidden="true"
           >
+            <span className="r-ring" />
             <span className="r-top" />
             <span className="r-bottom" />
             <span className="r-left" />
             <span className="r-right" />
             <span className="r-dot" />
             {hitmarker !== 'none' && <span className="r-hitmarker">✕</span>}
+
+            {dmgPopup && (
+              <div className={`roam3d-dmg-float ${dmgPopup.tone}`}>{dmgPopup.text}</div>
+            )}
+
+            {aimLock.locked && (
+              <div className={`roam3d-lock-plaque ${aimLock.isHead ? 'head' : ''}`}>
+                <span>
+                  {aimLock.isHead ? '弱点锁定' : '目标锁定'} · {aimLock.name} ({aimLock.hpPct}%)
+                </span>
+                {aimLock.isBoss && aimLock.shieldLayers > 0 && (
+                  <span className="lock-shield-warn">护盾×{aimLock.shieldLayers} · 开破盾箱!</span>
+                )}
+              </div>
+            )}
           </div>
         )}
       </div>
 
-      {/* TOP STACKED HUD (ZERO OVERLAP ON MOBILE!) */}
+      {/* TOP STACKED HUD: RADAR + HEALTH/ARMOR/OVERDRIVE + BOSS BAR */}
       <div className="roam3d-top-hud">
         <div className="roam3d-radar-wrap">
           <canvas ref={minimapRef} width={96} height={96} className="roam3d-minimap" />
@@ -1622,42 +2076,64 @@ export function TacticalRoamArena3D({
                 <Shield size={12} /> {armor}
               </span>
               <span className="range3d-pill hot">
-                <Package size={12} /> 物资 {openedCount}/{crates.length}
+                <Package size={12} /> {openedCount}/{crates.length}
               </span>
+              {ammoBoostSec > 0 && (
+                <span className="range3d-pill emerald">
+                  <Flame size={12} /> +55% ({ammoBoostSec}s)
+                </span>
+              )}
             </div>
             <div className="roam3d-stat-row">
               <span className="range3d-pill muted">
-                <span className="roam3d-wp-code">{weapon.code} · </span>击杀 {kills} · 背包 +{bagCoins.toLocaleString()}币
+                <span className="roam3d-wp-code">{stageDef.shortTitle} · </span>击杀 {kills} · +{bagCoins.toLocaleString()}币
               </span>
             </div>
           </div>
         </div>
 
         <div className="range3d-hud-cluster">
-          {allCratesOpened && (
+          {canExtract && (
             <button
               id="btn-roam-quick-extract"
               type="button"
               className="btn btn-emerald btn-sm"
-              onClick={() => triggerExtraction(atExtractPad)}
+              onClick={() => triggerExtraction(atExtractPad, false)}
             >
-              <PlaneTakeoff size={14} /> 立即撤离
+              <PlaneTakeoff size={14} /> {bossHud.defeated ? '胜利撤离' : '提前撤离'}
             </button>
           )}
-          <button
-            type="button"
-            className="btn btn-secondary btn-sm"
-            onClick={onAbort}
-          >
+          <button type="button" className="btn btn-secondary btn-sm" onClick={onAbort}>
             <RotateCcw size={13} /> 撤出
           </button>
         </div>
       </div>
 
-      {/* AUTO-FADING MOBILE TOUCH GUIDE (DISAPPEARS ON FIRST MOVE OR AFTER 4.8S) */}
+      {/* COMPACT LIVE BOSS SHIELD & HP BAR */}
+      {activeCrateIdx === null && !bossHud.defeated && (
+        <div className={`roam3d-boss-bar ${bossHud.stunned ? 'stunned' : ''}`}>
+          <div className="boss-bar-top">
+            <span className="boss-bar-name">
+              <Skull size={12} /> {stageDef.bossName}
+            </span>
+            <span className="boss-bar-shield">
+              {bossHud.stunned
+                ? '⚡ 破盾虚弱！火力全开 2.2×'
+                : bossHud.shieldLayers > 0
+                  ? `🛡 护盾 ${bossHud.shieldLayers}/${bossHud.maxShieldLayers}（找黄/红光柱箱破盾）`
+                  : '护盾已碎 · 集火击杀！'}
+            </span>
+          </div>
+          <div className="boss-bar-track">
+            <div className="boss-bar-fill" style={{ width: `${bossHpPct}%` }} />
+          </div>
+        </div>
+      )}
+
+      {/* AUTO-FADING MOBILE TOUCH GUIDE */}
       {showMobileGuide && activeCrateIdx === null && !callout && (
         <div className="roam3d-mobile-tip">
-          左手摇杆走动 · 右屏滑屏转向 · 长按右侧连射 · 走近或直点光柱箱答题
+          左手摇杆走动 · 右屏滑屏瞄准 · 点开镜更清晰 · 开医疗/破盾箱打败 BOSS！
         </div>
       )}
 
@@ -1669,35 +2145,37 @@ export function TacticalRoamArena3D({
         </div>
       )}
 
-      {/* CONTEXT INTERACT BUTTON (WHEN NEAR A SUPPLY CRATE OR HELIPAD!) */}
+      {/* CONTEXT INTERACT BUTTON (PURE IMMERSIVE MILITARY SUPPLY LABELS — ZERO "TEXTBOOK" LABELS!) */}
       {activeCrateIdx === null && nearbyCrate && !nearbyCrate.opened && (
         <div className="roam3d-interact-bar">
           <button
             id="btn-roam-open-crate"
             type="button"
-            className={`btn ${nearbyCrate.tier === 'spell' ? 'btn-primary' : 'btn-emerald'} roam3d-interact-btn`}
+            className={`btn ${
+              nearbyCrate.supplyType === 'shield_breaker' || nearbyCrate.supplyType === 'mythic_vault'
+                ? 'btn-primary'
+                : 'btn-emerald'
+            } roam3d-interact-btn`}
             onClick={() => openCrateModal(nearbyCrateIdx)}
           >
             <Lock size={16} />
             <span>
-              <span className="roam3d-kbd-prefix">[F] </span>打开
-              {nearbyCrate.tier === 'spell'
-                ? '金库大红箱（盲拼破译）'
-                : nearbyCrate.tier === 'zh2en'
-                  ? '加密紫箱（看中文选英文）'
-                  : '侦察蓝箱（听英文选中文）'}
+              <span className="roam3d-kbd-prefix">[F] </span>
+              打开{CRATE_SUPPLY_META[nearbyCrate.supplyType].name}（
+              {CRATE_SUPPLY_META[nearbyCrate.supplyType].lockLabel} ·{' '}
+              {CRATE_SUPPLY_META[nearbyCrate.supplyType].effectTag}）
             </span>
           </button>
         </div>
       )}
 
-      {activeCrateIdx === null && !nearbyCrate && atExtractPad && openedCount > 0 && (
+      {activeCrateIdx === null && !nearbyCrate && atExtractPad && canExtract && (
         <div className="roam3d-interact-bar">
           <button
             id="btn-roam-extract-pad"
             type="button"
             className="btn btn-emerald roam3d-interact-btn"
-            onClick={() => triggerExtraction(true)}
+            onClick={() => triggerExtraction(true, false)}
           >
             <PlaneTakeoff size={16} />
             <span>
@@ -1707,7 +2185,7 @@ export function TacticalRoamArena3D({
         </div>
       )}
 
-      {/* DUAL-THUMB TOUCH CONTROLS (VIRTUAL JOYSTICK + HOLD-TO-FIRE/ADS) */}
+      {/* DUAL-THUMB TOUCH CONTROLS (GLOWING JOYSTICK + HOLD-TO-FIRE + TRANSPARENT ADS SCOPE) */}
       {activeCrateIdx === null && (
         <>
           <div
@@ -1738,9 +2216,9 @@ export function TacticalRoamArena3D({
                 SFX.click();
                 setAdsActive((v) => !v);
               }}
-              aria-label="开镜瞄准"
+              aria-label="全息开镜瞄准"
             >
-              <Focus size={18} />
+              <Focus size={19} />
             </button>
             <button
               id="btn-roam-fire"
@@ -1758,7 +2236,7 @@ export function TacticalRoamArena3D({
                 stopAutoFire();
                 fireHoldTimerRef.current = window.setInterval(() => {
                   fireFnRef.current?.();
-                }, 175);
+                }, 170);
               }}
               onPointerUp={(e) => {
                 e.stopPropagation();
@@ -1776,40 +2254,29 @@ export function TacticalRoamArena3D({
           </div>
 
           <div className="roam3d-desktop-hint">
-            WASD 走动 · 拖动画面 360° 瞄准 · 点击/空格 开火击杀敌军 · 走近物资箱按 [F] 答题开箱 · 去绿色 H 点撤离（{squadTitle}）
+            WASD 走动 · 拖动 360° 瞄准 · 右键全息开镜 · 点击/空格开火 · 走近物资箱按 [F] 解锁补血/破盾 · 击杀 BOSS 后去 H 点撤离
           </div>
         </>
       )}
 
-      {/* ==================== SUPPLY CRATE UNLOCK QUIZ MODAL (MUST ANSWER TO OPEN!) ==================== */}
+      {/* ==================== IMMERSIVE SUPPLY CRATE DECRYPTION TERMINAL ==================== */}
       {activeCrate && (
         <div className="roam3d-quiz-backdrop">
-          <div className={`roam3d-quiz-card tier-${activeCrate.tier}`}>
+          <div className={`roam3d-quiz-card supply-${activeCrate.supplyType}`}>
             <div className="roam3d-quiz-head">
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                <span
-                  className={`tag ${
-                    activeCrate.tier === 'spell'
-                      ? 'tag-amber'
-                      : activeCrate.tier === 'zh2en'
-                        ? 'tag-purple'
-                        : 'tag-cyan'
-                  }`}
-                >
-                  {activeCrate.tier === 'spell'
-                    ? `🟡 绝密金箱 · 盲拼开锁 (${activeCrate.relicName || '大红物资'})`
-                    : activeCrate.tier === 'zh2en'
-                      ? '🟣 加密紫箱 · 看中文选英文'
-                      : '🔵 侦察蓝箱 · 听英文选中文'}
+              <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
+                <span className={`tag ${CRATE_SUPPLY_META[activeCrate.supplyType].tagClass}`}>
+                  {CRATE_SUPPLY_META[activeCrate.supplyType].name} · {activeCrate.task.codename}
                 </span>
-                <span style={{ fontFamily: 'var(--font-mono)', fontSize: 12, color: '#fde047' }}>
-                  +{activeCrate.rewardCoins} 币
+                <span style={{ fontFamily: 'var(--font-mono)', fontSize: 11.5, color: '#a7f3d0' }}>
+                  {CRATE_SUPPLY_META[activeCrate.supplyType].effectTag}
                 </span>
               </div>
               <button
                 type="button"
                 className="hud-icon-btn"
                 onClick={() => {
+                  stopSpeech();
                   setActiveCrateIdx(null);
                   setQuizFeedback(null);
                 }}
@@ -1819,77 +2286,117 @@ export function TacticalRoamArena3D({
               </button>
             </div>
 
-            {/* CHOICE CRATES: BLUE (en->zh WITH AUDIO + IPA) & PURPLE (zh->en STRICTLY SILENT!) */}
-            {(activeCrate.tier === 'en2zh' || activeCrate.tier === 'zh2en') && (
+            {/* OPTIONAL CONTEXT PASSAGE / INTEL DISPATCH EXCERPT (FOR CLOZE & READING) */}
+            {activeCrate.task.passageExcerpt && (
+              <div className="roam3d-intel-excerpt">{activeCrate.task.passageExcerpt}</div>
+            )}
+
+            {/* TASK PROMPT BODY (RESPECTING STRICT ANTI-SPOILER AUDIO RULE!) */}
+            {activeCrate.task.kind !== 'spell' ? (
               <>
                 <div className="roam3d-quiz-prompt">
-                  {activeCrate.tier === 'en2zh' ? (
+                  {activeCrate.task.kind === 'vocab_audio' ? (
                     <>
                       <div className="wb-syllable-word" style={{ justifyContent: 'center' }}>
-                        {activeCrate.word.word}
+                        {activeCrate.task.prompt}
                       </div>
                       <button
                         type="button"
                         className="btn btn-secondary btn-sm"
                         style={{ fontFamily: 'var(--font-mono)', color: '#7dd3fc' }}
-                        onClick={() => speakEnglish(activeCrate.word.word, speechRate)}
+                        onClick={() =>
+                          activeCrate.task.audioText && speakEnglish(activeCrate.task.audioText, speechRate)
+                        }
                       >
-                        <Headphones size={14} /> {activeCrate.word.ipa}
+                        <Headphones size={14} /> {activeCrate.task.ipa}
                       </button>
                     </>
+                  ) : activeCrate.task.kind === 'listening' ? (
+                    <div style={{ width: '100%', textAlign: 'center', display: 'flex', flexDirection: 'column', gap: 8, alignItems: 'center' }}>
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        onClick={() => {
+                          if (activeCrate.task.dialogueTurns) {
+                            speakDialogue(activeCrate.task.dialogueTurns, { rate: speechRate });
+                          }
+                        }}
+                      >
+                        <Radio size={14} /> 重播截获电台语音（{activeCrate.task.subPrompt || '战地通联'}）
+                      </button>
+                      <strong style={{ fontSize: 16.5, color: '#f8fafc', lineHeight: 1.4 }}>
+                        {activeCrate.task.prompt}
+                      </strong>
+                    </div>
                   ) : (
-                    <>
-                      <span className="tag tag-amber">{activeCrate.word.pos}</span>
-                      <strong style={{ fontSize: 22, color: '#f8fafc' }}>{activeCrate.word.zh}</strong>
-                    </>
+                    <div style={{ textAlign: 'center', display: 'flex', flexDirection: 'column', gap: 5, alignItems: 'center' }}>
+                      {activeCrate.task.subPrompt && (
+                        <span className="tag tag-amber">{activeCrate.task.subPrompt}</span>
+                      )}
+                      <strong
+                        style={{
+                          fontSize: activeCrate.task.kind === 'vocab_silent' ? 21 : 16.5,
+                          color: '#f8fafc',
+                          lineHeight: 1.45,
+                          whiteSpace: 'pre-line',
+                        }}
+                      >
+                        {activeCrate.task.prompt}
+                      </strong>
+                    </div>
                   )}
                 </div>
 
                 {quizFeedback && (
-                  <div className={`range3d-killfeed ${quizFeedback.ok ? 'ok' : 'miss'}`} style={{ width: '100%', justifyContent: 'center' }}>
+                  <div
+                    className={`range3d-killfeed ${quizFeedback.ok ? 'ok' : 'miss'}`}
+                    style={{ width: '100%', justifyContent: 'center', textAlign: 'center' }}
+                  >
                     {quizFeedback.ok && <CheckCircle2 size={15} />}
                     <span>{quizFeedback.msg}</span>
                   </div>
                 )}
 
                 <div className="roam3d-quiz-grid">
-                  {quizOptions.map((opt, idx) => {
-                    const isRight = quizFeedback?.ok && opt.id === activeCrate.word.id;
-                    const isWrong = quizFeedback && !quizFeedback.ok && quizFeedback.chosenId === opt.id;
+                  {(activeCrate.task.options || []).map((optText, idx) => {
+                    const isRight = quizFeedback?.ok && idx === activeCrate.task.answerIndex;
+                    const isWrong = quizFeedback && !quizFeedback.ok && quizFeedback.chosenIdx === idx;
                     return (
                       <button
-                        key={opt.id}
+                        key={`${activeCrate.id}-opt-${idx}`}
                         id={`roam-quiz-opt-${idx}`}
                         type="button"
                         disabled={Boolean(quizFeedback)}
                         className={`range3d-fire-btn ${isRight ? 'correct' : isWrong ? 'wrong' : ''}`}
-                        onClick={() => handleOptionAnswer(opt)}
+                        onClick={() => handleOptionAnswer(idx)}
                       >
                         <span className="kbd-key">{idx + 1}</span>
-                        <span style={{ fontWeight: 800 }}>
-                          {activeCrate.tier === 'en2zh' ? opt.zh : opt.word}
-                        </span>
+                        <span style={{ fontWeight: 800, lineHeight: 1.3 }}>{optText}</span>
                       </button>
                     );
                   })}
                 </div>
               </>
-            )}
-
-            {/* GOLD VAULT CRATE: BLIND SPELLING DECRYPTION! */}
-            {activeCrate.tier === 'spell' && (
+            ) : (
+              /* SPELLING / MORPHING DECRYPTION TERMINAL (MOBILE LETTER TILES AUTO-OPEN!) */
               <>
                 <div className="roam3d-quiz-prompt">
-                  <span className="tag tag-amber">{activeCrate.word.pos}</span>
-                  <strong style={{ fontSize: 21, color: '#f8fafc' }}>{activeCrate.word.zh}</strong>
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-sm"
-                    style={{ fontFamily: 'var(--font-mono)', color: '#7dd3fc' }}
-                    onClick={() => speakEnglish(activeCrate.word.word, speechRate)}
-                  >
-                    <Volume2 size={13} /> 听读音
-                  </button>
+                  {activeCrate.task.subPrompt && (
+                    <span className="tag tag-amber">{activeCrate.task.subPrompt}</span>
+                  )}
+                  <strong style={{ fontSize: 19, color: '#f8fafc', textAlign: 'center' }}>
+                    {activeCrate.task.prompt}
+                  </strong>
+                  {activeCrate.task.audioText && (
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      style={{ fontFamily: 'var(--font-mono)', color: '#7dd3fc' }}
+                      onClick={() => speakEnglish(activeCrate.task.audioText!, speechRate)}
+                    >
+                      <Volume2 size={13} /> 听读音
+                    </button>
+                  )}
                   {!repairAttempt && (
                     <button
                       type="button"
@@ -1901,11 +2408,11 @@ export function TacticalRoamArena3D({
                   )}
                 </div>
 
-                {hintLevel > 0 && !repairAttempt && (
+                {hintLevel > 0 && !repairAttempt && activeCrate.task.spellTarget && (
                   <div style={{ fontSize: 12.5, fontFamily: 'var(--font-mono)', color: 'var(--accent-amber)', textAlign: 'center' }}>
                     {hintLevel === 1
-                      ? `首尾字母：${activeCrate.word.word[0]} ${'_ '.repeat(Math.max(1, activeCrate.word.word.length - 2))}${activeCrate.word.word.slice(-1)} (${activeCrate.word.word.length}位)`
-                      : `音节结构：${splitSyllables(activeCrate.word.word).map((c) => `${c[0]}${'·'.repeat(Math.max(0, c.length - 1))}`).join(' - ')}`}
+                      ? `首尾提示：${activeCrate.task.spellTarget[0]} ${'_ '.repeat(Math.max(1, activeCrate.task.spellTarget.length - 2))}${activeCrate.task.spellTarget.slice(-1)} (${activeCrate.task.spellTarget.length}位)`
+                      : `音节结构：${splitSyllables(activeCrate.task.spellTarget).map((c) => `${c[0]}${'·'.repeat(Math.max(0, c.length - 1))}`).join(' - ')}`}
                   </div>
                 )}
 
@@ -1915,14 +2422,14 @@ export function TacticalRoamArena3D({
                   </div>
                 )}
 
-                {repairAttempt && repairDiff ? (
+                {repairAttempt && repairDiff && activeCrate.task.spellTarget ? (
                   <div className="range3d-repair-box">
                     <div style={{ fontSize: 12.5, fontWeight: 700, color: '#fda4af', marginBottom: 6 }}>
-                      密码错误！红金对比纠错 → 完整敲对一遍立即爆开大红金箱：
+                      密钥偏差！红金对比纠错 → 完整复核一遍即可开启补给箱：
                     </div>
                     <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 8 }}>
                       <div className="wb-diff-row">
-                        <span className="wb-diff-label">你拼的：</span>
+                        <span className="wb-diff-label">你的输入：</span>
                         {repairDiff.attemptCells.map((cell, i) => (
                           <span key={`ra-${i}`} className={`wb-diff-char ${cell.ok ? 'ok' : 'bad'}`}>
                             {cell.char}
@@ -1930,7 +2437,7 @@ export function TacticalRoamArena3D({
                         ))}
                       </div>
                       <div className="wb-diff-row">
-                        <span className="wb-diff-label">正确词：</span>
+                        <span className="wb-diff-label">正确密钥：</span>
                         {repairDiff.targetCells.map((cell, i) => (
                           <span key={`rt-${i}`} className={`wb-diff-char ${cell.ok ? 'ok' : 'fix'}`}>
                             {cell.char}
@@ -1947,7 +2454,7 @@ export function TacticalRoamArena3D({
                         spellCheck={false}
                         className="tactical-input"
                         style={{ fontFamily: 'var(--font-mono)', fontSize: 16, fontWeight: 800 }}
-                        placeholder={`输入 ${activeCrate.word.word} 解锁...`}
+                        placeholder={`输入 ${activeCrate.task.spellTarget} 解锁...`}
                         value={repairText}
                         onChange={(e) => setRepairText(e.target.value)}
                       />
@@ -1969,7 +2476,7 @@ export function TacticalRoamArena3D({
                         disabled={Boolean(quizFeedback)}
                         className="tactical-input"
                         style={{ fontFamily: 'var(--font-mono)', fontSize: 16, fontWeight: 800 }}
-                        placeholder="盲拼输入英文单词开箱..."
+                        placeholder="输入完整密钥解锁..."
                         value={spellInput}
                         onChange={(e) => setSpellInput(e.target.value)}
                       />
@@ -1978,7 +2485,7 @@ export function TacticalRoamArena3D({
                         className="btn btn-primary"
                         disabled={Boolean(quizFeedback) || !spellInput.trim()}
                       >
-                        开箱
+                        <Zap size={14} /> 解锁
                       </button>
                       <button
                         type="button"

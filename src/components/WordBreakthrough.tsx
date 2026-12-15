@@ -12,24 +12,40 @@ import {
   Flame,
   Focus,
   Gem,
+  Gift,
   Headphones,
+  History,
   Keyboard,
   ListChecks,
   Lock,
+  Palette,
   Plane,
   Radar,
   Rocket,
   RotateCcw,
   Shield,
   Shuffle,
+  Skull,
   Sparkles,
   Square,
   Swords,
   Timer,
+  Trophy,
   Volume2,
   X,
   Zap,
 } from 'lucide-react';
+import {
+  WEAPON_SKINS,
+  buildPreStageReviewTasks,
+  buildRewardClaimTrial,
+  buildStageCrateTasks,
+  computeTotalCombatPower,
+  getSkinSpec,
+  getUnitStages,
+  type CampaignStageDef,
+  type UnifiedTacticalTask,
+} from '../data/campaignSystem';
 import { RARITY_META, TACTICAL_WEAPONS, type TacticalWeaponSpec } from '../data/gameCatalog';
 import { SECTOR_MAP, SECTORS } from '../data/sectors';
 import { VOCAB_LIST } from '../data/vocab';
@@ -40,9 +56,18 @@ import {
   type RangeShotEvent,
 } from '../game3d/TacticalRange3D';
 import { TacticalRoamArena3D, type RoamArenaResult } from '../game3d/TacticalRoamArena3D';
-import type { PlayerState, SectorId, SkillDimension, VocabWord, WrongBounty } from '../types/game';
+import type {
+  PlayerState,
+  SectorId,
+  SkillDimension,
+  StageIndex,
+  VocabWord,
+  WeaponSkinId,
+  WrongBounty,
+} from '../types/game';
 import { SFX, speakEnglish } from '../utils/sound';
 import { splitSyllables } from '../utils/syllables';
+import { TacticalTrialModal } from './TacticalTrialModal';
 
 interface WordBreakthroughProps {
   state: PlayerState;
@@ -65,6 +90,22 @@ interface WordBreakthroughProps {
     coinsEarned: number;
     starsDelta: number;
   }) => void;
+  onCompleteCampaignRun: (result: RoamArenaResult, sector: SectorId, stage: StageIndex) => void;
+  onClaimSkinOrUpgrade: (payload: {
+    stageKey?: string;
+    skinId?: WeaponSkinId;
+    weaponId?: string;
+    nextWeaponLevel?: number;
+  }) => void;
+  onEquipSkin: (skinId: WeaponSkinId) => void;
+  onRecordRangeScore: (payload: {
+    score: number;
+    sector: SectorId;
+    accuracyPct: number;
+    mode: string;
+    kills: number;
+    coins: number;
+  }) => void;
   onJumpToNextStage: (sector: SectorId) => void;
 }
 
@@ -80,6 +121,29 @@ type SquadPhase =
 
 type PlayMode3D = 'roam' | GameMode3D;
 
+type ActiveTrialState =
+  | {
+      mode: 'review';
+      title: string;
+      subtitle: string;
+      accentColor: string;
+      tasks: UnifiedTacticalTask[];
+      passMinCorrect: number;
+      targetStageDef: CampaignStageDef;
+      customWords?: VocabWord[];
+    }
+  | {
+      mode: 'claim';
+      title: string;
+      subtitle: string;
+      accentColor: string;
+      tasks: UnifiedTacticalTask[];
+      passMinCorrect: number;
+      rewardSkinId: WeaponSkinId;
+      stageKey?: string;
+      nextWeaponLevel?: number;
+    };
+
 const GAME_MODES_3D: {
   id: PlayMode3D;
   label: string;
@@ -90,35 +154,35 @@ const GAME_MODES_3D: {
 }[] = [
   {
     id: 'roam',
-    label: '自由探索摸金',
-    shortLabel: '探索摸金',
-    ctaLabel: '空降自由战场',
+    label: '战区突围闯关',
+    shortLabel: '闯关摸金',
+    ctaLabel: '空降战区',
     accent: '#2dd48a',
-    hint: '人物 3D 自由走动 · 击杀巡逻敌军 · 打开蓝/紫/金物资箱必须答题 · 直升机撤离！',
+    hint: '单关专攻核心技能 · 8-10 补给箱开箱取装备加血破盾 · 击杀多阶段 BOSS 领高阶皮肤',
   },
   {
     id: 'range',
-    label: '极速靶场',
-    shortLabel: '极速靶场',
-    ctaLabel: '进靶场开火',
+    label: '技能校准靶场',
+    shortLabel: '校准靶场',
+    ctaLabel: '进靶场校准',
     accent: '#e5a93c',
-    hint: '室内 3D 实弹靶场 · 爆头 ×2 钢靶 + 重甲 Boss 盲拼',
+    hint: '靶场即技能特训 · 刷高分直接提升全武器实战伤害与护甲（最高 +45% 战力）',
   },
   {
     id: 'siege',
     label: '无人机围城',
     shortLabel: '无人机',
-    ctaLabel: '开启守城拦截',
+    ctaLabel: '守城拦截',
     accent: '#38bdf8',
-    hint: '夜战防线守城 · 击坠俯冲无人机 + 盲拼击爆空中母舰',
+    hint: '夜战防线拦截俯冲无人机 + 盲拼击爆母舰 · 同步提升实战校准战力',
   },
   {
     id: 'tower',
     label: '王者推塔',
     shortLabel: '王者推塔',
-    ctaLabel: '开启中路推塔',
+    ctaLabel: '中路推塔',
     accent: '#a855f7',
-    hint: '清兵线充能大招 · [R] 天基轨道炮轰塌敌方防御塔',
+    hint: '清兵充能 [R] 天基轨道炮轰塌敌塔 · 同步提升实战校准战力',
   },
 ];
 
@@ -189,6 +253,15 @@ function maskWordInSentence(sentence: string, word: string): string {
   return `${sentence} (________)`;
 }
 
+function pickDefaultStageForSector(
+  sec: SectorId,
+  campaignStages: PlayerState['campaignStages']
+): StageIndex {
+  const stages = getUnitStages(sec);
+  const firstUncleared = stages.find((st) => !campaignStages?.[st.key]?.cleared);
+  return firstUncleared ? firstUncleared.stage : 5;
+}
+
 export function WordBreakthrough({
   state,
   initialSector = 'U1',
@@ -196,14 +269,32 @@ export function WordBreakthrough({
   onBuyOrEquipWeapon,
   onRecordAnswer,
   onCompleteSquad,
+  onCompleteCampaignRun,
+  onClaimSkinOrUpgrade,
+  onEquipSkin,
+  onRecordRangeScore,
   onJumpToNextStage,
 }: WordBreakthroughProps) {
   const [sector, setSector] = useState<SectorId>(initialSector);
   const [gameMode, setGameMode] = useState<PlayMode3D>('roam');
   const [phase, setPhase] = useState<SquadPhase>('map');
-  const [squadTitle, setSquadTitle] = useState('随机 5 词速通小队');
+  const [squadTitle, setSquadTitle] = useState('第 1 关 · 先遣侦察');
   const [isBossRun, setIsBossRun] = useState(false);
-  const [roamKills, setRoamKills] = useState(0);
+
+  // Systematic 5-Stage Campaign, Skins, Pre-Stage Reviews & Local Record State
+  const [activeStage, setActiveStage] = useState<StageIndex>(() =>
+    pickDefaultStageForSector(initialSector, state.campaignStages)
+  );
+  const [previewSkinId, setPreviewSkinId] = useState<WeaponSkinId>(state.equippedSkin || 'default');
+  const [activeRoamStageDef, setActiveRoamStageDef] = useState<CampaignStageDef>(
+    () => getUnitStages(initialSector)[0]
+  );
+  const [activeRoamTasks, setActiveRoamTasks] = useState<UnifiedTacticalTask[]>([]);
+  const [reviewedStageKeys, setReviewedStageKeys] = useState<Record<string, boolean>>({});
+  const [lastRoamResult, setLastRoamResult] = useState<RoamArenaResult | null>(null);
+  const [lastRangeScore, setLastRangeScore] = useState<number>(0);
+  const [activeTrial, setActiveTrial] = useState<ActiveTrialState | null>(null);
+  const [showRecordModal, setShowRecordModal] = useState(false);
 
   // 3D Armory / Word Picker Modal / ADS / Free-fire state
   const [showArsenal, setShowArsenal] = useState(false);
@@ -315,6 +406,20 @@ export function WordBreakthrough({
     }
     return equippedWeapon;
   }, [phase, showArsenal, previewWeaponId, equippedWeapon]);
+
+  const combatPower = useMemo(() => computeTotalCombatPower(state), [state]);
+  const unitStages = useMemo(() => getUnitStages(sector), [sector]);
+  const activeStageDef = unitStages[activeStage - 1] || unitStages[0];
+  const activeDisplaySkinId: WeaponSkinId =
+    phase === 'map' && showArsenal ? previewSkinId : state.equippedSkin || 'default';
+  const previewSkinSpec = useMemo(() => getSkinSpec(previewSkinId), [previewSkinId]);
+
+  const unclaimedStageInUnit = useMemo(() => {
+    return unitStages.find((st) => {
+      const rec = state.campaignStages?.[st.key];
+      return Boolean(rec?.cleared && !rec.rewardClaimed);
+    });
+  }, [unitStages, state.campaignStages]);
 
   const showCallout = useCallback(
     (title: string, sub: string, tone: 'gold' | 'cyan' | 'danger', ms = 1450) => {
@@ -518,9 +623,87 @@ export function WordBreakthrough({
     [buildFourOptions, unitWords]
   );
 
+  const startRoamNow = useCallback(
+    (stageDef: CampaignStageDef, customWords?: VocabWord[]) => {
+      const tasks = buildStageCrateTasks(stageDef.sector, stageDef.stage, customWords);
+      SFX.click();
+      SFX.reloadWeapon();
+      setShowArsenal(false);
+      setShowWordPicker(false);
+      setAdsActive(false);
+      setActiveStage(stageDef.stage);
+      setActiveRoamStageDef(stageDef);
+      setActiveRoamTasks(tasks);
+      setSquadTitle(`${SECTOR_MAP[stageDef.sector].unitLabel} · ${stageDef.title}`);
+      setLastRoamResult(null);
+      setHeadshotCount(0);
+      setExtractionRelics([]);
+      setEarnedCoins(0);
+      setPhase('roam_arena');
+    },
+    []
+  );
+
+  const launchCampaignStage = useCallback(
+    (stageIdx: StageIndex, customWords?: VocabWord[]) => {
+      const stageDef = unitStages[stageIdx - 1] || unitStages[0];
+      setActiveStage(stageDef.stage);
+      if (stageDef.reviewPrevStage !== null && !reviewedStageKeys[stageDef.key]) {
+        const prevDef = unitStages[stageDef.reviewPrevStage - 1];
+        const reviewTasks = buildPreStageReviewTasks(stageDef.sector, stageDef.reviewPrevStage);
+        SFX.click();
+        setShowArsenal(false);
+        setShowWordPicker(false);
+        setActiveTrial({
+          mode: 'review',
+          title: `战前复盘 · 温故第 ${stageDef.reviewPrevStage} 关`,
+          subtitle: `空降「${stageDef.title}」前先过 3 道「${prevDef?.title || '前一关'}」技能热身（答对 ≥2 题立刻出击）`,
+          accentColor: '#38bdf8',
+          tasks: reviewTasks,
+          passMinCorrect: Math.min(2, reviewTasks.length),
+          targetStageDef: stageDef,
+          customWords,
+        });
+        return;
+      }
+      startRoamNow(stageDef, customWords);
+    },
+    [unitStages, reviewedStageKeys, startRoamNow]
+  );
+
+  const openRewardClaimTrial = useCallback(
+    (opts: {
+      skinId: WeaponSkinId;
+      stageKey?: string;
+      nextWeaponLevel?: number;
+      rewardTitle?: string;
+    }) => {
+      const skin = getSkinSpec(opts.skinId);
+      const tasks = buildRewardClaimTrial(sector, opts.skinId);
+      const passMin = Math.min(tasks.length, Math.max(1, skin.trialPassMin || tasks.length));
+      SFX.click();
+      setActiveTrial({
+        mode: 'claim',
+        title: `进阶考核 · 领取「${opts.rewardTitle || skin.name}」`,
+        subtitle: `${skin.tierLabel}（伤害 +${skin.damageBonusPct}% / 护甲 +${skin.armorBonus}）· ${skin.trialDesc}`,
+        accentColor: skin.color,
+        tasks,
+        passMinCorrect: passMin,
+        rewardSkinId: opts.skinId,
+        stageKey: opts.stageKey,
+        nextWeaponLevel: opts.nextWeaponLevel,
+      });
+    },
+    [sector]
+  );
+
   const launchSquad = useCallback(
     (words: VocabWord[], title: string, boss = false, nextQueue: VocabWord[] = []) => {
       if (words.length === 0) return;
+      if (!boss && gameMode === 'roam') {
+        launchCampaignStage(activeStage, words);
+        return;
+      }
       SFX.click();
       SFX.reloadWeapon();
       setShowArsenal(false);
@@ -554,12 +737,10 @@ export function WordBreakthrough({
       setTowerHpPct(100);
       setUltCharge(0);
       setUltUsedCount(0);
-      setRoamKills(0);
+      setLastRoamResult(null);
 
       if (boss) {
         enterSpellPhase(words);
-      } else if (gameMode === 'roam') {
-        setPhase('roam_arena');
       } else {
         setBriefIdx(0);
         setPhase('brief');
@@ -567,49 +748,36 @@ export function WordBreakthrough({
         speakEnglish(words[0].word, state.speechRate);
       }
     },
-    [enterSpellPhase, emitRangeShot, gameMode, state.speechRate]
+    [enterSpellPhase, emitRangeShot, gameMode, state.speechRate, launchCampaignStage, activeStage]
   );
 
   const handleCompleteRoam = useCallback(
     (res: RoamArenaResult) => {
-      setSessionWordsCleared(res.wordsCleared);
-      setMissedWordIds(res.missedIds);
+      setLastRoamResult(res);
+      setMissedWordIds(res.missedTaskIds);
       setTotalChecks(100);
       setFirstTryHits(res.firstTryPct);
       setHeadshotCount(res.headshots);
-      setRoamKills(res.enemiesDefeated);
       setExtractionRelics(res.relics);
       setEarnedCoins(res.coinsEarned);
-      onCompleteSquad({
-        sector,
-        wordsCount: res.wordsCleared.length,
-        firstTryPct: res.firstTryPct,
-        isBoss: false,
-        coinsEarned: res.coinsEarned,
-        starsDelta: res.extractedAtPad ? 2 : 1,
-      });
+      onCompleteCampaignRun(res, activeRoamStageDef.sector, activeRoamStageDef.stage);
       setPhase('summary');
     },
-    [sector, onCompleteSquad]
+    [activeRoamStageDef, onCompleteCampaignRun]
   );
 
   const launchSelectedWords = (batched: boolean) => {
     if (selectedWordsList.length === 0) return;
+    if (gameMode === 'roam') {
+      launchCampaignStage(activeStage, selectedWordsList);
+      return;
+    }
     if (batched && selectedWordsList.length > 5) {
       const first5 = selectedWordsList.slice(0, 5);
       const rest = selectedWordsList.slice(5);
       launchSquad(
         first5,
         `${activeGameMeta.label} · 自选第 1 批（共 ${selectedWordsList.length} 词）`,
-        false,
-        rest
-      );
-    } else if (gameMode === 'roam' && selectedWordsList.length > 8) {
-      const first8 = selectedWordsList.slice(0, 8);
-      const rest = selectedWordsList.slice(8);
-      launchSquad(
-        first8,
-        `${activeGameMeta.label} · 8箱突袭（共 ${selectedWordsList.length} 词）`,
         false,
         rest
       );
@@ -624,6 +792,10 @@ export function WordBreakthrough({
   };
 
   const launchRandomFive = (preferUnmastered = true) => {
+    if (gameMode === 'roam') {
+      launchCampaignStage(activeStage);
+      return;
+    }
     const unmastered = unitWords.filter((w) => (state.vocabMastery[w.id]?.spellingHits || 0) === 0);
     let picked: VocabWord[];
     if (preferUnmastered && unmastered.length >= 5) {
@@ -676,11 +848,27 @@ export function WordBreakthrough({
               : pct >= 80
                 ? 1
                 : 0;
+      const rangeScore = Math.round(
+        pct * 28 +
+          finalHits * 150 +
+          headshotCount * 180 +
+          (isBossRun ? 1400 : 0) +
+          (gameMode === 'tower' && towerHpPct === 0 ? 1200 : 0)
+      );
 
+      setLastRangeScore(rangeScore);
       setEarnedCoins(totalReward);
       setPhase('summary');
       setAdsActive(false);
       SFX.extractSuccess();
+      onRecordRangeScore({
+        score: rangeScore,
+        sector,
+        accuracyPct: pct,
+        mode: gameMode,
+        kills: finalHits,
+        coins: totalReward,
+      });
       onCompleteSquad({
         sector,
         wordsCount: wordsTotal,
@@ -699,6 +887,8 @@ export function WordBreakthrough({
       squadWords.length,
       sessionWordsCleared.length,
       vaultTier,
+      headshotCount,
+      onRecordRangeScore,
       onCompleteSquad,
       sector,
     ]
@@ -1465,14 +1655,23 @@ export function WordBreakthrough({
   const firstTryPct = totalChecks > 0 ? Math.round((firstTryHits / totalChecks) * 100) : 100;
   const snipeUrgency = phase === 'snipe' ? Math.max(0, Math.min(1, 1 - snipeTimeLeft / 10)) : 0;
 
+  const activeStageRec = state.campaignStages?.[activeStageDef.key];
+  const activeStageNeedsClaim = Boolean(activeStageRec?.cleared && !activeStageRec.rewardClaimed);
+  const claimableStage = activeStageNeedsClaim ? activeStageDef : unclaimedStageInUnit;
+  const previewSkinOwned =
+    previewSkinId === 'default' || state.unlockedSkins?.includes(previewSkinId);
+  const previewSkinEquipped = (state.equippedSkin || 'default') === previewSkinId;
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
       {phase === 'roam_arena' ? (
         <TacticalRoamArena3D
           weapon={equippedWeapon}
-          sector={sector}
-          squadWords={squadWords}
-          squadTitle={squadTitle}
+          skinId={state.equippedSkin || 'default'}
+          damageBonusPct={combatPower.totalDamageBonusPct}
+          armorBonus={combatPower.totalArmorBonus}
+          stageDef={activeRoamStageDef}
+          tasks={activeRoamTasks}
           speechRate={state.speechRate}
           onRecordAnswer={onRecordAnswer}
           onCompleteRoam={handleCompleteRoam}
@@ -1483,6 +1682,7 @@ export function WordBreakthrough({
         <section className={`range3d-stage-shell ${phase !== 'map' ? 'combat-tall' : ''}`}>
           <TacticalRange3D
             weapon={activeRangeWeapon}
+            skinId={activeDisplaySkinId}
             mode={range3DMode}
             gameMode={gameMode === 'roam' ? 'extraction' : gameMode}
             targetLabels={active3DTargets}
@@ -1529,17 +1729,33 @@ export function WordBreakthrough({
               <span
                 className="range3d-pill"
                 style={{
-                  borderColor: activeRangeWeapon.accentColor,
-                  color: RARITY_META[activeRangeWeapon.rarity].color,
+                  borderColor: combatPower.skin.color,
+                  color: combatPower.skin.color,
                 }}
               >
                 <strong>{activeRangeWeapon.code}</strong>
+                <span style={{ opacity: 0.85, fontSize: 11 }}>
+                  Lv.{combatPower.weaponLevel}
+                </span>
               </span>
-              <span className="range3d-pill muted">
-                {phase === 'map' && !showArsenal
-                  ? `${sector === 'G7' ? '初一地基' : sector} · ${unitClearedCount}/${unitWords.length} 已过`
-                  : phaseTitleMap[phase]}
-              </span>
+              {phase === 'map' && !showArsenal ? (
+                <button
+                  id="btn-open-records"
+                  type="button"
+                  className="range3d-pill emerald"
+                  style={{ cursor: 'pointer' }}
+                  onClick={() => {
+                    SFX.click();
+                    setShowRecordModal(true);
+                  }}
+                  title="查看个人本地存档、靶场校准战力与通关记录"
+                >
+                  <Zap size={12} /> 战力 +{combatPower.totalDamageBonusPct}%
+                  <History size={11} style={{ opacity: 0.8 }} />
+                </button>
+              ) : (
+                <span className="range3d-pill muted">{phaseTitleMap[phase]}</span>
+              )}
               {phase !== 'map' && phase !== 'summary' && phase !== 'extract_decision' && (
                 <span
                   className={`range3d-pill ${operatorArmor <= 1 ? 'danger' : 'emerald'}`}
@@ -1605,10 +1821,11 @@ export function WordBreakthrough({
                     SFX.click();
                     setShowWordPicker(false);
                     setPreviewWeaponId(equippedWeapon.id);
+                    setPreviewSkinId(state.equippedSkin || 'default');
                     setShowArsenal((v) => !v);
                   }}
                 >
-                  <Crosshair size={13} /> {showArsenal ? '返回战场' : '3D 换枪'}
+                  <Palette size={13} /> {showArsenal ? '返回战场' : '3D 换枪/皮肤'}
                 </button>
               )}
 
@@ -1628,7 +1845,7 @@ export function WordBreakthrough({
             </div>
           </div>
 
-          {/* ULTRA-CLEAN LOBBY ACTION DOCK: 4 INSTANT 3D MODES + UNIT/WORD PICKER + LAUNCH */}
+          {/* ULTRA-CLEAN LOBBY ACTION DOCK: 4 INSTANT 3D MODES + 5-STAGE CAMPAIGN STRIP + LAUNCH */}
           {phase === 'map' && !showArsenal && (
             <div className="range3d-lobby-dock">
               <div className="range3d-mode-bar" role="tablist" aria-label="选择 3D 玩法模式">
@@ -1673,7 +1890,73 @@ export function WordBreakthrough({
                 })}
               </div>
 
-              <div className="range3d-mode-caption">{activeGameMeta.hint}</div>
+              {gameMode === 'roam' ? (
+                <>
+                  {/* 5-STAGE SYSTEMATIC CAMPAIGN SELECTOR (Stages 1-4 Single Topic, Stage 5 Boss) */}
+                  <div className="range3d-stage-strip" role="radiogroup" aria-label="选择本单元关卡">
+                    {unitStages.map((st) => {
+                      const rec = state.campaignStages?.[st.key];
+                      const isSelected = activeStage === st.stage;
+                      const skinInfo = getSkinSpec(st.rewardSkinId);
+                      const needsClaim = Boolean(rec?.cleared && !rec.rewardClaimed);
+                      return (
+                        <button
+                          key={st.key}
+                          id={`btn-stage-${st.stage}`}
+                          type="button"
+                          role="radio"
+                          aria-checked={isSelected}
+                          className={`range3d-stage-chip ${isSelected ? 'active' : ''} ${
+                            rec?.cleared ? 'cleared' : ''
+                          } ${st.stage === 5 ? 'boss' : ''} ${needsClaim ? 'unclaimed' : ''}`}
+                          style={isSelected ? { borderColor: skinInfo.color } : undefined}
+                          onClick={() => {
+                            SFX.click();
+                            setActiveStage(st.stage);
+                          }}
+                        >
+                          <span className="stage-chip-label">{st.shortTitle}</span>
+                          <span
+                            className="stage-chip-badge"
+                            style={{ color: needsClaim ? '#fde047' : rec?.cleared ? '#2dd48a' : skinInfo.color }}
+                          >
+                            {needsClaim ? '领奖' : rec?.cleared ? '已通' : st.stage === 5 ? '大红' : skinInfo.tierLabel.slice(0, 2)}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="range3d-stage-focus-row">
+                    <span className="range3d-stage-focus-text">
+                      <strong>{activeStageDef.title}</strong> · {activeStageDef.knowledgeFocus}
+                      {activeStageDef.reviewPrevStage ? `（战前先温故第 ${activeStageDef.reviewPrevStage} 关）` : ''}
+                    </span>
+                    {claimableStage && (
+                      <button
+                        id="btn-claim-stage-reward"
+                        type="button"
+                        className="btn btn-sm range3d-claim-cta"
+                        onClick={() =>
+                          openRewardClaimTrial({
+                            skinId: claimableStage.rewardSkinId,
+                            stageKey: claimableStage.key,
+                            nextWeaponLevel: claimableStage.rewardWeaponLevel,
+                            rewardTitle: claimableStage.rewardTitle,
+                          })
+                        }
+                      >
+                        <Gift size={13} /> 考核领「{getSkinSpec(claimableStage.rewardSkinId).tierLabel.slice(0, 2)}」奖
+                      </button>
+                    )}
+                  </div>
+                </>
+              ) : (
+                <div className="range3d-mode-caption">
+                  {activeGameMeta.hint} · 当前最高 <strong>{state.rangeBestScore || 0}</strong> 分（
+                  {combatPower.rangeTier.label} → 实战伤害 +{combatPower.rangeTier.damageBonusPct}%）
+                </div>
+              )}
 
               <div className="range3d-lobby-row">
                 <select
@@ -1685,6 +1968,7 @@ export function WordBreakthrough({
                     const nextSec = e.target.value as SectorId;
                     SFX.click();
                     setSector(nextSec);
+                    setActiveStage(pickDefaultStageForSector(nextSec, state.campaignStages));
                     onSelectSector?.(nextSec);
                   }}
                 >
@@ -1711,7 +1995,7 @@ export function WordBreakthrough({
                   >
                     <ListChecks size={15} />
                     <span>
-                      {selectedIds.length > 0 ? `已选 ${selectedIds.length} 词` : '选词 / 全选'}
+                      {selectedIds.length > 0 ? `已选 ${selectedIds.length} 词` : '选词'}
                     </span>
                   </button>
 
@@ -1720,7 +2004,12 @@ export function WordBreakthrough({
                     type="button"
                     className="btn btn-primary"
                     onClick={() => {
-                      if (selectedIds.length > 0) {
+                      if (gameMode === 'roam') {
+                        launchCampaignStage(
+                          activeStage,
+                          selectedWordsList.length > 0 ? selectedWordsList : undefined
+                        );
+                      } else if (selectedIds.length > 0) {
                         launchSelectedWords(selectedIds.length > 5);
                       } else {
                         launchRandomFive(true);
@@ -1729,11 +2018,13 @@ export function WordBreakthrough({
                   >
                     <Crosshair size={16} />
                     <span>
-                      {selectedIds.length > 0
-                        ? selectedIds.length > 5
+                      {gameMode === 'roam'
+                        ? activeStage === 5
+                          ? `迎战第 5 关总 BOSS`
+                          : `空降第 ${activeStage} 关 (${activeStageDef.crateCount}箱)`
+                        : selectedIds.length > 0
                           ? `${activeGameMeta.ctaLabel} (${selectedIds.length}词)`
-                          : `${activeGameMeta.ctaLabel} (${selectedIds.length}词)`
-                        : `${activeGameMeta.ctaLabel} · 5词`}
+                          : `${activeGameMeta.ctaLabel} · 5词`}
                     </span>
                   </button>
                 </div>
@@ -1741,7 +2032,7 @@ export function WordBreakthrough({
             </div>
           )}
 
-        {/* ==================== 360° 3D GUNSMITH SHOWROOM BOTTOM CONSOLE ==================== */}
+        {/* ==================== 360° 3D GUNSMITH SHOWROOM & SKIN STUDIO CONSOLE ==================== */}
         {phase === 'map' && showArsenal && (
           <div className="range3d-armory-overlay">
             <div className="range3d-armory-detail">
@@ -1754,27 +2045,33 @@ export function WordBreakthrough({
                       background: RARITY_META[activeRangeWeapon.rarity].bg,
                     }}
                   >
-                    {RARITY_META[activeRangeWeapon.rarity].label} · {activeRangeWeapon.code}
+                    {RARITY_META[activeRangeWeapon.rarity].label} · {activeRangeWeapon.code} Lv.{state.weaponLevels?.[activeRangeWeapon.id] || 1}
                   </span>
-                  <span style={{ fontFamily: 'var(--font-mono)', fontSize: 12, color: '#cbd5e1' }}>
-                    {activeRangeWeapon.caliber} · {activeRangeWeapon.fireMode}
+                  <span
+                    className="tag"
+                    style={{
+                      color: previewSkinSpec.color,
+                      background: previewSkinSpec.bg,
+                      border: `1px solid ${previewSkinSpec.color}66`,
+                    }}
+                  >
+                    {previewSkinSpec.name}
+                    {previewSkinSpec.damageBonusPct > 0
+                      ? ` · 伤+${previewSkinSpec.damageBonusPct}% 甲+${previewSkinSpec.armorBonus}`
+                      : ''}
                   </span>
-                  {activeRangeWeapon.coinBonusPct > 0 && (
-                    <span className="tag tag-emerald">赏金 +{activeRangeWeapon.coinBonusPct}%</span>
-                  )}
                 </div>
-                <div style={{ fontSize: 18, fontWeight: 800, marginTop: 3 }}>
+                <div style={{ fontSize: 17, fontWeight: 800, marginTop: 3 }}>
                   {activeRangeWeapon.name}
                 </div>
                 <div className="range3d-armory-desc" style={{ fontSize: 12, color: '#cbd5e1' }}>
-                  {activeRangeWeapon.description}
+                  {previewSkinOwned
+                    ? activeRangeWeapon.description
+                    : `解锁途径：${previewSkinSpec.unlockTrack} · ${previewSkinSpec.trialDesc}`}
                 </div>
               </div>
 
-              <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-                <span style={{ fontSize: 12, color: 'var(--accent-amber)', fontFamily: 'var(--font-mono)' }}>
-                  持有 {state.havocCoins.toLocaleString()} 币
-                </span>
+              <div style={{ display: 'flex', gap: 7, alignItems: 'center', flexWrap: 'wrap' }}>
                 <button
                   type="button"
                   className="btn btn-secondary btn-sm"
@@ -1783,11 +2080,47 @@ export function WordBreakthrough({
                     emitRangeShot(-2, true);
                   }}
                 >
-                  <Volume2 size={14} /> 3D 实弹试射
+                  <Volume2 size={14} /> 试射
                 </button>
+
+                {/* Skin Action Button */}
+                {previewSkinEquipped ? (
+                  <button type="button" className="btn btn-secondary btn-sm" disabled>
+                    <Palette size={13} /> 已用此涂装
+                  </button>
+                ) : previewSkinOwned ? (
+                  <button
+                    id="btn-equip-skin"
+                    type="button"
+                    className="btn btn-emerald btn-sm"
+                    onClick={() => {
+                      SFX.reloadWeapon();
+                      onEquipSkin(previewSkinId);
+                    }}
+                  >
+                    <Palette size={13} /> 换装「{previewSkinSpec.tierLabel.slice(0, 2)}」涂装
+                  </button>
+                ) : (
+                  <button
+                    id="btn-trial-claim-skin"
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    style={{ background: previewSkinSpec.color, color: '#090d14', borderColor: previewSkinSpec.color }}
+                    onClick={() =>
+                      openRewardClaimTrial({
+                        skinId: previewSkinId,
+                        rewardTitle: previewSkinSpec.name,
+                      })
+                    }
+                  >
+                    <Award size={13} /> 考核领此皮肤 ({previewSkinSpec.trialCount}题)
+                  </button>
+                )}
+
+                {/* Weapon Action Button */}
                 {previewEquipped ? (
                   <button type="button" className="btn btn-emerald btn-sm" disabled>
-                    <Check size={14} /> 已装备出战
+                    <Check size={14} /> 主枪已装
                   </button>
                 ) : previewOwned ? (
                   <button
@@ -1799,7 +2132,7 @@ export function WordBreakthrough({
                       onBuyOrEquipWeapon(activeRangeWeapon.id);
                     }}
                   >
-                    装备此 3D 主武器
+                    装备主枪
                   </button>
                 ) : (
                   <button
@@ -1813,10 +2146,49 @@ export function WordBreakthrough({
                       onBuyOrEquipWeapon(activeRangeWeapon.id);
                     }}
                   >
-                    <Lock size={13} /> {activeRangeWeapon.coinCost.toLocaleString()} 币解锁并装备
+                    <Lock size={13} /> {activeRangeWeapon.coinCost.toLocaleString()}币解锁
                   </button>
                 )}
               </div>
+            </div>
+
+            {/* 3D PBR WEAPON SKIN SELECTOR STRIP (Default / Silver / Purple / Gold / Red) */}
+            <div className="armory-skin-strip" role="radiogroup" aria-label="切换 3D 武器皮肤涂装">
+              {WEAPON_SKINS.map((skin) => {
+                const owned = skin.id === 'default' || state.unlockedSkins?.includes(skin.id);
+                const equipped = (state.equippedSkin || 'default') === skin.id;
+                const active = previewSkinId === skin.id;
+                return (
+                  <button
+                    key={skin.id}
+                    id={`arsenal-skin-${skin.id}`}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    className={`armory-skin-pill ${active ? 'active' : ''}`}
+                    style={{
+                      borderColor: active ? skin.color : `${skin.color}55`,
+                      background: active ? skin.bg : 'rgba(15,23,42,0.72)',
+                    }}
+                    onClick={() => {
+                      SFX.click();
+                      setPreviewSkinId(skin.id);
+                    }}
+                  >
+                    <span className="skin-swatch" style={{ background: skin.color }} />
+                    <span className="skin-pill-name" style={{ color: skin.color }}>
+                      {skin.tierLabel.slice(0, 2)}
+                    </span>
+                    <span className="skin-pill-meta">
+                      {equipped
+                        ? '已穿戴'
+                        : owned
+                          ? `+${skin.damageBonusPct}%`
+                          : `${skin.trialCount}题考核`}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
 
             <div className="range3d-weapon-strip">
@@ -2461,28 +2833,62 @@ export function WordBreakthrough({
           </div>
         )}
 
-        {/* ==================== PHASE 5 OVERLAY: 3D EXTRACTION VICTORY ==================== */}
+        {/* ==================== PHASE 5 OVERLAY: 3D CAMPAIGN / RANGE SETTLEMENT ==================== */}
         {phase === 'summary' && (
           <div className="range3d-combat-bottom">
             <div className="range3d-brief-card" style={{ textAlign: 'center' }}>
-              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-                <Award size={20} color="var(--accent-amber)" />
-                <strong style={{ fontSize: 20 }}>
-                  {phaseTitleMap.summary} · {squadTitle}
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
+                {gameMode === 'roam' && lastRoamResult?.medevacFailed ? (
+                  <AlertTriangle size={20} color="#fb7185" />
+                ) : gameMode === 'roam' && lastRoamResult?.bossDefeated ? (
+                  <Trophy size={20} color="#fde047" />
+                ) : (
+                  <Award size={20} color="var(--accent-amber)" />
+                )}
+                <strong style={{ fontSize: 19 }}>
+                  {gameMode === 'roam' && lastRoamResult
+                    ? lastRoamResult.medevacFailed
+                      ? `紧急医疗撤离 · ${activeRoamStageDef.title}`
+                      : lastRoamResult.bossDefeated
+                        ? `击杀 BOSS 通关 · ${activeRoamStageDef.title}`
+                        : `安全撤离 · ${activeRoamStageDef.title}`
+                    : `${phaseTitleMap.summary} · ${squadTitle}`}
                 </strong>
+                <span className="tag tag-emerald" style={{ fontSize: 11 }}>
+                  本地已自动存档
+                </span>
               </div>
 
-              <div style={{ display: 'flex', justifyContent: 'center', gap: 16, marginTop: 8, flexWrap: 'wrap' }}>
-                <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 800, color: 'var(--accent-emerald)' }}>
-                  本轮攻克：{gameMode === 'roam' || gameMode === 'extraction' ? sessionWordsCleared.length : squadWords.length} 词
-                </span>
-                <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 800, color: 'var(--accent-cyan)' }}>
-                  命中率：{firstTryPct}%
-                </span>
-                {gameMode === 'roam' && (
-                  <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 800, color: '#fda4af' }}>
-                    击毙敌军 ×{roamKills}
-                  </span>
+              <div style={{ display: 'flex', justifyContent: 'center', gap: 14, marginTop: 8, flexWrap: 'wrap' }}>
+                {gameMode === 'roam' && lastRoamResult ? (
+                  <>
+                    <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 800, color: 'var(--accent-emerald)' }}>
+                      补给破解：{lastRoamResult.cratesOpened}/{lastRoamResult.totalCrates} 箱
+                    </span>
+                    <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 800, color: 'var(--accent-cyan)' }}>
+                      首击正确率：{lastRoamResult.firstTryPct}%
+                    </span>
+                    <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 800, color: '#fda4af' }}>
+                      击毙敌军 ×{lastRoamResult.enemiesDefeated}
+                    </span>
+                    <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 800, color: '#fde047' }}>
+                      战绩分：{lastRoamResult.score}
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 800, color: 'var(--accent-emerald)' }}>
+                      本轮攻克：{squadWords.length} 词
+                    </span>
+                    <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 800, color: 'var(--accent-cyan)' }}>
+                      命中率：{firstTryPct}%
+                    </span>
+                    {lastRangeScore > 0 && (
+                      <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 800, color: '#fde047' }}>
+                        校准分 {lastRangeScore}（实战伤害 +{combatPower.rangeTier.damageBonusPct}%）
+                      </span>
+                    )}
+                  </>
                 )}
                 {gameMode === 'siege' && (
                   <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 800, color: '#7dd3fc' }}>
@@ -2497,12 +2903,12 @@ export function WordBreakthrough({
                 )}
                 {(gameMode === 'roam' || gameMode === 'extraction') && extractionRelics.length > 0 && (
                   <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 800, color: '#fde047' }}>
-                    带出大红：{extractionRelics.join(' / ')}
+                    大红珍宝：{extractionRelics.join(' / ')}
                   </span>
                 )}
                 {headshotCount > 0 && (
                   <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 800, color: '#fde047' }}>
-                    爆头暴击 ×{headshotCount}
+                    爆头 ×{headshotCount}
                   </span>
                 )}
                 <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 800, color: 'var(--accent-amber)' }}>
@@ -2510,61 +2916,128 @@ export function WordBreakthrough({
                 </span>
               </div>
 
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, justifyContent: 'center', marginTop: 10 }}>
-                {(gameMode === 'roam' || gameMode === 'extraction' ? sessionWordsCleared : squadWords).map((w) => {
-                  const hadMiss = missedWordIds.includes(w.id);
-                  return (
-                    <button
-                      key={w.id}
-                      type="button"
-                      className={`tag ${hadMiss ? 'tag-amber' : 'tag-emerald'}`}
-                      style={{ padding: '4px 9px', fontSize: 12.5 }}
-                      onClick={() => speakEnglish(w.word, state.speechRate)}
-                    >
-                      {hadMiss ? '↺ 复测通过 ' : '✓ '}
-                      <strong>{w.word}</strong>{' '}
-                      <span style={{ opacity: 0.85, fontFamily: 'var(--font-mono)', fontSize: 11.5 }}>{w.ipa}</span>{' '}
-                      ({w.zh})
-                    </button>
-                  );
-                })}
-              </div>
+              {gameMode !== 'roam' && (
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, justifyContent: 'center', marginTop: 10 }}>
+                  {squadWords.map((w) => {
+                    const hadMiss = missedWordIds.includes(w.id);
+                    return (
+                      <button
+                        key={w.id}
+                        type="button"
+                        className={`tag ${hadMiss ? 'tag-amber' : 'tag-emerald'}`}
+                        style={{ padding: '4px 9px', fontSize: 12.5 }}
+                        onClick={() => speakEnglish(w.word, state.speechRate)}
+                      >
+                        {hadMiss ? '↺ 复测通过 ' : '✓ '}
+                        <strong>{w.word}</strong>{' '}
+                        <span style={{ opacity: 0.85, fontFamily: 'var(--font-mono)', fontSize: 11.5 }}>{w.ipa}</span>{' '}
+                        ({w.zh})
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
 
               <div style={{ display: 'flex', justifyContent: 'center', gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
-                {pendingBatchWords.length > 0 ? (
-                  <button
-                    type="button"
-                    className="btn btn-primary"
-                    onClick={() => {
-                      const next5 = pendingBatchWords.slice(0, 5);
-                      const rest = pendingBatchWords.slice(5);
-                      launchSquad(next5, `${activeGameMeta.label} · 队列继续（剩 ${pendingBatchWords.length} 词）`, false, rest);
-                    }}
-                  >
-                    <ArrowRight size={15} /> 继续下一批 5 词（剩 {pendingBatchWords.length} 词）
-                  </button>
+                {gameMode === 'roam' && lastRoamResult ? (
+                  <>
+                    {lastRoamResult.stageCleared &&
+                      !state.campaignStages?.[activeRoamStageDef.key]?.rewardClaimed && (
+                        <button
+                          id="btn-summary-claim-reward"
+                          type="button"
+                          className="btn btn-primary"
+                          style={{
+                            background: getSkinSpec(activeRoamStageDef.rewardSkinId).color,
+                            color: '#090d14',
+                            borderColor: getSkinSpec(activeRoamStageDef.rewardSkinId).color,
+                          }}
+                          onClick={() =>
+                            openRewardClaimTrial({
+                              skinId: activeRoamStageDef.rewardSkinId,
+                              stageKey: activeRoamStageDef.key,
+                              nextWeaponLevel: activeRoamStageDef.rewardWeaponLevel,
+                              rewardTitle: activeRoamStageDef.rewardTitle,
+                            })
+                          }
+                        >
+                          <Gift size={15} /> 进阶考核领取「{activeRoamStageDef.rewardTitle}」
+                        </button>
+                      )}
+                    {lastRoamResult.stageCleared && activeRoamStageDef.stage < 5 ? (
+                      <button
+                        id="btn-summary-next-stage"
+                        type="button"
+                        className="btn btn-emerald"
+                        onClick={() =>
+                          launchCampaignStage((activeRoamStageDef.stage + 1) as StageIndex)
+                        }
+                      >
+                        <ArrowRight size={15} /> 挑战第 {activeRoamStageDef.stage + 1} 关（先温故本关）
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        onClick={() => startRoamNow(activeRoamStageDef)}
+                      >
+                        <Skull size={15} /> 再战「{activeRoamStageDef.shortTitle}」
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      onClick={() => {
+                        setPhase('map');
+                        setVaultBreached(false);
+                      }}
+                    >
+                      <RotateCcw size={14} /> 返回战区大厅 / 换枪换皮
+                    </button>
+                  </>
                 ) : (
-                  <button type="button" className="btn btn-primary" onClick={() => launchRandomFive(true)}>
-                    <Shuffle size={15} /> 再抽 5 词继续「{activeGameMeta.label}」
-                  </button>
+                  <>
+                    {pendingBatchWords.length > 0 ? (
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        onClick={() => {
+                          const next5 = pendingBatchWords.slice(0, 5);
+                          const rest = pendingBatchWords.slice(5);
+                          launchSquad(
+                            next5,
+                            `${activeGameMeta.label} · 队列继续（剩 ${pendingBatchWords.length} 词）`,
+                            false,
+                            rest
+                          );
+                        }}
+                      >
+                        <ArrowRight size={15} /> 继续下一批 5 词（剩 {pendingBatchWords.length} 词）
+                      </button>
+                    ) : (
+                      <button type="button" className="btn btn-primary" onClick={() => launchRandomFive(true)}>
+                        <Shuffle size={15} /> 再练 5 词冲更高校准分
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="btn btn-emerald"
+                      onClick={() => onJumpToNextStage(sector)}
+                    >
+                      <Zap size={15} /> 本单元专项精练
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      onClick={() => {
+                        setPhase('map');
+                        setVaultBreached(false);
+                      }}
+                    >
+                      <RotateCcw size={14} /> 返回大厅
+                    </button>
+                  </>
                 )}
-                <button
-                  type="button"
-                  className="btn btn-emerald"
-                  onClick={() => onJumpToNextStage(sector)}
-                >
-                  <Zap size={15} /> 进入本单元听力 & 语法
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  onClick={() => {
-                    setPhase('map');
-                    setVaultBreached(false);
-                  }}
-                >
-                  <RotateCcw size={14} /> 切换玩法 / 选词换枪
-                </button>
               </div>
             </div>
           </div>
@@ -2772,6 +3245,166 @@ export function WordBreakthrough({
           </div>
         )}
         </section>
+      )}
+
+      {/* ==================== MANDATORY PRE-STAGE REVIEW & ESCALATING SKIN CLAIM TRIAL MODAL ==================== */}
+      {activeTrial && (
+        <TacticalTrialModal
+          mode={activeTrial.mode}
+          title={activeTrial.title}
+          subtitle={activeTrial.subtitle}
+          accentColor={activeTrial.accentColor}
+          sector={sector}
+          tasks={activeTrial.tasks}
+          passMinCorrect={activeTrial.passMinCorrect}
+          speechRate={state.speechRate}
+          onRecordAnswer={onRecordAnswer}
+          onPass={() => {
+            const trial = activeTrial;
+            setActiveTrial(null);
+            if (trial.mode === 'review') {
+              setReviewedStageKeys((prev) => ({ ...prev, [trial.targetStageDef.key]: true }));
+              startRoamNow(trial.targetStageDef, trial.customWords);
+            } else {
+              onClaimSkinOrUpgrade({
+                stageKey: trial.stageKey,
+                skinId: trial.rewardSkinId,
+                weaponId: equippedWeapon.id,
+                nextWeaponLevel: trial.nextWeaponLevel,
+              });
+              setPreviewSkinId(trial.rewardSkinId);
+            }
+          }}
+          onClose={() => setActiveTrial(null)}
+        />
+      )}
+
+      {/* ==================== LOCAL PERSONAL RECORD & COMBAT POWER MODAL ==================== */}
+      {showRecordModal && (
+        <div className="wpicker-backdrop" onClick={() => setShowRecordModal(false)}>
+          <div className="wpicker-modal" style={{ maxWidth: 620 }} onClick={(e) => e.stopPropagation()}>
+            <div className="wpicker-header">
+              <div>
+                <strong style={{ fontSize: 16.5 }}>
+                  个人本地战绩档案 · 技能校准战力 +{combatPower.totalDamageBonusPct}%
+                </strong>
+                <div style={{ fontSize: 12, color: '#94a3b8', marginTop: 2 }}>
+                  所有通关进度、皮肤涂装、武器等级与靶场最高分均实时保存在本机浏览器缓存中
+                </div>
+              </div>
+              <button
+                id="btn-close-record-modal"
+                type="button"
+                className="hud-icon-btn"
+                onClick={() => setShowRecordModal(false)}
+                aria-label="关闭战绩档案"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <div className="record-power-grid">
+              <div className="record-stat-box">
+                <div className="record-stat-label">靶场校准战力</div>
+                <div className="record-stat-val" style={{ color: '#fde047' }}>
+                  +{combatPower.rangeTier.damageBonusPct}% 伤 / +{combatPower.rangeTier.armorBonus} 甲
+                </div>
+                <div className="record-stat-sub">
+                  历史最高分 {state.rangeBestScore || 0}（{combatPower.rangeTier.label}
+                  {combatPower.rangeTier.nextScore ? ` · 下一档 ${combatPower.rangeTier.nextScore}` : ' · 已满级'}）
+                </div>
+              </div>
+              <div className="record-stat-box">
+                <div className="record-stat-label">当前武器与 3D 涂装</div>
+                <div className="record-stat-val" style={{ color: combatPower.skin.color }}>
+                  {equippedWeapon.code} Lv.{combatPower.weaponLevel} · {combatPower.skin.name}
+                </div>
+                <div className="record-stat-sub">
+                  已解锁皮肤 {state.unlockedSkins?.length || 1}/5 · {sectorInfo.unitLabel} 词汇 {unitClearedCount}/{unitWords.length}
+                </div>
+              </div>
+            </div>
+
+            <div style={{ padding: '0 16px 14px', overflowY: 'auto', maxHeight: '46vh' }}>
+              <div style={{ fontSize: 12.5, fontWeight: 700, color: '#cbd5e1', marginBottom: 8 }}>
+                {sectorInfo.unitLabel} 关卡进度（1~4关专攻单科，第5关总BOSS综合破盾）
+              </div>
+              <div className="record-stage-list">
+                {unitStages.map((st) => {
+                  const rec = state.campaignStages?.[st.key];
+                  const skin = getSkinSpec(st.rewardSkinId);
+                  return (
+                    <div key={st.key} className="record-stage-row">
+                      <div>
+                        <strong style={{ fontSize: 13 }}>{st.title}</strong>
+                        <div style={{ fontSize: 11.5, color: '#94a3b8' }}>{st.knowledgeFocus}</div>
+                      </div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+                        {rec?.cleared ? (
+                          <span className="tag tag-emerald">
+                            已通 · {rec.bestAccuracy}%
+                          </span>
+                        ) : (
+                          <span className="tag" style={{ color: '#94a3b8', background: 'rgba(148,163,184,0.12)' }}>
+                            待攻略
+                          </span>
+                        )}
+                        {rec?.cleared && !rec.rewardClaimed ? (
+                          <button
+                            type="button"
+                            className="btn btn-primary btn-sm"
+                            style={{ background: skin.color, color: '#090d14', borderColor: skin.color }}
+                            onClick={() => {
+                              setShowRecordModal(false);
+                              openRewardClaimTrial({
+                                skinId: st.rewardSkinId,
+                                stageKey: st.key,
+                                nextWeaponLevel: st.rewardWeaponLevel,
+                                rewardTitle: st.rewardTitle,
+                              });
+                            }}
+                          >
+                            考核领奖
+                          </button>
+                        ) : rec?.rewardClaimed ? (
+                          <span className="tag" style={{ color: skin.color, background: skin.bg }}>
+                            已领「{skin.tierLabel.slice(0, 2)}」
+                          </span>
+                        ) : null}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {(state.missionHistory?.length || 0) > 0 && (
+                <>
+                  <div style={{ fontSize: 12.5, fontWeight: 700, color: '#cbd5e1', margin: '12px 0 6px' }}>
+                    最近本地实战记录（共 {state.missionHistory.length} 条）
+                  </div>
+                  <div className="record-history-list">
+                    {state.missionHistory.slice(0, 8).map((item) => (
+                      <div key={item.id} className="record-history-row">
+                        <span style={{ color: '#94a3b8', fontFamily: 'var(--font-mono)', fontSize: 11 }}>
+                          {item.date}
+                        </span>
+                        <span style={{ fontWeight: 700, fontSize: 12.5 }}>
+                          {item.sector} {item.stage ? `第${item.stage}关` : item.mode === 'range' ? '校准靶场' : item.mode}
+                        </span>
+                        <span style={{ color: '#fde047', fontFamily: 'var(--font-mono)', fontSize: 12 }}>
+                          {item.score}分 · {item.accuracy}%
+                        </span>
+                        <span style={{ color: '#2dd48a', fontFamily: 'var(--font-mono)', fontSize: 11.5 }}>
+                          +{item.coins}币
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

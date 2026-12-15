@@ -1197,3 +1197,72 @@ export function buildTacticalWeapon3D(archetype: WeaponArchetype): BuiltWeapon3D
     reticleGlow,
   };
 }
+
+/**
+ * Dynamically applies a Silver / Purple / Gold / Red PBR rarity finish onto any built 3D firearm,
+ * preserving operator gloved hands and optic glass clarity!
+ */
+export function applyWeaponSkin3D(
+  built: BuiltWeapon3D,
+  skin: {
+    id: string;
+    bodyHex: number;
+    receiverHex: number;
+    accentHex: number;
+    emissiveHex: number;
+  }
+) {
+  if (skin.id === 'default') return;
+
+  const isMetalTier = skin.id === 'silver' || skin.id === 'gold';
+  const bodyMat = new THREE.MeshStandardMaterial({
+    color: skin.bodyHex,
+    metalness: isMetalTier ? 0.92 : 0.78,
+    roughness: isMetalTier ? 0.18 : 0.28,
+  });
+  const receiverMat = new THREE.MeshStandardMaterial({
+    color: skin.receiverHex,
+    metalness: 0.72,
+    roughness: 0.32,
+  });
+  const accentMat = new THREE.MeshStandardMaterial({
+    color: skin.accentHex,
+    emissive: skin.emissiveHex,
+    emissiveIntensity: skin.id === 'red' ? 1.45 : skin.id === 'purple' ? 1.25 : 0.75,
+    metalness: 0.85,
+    roughness: 0.2,
+  });
+
+  const isDescendantOf = (obj: THREE.Object3D, ancestor: THREE.Object3D): boolean => {
+    let cur: THREE.Object3D | null = obj;
+    while (cur) {
+      if (cur === ancestor) return true;
+      cur = cur.parent;
+    }
+    return false;
+  };
+
+  let meshIdx = 0;
+  built.root.traverse((obj) => {
+    if (!(obj instanceof THREE.Mesh)) return;
+    if (isDescendantOf(obj, built.handsGroup)) return;
+    if (obj === built.reticleGlow) return;
+    const mat = obj.material;
+    if (mat instanceof THREE.MeshStandardMaterial && mat.transparent) return;
+
+    if (built.railCoils.includes(obj)) {
+      obj.material = accentMat;
+      return;
+    }
+    if (isDescendantOf(obj, built.boltGroup)) {
+      obj.material = accentMat;
+      return;
+    }
+    if (isDescendantOf(obj, built.magGroup)) {
+      obj.material = receiverMat;
+      return;
+    }
+    obj.material = meshIdx % 3 === 0 ? bodyMat : meshIdx % 3 === 1 ? receiverMat : bodyMat;
+    meshIdx += 1;
+  });
+}

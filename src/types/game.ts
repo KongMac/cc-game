@@ -235,6 +235,32 @@ export interface AiSettings {
   model: string;
 }
 
+export type WeaponSkinId = 'default' | 'silver' | 'purple' | 'gold' | 'red';
+
+export type StageIndex = 1 | 2 | 3 | 4 | 5;
+
+export interface StageProgressRecord {
+  cleared: boolean;
+  bestAccuracy: number;
+  bestScore: number;
+  bossDefeated: boolean;
+  rewardClaimed: boolean;
+  updatedAt: number;
+}
+
+export interface MissionHistoryItem {
+  id: string;
+  date: string;
+  sector: SectorId;
+  stage?: StageIndex;
+  mode: string;
+  score: number;
+  accuracy: number;
+  kills: number;
+  bossCleared?: boolean;
+  coins: number;
+}
+
 export interface PlayerState {
   callsign: string;
   rankIndex: number; // 0..6
@@ -249,6 +275,12 @@ export interface PlayerState {
     armor: string;
     gadget: string;
   };
+  unlockedSkins: WeaponSkinId[];
+  equippedSkin: WeaponSkinId;
+  weaponLevels: Record<string, number>;
+  campaignStages: Record<string, StageProgressRecord>;
+  rangeBestScore: number;
+  missionHistory: MissionHistoryItem[];
   mythicStash: Record<string, number>; // lootId -> count
   vocabMastery: Record<string, VocabMasteryRecord>;
   sectorProgress: Record<

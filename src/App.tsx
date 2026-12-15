@@ -11,7 +11,9 @@ import { VocabArmory } from './components/VocabArmory';
 import { VoxelBase } from './components/VoxelBase';
 import { WordBreakthrough } from './components/WordBreakthrough';
 import { WritingStudio } from './components/WritingStudio';
+import { computeRangePowerTier, getSkinSpec } from './data/campaignSystem';
 import { GEAR_CATALOG, LOOT_POOL } from './data/gameCatalog';
+import type { RoamArenaResult } from './game3d/TacticalRoamArena3D';
 import type {
   LootItem,
   MaterialType,
@@ -19,6 +21,8 @@ import type {
   PlayerState,
   SectorId,
   SkillDimension,
+  StageIndex,
+  WeaponSkinId,
   WrongBounty,
 } from './types/game';
 import { setGlobalSoundEnabled } from './utils/sound';
@@ -496,6 +500,182 @@ export function App() {
     showToast('排位晋级赛胜利！排位 +2★，奖励下界合金 ×1 + 5,000 哈夫币！');
   };
 
+  const handleCompleteCampaignRun = (
+    res: RoamArenaResult,
+    sector: SectorId,
+    stage: StageIndex
+  ) => {
+    const today = getTodayKey();
+    setState((prev) => {
+      const starsDelta = res.bossDefeated ? 2 : res.stageCleared ? 1 : 0;
+      let next = starsDelta > 0 ? addRankStars(prev, starsDelta) : prev;
+      const existing = next.campaignStages[res.stageKey];
+      const log = next.dailyLogs[today] || createEmptyDailyLog(today);
+      const historyItem = {
+        id: `mh-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        date: today,
+        sector,
+        stage,
+        mode: 'roam',
+        score: res.score,
+        accuracy: res.firstTryPct,
+        kills: res.enemiesDefeated,
+        bossCleared: res.bossDefeated,
+        coins: res.coinsEarned,
+      };
+      next = {
+        ...next,
+        xp: next.xp + res.cratesOpened * 35 + (res.bossDefeated ? 160 : 40),
+        havocCoins: next.havocCoins + res.coinsEarned,
+        materials: {
+          ...next.materials,
+          iron: next.materials.iron + Math.max(1, Math.floor(res.cratesOpened / 2)),
+          redstone: next.materials.redstone + (res.stageCleared ? 2 : 1),
+          diamond: next.materials.diamond + (res.bossDefeated ? 2 : 0),
+        },
+        campaignStages: {
+          ...next.campaignStages,
+          [res.stageKey]: {
+            cleared: Boolean(existing?.cleared || res.stageCleared),
+            bestAccuracy: Math.max(existing?.bestAccuracy || 0, res.firstTryPct),
+            bestScore: Math.max(existing?.bestScore || 0, res.score),
+            bossDefeated: Boolean(existing?.bossDefeated || res.bossDefeated),
+            rewardClaimed: Boolean(existing?.rewardClaimed),
+            updatedAt: Date.now(),
+          },
+        },
+        missionHistory: [historyItem, ...(next.missionHistory || [])].slice(0, 30),
+        dailyLogs: {
+          ...next.dailyLogs,
+          [today]: {
+            ...log,
+            raidsCompleted: log.raidsCompleted + (res.stageCleared ? 1 : 0),
+            phasesDone: {
+              ...log.phasesDone,
+              vocab: true,
+              grammar: stage >= 3 ? true : log.phasesDone.grammar,
+              intel: stage >= 4 ? true : log.phasesDone.intel,
+            },
+          },
+        },
+      };
+      return next;
+    });
+    showToast(
+      res.medevacFailed
+        ? `医疗紧急撤离！本局破解 ${res.cratesOpened} 箱，个人战绩已本地存档！`
+        : res.bossDefeated
+          ? `击杀战区 BOSS！已本地存档，可立即开启皮肤/装备考核领取奖励！`
+          : `安全撤离！破解 ${res.cratesOpened}/${res.totalCrates} 箱 · +${res.coinsEarned.toLocaleString()} 哈夫币`
+    );
+  };
+
+  const handleClaimSkinOrUpgrade = (payload: {
+    stageKey?: string;
+    skinId?: WeaponSkinId;
+    weaponId?: string;
+    nextWeaponLevel?: number;
+  }) => {
+    const skinSpec = payload.skinId ? getSkinSpec(payload.skinId) : null;
+    setState((prev) => {
+      const unlockedSkins =
+        payload.skinId && !prev.unlockedSkins.includes(payload.skinId)
+          ? [...prev.unlockedSkins, payload.skinId]
+          : prev.unlockedSkins;
+      const equippedSkin = payload.skinId ? payload.skinId : prev.equippedSkin;
+      const weaponId = payload.weaponId || prev.equippedGear.weapon;
+      const prevLv = prev.weaponLevels?.[weaponId] || 1;
+      const nextLv = payload.nextWeaponLevel ? Math.max(prevLv, payload.nextWeaponLevel) : prevLv;
+      const nextCampaign = { ...prev.campaignStages };
+      if (payload.stageKey) {
+        const cur = nextCampaign[payload.stageKey] || {
+          cleared: true,
+          bestAccuracy: 100,
+          bestScore: 1000,
+          bossDefeated: true,
+          rewardClaimed: false,
+          updatedAt: Date.now(),
+        };
+        nextCampaign[payload.stageKey] = {
+          ...cur,
+          rewardClaimed: true,
+          updatedAt: Date.now(),
+        };
+      }
+      return {
+        ...prev,
+        unlockedSkins,
+        equippedSkin,
+        weaponLevels: {
+          ...(prev.weaponLevels || {}),
+          [weaponId]: nextLv,
+        },
+        campaignStages: nextCampaign,
+      };
+    });
+    const parts: string[] = [];
+    if (skinSpec && skinSpec.id !== 'default') {
+      parts.push(`3D 皮肤「${skinSpec.name}」(+${skinSpec.damageBonusPct}%伤害/+${skinSpec.armorBonus}护甲)`);
+    }
+    if (payload.nextWeaponLevel) {
+      parts.push(`武器进阶 Lv.${payload.nextWeaponLevel}`);
+    }
+    showToast(`考核通过！已自动装备并存档：${parts.join(' + ') || '专属奖励'}！`);
+  };
+
+  const handleEquipSkin = (skinId: WeaponSkinId) => {
+    const spec = getSkinSpec(skinId);
+    setState((prev) => {
+      if (skinId !== 'default' && !prev.unlockedSkins.includes(skinId)) return prev;
+      return { ...prev, equippedSkin: skinId };
+    });
+    showToast(
+      `已换装 3D 武器皮肤「${spec.name}」(${
+        spec.damageBonusPct > 0
+          ? `实战伤害 +${spec.damageBonusPct}% · 护甲 +${spec.armorBonus}`
+          : '制式涂装'
+      })`
+    );
+  };
+
+  const handleRecordRangeScore = (payload: {
+    score: number;
+    sector: SectorId;
+    accuracyPct: number;
+    mode: string;
+    kills: number;
+    coins: number;
+  }) => {
+    const today = getTodayKey();
+    const prevTier = computeRangePowerTier(state.rangeBestScore || 0);
+    const nextBest = Math.max(state.rangeBestScore || 0, payload.score);
+    const nextTier = computeRangePowerTier(nextBest);
+
+    setState((prev) => {
+      const historyItem = {
+        id: `mh-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        date: today,
+        sector: payload.sector,
+        mode: payload.mode,
+        score: payload.score,
+        accuracy: payload.accuracyPct,
+        kills: payload.kills,
+        coins: payload.coins,
+      };
+      return {
+        ...prev,
+        rangeBestScore: Math.max(prev.rangeBestScore || 0, payload.score),
+        missionHistory: [historyItem, ...(prev.missionHistory || [])].slice(0, 30),
+      };
+    });
+
+    if (nextTier.level > prevTier.level) {
+      showToast(
+        `靶场技能校准升级 → ${nextTier.label}！全武器实战伤害 +${nextTier.damageBonusPct}% · 护甲 +${nextTier.armorBonus}！`
+      );
+    }
+  };
+
   const handleImportState = (jsonStr: string) => {
     try {
       const parsed = JSON.parse(jsonStr) as PlayerState;
@@ -553,6 +733,10 @@ export function App() {
             onBuyOrEquipWeapon={handleCraftOrEquipGear}
             onRecordAnswer={handleRecordAnswer}
             onCompleteSquad={handleCompleteWordSquad}
+            onCompleteCampaignRun={handleCompleteCampaignRun}
+            onClaimSkinOrUpgrade={handleClaimSkinOrUpgrade}
+            onEquipSkin={handleEquipSkin}
+            onRecordRangeScore={handleRecordRangeScore}
             onJumpToNextStage={(sec) => handleOpenSpecialOps('radio', sec)}
           />
         )}

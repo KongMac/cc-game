@@ -3,6 +3,8 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import type { TacticalWeaponSpec } from '../data/gameCatalog';
+import { getSkinSpec } from '../data/campaignSystem';
+import type { WeaponSkinId } from '../types/game';
 import { SFX } from '../utils/sound';
 import {
   buildDroneSiegeWorld,
@@ -11,7 +13,7 @@ import {
   paintHoloTag,
   type GameMode3D,
 } from './modes3d';
-import { buildTacticalWeapon3D, type BuiltWeapon3D } from './weapons3d';
+import { applyWeaponSkin3D, buildTacticalWeapon3D, type BuiltWeapon3D } from './weapons3d';
 
 export type { GameMode3D };
 
@@ -49,6 +51,7 @@ export interface Range3DTargetLabel {
 
 interface TacticalRange3DProps {
   weapon: TacticalWeaponSpec;
+  skinId?: WeaponSkinId;
   mode: Range3DMode;
   gameMode?: GameMode3D;
   targetLabels?: Range3DTargetLabel[];
@@ -414,6 +417,7 @@ function paintTargetPlate(
 
 export function TacticalRange3D({
   weapon,
+  skinId = 'default',
   mode,
   gameMode = 'range',
   targetLabels = [],
@@ -438,6 +442,7 @@ export function TacticalRange3D({
 
   const stateRef = useRef({
     weapon,
+    skinId,
     mode,
     gameMode,
     targetLabels,
@@ -457,6 +462,7 @@ export function TacticalRange3D({
   useEffect(() => {
     stateRef.current = {
       weapon,
+      skinId,
       mode,
       gameMode,
       targetLabels,
@@ -476,7 +482,7 @@ export function TacticalRange3D({
 
   const engineRef = useRef<{
     triggerShot: (ev: RangeShotEvent) => void;
-    swapWeapon: (archetype: TacticalWeaponSpec['archetype']) => void;
+    swapWeapon: (archetype: TacticalWeaponSpec['archetype'], nextSkin: WeaponSkinId) => void;
     resetArmorCore: () => void;
   } | null>(null);
 
@@ -868,6 +874,7 @@ export function TacticalRange3D({
     camera.add(weaponRig);
 
     let builtWeapon: BuiltWeapon3D = buildTacticalWeapon3D(stateRef.current.weapon.archetype);
+    applyWeaponSkin3D(builtWeapon, getSkinSpec(stateRef.current.skinId));
     weaponRig.add(builtWeapon.root);
 
     const flashGroup = new THREE.Group();
@@ -1050,10 +1057,11 @@ export function TacticalRange3D({
       coreSphere.scale.setScalar(1);
     };
 
-    const swapWeapon = (archetype: TacticalWeaponSpec['archetype']) => {
+    const swapWeapon = (archetype: TacticalWeaponSpec['archetype'], nextSkin: WeaponSkinId) => {
       const parent = builtWeapon.root.parent;
       if (parent) parent.remove(builtWeapon.root);
       builtWeapon = buildTacticalWeapon3D(archetype);
+      applyWeaponSkin3D(builtWeapon, getSkinSpec(nextSkin));
       builtWeapon.muzzlePoint.add(flashGroup);
       const isNarrow = camera.aspect < 1.15;
       if (stateRef.current.mode === 'armory' || stateRef.current.mode === 'victory') {
@@ -1965,8 +1973,8 @@ export function TacticalRange3D({
   }, []);
 
   useEffect(() => {
-    engineRef.current?.swapWeapon(weapon.archetype);
-  }, [weapon.archetype]);
+    engineRef.current?.swapWeapon(weapon.archetype, skinId);
+  }, [weapon.archetype, skinId]);
 
   useEffect(() => {
     if (mode === 'spell' && (lastModeRef.current !== 'spell' || armorPct >= 99)) {
