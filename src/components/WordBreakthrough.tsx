@@ -1771,19 +1771,19 @@ export function WordBreakthrough({
         {phase === 'brief' && briefWord && (
           <div className="range3d-combat-bottom">
             <div className="range3d-brief-card">
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                <div>
-                  <div style={{ fontSize: 11.5, color: 'var(--accent-cyan)', fontFamily: 'var(--font-mono)' }}>
-                    AP CARTRIDGE {briefIdx + 1}/{squadWords.length} · {squadTitle}
-                  </div>
-                  <div className="wb-syllable-word" style={{ marginTop: 2 }}>
-                    {briefWord.word}
-                  </div>
+              <div style={{ fontSize: 11.5, color: 'var(--accent-cyan)', fontFamily: 'var(--font-mono)' }}>
+                AP CARTRIDGE {briefIdx + 1}/{squadWords.length} · {squadTitle}
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginTop: 2 }}>
+                <div className="wb-syllable-word">
+                  {briefWord.word}
                 </div>
                 <button
                   type="button"
                   className="btn btn-secondary btn-sm"
+                  style={{ fontFamily: 'var(--font-mono)', fontSize: 14, color: '#7dd3fc' }}
                   onClick={() => speakEnglish(briefWord.word, state.speechRate)}
+                  title="点击听发音"
                 >
                   <Volume2 size={15} /> {briefWord.ipa}
                 </button>
@@ -1851,9 +1851,10 @@ export function WordBreakthrough({
                 <button
                   type="button"
                   className="btn btn-secondary btn-sm"
+                  style={{ fontFamily: 'var(--font-mono)', color: '#7dd3fc' }}
                   onClick={() => speakEnglish(currentSnipeWord.word, state.speechRate)}
                 >
-                  <Headphones size={13} /> 听发音
+                  <Headphones size={13} /> {currentSnipeWord.ipa}
                 </button>
                 <span
                   style={{
@@ -1985,9 +1986,10 @@ export function WordBreakthrough({
                 <button
                   type="button"
                   className="btn btn-secondary btn-sm"
+                  style={{ fontFamily: 'var(--font-mono)', color: '#7dd3fc' }}
                   onClick={() => speakEnglish(currentSpellWord.word, state.speechRate)}
                 >
-                  <Volume2 size={13} /> 听读音
+                  <Volume2 size={13} /> {currentSpellWord.ipa}
                 </button>
                 {!repairState && (
                   <button
@@ -2369,7 +2371,9 @@ export function WordBreakthrough({
                       onClick={() => speakEnglish(w.word, state.speechRate)}
                     >
                       {hadMiss ? '↺ 复测通过 ' : '✓ '}
-                      <strong>{w.word}</strong> ({w.zh})
+                      <strong>{w.word}</strong>{' '}
+                      <span style={{ opacity: 0.85, fontFamily: 'var(--font-mono)', fontSize: 11.5 }}>{w.ipa}</span>{' '}
+                      ({w.zh})
                     </button>
                   );
                 })}
@@ -2556,7 +2560,10 @@ export function WordBreakthrough({
                         <Volume2 size={13} />
                       </button>
                       <div style={{ flex: 1, minWidth: 0 }}>
-                        <div className="wpicker-word">{w.word}</div>
+                        <div style={{ display: 'flex', alignItems: 'baseline', gap: 6, minWidth: 0 }}>
+                          <span className="wpicker-word">{w.word}</span>
+                          <span className="wpicker-ipa">{w.ipa}</span>
+                        </div>
                         <div className="wpicker-zh">{w.zh}</div>
                       </div>
                       <span style={{ color: checked ? 'var(--accent-amber)' : spelled ? 'var(--accent-emerald)' : '#64748b' }}>

@@ -2457,10 +2457,17 @@ h1, h2, h3, h4 {
 }
 
 .wpicker-word {
-  font-family: var(--font-mono);
+  font-family: var(--font-sans, 'Inter', system-ui, sans-serif);
   font-size: 14px;
   font-weight: 800;
   color: #f8fafc;
+  white-space: nowrap;
+}
+
+.wpicker-ipa {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: #7dd3fc;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
