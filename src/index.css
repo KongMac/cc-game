@@ -1,0 +1,1085 @@
+/* ==========================================================================
+   DELTA LEXICON — Tactical Industrial Dark Ops Design System
+   Palette: Gunmetal Charcoal + Brushed Slate + Signal Amber + Extraction Emerald + Mythic Crimson
+   Zero purple-on-dark, zero grid lines, crisp tactile depth, desktop + iPad touch ready
+   ========================================================================== */
+
+:root {
+  --bg-base: #0b0e11;
+  --bg-surface: #13181e;
+  --bg-elevated: #1a212a;
+  --bg-panel-hover: #212a36;
+  --bg-inset: #0e1217;
+
+  --border-hairline: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.16);
+
+  --text-primary: #eef2f6;
+  --text-secondary: #9aa7b6;
+  --text-muted: #687687;
+
+  --accent-amber: #e5a93c;
+  --accent-amber-dim: rgba(229, 169, 60, 0.15);
+  --accent-emerald: #2dd48a;
+  --accent-emerald-dim: rgba(45, 212, 138, 0.15);
+  --accent-crimson: #e5484d;
+  --accent-crimson-dim: rgba(229, 72, 77, 0.16);
+  --accent-cyan: #38bdf8;
+  --accent-cyan-dim: rgba(56, 189, 248, 0.14);
+  --accent-orange: #fb923c;
+
+  --font-hud: 'Chakra Petch', 'Noto Sans SC', sans-serif;
+  --font-mono: 'JetBrains Mono', monospace;
+  --font-body: 'Inter', 'Noto Sans SC', -apple-system, BlinkMacSystemFont, sans-serif;
+
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+
+  --shadow-card: 0 10px 28px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  --shadow-btn: 0 4px 12px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  min-height: 100%;
+  background-color: var(--bg-base);
+  /* Subtle brushed dark alloy depth without grid lines */
+  background-image:
+    radial-gradient(ellipse 90% 50% at 50% -10%, rgba(229, 169, 60, 0.07), transparent 65%),
+    radial-gradient(ellipse 65% 40% at 95% 15%, rgba(45, 212, 138, 0.05), transparent 60%),
+    linear-gradient(180deg, #0d1116 0%, #090c0f 100%);
+  color: var(--text-primary);
+  font-family: var(--font-body);
+  font-size: 15px;
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
+}
+
+button,
+input,
+textarea,
+select {
+  font-family: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+  border: none;
+  background: none;
+}
+
+button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+h1, h2, h3, h4 {
+  margin: 0;
+  font-family: var(--font-hud);
+  letter-spacing: 0.02em;
+  line-height: 1.2;
+}
+
+/* ==================== Layout Shell ==================== */
+
+.app-shell {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.main-content {
+  width: 100%;
+  max-width: 1260px;
+  margin: 0 auto;
+  padding: 20px 20px 64px;
+  flex: 1;
+}
+
+/* ==================== Top Tactical HUD ==================== */
+
+.top-hud {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  background: rgba(11, 14, 17, 0.92);
+  backdrop-filter: blur(14px);
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+.top-hud-inner {
+  max-width: 1320px;
+  margin: 0 auto;
+  padding: 9px 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.brand-lockup {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.brand-emblem {
+  width: 34px;
+  height: 34px;
+  border-radius: 7px;
+  object-fit: cover;
+  border: 1px solid var(--border-strong);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.5);
+}
+
+.brand-title {
+  font-family: var(--font-hud);
+  font-weight: 700;
+  font-size: 14.5px;
+  color: var(--text-primary);
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+}
+
+.brand-sub {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  color: var(--accent-amber);
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+}
+
+.hud-nav {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  background: var(--bg-inset);
+  padding: 3px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-hairline);
+  overflow-x: auto;
+  max-width: 100%;
+}
+
+.hud-nav-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 9px;
+  border-radius: 7px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  transition: background 0.16s ease, color 0.16s ease;
+}
+
+.hud-nav-btn:hover {
+  color: var(--text-primary);
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.hud-nav-btn.active {
+  background: var(--bg-elevated);
+  color: var(--accent-amber);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.09);
+}
+
+.hud-badge-count {
+  background: var(--accent-crimson);
+  color: #fff;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: 99px;
+}
+
+.hud-status-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.hud-stat-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 8px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-sm);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.hud-timer-chip {
+  color: var(--accent-emerald);
+}
+
+.hud-timer-chip.paused {
+  color: var(--text-muted);
+}
+
+.hud-coin-chip {
+  color: var(--accent-amber);
+}
+
+.hud-icon-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-secondary);
+  transition: background 0.15s, color 0.15s;
+}
+
+.hud-icon-btn:hover {
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+}
+
+/* ==================== Tactile Surfaces & Buttons ==================== */
+
+.panel {
+  background: linear-gradient(165deg, rgba(26, 33, 42, 0.92) 0%, rgba(17, 22, 28, 0.96) 100%);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card);
+  padding: 20px;
+}
+
+.panel-inset {
+  background: var(--bg-inset);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-md);
+  padding: 14px 16px;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px 18px;
+  border-radius: var(--radius-sm);
+  font-family: var(--font-hud);
+  font-weight: 700;
+  font-size: 14px;
+  letter-spacing: 0.03em;
+  transition: transform 0.12s ease, background 0.16s ease, filter 0.16s ease;
+  box-shadow: var(--shadow-btn);
+}
+
+.btn:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.btn-primary {
+  background: linear-gradient(180deg, #efb74c 0%, #c98d22 100%);
+  color: #111418;
+}
+
+.btn-primary:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+.btn-emerald {
+  background: linear-gradient(180deg, #35de94 0%, #1da86a 100%);
+  color: #08150f;
+}
+
+.btn-emerald:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+.btn-danger {
+  background: linear-gradient(180deg, #ef5a60 0%, #c13238 100%);
+  color: #fff;
+}
+
+.btn-secondary {
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  border: 1px solid var(--border-strong);
+}
+
+.btn-secondary:hover:not(:disabled) {
+  background: var(--bg-panel-hover);
+}
+
+.btn-sm {
+  padding: 6px 12px;
+  font-size: 12.5px;
+}
+
+.btn-lg {
+  padding: 13px 24px;
+  font-size: 15.5px;
+}
+
+.tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 5px;
+  font-size: 11.5px;
+  font-weight: 600;
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--text-secondary);
+}
+
+.tag-amber {
+  background: var(--accent-amber-dim);
+  color: var(--accent-amber);
+}
+
+.tag-emerald {
+  background: var(--accent-emerald-dim);
+  color: var(--accent-emerald);
+}
+
+.tag-crimson {
+  background: var(--accent-crimson-dim);
+  color: var(--accent-crimson);
+}
+
+.tag-cyan {
+  background: var(--accent-cyan-dim);
+  color: var(--accent-cyan);
+}
+
+/* ==================== Hero Operations Banner ==================== */
+
+.hero-ops {
+  position: relative;
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-card);
+  margin-bottom: 22px;
+  min-height: 256px;
+  display: flex;
+  align-items: flex-end;
+}
+
+.hero-ops-bg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  filter: brightness(0.45) contrast(1.08);
+}
+
+.hero-ops-scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(95deg, rgba(11, 14, 17, 0.94) 0%, rgba(11, 14, 17, 0.72) 55%, rgba(11, 14, 17, 0.35) 100%);
+}
+
+.hero-ops-content {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  padding: 26px 28px;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 24px;
+  flex-wrap: wrap;
+}
+
+.hero-title {
+  font-size: clamp(24px, 3.2vw, 34px);
+  font-weight: 700;
+  color: #ffffff;
+  margin-bottom: 8px;
+}
+
+.hero-subtitle {
+  color: #c5d0dc;
+  max-width: 600px;
+  font-size: 14.5px;
+  margin: 0 0 18px;
+}
+
+.hero-actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.operator-card-mini {
+  background: rgba(14, 18, 23, 0.88);
+  backdrop-filter: blur(10px);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  padding: 14px 16px;
+  min-width: 260px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.operator-header-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.operator-avatar-lg {
+  width: 52px;
+  height: 52px;
+  border-radius: 10px;
+  object-fit: cover;
+  border: 1px solid var(--border-strong);
+}
+
+/* ==================== Progress Bars ==================== */
+
+.progress-track {
+  width: 100%;
+  height: 8px;
+  background: rgba(255, 255, 255, 0.08);
+  border-radius: 99px;
+  overflow: hidden;
+}
+
+.progress-fill {
+  height: 100%;
+  border-radius: 99px;
+  background: var(--accent-emerald);
+  transition: width 0.35s ease;
+}
+
+.progress-fill-amber {
+  background: var(--accent-amber);
+}
+
+.progress-fill-crimson {
+  background: var(--accent-crimson);
+}
+
+.progress-fill-cyan {
+  background: var(--accent-cyan);
+}
+
+/* ==================== Grids ==================== */
+
+.grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.grid-4 {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.section-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+  flex-wrap: wrap;
+}
+
+.section-title {
+  font-size: 18px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* ==================== Sector Map Cards ==================== */
+
+.sector-card {
+  background: linear-gradient(170deg, #171e26 0%, #11161c 100%);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-md);
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  transition: transform 0.16s ease, border-color 0.16s ease, background 0.16s ease;
+  cursor: pointer;
+  text-align: left;
+}
+
+.sector-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--border-strong);
+  background: linear-gradient(170deg, #1d2630 0%, #141a22 100%);
+}
+
+.sector-card.featured {
+  border-color: rgba(229, 169, 60, 0.45);
+}
+
+.sector-code-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.sector-code {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--accent-amber);
+}
+
+/* ==================== Daily 4-Phase Mission Strip ==================== */
+
+.phase-card {
+  background: var(--bg-inset);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-md);
+  padding: 13px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.phase-card.done {
+  border-color: rgba(45, 212, 138, 0.35);
+  background: rgba(45, 212, 138, 0.06);
+}
+
+/* ==================== Delta Force Extraction Raid ==================== */
+
+.raid-hud-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  padding: 12px 16px;
+  margin-bottom: 16px;
+}
+
+.hp-bar-wrap {
+  min-width: 170px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.raid-nodes-rail {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 18px;
+}
+
+.raid-node-pill {
+  background: var(--bg-inset);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-sm);
+  padding: 10px 8px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--text-muted);
+  transition: all 0.2s ease;
+}
+
+.raid-node-pill.current {
+  background: var(--bg-elevated);
+  border-color: var(--accent-amber);
+  color: var(--text-primary);
+}
+
+.raid-node-pill.cleared {
+  background: rgba(45, 212, 138, 0.1);
+  border-color: rgba(45, 212, 138, 0.4);
+  color: var(--accent-emerald);
+}
+
+.combat-arena {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 290px;
+  gap: 18px;
+  align-items: start;
+}
+
+.option-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.option-btn {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 13px 15px;
+  border-radius: var(--radius-md);
+  background: var(--bg-inset);
+  border: 1px solid var(--border-strong);
+  color: var(--text-primary);
+  font-size: 14.5px;
+  font-weight: 500;
+  text-align: left;
+  transition: background 0.14s, border-color 0.14s, transform 0.1s;
+}
+
+.option-btn:hover:not(:disabled) {
+  background: var(--bg-panel-hover);
+  border-color: var(--accent-amber);
+}
+
+.option-btn.correct {
+  background: rgba(45, 212, 138, 0.16);
+  border-color: var(--accent-emerald);
+  color: #d7ffec;
+}
+
+.option-btn.wrong {
+  background: rgba(229, 72, 77, 0.18);
+  border-color: var(--accent-crimson);
+  color: #ffd9db;
+}
+
+.option-btn.eliminated {
+  opacity: 0.25;
+  text-decoration: line-through;
+  pointer-events: none;
+}
+
+.option-key {
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.08);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--accent-amber);
+}
+
+/* ==================== Spelling Forge ==================== */
+
+.spelling-slots {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  justify-content: center;
+  margin: 18px 0;
+}
+
+.letter-slot {
+  min-width: 38px;
+  height: 44px;
+  padding: 0 8px;
+  border-radius: 7px;
+  background: var(--bg-inset);
+  border: 1px solid var(--border-strong);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-mono);
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.letter-slot.filled {
+  border-color: var(--accent-amber);
+  background: rgba(229, 169, 60, 0.12);
+}
+
+.letter-slot.correct {
+  border-color: var(--accent-emerald);
+  color: var(--accent-emerald);
+}
+
+.letter-slot.wrong {
+  border-color: var(--accent-crimson);
+  color: var(--accent-crimson);
+}
+
+.letter-bank {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: center;
+  margin: 14px 0;
+}
+
+.letter-tile {
+  min-width: 44px;
+  height: 44px;
+  border-radius: 8px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  font-family: var(--font-mono);
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--text-primary);
+  box-shadow: 0 3px 0 rgba(0, 0, 0, 0.55);
+  transition: transform 0.1s, background 0.12s;
+}
+
+.letter-tile:hover:not(:disabled) {
+  background: var(--bg-panel-hover);
+  border-color: var(--accent-amber);
+}
+
+.letter-tile:active:not(:disabled) {
+  transform: translateY(2px);
+}
+
+/* ==================== Cloze & Reading Passages ==================== */
+
+.passage-box {
+  background: #10151b;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  padding: 18px 20px;
+  font-size: 15.5px;
+  line-height: 1.85;
+  color: #e4ebf3;
+}
+
+.cloze-blank-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 10px;
+  margin: 0 3px;
+  border-radius: 5px;
+  font-family: var(--font-mono);
+  font-weight: 700;
+  font-size: 14px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-elevated);
+  color: var(--accent-amber);
+  cursor: pointer;
+}
+
+.cloze-blank-chip.active {
+  background: var(--accent-amber);
+  color: #111418;
+  border-color: var(--accent-amber);
+}
+
+.cloze-blank-chip.solved {
+  background: rgba(45, 212, 138, 0.18);
+  color: var(--accent-emerald);
+  border-color: var(--accent-emerald);
+}
+
+.clue-highlight {
+  background: rgba(56, 189, 248, 0.25);
+  color: #e0f6ff;
+  padding: 1px 4px;
+  border-radius: 4px;
+  border-bottom: 2px solid var(--accent-cyan);
+}
+
+.reading-sentence {
+  cursor: pointer;
+  padding: 2px 4px;
+  border-radius: 4px;
+  transition: background 0.15s;
+}
+
+.reading-sentence:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.reading-sentence.locked-user {
+  background: rgba(229, 169, 60, 0.22);
+  color: #fff6e0;
+}
+
+.reading-sentence.evidence-confirmed {
+  background: rgba(45, 212, 138, 0.22);
+  border-bottom: 2px solid var(--accent-emerald);
+  color: #e5fff3;
+}
+
+/* ==================== Combo Streak Banner & Loot Backpack ==================== */
+
+.combo-banner {
+  padding: 8px 16px;
+  border-radius: var(--radius-sm);
+  background: rgba(229, 169, 60, 0.14);
+  border-left: 3px solid var(--accent-amber);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+  animation: popIn 0.22s ease;
+}
+
+@keyframes popIn {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.loot-chip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border-hairline);
+  font-size: 13px;
+}
+
+.skill-bar {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.skill-btn {
+  padding: 9px 10px;
+  border-radius: 8px;
+  background: var(--bg-inset);
+  border: 1px solid var(--border-strong);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  text-align: left;
+  transition: border-color 0.15s, background 0.15s;
+}
+
+.skill-btn:hover:not(:disabled) {
+  background: var(--bg-elevated);
+  border-color: var(--accent-cyan);
+}
+
+.skill-btn.active-buff {
+  border-color: var(--accent-emerald);
+  background: rgba(45, 212, 138, 0.12);
+}
+
+/* ==================== Kill-Cam Formula Feedback ==================== */
+
+.killcam-box {
+  margin-top: 14px;
+  padding: 13px 15px;
+  border-radius: var(--radius-md);
+  border-left: 4px solid var(--accent-emerald);
+  background: rgba(45, 212, 138, 0.08);
+}
+
+.killcam-box.miss {
+  border-left-color: var(--accent-crimson);
+  background: rgba(229, 72, 77, 0.09);
+}
+
+.formula-pill {
+  display: inline-block;
+  margin-top: 6px;
+  padding: 4px 10px;
+  border-radius: 5px;
+  background: rgba(0, 0, 0, 0.4);
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  color: var(--accent-amber);
+}
+
+/* ==================== Minecraft Voxel Tactical Base ==================== */
+
+.voxel-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 8px;
+  padding: 14px;
+  background: #0d1216;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+}
+
+.voxel-tile {
+  aspect-ratio: 1;
+  border-radius: 8px;
+  background: linear-gradient(155deg, #1b242c 0%, #12181f 100%);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  box-shadow: inset 0 -4px 0 rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: 6px;
+  cursor: pointer;
+  transition: transform 0.14s ease, border-color 0.14s ease;
+  position: relative;
+}
+
+.voxel-tile:hover {
+  transform: translateY(-2px);
+  border-color: var(--accent-amber);
+}
+
+.voxel-tile.selected {
+  border-color: var(--accent-amber);
+  box-shadow: 0 0 0 2px rgba(229, 169, 60, 0.35), inset 0 -4px 0 rgba(0, 0, 0, 0.45);
+}
+
+.voxel-tile.occupied {
+  background: linear-gradient(155deg, #24303c 0%, #161f28 100%);
+  border-color: rgba(255, 255, 255, 0.16);
+}
+
+.voxel-lvl-badge {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.65);
+  color: var(--accent-amber);
+}
+
+/* ==================== Inputs & Writing Studio ==================== */
+
+.tactical-input,
+.tactical-textarea,
+.tactical-select {
+  width: 100%;
+  background: var(--bg-inset);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  padding: 10px 13px;
+  font-size: 14.5px;
+  color: var(--text-primary);
+  outline: none;
+  transition: border-color 0.15s;
+}
+
+.tactical-input:focus,
+.tactical-textarea:focus,
+.tactical-select:focus {
+  border-color: var(--accent-amber);
+}
+
+.tactical-textarea {
+  min-height: 190px;
+  line-height: 1.75;
+  resize: vertical;
+}
+
+.pill-bank {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.phrase-pill {
+  padding: 6px 11px;
+  border-radius: 6px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  font-size: 12.5px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: background 0.14s, border-color 0.14s;
+}
+
+.phrase-pill:hover {
+  background: var(--bg-panel-hover);
+  border-color: var(--accent-amber);
+}
+
+/* ==================== Responsive (iPad & Mobile Touch) ==================== */
+
+@media (max-width: 1024px) {
+  .combat-arena {
+    grid-template-columns: 1fr;
+  }
+  .grid-4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .grid-3 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 720px) {
+  .main-content {
+    padding: 14px 12px 56px;
+  }
+  .grid-2,
+  .grid-3,
+  .grid-4,
+  .option-grid {
+    grid-template-columns: 1fr;
+  }
+  .raid-nodes-rail {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .voxel-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .hero-ops-content {
+    padding: 18px;
+  }
+  .operator-card-mini {
+    width: 100%;
+  }
+}
