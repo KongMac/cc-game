@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
   CheckCircle2,
   Cpu,
@@ -11,6 +11,10 @@ import {
   Sparkles,
   Volume2,
 } from 'lucide-react';
+import {
+  buildGrammarBlankChoiceOptions,
+  buildNoteBlankChoiceOptions,
+} from '../data/campaignSystem';
 import {
   evaluateHaidianAnswer,
   HAIDIAN_LISTENING_MISSIONS,
@@ -82,6 +86,13 @@ export function HaidianOpsLab({
     () => HAIDIAN_LISTENING_MISSIONS.find((m) => m.sector === sector) || HAIDIAN_LISTENING_MISSIONS[0],
     [sector]
   );
+  const noteChoiceMap = useMemo(() => {
+    const map: Record<string, { options: string[]; answerIndex: number }> = {};
+    for (const b of radioMission.noteBlanks) {
+      map[b.id] = buildNoteBlankChoiceOptions(b);
+    }
+    return map;
+  }, [radioMission]);
   const [radioRate, setRadioRate] = useState(state.speechRate || 0.9);
   const [radioPlaying, setRadioPlaying] = useState<null | 'dialogue' | 'monologue'>(null);
   const [radioTurnIdx, setRadioTurnIdx] = useState(-1);
@@ -101,11 +112,20 @@ export function HaidianOpsLab({
   const [matchPicks, setMatchPicks] = useState<Record<string, 'A' | 'B' | 'C' | 'D'>>({});
   const [matchSubmitted, setMatchSubmitted] = useState(false);
 
-  // ==================== 3. CHIP DECODER (Haidian Passage Grammar Fill) ====================
+  // ==================== 3. CHIP DECODER (Haidian Passage Grammar Choice) ====================
   const [chipIdx, setChipIdx] = useState(0);
   const chipMission = PASSAGE_GRAMMAR_MISSIONS[chipIdx] || PASSAGE_GRAMMAR_MISSIONS[0];
   const [chipInputs, setChipInputs] = useState<Record<number, string>>({});
   const [chipStatus, setChipStatus] = useState<Record<number, 'ok' | 'err'>>({});
+  const [activeChipBlank, setActiveChipBlank] = useState<number>(1);
+  const chipCardRefs = useRef<Record<number, HTMLDivElement | null>>({});
+  const chipChoiceMap = useMemo(() => {
+    const map: Record<number, { options: string[]; answerIndex: number }> = {};
+    for (const b of chipMission.blanks) {
+      map[b.index] = buildGrammarBlankChoiceOptions(b);
+    }
+    return map;
+  }, [chipMission]);
 
   // ==================== 4. CLASSIFIED DEBRIEF (Haidian Reading Expression 10-pt) ====================
   const [briefIdx, setBriefIdx] = useState(0);
@@ -177,13 +197,16 @@ export function HaidianOpsLab({
     });
   };
 
-  // Handler: Radio Listen & Fill 1-Word Cipher Table
+  // Handler: Radio Listen & 4-Option Cipher Table
   const handleVerifyRadioNotes = () => {
     const nextRes: Record<string, 'ok' | 'err'> = {};
     let hitsCount = 0;
     for (const b of radioMission.noteBlanks) {
       const val = (noteInputs[b.id] || '').trim().toLowerCase();
-      const ok = b.acceptedAnswers.some((a) => a.toLowerCase() === val);
+      const choice = noteChoiceMap[b.id];
+      const ok =
+        b.acceptedAnswers.some((a) => a.toLowerCase() === val) ||
+        (choice ? val === choice.options[choice.answerIndex].trim().toLowerCase() : false);
       nextRes[b.id] = ok ? 'ok' : 'err';
       if (ok) hitsCount += 1;
     }
@@ -202,10 +225,11 @@ export function HaidianOpsLab({
           ? {
               sourceType: 'listening',
               sector,
-              prompt: `听后声纹表填空（${missed.labelZh}）：${missed.prefix}___${missed.suffix}`,
+              prompt: `听后声纹表选词（${missed.labelZh}）：${missed.prefix}___${missed.suffix}`,
               correctAnswer: missed.displayAnswer,
-              userAnswer: (noteInputs[missed.id] || '').trim() || '(未填)',
+              userAnswer: (noteInputs[missed.id] || '').trim() || '(未选)',
               ruleOrTip: missed.tip,
+              options: noteChoiceMap[missed.id]?.options,
               rewardCoins: 2200,
             }
           : undefined,
@@ -267,13 +291,16 @@ export function HaidianOpsLab({
     else SFX.damage();
   };
 
-  // Handler: Corrupted Chip Decoder (Passage Grammar Fill)
+  // Handler: Corrupted Chip Decoder (Passage Grammar Choice)
   const handleVerifyChip = () => {
     const nextStatus: Record<number, 'ok' | 'err'> = {};
     let okCount = 0;
     for (const b of chipMission.blanks) {
       const val = (chipInputs[b.index] || '').trim().toLowerCase();
-      const ok = b.acceptedAnswers.some((a) => a.toLowerCase() === val);
+      const choice = chipChoiceMap[b.index];
+      const ok =
+        b.acceptedAnswers.some((a) => a.toLowerCase() === val) ||
+        (choice ? val === choice.options[choice.answerIndex].trim().toLowerCase() : false);
       nextStatus[b.index] = ok ? 'ok' : 'err';
       if (ok) okCount += 1;
     }
@@ -292,11 +319,12 @@ export function HaidianOpsLab({
               sourceType: 'grammar',
               sector: chipMission.sector,
               prompt: `芯片电码修复《${chipMission.title}》第 ${firstWrong.index} 空${
-                firstWrong.baseWord ? ` (${firstWrong.baseWord})` : ' (无提示虚词)'
+                firstWrong.baseWord ? ` (${firstWrong.baseWord})` : ' (功能词)'
               }`,
               correctAnswer: firstWrong.displayAnswer,
-              userAnswer: (chipInputs[firstWrong.index] || '').trim() || '(未填)',
+              userAnswer: (chipInputs[firstWrong.index] || '').trim() || '(未选)',
               ruleOrTip: firstWrong.formula,
+              options: chipChoiceMap[firstWrong.index]?.options,
               rewardCoins: 2400,
             }
           : undefined,
@@ -381,7 +409,7 @@ export function HaidianOpsLab({
                 setMode('chip');
               }}
             >
-              <Cpu size={14} /> 损毁芯片修复
+              <Cpu size={14} /> 短文语法选择
             </button>
             <button
               id="ops-tab-brief"
@@ -641,12 +669,14 @@ export function HaidianOpsLab({
             </div>
           </div>
 
-          {/* Part B: Monologue Broadcast Cipher Table (Listen & Fill 1 Word) */}
+          {/* Part B: Monologue Broadcast Cipher Table (Listen & 4-Option Choice) */}
           <div className="panel">
             <div className="section-header" style={{ marginBottom: 10 }}>
               <div>
-                <span className="tag tag-amber">频段二 · 广播独白 4 位暗号表（每空仅填 1 个英文词）</span>
-                <h3 style={{ fontSize: 17, marginTop: 6 }}>{radioMission.monologueTitle}</h3>
+                <span className="tag tag-amber">频段二 · 广播独白 4 位暗号表（每空 4 选 1 锁定暗号）</span>
+                <h3 style={{ fontSize: 17, marginTop: 6 }}>
+                  {radioMission.monologueTitle.replace('每空仅填1词', '每空4选1').replace('填1词', '4选1')}
+                </h3>
               </div>
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                 <button
@@ -684,6 +714,8 @@ export function HaidianOpsLab({
             <div className="grid-2" style={{ gap: 10, marginBottom: 12 }}>
               {radioMission.noteBlanks.map((b, idx) => {
                 const st = noteResults[b.id];
+                const choice = noteChoiceMap[b.id];
+                const pickedVal = noteInputs[b.id] || '';
                 return (
                   <div
                     key={b.id}
@@ -696,35 +728,79 @@ export function HaidianOpsLab({
                     <div style={{ fontSize: 12, color: 'var(--accent-amber)', fontWeight: 700 }}>
                       槽位 #{idx + 1} · {b.labelZh} ({b.fieldEn})
                     </div>
-                    <div style={{ fontSize: 14, margin: '6px 0' }}>
+                    <div style={{ fontSize: 14, margin: '6px 0 8px' }}>
                       {b.prefix}
-                      <strong style={{ color: 'var(--accent-cyan)' }}> [ _____ ] </strong>
+                      <strong
+                        style={{
+                          color:
+                            st === 'ok'
+                              ? 'var(--accent-emerald)'
+                              : st === 'err'
+                                ? 'var(--accent-crimson)'
+                                : pickedVal
+                                  ? 'var(--accent-amber)'
+                                  : 'var(--accent-cyan)',
+                        }}
+                      >
+                        {' '}
+                        [ {pickedVal || '_____'} ]{' '}
+                      </strong>
                       {b.suffix}
                     </div>
-                    <input
-                      type="text"
-                      className="tactical-input"
-                      style={{ padding: '7px 10px', fontSize: 14 }}
-                      placeholder="输入听到的 1 个词..."
-                      value={noteInputs[b.id] || ''}
-                      onChange={(e) => {
-                        SFX.keyTap();
-                        setNoteInputs((prev) => ({ ...prev, [b.id]: e.target.value }));
-                      }}
-                      autoComplete="off"
-                      autoCorrect="off"
-                      autoCapitalize="off"
-                      spellCheck={false}
-                    />
+                    <div className="chip-choice-grid">
+                      {choice.options.map((opt, optIdx) => {
+                        const isSelected = pickedVal === opt;
+                        const isRight = optIdx === choice.answerIndex;
+                        let cls = 'option-btn';
+                        if (st) {
+                          if (isRight) cls += ' correct';
+                          else if (isSelected) cls += ' wrong';
+                        } else if (isSelected) {
+                          cls += ' selected';
+                        }
+                        return (
+                          <button
+                            key={`${b.id}-${opt}-${optIdx}`}
+                            type="button"
+                            className={cls}
+                            style={{
+                              padding: '7px 10px',
+                              fontSize: 13.5,
+                              ...(!st && isSelected
+                                ? {
+                                    borderColor: 'var(--accent-amber)',
+                                    background: 'rgba(229, 169, 60, 0.16)',
+                                    color: '#fff6e0',
+                                  }
+                                : {}),
+                            }}
+                            onClick={() => {
+                              SFX.click();
+                              setNoteInputs((prev) => ({ ...prev, [b.id]: opt }));
+                              if (st) {
+                                setNoteResults((prev) => {
+                                  const next = { ...prev };
+                                  delete next[b.id];
+                                  return next;
+                                });
+                              }
+                            }}
+                          >
+                            <span className="option-key">{String.fromCharCode(65 + optIdx)}</span>
+                            <span>{opt}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
                     {st === 'ok' && (
-                      <div style={{ fontSize: 12, color: 'var(--accent-emerald)', marginTop: 4 }}>
+                      <div style={{ fontSize: 12, color: 'var(--accent-emerald)', marginTop: 6 }}>
                         <CheckCircle2 size={12} style={{ display: 'inline', marginRight: 4 }} />
                         暗号锁定：{b.displayAnswer}
                       </div>
                     )}
                     {st === 'err' && (
-                      <div style={{ fontSize: 12, color: 'var(--accent-crimson)', marginTop: 4 }}>
-                        正确词：{b.displayAnswer} · {b.tip}（重敲一遍锁定！）
+                      <div style={{ fontSize: 12, color: 'var(--accent-crimson)', marginTop: 6 }}>
+                        正确词：{b.displayAnswer} · {b.tip}（点选正确选项重新核验！）
                       </div>
                     )}
                   </div>
@@ -858,15 +934,15 @@ export function HaidianOpsLab({
         </div>
       )}
 
-      {/* ==================== MODE 3: CORRUPTED CHIP DECODER (Passage Grammar Fill) ==================== */}
+      {/* ==================== MODE 3: CORRUPTED CHIP DECODER (Passage Grammar Choice) ==================== */}
       {mode === 'chip' && (
         <div className="panel">
           <div className="section-header" style={{ marginBottom: 12 }}>
             <div>
-              <span className="tag tag-amber">战场芯片电码修复 · 语篇变形与虚词实操（+2,200 哈夫币）</span>
+              <span className="tag tag-amber">短文语法选择 · 战场芯片电码修复（4 选 1，+2,200 哈夫币）</span>
               <h3 style={{ fontSize: 19, marginTop: 6 }}>{chipMission.codename}</h3>
               <div style={{ fontSize: 13, color: 'var(--text-secondary)', marginTop: 2 }}>
-                {chipMission.title} — 给括号原词填入正确词形；无括号空请根据语境补全冠词/介词/连词！
+                {chipMission.title} — 点击文中空格或下方 4 选 1 卡片锁定正确词形 / 功能词（冠词·介词·连词）！
               </div>
             </div>
             <div style={{ display: 'flex', gap: 6 }}>
@@ -880,6 +956,7 @@ export function HaidianOpsLab({
                     setChipIdx(idx);
                     setChipInputs({});
                     setChipStatus({});
+                    setActiveChipBlank(1);
                   }}
                 >
                   芯片 #{idx + 1}
@@ -894,26 +971,127 @@ export function HaidianOpsLab({
               if (!m) return <span key={idx}>{part}</span>;
               const num = Number(m[1]);
               const st = chipStatus[num];
+              const isActive = activeChipBlank === num;
+              const pillCls = [
+                'chip-blank-pill',
+                isActive ? 'active' : '',
+                st === 'ok' ? 'ok' : st === 'err' ? 'err' : chipInputs[num] ? 'filled' : '',
+              ]
+                .filter(Boolean)
+                .join(' ');
               return (
-                <input
+                <button
                   key={idx}
-                  type="text"
-                  className="inline-chip-input"
+                  type="button"
+                  className={pillCls}
+                  onClick={() => {
+                    SFX.click();
+                    setActiveChipBlank(num);
+                    chipCardRefs.current[num]?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                  }}
+                >
+                  ({num}) {chipInputs[num] || '____'}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="grid-2" style={{ gap: 10, marginBottom: 14 }}>
+            {chipMission.blanks.map((b) => {
+              const st = chipStatus[b.index];
+              const isActive = activeChipBlank === b.index;
+              const choice = chipChoiceMap[b.index];
+              const pickedVal = chipInputs[b.index] || '';
+              return (
+                <div
+                  key={b.index}
+                  ref={(el) => {
+                    chipCardRefs.current[b.index] = el;
+                  }}
+                  className="panel-inset"
                   style={{
                     borderColor:
-                      st === 'ok' ? 'var(--accent-emerald)' : st === 'err' ? 'var(--accent-crimson)' : undefined,
+                      st === 'ok'
+                        ? 'var(--accent-emerald)'
+                        : st === 'err'
+                          ? 'var(--accent-crimson)'
+                          : isActive
+                            ? 'var(--accent-amber)'
+                            : undefined,
+                    boxShadow: isActive && !st ? '0 0 0 1px rgba(229, 169, 60, 0.35)' : undefined,
                   }}
-                  placeholder={`(${num})`}
-                  value={chipInputs[num] || ''}
-                  onChange={(e) => {
-                    SFX.keyTap();
-                    setChipInputs((prev) => ({ ...prev, [num]: e.target.value }));
-                  }}
-                  autoComplete="off"
-                  autoCorrect="off"
-                  autoCapitalize="off"
-                  spellCheck={false}
-                />
+                >
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      gap: 8,
+                      marginBottom: 8,
+                    }}
+                  >
+                    <strong style={{ fontSize: 13.5, color: isActive ? 'var(--accent-amber)' : 'var(--text-primary)' }}>
+                      空 ({b.index}) {b.baseWord ? `(${b.baseWord})` : '(功能词)'}
+                    </strong>
+                    {st === 'ok' && (
+                      <span style={{ fontSize: 11.5, color: 'var(--accent-emerald)', fontWeight: 700 }}>
+                        <CheckCircle2 size={12} style={{ display: 'inline', marginRight: 3 }} />
+                        已锁定
+                      </span>
+                    )}
+                    {st === 'err' && (
+                      <span style={{ fontSize: 11.5, color: 'var(--accent-crimson)', fontWeight: 700 }}>
+                        正确：{b.displayAnswer}
+                      </span>
+                    )}
+                  </div>
+                  <div className="chip-choice-grid">
+                    {choice.options.map((opt, optIdx) => {
+                      const isSelected = pickedVal === opt;
+                      const isRight = optIdx === choice.answerIndex;
+                      let cls = 'option-btn';
+                      if (st) {
+                        if (isRight) cls += ' correct';
+                        else if (isSelected) cls += ' wrong';
+                      } else if (isSelected) {
+                        cls += ' selected';
+                      }
+                      return (
+                        <button
+                          key={`${b.index}-${opt}-${optIdx}`}
+                          type="button"
+                          className={cls}
+                          style={{
+                            padding: '7px 10px',
+                            fontSize: 13.5,
+                            ...(!st && isSelected
+                              ? {
+                                  borderColor: 'var(--accent-amber)',
+                                  background: 'rgba(229, 169, 60, 0.16)',
+                                  color: '#fff6e0',
+                                }
+                              : {}),
+                          }}
+                          onClick={() => {
+                            SFX.click();
+                            setActiveChipBlank(b.index);
+                            setChipInputs((prev) => ({ ...prev, [b.index]: opt }));
+                            if (st) {
+                              setChipStatus((prev) => {
+                                const next = { ...prev };
+                                delete next[b.index];
+                                return next;
+                              });
+                            }
+                          }}
+                        >
+                          <span className="option-key">{String.fromCharCode(65 + optIdx)}</span>
+                          <span>{opt}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
               );
             })}
           </div>
@@ -922,6 +1100,7 @@ export function HaidianOpsLab({
             <div className="grid-2" style={{ gap: 8, marginBottom: 14 }}>
               {chipMission.blanks.map((b) => {
                 const st = chipStatus[b.index];
+                if (!st) return null;
                 return (
                   <div
                     key={b.index}
@@ -929,7 +1108,7 @@ export function HaidianOpsLab({
                     style={{ marginTop: 0, fontSize: 12.5 }}
                   >
                     <strong>
-                      空 ({b.index}) {b.baseWord ? `(${b.baseWord})` : '(无提示虚词)'} → {b.displayAnswer}：
+                      空 ({b.index}) {b.baseWord ? `(${b.baseWord})` : '(功能词)'} → {b.displayAnswer}：
                     </strong>
                     {b.formula}
                   </div>

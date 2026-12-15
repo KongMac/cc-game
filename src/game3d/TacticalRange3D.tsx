@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { Crosshair } from 'lucide-react';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
@@ -436,6 +437,18 @@ export function TacticalRange3D({
 }: TacticalRange3DProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const reticleRef = useRef<HTMLDivElement | null>(null);
+  const joyKnobRef = useRef<HTMLDivElement | null>(null);
+  const joyVecRef = useRef({ x: 0, y: 0 });
+  const joyPointerIdRef = useRef<number | null>(null);
+  const joyOriginRef = useRef({ x: 0, y: 0 });
+  const firePointerIdRef = useRef<number | null>(null);
+  const fireLastPosRef = useRef({ x: 0, y: 0 });
+  const fireHoldTimerRef = useRef<number | null>(null);
+  const [isTouchUI, setIsTouchUI] = useState<boolean>(() =>
+    typeof window !== 'undefined' &&
+    (window.matchMedia?.('(pointer: coarse)').matches || window.innerWidth <= 900)
+  );
+  const isTouchUIRef = useRef(isTouchUI);
   const [hoverInfo, setHoverInfo] = useState<{ lane: number; head: boolean }>({ lane: -1, head: false });
   const [hitmarker, setHitmarker] = useState<'none' | 'hit' | 'headshot' | 'miss'>('none');
   const [damageFlash, setDamageFlash] = useState(false);
@@ -458,6 +471,10 @@ export function TacticalRange3D({
     onShootTargetIndex,
     onFreeFireHit,
   });
+
+  useEffect(() => {
+    isTouchUIRef.current = isTouchUI;
+  }, [isTouchUI]);
 
   useEffect(() => {
     stateRef.current = {
@@ -484,10 +501,82 @@ export function TacticalRange3D({
     triggerShot: (ev: RangeShotEvent) => void;
     swapWeapon: (archetype: TacticalWeaponSpec['archetype'], nextSkin: WeaponSkinId) => void;
     resetArmorCore: () => void;
+    fireAtCurrentAim: () => void;
+    addTouchLook: (dx: number, dy: number) => void;
   } | null>(null);
 
   const lastShotSeqRef = useRef(-1);
   const lastModeRef = useRef<Range3DMode>(mode);
+
+  // Global window pointer tracking for mobile joystick & hold-fire-to-aim (NEVER drops on iOS Safari / WeChat!)
+  useEffect(() => {
+    const updateJoy = (clientX: number, clientY: number) => {
+      const maxR = 26;
+      const dx = clientX - joyOriginRef.current.x;
+      const dy = clientY - joyOriginRef.current.y;
+      const dist = Math.hypot(dx, dy);
+      const clamped = Math.min(maxR, dist);
+      const ang = Math.atan2(dy, dx);
+      const nx = dist > 2 ? (Math.cos(ang) * clamped) / maxR : 0;
+      const ny = dist > 2 ? (Math.sin(ang) * clamped) / maxR : 0;
+      joyVecRef.current = { x: nx, y: ny };
+      if (joyKnobRef.current) {
+        joyKnobRef.current.style.transform = `translate(${nx * maxR}px, ${ny * maxR}px)`;
+      }
+    };
+    const stopFireHold = () => {
+      if (fireHoldTimerRef.current !== null) {
+        window.clearInterval(fireHoldTimerRef.current);
+        fireHoldTimerRef.current = null;
+      }
+    };
+    const onWinMove = (e: PointerEvent) => {
+      if (joyPointerIdRef.current === e.pointerId) {
+        updateJoy(e.clientX, e.clientY);
+      } else if (firePointerIdRef.current === e.pointerId) {
+        const dx = e.clientX - fireLastPosRef.current.x;
+        const dy = e.clientY - fireLastPosRef.current.y;
+        fireLastPosRef.current = { x: e.clientX, y: e.clientY };
+        engineRef.current?.addTouchLook(dx, dy);
+      }
+    };
+    const onWinUp = (e: PointerEvent) => {
+      if (joyPointerIdRef.current === e.pointerId) {
+        joyPointerIdRef.current = null;
+        joyVecRef.current = { x: 0, y: 0 };
+        if (joyKnobRef.current) joyKnobRef.current.style.transform = 'translate(0px, 0px)';
+      }
+      if (firePointerIdRef.current === e.pointerId) {
+        firePointerIdRef.current = null;
+        stopFireHold();
+      }
+    };
+    const onResize = () => {
+      const touchLike =
+        window.matchMedia?.('(pointer: coarse)').matches || window.innerWidth <= 900;
+      setIsTouchUI(touchLike);
+    };
+    const onWinBlur = () => {
+      joyPointerIdRef.current = null;
+      joyVecRef.current = { x: 0, y: 0 };
+      if (joyKnobRef.current) joyKnobRef.current.style.transform = 'translate(0px, 0px)';
+      firePointerIdRef.current = null;
+      stopFireHold();
+    };
+    window.addEventListener('pointermove', onWinMove, { passive: true });
+    window.addEventListener('pointerup', onWinUp, { passive: true });
+    window.addEventListener('pointercancel', onWinUp, { passive: true });
+    window.addEventListener('blur', onWinBlur);
+    window.addEventListener('resize', onResize, { passive: true });
+    return () => {
+      stopFireHold();
+      window.removeEventListener('pointermove', onWinMove);
+      window.removeEventListener('pointerup', onWinUp);
+      window.removeEventListener('pointercancel', onWinUp);
+      window.removeEventListener('blur', onWinBlur);
+      window.removeEventListener('resize', onResize);
+    };
+  }, []);
 
   // Persistent High-FPS 3D WebGL Engine
   useEffect(() => {
@@ -522,8 +611,10 @@ export function TacticalRange3D({
     scene.environmentIntensity = 0.88;
     pmrem.dispose();
 
-    const camera = new THREE.PerspectiveCamera(50, width / height, 0.06, 100);
-    camera.position.set(0, 1.56, 0.35);
+    const initAspect = width / height;
+    const initPortrait = initAspect < 0.95;
+    const camera = new THREE.PerspectiveCamera(initPortrait ? 66 : 50, initAspect, 0.06, 100);
+    camera.position.set(0, 1.58, initPortrait ? 2.05 : 0.35);
     scene.add(camera);
 
     // Balanced Camera-Attached Weapon Key Light (makes brushed gunmetal & scope glass pop cleanly)
@@ -679,12 +770,25 @@ export function TacticalRange3D({
     const railMountMat = new THREE.MeshStandardMaterial({ color: 0x202833, metalness: 0.75, roughness: 0.45 });
     const headGongTex = createHeadshotGongTexture();
 
+    const initNarrow = initAspect < 1.15;
     for (let i = 0; i < 4; i++) {
       const root = new THREE.Group();
-      root.position.set(laneXs[i], 0, -10.5);
+      const isTopRow = i < 2;
+      if (initNarrow) {
+        const col = i % 2 === 0 ? -1.24 : 1.24;
+        root.position.set(
+          col,
+          isTopRow ? 1.72 : -0.26,
+          initPortrait ? (isTopRow ? -11.4 : -10.2) : isTopRow ? -10.2 : -8.9
+        );
+        root.scale.setScalar(isTopRow ? 0.92 : 0.86);
+      } else {
+        root.position.set(laneXs[i], 0, -10.5);
+      }
 
       // Floor trolley + vertical struts grouped cleanly so upper portrait row hides them (ZERO overlap!)
       const baseMount = new THREE.Group();
+      if (initNarrow && isTopRow) baseMount.visible = false;
       const baseBox = new THREE.Mesh(new RoundedBoxGeometry(1.16, 0.22, 0.7, 2, 0.03), railMountMat);
       baseBox.position.set(0, 0.11, 0);
       baseMount.add(baseBox);
@@ -946,6 +1050,12 @@ export function TacticalRange3D({
     let hoveredTargetIdx = -1;
     let hoveredIsHead = false;
 
+    // Firing-line tactical strafe/lean movement state (WASD / Arrow keys!)
+    let camOffsetX = 0;
+    let camOffsetZ = 0;
+    let walkBob = 0;
+    const moveKeys: Record<string, boolean> = {};
+
     let armoryYaw = 0.58;
     let armoryPitch = 0.12;
     let isDraggingArmory = false;
@@ -958,10 +1068,19 @@ export function TacticalRange3D({
     const tmpLaserWorld = new THREE.Vector3();
     const tmpAimWorld = new THREE.Vector3();
 
-    const allHitboxes = targetRigs.flatMap((r) => [r.headHitbox, r.bodyHitbox]);
-    const droneHitboxes = siegeWorld.drones.flatMap((d) => [d.headHitbox, d.hitbox]);
-    const getActiveHitboxes = () =>
-      stateRef.current.gameMode === 'range' ? allHitboxes : droneHitboxes;
+    const getActiveHitboxes = () => {
+      if (targetsGroup.visible) {
+        return targetRigs
+          .filter((r) => r.targetKnock > -0.6)
+          .flatMap((r) => [r.headHitbox, r.bodyHitbox]);
+      }
+      if (siegeWorld.dronesGroup.visible) {
+        return siegeWorld.drones
+          .filter((d) => !d.crashing)
+          .flatMap((d) => [d.headHitbox, d.hitbox]);
+      }
+      return [];
+    };
 
     const spawnSparks = (pos: THREE.Vector3, colorHex: number, count: number, speed = 8.2) => {
       const mat = new THREE.MeshBasicMaterial({ color: colorHex });
@@ -1304,52 +1423,148 @@ export function TacticalRange3D({
       }
     };
 
-    engineRef.current = { triggerShot, swapWeapon, resetArmorCore };
-
-    // ==================== POINTER / RAYCAST HEADSHOT & BODYSHOT HANDLERS ====================
+    // ==================== PIXEL-EXACT DESKTOP & MOBILE MULTI-TOUCH AIMING / MOVEMENT ====================
     const dom = renderer.domElement;
+    let touchYaw = 0;
+    let touchPitch = 0;
+    let lookPointerId: number | null = null;
+    let lookStartX = 0;
+    let lookStartY = 0;
+    let lookLastX = 0;
+    let lookLastY = 0;
+    let lookDragged = false;
+    const tmpProj = new THREE.Vector3();
 
-    const updatePointerAndHover = (clientX: number, clientY: number) => {
-      const rect = dom.getBoundingClientRect();
-      const nx = ((clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
-      const ny = -(((clientY - rect.top) / Math.max(1, rect.height)) * 2 - 1);
-      pointerNdcX = Math.max(-1, Math.min(1, nx));
-      pointerNdcY = Math.max(-1, Math.min(1, ny));
+    const addTouchLook = (dx: number, dy: number) => {
+      const sensX = stateRef.current.adsActive ? 0.0022 : 0.0046;
+      const sensY = stateRef.current.adsActive ? 0.0018 : 0.0036;
+      touchYaw = Math.max(-0.58, Math.min(0.58, touchYaw - dx * sensX));
+      touchPitch = Math.max(-0.28, Math.min(0.36, touchPitch - dy * sensY));
+    };
 
-      if (reticleRef.current) {
-        reticleRef.current.style.left = `${((clientX - rect.left) / Math.max(1, rect.width)) * 100}%`;
-        reticleRef.current.style.top = `${((clientY - rect.top) / Math.max(1, rect.height)) * 100}%`;
+    const findTargetAtNdc = (ndcX: number, ndcY: number, allowAssist: boolean) => {
+      const activeBoxes = getActiveHitboxes();
+      if (activeBoxes.length === 0) return { idx: -1, isHead: false };
+      raycaster.setFromCamera(new THREE.Vector2(ndcX, ndcY), camera);
+      const hits = raycaster.intersectObjects(activeBoxes, false);
+      if (hits.length > 0) {
+        return {
+          idx: hits[0].object.userData.targetIndex as number,
+          isHead: Boolean(hits[0].object.userData.isHeadshot),
+        };
       }
+      if (!allowAssist) return { idx: -1, isHead: false };
 
+      // Gentle magnetic lock assist for mobile thumbs so shooting feels crisp & rewarding!
+      let bestDist = stateRef.current.adsActive ? 0.13 : 0.16;
+      let bestIdx = -1;
+      let bestHead = false;
+      for (const box of activeBoxes) {
+        box.getWorldPosition(tmpProj);
+        tmpProj.project(camera);
+        if (tmpProj.z <= -1 || tmpProj.z >= 1) continue;
+        const isHead = Boolean(box.userData.isHeadshot);
+        const d = Math.hypot(tmpProj.x - ndcX, tmpProj.y - ndcY);
+        const limit = isHead ? bestDist * 0.72 : bestDist;
+        if (d < limit) {
+          bestDist = d;
+          bestIdx = box.userData.targetIndex as number;
+          bestHead = isHead;
+        }
+      }
+      return { idx: bestIdx, isHead: bestHead };
+    };
+
+    const syncHoverFromPointer = () => {
       const curMode = stateRef.current.mode;
       if (curMode === 'lobby' || curMode === 'snipe' || curMode === 'context') {
-        raycaster.setFromCamera(new THREE.Vector2(pointerNdcX, pointerNdcY), camera);
-        const hits = raycaster.intersectObjects(getActiveHitboxes(), false);
-        const idx = hits.length > 0 ? (hits[0].object.userData.targetIndex as number) : -1;
-        const isHead = hits.length > 0 ? Boolean(hits[0].object.userData.isHeadshot) : false;
-        if (idx !== hoveredTargetIdx || isHead !== hoveredIsHead) {
-          hoveredTargetIdx = idx;
-          hoveredIsHead = isHead;
-          setHoverInfo({ lane: idx, head: isHead });
+        const res = findTargetAtNdc(pointerNdcX, pointerNdcY, isTouchUIRef.current);
+        if (res.idx !== hoveredTargetIdx || res.isHead !== hoveredIsHead) {
+          hoveredTargetIdx = res.idx;
+          hoveredIsHead = res.isHead;
+          setHoverInfo({ lane: res.idx, head: res.isHead });
         }
-      } else if (hoveredTargetIdx !== -1) {
+      } else if (hoveredTargetIdx !== -1 || hoveredIsHead) {
         hoveredTargetIdx = -1;
         hoveredIsHead = false;
         setHoverInfo({ lane: -1, head: false });
       }
     };
 
-    const onPointerMove = (e: PointerEvent) => {
-      if (isDraggingArmory && stateRef.current.mode === 'armory') {
-        const dx = e.clientX - lastDragX;
-        const dy = e.clientY - lastDragY;
-        lastDragX = e.clientX;
-        lastDragY = e.clientY;
-        armoryYaw += dx * 0.011;
-        armoryPitch = Math.max(-0.55, Math.min(0.65, armoryPitch + dy * 0.009));
+    const fireAtNdc = (ndcX: number, ndcY: number) => {
+      const curMode = stateRef.current.mode;
+      const target = findTargetAtNdc(ndcX, ndcY, isTouchUIRef.current);
+      if (curMode === 'snipe' || curMode === 'context') {
+        if (target.idx >= 0 && stateRef.current.onShootTargetIndex) {
+          stateRef.current.onShootTargetIndex(target.idx, target.isHead);
+        }
         return;
       }
-      updatePointerAndHover(e.clientX, e.clientY);
+      if (curMode !== 'lobby') return;
+
+      SFX.weaponFire(stateRef.current.weapon.archetype);
+      if (target.idx >= 0) {
+        SFX.hit(target.isHead ? 5 : 2);
+        triggerShot({
+          seq: Date.now(),
+          lane: target.idx,
+          hit: true,
+          headshot: target.isHead,
+        });
+        stateRef.current.onFreeFireHit?.(target.isHead);
+      } else {
+        raycaster.setFromCamera(new THREE.Vector2(ndcX, ndcY), camera);
+        const aimPt = camera.position.clone().addScaledVector(raycaster.ray.direction, 18);
+        if (weaponRig.visible) {
+          builtWeapon.muzzlePoint.getWorldPosition(tmpMuzzleWorld);
+        } else {
+          tmpMuzzleWorld.copy(camera.position).add(new THREE.Vector3(0, -0.14, -0.25));
+        }
+        const wp = stateRef.current.weapon;
+        const accentInt = parseInt(wp.accentColor.replace('#', ''), 16) || 0xf59e0b;
+        recoilZ = 0.095;
+        recoilPitch = 0.055;
+        boltSlide = 1.0;
+        if (wp.archetype === 'awm') boltCycleT = 1.0;
+        flashLife = 0.07;
+        muzzleFlashLight.intensity = 16;
+        muzzleFlashLight.position.copy(tmpMuzzleWorld);
+        if (wp.archetype !== 'railgun') spawnBrassShell();
+        spawnTracer(
+          tmpMuzzleWorld,
+          aimPt,
+          wp.archetype === 'railgun' ? 0x38bdf8 : accentInt,
+          wp.archetype === 'railgun'
+        );
+        spawnSparks(aimPt, 0xffd06b, 14, 7.5);
+      }
+    };
+
+    const fireAtCurrentAim = () => {
+      syncHoverFromPointer();
+      fireAtNdc(pointerNdcX, pointerNdcY);
+    };
+
+    engineRef.current = {
+      triggerShot,
+      swapWeapon,
+      resetArmorCore,
+      fireAtCurrentAim,
+      addTouchLook,
+    };
+
+    const updateDesktopPointer = (clientX: number, clientY: number) => {
+      const rect = dom.getBoundingClientRect();
+      const pxPct = Math.max(0, Math.min(1, (clientX - rect.left) / Math.max(1, rect.width)));
+      const pyPct = Math.max(0, Math.min(1, (clientY - rect.top) / Math.max(1, rect.height)));
+      pointerNdcX = pxPct * 2 - 1;
+      pointerNdcY = -(pyPct * 2 - 1);
+
+      if (reticleRef.current) {
+        reticleRef.current.style.left = `${pxPct * 100}%`;
+        reticleRef.current.style.top = `${pyPct * 100}%`;
+      }
+      syncHoverFromPointer();
     };
 
     const onPointerDown = (e: PointerEvent) => {
@@ -1365,57 +1580,104 @@ export function TacticalRange3D({
         return;
       }
 
-      updatePointerAndHover(e.clientX, e.clientY);
-      const curMode = stateRef.current.mode;
+      if (e.pointerType === 'touch') {
+        if (!isTouchUIRef.current) {
+          isTouchUIRef.current = true;
+          setIsTouchUI(true);
+        }
+        if (e.pointerId === joyPointerIdRef.current || e.pointerId === firePointerIdRef.current) return;
+        // Touch-drag smoothly pans camera aim; zero accidental misfire on touch-down!
+        lookPointerId = e.pointerId;
+        lookStartX = e.clientX;
+        lookStartY = e.clientY;
+        lookLastX = e.clientX;
+        lookLastY = e.clientY;
+        lookDragged = false;
+        return;
+      }
 
-      if (curMode === 'snipe' || curMode === 'context') {
-        if (hoveredTargetIdx >= 0 && stateRef.current.onShootTargetIndex) {
-          stateRef.current.onShootTargetIndex(hoveredTargetIdx, hoveredIsHead);
+      // Desktop mouse click: pixel-exact shoot through crosshair!
+      updateDesktopPointer(e.clientX, e.clientY);
+      fireAtNdc(pointerNdcX, pointerNdcY);
+    };
+
+    const onPointerMove = (e: PointerEvent) => {
+      if (isDraggingArmory && stateRef.current.mode === 'armory') {
+        const dx = e.clientX - lastDragX;
+        const dy = e.clientY - lastDragY;
+        lastDragX = e.clientX;
+        lastDragY = e.clientY;
+        armoryYaw += dx * 0.011;
+        armoryPitch = Math.max(-0.55, Math.min(0.65, armoryPitch + dy * 0.009));
+        return;
+      }
+      if (lookPointerId === e.pointerId) {
+        const dx = e.clientX - lookLastX;
+        const dy = e.clientY - lookLastY;
+        lookLastX = e.clientX;
+        lookLastY = e.clientY;
+        if (Math.hypot(e.clientX - lookStartX, e.clientY - lookStartY) > 6) {
+          lookDragged = true;
         }
-      } else if (curMode === 'lobby') {
-        if (e.pointerType === 'touch' && hoveredTargetIdx < 0) return;
-        SFX.weaponFire(stateRef.current.weapon.archetype);
-        if (hoveredTargetIdx >= 0) {
-          SFX.hit(hoveredIsHead ? 5 : 2);
-          triggerShot({
-            seq: Date.now(),
-            lane: hoveredTargetIdx,
-            hit: true,
-            headshot: hoveredIsHead,
-          });
-          stateRef.current.onFreeFireHit?.(hoveredIsHead);
-        } else {
-          const fwd = new THREE.Vector3(pointerNdcX * 4.5, 1.55 + pointerNdcY * 2.1, -14);
-          builtWeapon.muzzlePoint.getWorldPosition(tmpMuzzleWorld);
-          const wp = stateRef.current.weapon;
-          const accentInt = parseInt(wp.accentColor.replace('#', ''), 16) || 0xf59e0b;
-          recoilZ = 0.095;
-          recoilPitch = 0.075;
-          boltSlide = 1.0;
-          if (wp.archetype === 'awm') boltCycleT = 1.0;
-          flashLife = 0.07;
-          muzzleFlashLight.intensity = 16;
-          muzzleFlashLight.position.copy(tmpMuzzleWorld);
-          if (wp.archetype !== 'railgun') spawnBrassShell();
-          spawnTracer(
-            tmpMuzzleWorld,
-            fwd,
-            wp.archetype === 'railgun' ? 0x38bdf8 : accentInt,
-            wp.archetype === 'railgun'
-          );
-          spawnSparks(fwd, 0xffd06b, 14, 7.5);
-        }
+        addTouchLook(dx, dy);
+        return;
+      }
+      if (e.pointerType === 'mouse' && !isTouchUIRef.current) {
+        updateDesktopPointer(e.clientX, e.clientY);
       }
     };
 
-    const onPointerUp = () => {
+    const onPointerUp = (e: PointerEvent) => {
       isDraggingArmory = false;
+      if (lookPointerId === e.pointerId) {
+        lookPointerId = null;
+        // If user deliberately tapped directly on a visible target in snipe/context/lobby without dragging, hit it!
+        if (!lookDragged && (stateRef.current.mode === 'snipe' || stateRef.current.mode === 'context' || stateRef.current.mode === 'lobby')) {
+          const rect = dom.getBoundingClientRect();
+          const tx = ((e.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
+          const ty = -(((e.clientY - rect.top) / Math.max(1, rect.height)) * 2 - 1);
+          const tapped = findTargetAtNdc(tx, ty, false);
+          if (tapped.idx >= 0) {
+            fireAtNdc(tx, ty);
+          }
+        }
+      }
     };
     const onContextMenu = (e: MouseEvent) => e.preventDefault();
 
-    dom.addEventListener('pointermove', onPointerMove);
+    const resolveMoveKey = (e: KeyboardEvent): string | null => {
+      const k = e.key.toLowerCase();
+      if (e.code === 'KeyW' || k === 'w' || e.code === 'ArrowUp' || e.key === 'ArrowUp') return 'KeyW';
+      if (e.code === 'KeyS' || k === 's' || e.code === 'ArrowDown' || e.key === 'ArrowDown') return 'KeyS';
+      if (e.code === 'KeyA' || k === 'a' || e.code === 'ArrowLeft' || e.key === 'ArrowLeft') return 'KeyA';
+      if (e.code === 'KeyD' || k === 'd' || e.code === 'ArrowRight' || e.key === 'ArrowRight') return 'KeyD';
+      return null;
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      const mapped = resolveMoveKey(e);
+      if (mapped) {
+        if (e.code.startsWith('Arrow') || e.key.startsWith('Arrow')) e.preventDefault();
+        moveKeys[mapped] = true;
+      }
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      const mapped = resolveMoveKey(e);
+      if (mapped) moveKeys[mapped] = false;
+    };
+    const onWindowBlur = () => {
+      for (const k of Object.keys(moveKeys)) moveKeys[k] = false;
+      isDraggingArmory = false;
+      lookPointerId = null;
+    };
+
     dom.addEventListener('pointerdown', onPointerDown);
-    window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointermove', onPointerMove, { passive: true });
+    window.addEventListener('pointerup', onPointerUp, { passive: true });
+    window.addEventListener('pointercancel', onPointerUp, { passive: true });
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', onWindowBlur);
     dom.addEventListener('contextmenu', onContextMenu);
 
     const resizeObs = new ResizeObserver(() => {
@@ -1430,6 +1692,8 @@ export function TacticalRange3D({
     // ==================== MAIN 60FPS RENDER LOOP ====================
     let rafId = 0;
     let lastNow = performance.now();
+    let lastHoverSync = 0;
+    let lastAttrSync = 0;
 
     const animate = (now: number) => {
       rafId = requestAnimationFrame(animate);
@@ -1437,7 +1701,7 @@ export function TacticalRange3D({
         lastNow = now;
         return;
       }
-      const rawDt = Math.min(0.05, (now - lastNow) / 1000);
+      const rawDt = Math.max(0.001, Math.min(0.05, (now - lastNow) / 1000));
       lastNow = now;
       const st = stateRef.current;
       const dt = st.slowMoActive ? rawDt * 0.35 : rawDt;
@@ -1460,12 +1724,7 @@ export function TacticalRange3D({
 
       const showWaveTargets = curMode === 'lobby' || curMode === 'snipe' || curMode === 'context';
       targetsGroup.visible = !useDrones && showWaveTargets;
-      siegeWorld.dronesGroup.visible =
-        useDrones &&
-        !isShowcase &&
-        (curMode === 'snipe' ||
-          curMode === 'context' ||
-          (curMode === 'lobby' && (gMode === 'siege' || gMode === 'tower')));
+      siegeWorld.dronesGroup.visible = useDrones && !isShowcase && showWaveTargets;
 
       armorCoreGroup.visible = gMode === 'range' && curMode === 'spell';
       siegeWorld.mothershipGroup.visible = gMode === 'siege' && curMode === 'spell';
@@ -1500,14 +1759,28 @@ export function TacticalRange3D({
         builtWeapon.root.scale.setScalar(isNarrow ? 0.92 : 1.82);
       }
 
+      const isPortrait = camera.aspect < 0.95;
       const wantFov =
-        curMode === 'context' ? 30 : isShowcase ? 42 : st.adsActive ? 32 : 50;
+        curMode === 'context'
+          ? isPortrait
+            ? 38
+            : 30
+          : isShowcase
+            ? 42
+            : st.adsActive
+              ? isPortrait
+                ? 42
+                : 30
+              : isPortrait
+                ? 66
+                : 50;
       if (Math.abs(wantFov - camera.fov) > 0.02) {
         camera.fov += (wantFov - camera.fov) * Math.min(1, rawDt * 10);
         camera.updateProjectionMatrix();
       }
 
       if (isShowcase) {
+        weaponRig.visible = true;
         camera.position.lerp(
           new THREE.Vector3(0, 1.74, isNarrow ? 1.05 : 0.48),
           Math.min(1, rawDt * 6)
@@ -1523,25 +1796,87 @@ export function TacticalRange3D({
         laserLine.visible = false;
         laserDot.visible = false;
       } else {
-        camera.position.lerp(new THREE.Vector3(0, 1.56, 0.35), Math.min(1, rawDt * 8));
+        // Mobile Reticle Sync: center crosshair cleanly in the visible 3D shooting window!
+        if (isTouchUIRef.current) {
+          const retYFrac = isNarrow && curMode === 'lobby' ? 0.34 : 0.48;
+          pointerNdcX = 0;
+          pointerNdcY = 1 - 2 * retYFrac;
+          if (reticleRef.current) {
+            reticleRef.current.style.left = '50%';
+            reticleRef.current.style.top = `${retYFrac * 100}%`;
+          }
+        }
 
-        const targetYaw = curMode === 'brief' ? 0 : -pointerNdcX * (curMode === 'context' ? 0.14 : 0.22);
-        const targetPitch = curMode === 'brief' ? -0.02 : pointerNdcY * (curMode === 'context' ? 0.09 : 0.12);
-        smoothYaw += (targetYaw - smoothYaw) * Math.min(1, rawDt * 12);
-        smoothPitch += (targetPitch - smoothPitch) * Math.min(1, rawDt * 12);
+        // Smooth Firing-Line Tactical Strafe & Lean (Desktop WASD/Arrows + Mobile Virtual Joystick!)
+        let strafeDir = 0;
+        let stepDir = 0;
+        if (curMode !== 'brief') {
+          if (moveKeys.KeyD || moveKeys.ArrowRight) strafeDir += 1;
+          if (moveKeys.KeyA || moveKeys.ArrowLeft) strafeDir -= 1;
+          if (moveKeys.KeyW || moveKeys.ArrowUp) stepDir -= 1;
+          if (moveKeys.KeyS || moveKeys.ArrowDown) stepDir += 1;
+          strafeDir += joyVecRef.current.x;
+          stepDir += joyVecRef.current.y;
+        }
+        const moveMag = Math.hypot(strafeDir, stepDir);
+        const moveSpeed = st.adsActive ? 2.5 : 4.4;
+        if (moveMag > 0.06) {
+          const norm = moveMag > 1 ? 1 / moveMag : 1;
+          camOffsetX = Math.max(-2.6, Math.min(2.6, camOffsetX + strafeDir * norm * moveSpeed * rawDt));
+          camOffsetZ = Math.max(-1.6, Math.min(1.2, camOffsetZ + stepDir * norm * moveSpeed * rawDt));
+          walkBob += rawDt * 10.5;
+        }
+
+        const bobY = moveMag > 0.06 ? Math.sin(walkBob) * 0.022 : 0;
+        const baseZ = isPortrait ? 2.05 : 0.35;
+        camera.position.lerp(
+          new THREE.Vector3(camOffsetX, 1.58 + bobY, baseZ + camOffsetZ),
+          Math.min(1, rawDt * 12)
+        );
+
+        if (now - lastAttrSync > 100) {
+          lastAttrSync = now;
+          host.dataset.camX = camera.position.x.toFixed(2);
+          host.dataset.camZ = camera.position.z.toFixed(2);
+          host.dataset.camYaw = camera.rotation.y.toFixed(3);
+        }
+
+        // Desktop: rock-steady camera (NO fighting mouse reticle). Mobile: responsive touchYaw/touchPitch drag-to-aim!
+        // Optically compensate portrait lobby crosshair offset (top:34%) so crosshair aims dead-level at targets in BOTH hip-fire & ADS!
+        const wantAds = st.adsActive || curMode === 'context' ? 1 : 0;
+        adsLerp += (wantAds - adsLerp) * Math.min(1, rawDt * 13);
+        const basePortraitPitch =
+          isTouchUIRef.current && isNarrow && curMode === 'lobby'
+            ? -Math.atan(pointerNdcY * Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5)))
+            : 0;
+        const targetYaw =
+          curMode === 'brief'
+            ? 0
+            : isTouchUIRef.current
+              ? touchYaw
+              : -pointerNdcX * (wantAds ? 0 : 0.03);
+        const targetPitch =
+          curMode === 'brief'
+            ? -0.02
+            : isTouchUIRef.current
+              ? basePortraitPitch + touchPitch
+              : pointerNdcY * (wantAds ? 0 : 0.02);
+        smoothYaw += (targetYaw - smoothYaw) * Math.min(1, rawDt * 16);
+        smoothPitch += (targetPitch - smoothPitch) * Math.min(1, rawDt * 16);
 
         camera.rotation.order = 'YXZ';
         camera.rotation.y = smoothYaw;
-        camera.rotation.x = smoothPitch + recoilPitch * 0.26;
-        camera.rotation.z = recoilRoll * 0.25;
+        camera.rotation.x = smoothPitch + recoilPitch * 0.16;
+        camera.rotation.z = recoilRoll * 0.18;
 
-        const wantAds = st.adsActive || curMode === 'context' ? 1 : 0;
-        adsLerp += (wantAds - adsLerp) * Math.min(1, rawDt * 12);
+        // Immediately hide opaque 3D gun metal whenever ADS scope is active (zero frame-1 metal obstruction!)
+        weaponRig.visible = !st.adsActive && curMode !== 'context' && adsLerp < 0.5;
 
         const breathX = Math.sin(t * 1.6) * 0.004 * (1 - adsLerp * 0.7);
         const breathY = Math.cos(t * 2.2) * 0.005 * (1 - adsLerp * 0.7);
 
         if (curMode === 'brief') {
+          weaponRig.visible = true;
           weaponRig.position.lerp(new THREE.Vector3(0.05, -0.15, -0.54), Math.min(1, rawDt * 7));
           weaponRig.rotation.x += (0.14 - weaponRig.rotation.x) * Math.min(1, rawDt * 7);
           weaponRig.rotation.y += (0.72 + Math.sin(t * 1.1) * 0.08 - weaponRig.rotation.y) * Math.min(1, rawDt * 7);
@@ -1554,19 +1889,25 @@ export function TacticalRange3D({
           );
           const basePos = new THREE.Vector3().lerpVectors(hipPos, builtWeapon.adsOffset, adsLerp);
           weaponRig.position.set(
-            basePos.x + breathX - pointerNdcX * 0.025 * (1 - adsLerp),
-            basePos.y + breathY + pointerNdcY * 0.016 * (1 - adsLerp),
+            basePos.x + breathX - pointerNdcX * 0.022 * (1 - adsLerp),
+            basePos.y + breathY + pointerNdcY * 0.014 * (1 - adsLerp),
             basePos.z + recoilZ
           );
           weaponRig.rotation.set(
-            recoilPitch + pointerNdcY * 0.08 * (1 - adsLerp * 0.6),
-            -pointerNdcX * 0.14 * (1 - adsLerp * 0.6) + (isNarrow ? 0.08 : 0.04),
-            recoilRoll - pointerNdcX * 0.06 * (1 - adsLerp)
+            recoilPitch + pointerNdcY * 0.11 * (1 - adsLerp * 0.7),
+            -pointerNdcX * 0.2 * (1 - adsLerp * 0.7) + (isNarrow ? 0.08 : 0.04),
+            recoilRoll - pointerNdcX * 0.05 * (1 - adsLerp)
           );
         }
 
+        // Keep hover lock 100% synced even when targets strafe or camera moves!
+        if (now - lastHoverSync > 45) {
+          lastHoverSync = now;
+          syncHoverFromPointer();
+        }
+
         const showLaser =
-          curMode !== 'brief' && curMode !== 'context' && curMode !== 'extract_decision';
+          curMode !== 'brief' && curMode !== 'context' && curMode !== 'extract_decision' && weaponRig.visible;
         laserLine.visible = showLaser;
         laserDot.visible = showLaser;
         if (showLaser) {
@@ -1807,9 +2148,11 @@ export function TacticalRange3D({
             rig.baseMount.visible = !isTopRow;
             const col = i % 2 === 0 ? -1.24 : 1.24;
             wantX = col + strafe * 0.14;
-            wantY = isTopRow ? 1.72 : -0.22;
-            wantZ = isSniper50m ? -17.2 : (isTopRow ? -10.2 : -8.9) + advanceZ * 0.55;
-            wantScale = isSniper50m ? 1.14 : isTopRow ? 0.96 : 0.88;
+            wantY = isTopRow ? 1.72 : -0.26;
+            wantZ = isSniper50m
+              ? -17.2
+              : (isPortrait ? (isTopRow ? -11.4 : -10.2) : isTopRow ? -10.2 : -8.9) + advanceZ * 0.55;
+            wantScale = isSniper50m ? 1.14 : isTopRow ? 0.92 : 0.86;
           } else {
             rig.baseMount.visible = true;
             wantX = (isSniper50m ? rig.baseX * 1.32 : rig.baseX) + strafe * (isSniper50m ? 0.35 : 0.16);
@@ -1963,9 +2306,13 @@ export function TacticalRange3D({
     return () => {
       cancelAnimationFrame(rafId);
       resizeObs.disconnect();
-      dom.removeEventListener('pointermove', onPointerMove);
       dom.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('pointercancel', onPointerUp);
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onWindowBlur);
       dom.removeEventListener('contextmenu', onContextMenu);
       envRT.dispose();
       renderer.dispose();
@@ -1990,10 +2337,48 @@ export function TacticalRange3D({
   }, [shotEvent]);
 
   const showCrosshair = mode === 'lobby' || mode === 'snipe' || mode === 'context';
+  const showMobileRangePads = isTouchUI && (mode === 'lobby' || mode === 'snipe');
+
+  const handleRangeJoyDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.stopPropagation();
+    const rect = e.currentTarget.getBoundingClientRect();
+    joyPointerIdRef.current = e.pointerId;
+    joyOriginRef.current = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+    const dx = e.clientX - joyOriginRef.current.x;
+    const dy = e.clientY - joyOriginRef.current.y;
+    const maxR = 26;
+    const dist = Math.hypot(dx, dy);
+    const clamped = Math.min(maxR, dist);
+    const ang = Math.atan2(dy, dx);
+    const nx = dist > 2 ? (Math.cos(ang) * clamped) / maxR : 0;
+    const ny = dist > 2 ? (Math.sin(ang) * clamped) / maxR : 0;
+    joyVecRef.current = { x: nx, y: ny };
+    if (joyKnobRef.current) {
+      joyKnobRef.current.style.transform = `translate(${nx * maxR}px, ${ny * maxR}px)`;
+    }
+  };
+
+  const handleRangeFireDown = (e: React.PointerEvent<HTMLButtonElement>) => {
+    e.stopPropagation();
+    firePointerIdRef.current = e.pointerId;
+    fireLastPosRef.current = { x: e.clientX, y: e.clientY };
+    engineRef.current?.fireAtCurrentAim();
+    if (fireHoldTimerRef.current !== null) {
+      window.clearInterval(fireHoldTimerRef.current);
+      fireHoldTimerRef.current = null;
+    }
+    if (mode === 'lobby') {
+      fireHoldTimerRef.current = window.setInterval(() => {
+        engineRef.current?.fireAtCurrentAim();
+      }, 210);
+    }
+  };
 
   return (
     <div
-      className={`range3d-canvas-host ${mode === 'armory' ? 'cursor-grab' : showCrosshair ? 'cursor-crosshair' : ''}`}
+      className={`range3d-canvas-host ${
+        mode === 'armory' ? 'cursor-grab' : showCrosshair && !isTouchUI ? 'cursor-crosshair' : ''
+      }`}
     >
       <div ref={hostRef} className="range3d-webgl-mount" />
 
@@ -2005,6 +2390,19 @@ export function TacticalRange3D({
 
       {/* Enemy Laser Hit Red Damage Vignette */}
       {damageFlash && <div className="range3d-damage-rim" aria-hidden="true" />}
+
+      {/* Transparent 2.4x Holographic ADS Scope Overlay (Lobby & Snipe — Zero Gun Metal Obstruction!) */}
+      {adsActive && (mode === 'lobby' || mode === 'snipe') && (
+        <div
+          className={`roam3d-ads-scope ${isTouchUI && mode === 'lobby' ? 'range-mobile-ads' : ''}`}
+          aria-hidden="true"
+        >
+          <div className="roam-scope-ring" />
+          <div className="roam-scope-h" />
+          <div className="roam-scope-v" />
+          <span className="roam-scope-tag">2.4× HOLO · {weapon.code}</span>
+        </div>
+      )}
 
       {/* 50m Sniper Scope Overlay (Phase 4) */}
       {mode === 'context' && (
@@ -2018,14 +2416,14 @@ export function TacticalRange3D({
         </div>
       )}
 
-      {/* Dynamic Crosshair + Headshot Lock + Hitmarker X */}
+      {/* Dynamic Crosshair + Headshot Lock + Hitmarker X (Visible on BOTH Desktop & Mobile!) */}
       {showCrosshair && mode !== 'context' && (
         <div
           ref={reticleRef}
-          className={`range3d-reticle ${hoverInfo.head ? 'headlock' : hoverInfo.lane >= 0 ? 'locked' : ''} ${
-            hitmarker !== 'none' ? `hm-${hitmarker}` : ''
-          }`}
-          style={{ left: '50%', top: '46%' }}
+          className={`range3d-reticle ${isTouchUI ? 'touch-visible' : ''} ${
+            hoverInfo.head ? 'headlock' : hoverInfo.lane >= 0 ? 'locked' : ''
+          } ${hitmarker !== 'none' ? `hm-${hitmarker}` : ''}`}
+          style={{ left: '50%', top: isTouchUI && mode === 'lobby' ? '34%' : '50%' }}
           aria-hidden="true"
         >
           <span className="r-top" />
@@ -2036,6 +2434,39 @@ export function TacticalRange3D({
           {hoverInfo.head && <span className="r-headtag">HEADSHOT ×2</span>}
           {hitmarker !== 'none' && <span className="r-hitmarker">✕</span>}
         </div>
+      )}
+
+      {/* Mobile Multi-Touch Range Controls: Left Strafe Joystick + Right Hold-Fire-Drag Button! */}
+      {showMobileRangePads && (
+        <>
+          <div
+            id="range-joystick"
+            className={`range3d-mobile-joy ${mode === 'snipe' ? 'in-snipe' : ''}`}
+            onPointerDown={handleRangeJoyDown}
+            aria-label="靶场移动摇杆"
+          >
+            <span className="roam3d-joy-pip up" aria-hidden="true">▲</span>
+            <span className="roam3d-joy-pip down" aria-hidden="true">▼</span>
+            <span className="roam3d-joy-pip left" aria-hidden="true">◀</span>
+            <span className="roam3d-joy-pip right" aria-hidden="true">▶</span>
+            <div ref={joyKnobRef} className="roam3d-joy-knob">
+              <span>移动</span>
+            </div>
+          </div>
+
+          <button
+            id="btn-range-fire"
+            type="button"
+            className={`range3d-mobile-fire ${mode === 'snipe' ? 'in-snipe' : ''} ${
+              hoverInfo.head ? 'headlock' : hoverInfo.lane >= 0 ? 'locked' : ''
+            }`}
+            onPointerDown={handleRangeFireDown}
+            aria-label="靶场开火"
+          >
+            <Crosshair size={20} />
+            <span>开火</span>
+          </button>
+        </>
       )}
 
       {mode === 'armory' && (

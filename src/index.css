@@ -1730,6 +1730,67 @@ h1, h2, h3, h4 {
   box-shadow: 0 0 0 2px rgba(229, 169, 60, 0.25);
 }
 
+/* Passage Grammar Multiple-Choice Blank Pills & Choice Grid */
+.chip-blank-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 78px;
+  padding: 2px 10px;
+  margin: 0 4px;
+  border-radius: 99px;
+  border: 1.5px dashed rgba(56, 189, 248, 0.72);
+  background: rgba(56, 189, 248, 0.1);
+  color: #7dd3fc;
+  font-family: var(--font-mono);
+  font-size: 13.5px;
+  font-weight: 800;
+  line-height: 1.45;
+  vertical-align: baseline;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease, color 0.15s ease;
+}
+
+.chip-blank-pill:hover {
+  border-color: var(--accent-cyan);
+  background: rgba(56, 189, 248, 0.18);
+}
+
+.chip-blank-pill.filled {
+  border-style: solid;
+  border-color: rgba(229, 169, 60, 0.85);
+  background: rgba(229, 169, 60, 0.22);
+  color: #fde68a;
+}
+
+.chip-blank-pill.active {
+  border-style: solid;
+  border-color: var(--accent-cyan);
+  box-shadow: 0 0 0 2.5px rgba(56, 189, 248, 0.42), 0 0 12px rgba(56, 189, 248, 0.48);
+}
+
+.chip-blank-pill.ok {
+  border-style: solid;
+  border-color: var(--accent-emerald);
+  background: rgba(45, 212, 138, 0.22);
+  color: #6ee7b7;
+}
+
+.chip-blank-pill.err {
+  border-style: solid;
+  border-color: var(--accent-crimson);
+  background: rgba(229, 72, 77, 0.24);
+  color: #fda4af;
+}
+
+.chip-choice-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 6px;
+}
+
 .radio-eq-bars {
   display: inline-flex;
   align-items: flex-end;
@@ -1869,7 +1930,11 @@ h1, h2, h3, h4 {
   border: 1px solid rgba(148, 163, 184, 0.25);
   background: #111722;
   box-shadow: 0 18px 46px rgba(0, 0, 0, 0.55);
+  touch-action: none;
+  overscroll-behavior: none;
   user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 
 .range3d-stage-shell.combat-tall {
@@ -1950,6 +2015,39 @@ h1, h2, h3, h4 {
   background: #2dd48a;
   transform: translate(-50%, -50%);
   box-shadow: 0 0 6px #2dd48a;
+}
+
+.range3d-reticle.touch-visible {
+  width: 38px;
+  height: 38px;
+}
+
+.range3d-reticle.touch-visible .r-top,
+.range3d-reticle.touch-visible .r-bottom,
+.range3d-reticle.touch-visible .r-left,
+.range3d-reticle.touch-visible .r-right {
+  background: #ffffff;
+  border-radius: 2px;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.92), 0 0 7px rgba(0, 0, 0, 0.95);
+}
+
+.range3d-reticle.touch-visible .r-top,
+.range3d-reticle.touch-visible .r-bottom {
+  width: 2.5px;
+  height: 10px;
+}
+
+.range3d-reticle.touch-visible .r-left,
+.range3d-reticle.touch-visible .r-right {
+  width: 10px;
+  height: 2.5px;
+}
+
+.range3d-reticle.touch-visible .r-dot {
+  width: 5px;
+  height: 5px;
+  background: #34d399;
+  box-shadow: 0 0 0 1.5px rgba(0, 0, 0, 0.92), 0 0 8px #34d399;
 }
 
 .range3d-reticle.locked .r-top,
@@ -2711,6 +2809,11 @@ h1, h2, h3, h4 {
 
 .roam3d-shell {
   background: #0d1420;
+  touch-action: none;
+  overscroll-behavior: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 
 .roam3d-top-hud {
@@ -2834,6 +2937,34 @@ h1, h2, h3, h4 {
   font-weight: 800;
   color: #7dd3fc;
   letter-spacing: 0.08em;
+}
+
+/* Concentric Portrait Mobile Lobby 2.4x ADS Scope (aligns with top: 34% reticle) */
+@media (max-aspect-ratio: 115/100) {
+  .roam3d-ads-scope.range-mobile-ads {
+    background: radial-gradient(
+      circle at 50% 34%,
+      transparent 30%,
+      rgba(6, 12, 22, 0.22) 48%,
+      rgba(4, 8, 15, 0.62) 84%
+    );
+  }
+  .roam3d-ads-scope.range-mobile-ads .roam-scope-ring {
+    top: 34%;
+    width: min(56vw, 220px);
+    height: min(56vw, 220px);
+  }
+  .roam3d-ads-scope.range-mobile-ads .roam-scope-h {
+    top: 34%;
+    width: min(62vw, 250px);
+  }
+  .roam3d-ads-scope.range-mobile-ads .roam-scope-v {
+    top: 34%;
+    height: min(62vw, 250px);
+  }
+  .roam3d-ads-scope.range-mobile-ads .roam-scope-tag {
+    top: calc(34% + min(28vw, 110px) + 8px);
+  }
 }
 
 /* Razor-Sharp High-Contrast FPS Crosshair + Dynamic Enemy Lock HUD */
@@ -3193,6 +3324,94 @@ h1, h2, h3, h4 {
   filter: brightness(1.12);
 }
 
+/* Mobile Multi-Touch Range Controls: Strafe Joystick + Hold-Fire-Drag Button */
+.range3d-mobile-joy {
+  position: absolute;
+  left: 12px;
+  bottom: 224px;
+  width: 68px;
+  height: 68px;
+  border-radius: 50%;
+  border: 2px solid rgba(56, 189, 248, 0.78);
+  background: rgba(10, 18, 30, 0.72);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5), inset 0 0 14px rgba(56, 189, 248, 0.24);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  z-index: 18;
+  cursor: pointer;
+  transform: translateZ(0);
+}
+
+.range3d-mobile-joy .roam3d-joy-knob {
+  width: 30px;
+  height: 30px;
+  font-size: 9px;
+}
+
+.range3d-mobile-joy .roam3d-joy-pip {
+  font-size: 7.5px;
+}
+
+.range3d-mobile-joy.in-snipe {
+  bottom: 138px;
+}
+
+.range3d-mobile-fire {
+  position: absolute;
+  right: 12px;
+  bottom: 228px;
+  width: 60px;
+  height: 60px;
+  padding: 0;
+  border-radius: 50%;
+  border: 2px solid #fde047;
+  background: radial-gradient(circle at 35% 30%, #fbbf24, #b45309);
+  color: #0b1018;
+  font-family: var(--font-hud);
+  font-size: 11px;
+  font-weight: 900;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  box-shadow: 0 6px 20px rgba(245, 158, 11, 0.5);
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  z-index: 18;
+  cursor: pointer;
+  transform: translateZ(0);
+}
+
+.range3d-mobile-fire.in-snipe {
+  bottom: 142px;
+}
+
+.range3d-mobile-fire.locked {
+  border-color: #fb7185;
+  background: radial-gradient(circle at 35% 30%, #fb7185, #be123c);
+  color: #fff;
+  box-shadow: 0 0 22px rgba(244, 63, 94, 0.72);
+}
+
+.range3d-mobile-fire.headlock {
+  border-color: #fef08a;
+  background: radial-gradient(circle at 35% 30%, #fde047, #ea580c);
+  color: #0b1018;
+  box-shadow: 0 0 26px rgba(250, 204, 21, 0.9);
+}
+
+.range3d-mobile-fire:active {
+  transform: scale(0.93);
+}
+
 .roam3d-desktop-hint {
   position: absolute;
   left: 50%;
@@ -3297,9 +3516,6 @@ h1, h2, h3, h4 {
   }
   .range3d-canvas-host.cursor-crosshair {
     cursor: crosshair;
-  }
-  .range3d-reticle {
-    display: none;
   }
   .range3d-hud-top {
     top: 6px;
@@ -3543,6 +3759,34 @@ h1, h2, h3, h4 {
   }
 }
 
+/* Short Smartphone Portrait Screens (e.g. 375x560) */
+@media (max-width: 768px) and (max-height: 620px) {
+  .range3d-mobile-joy {
+    width: 58px;
+    height: 58px;
+    bottom: 218px;
+    left: 8px;
+  }
+  .range3d-mobile-joy.in-snipe {
+    bottom: 128px;
+  }
+  .range3d-mobile-joy .roam3d-joy-knob {
+    width: 26px;
+    height: 26px;
+    font-size: 8.5px;
+  }
+  .range3d-mobile-fire {
+    width: 54px;
+    height: 54px;
+    bottom: 220px;
+    right: 8px;
+    font-size: 10px;
+  }
+  .range3d-mobile-fire.in-snipe {
+    bottom: 130px;
+  }
+}
+
 /* ==================== Smartphone Landscape Mode (e.g. 844x390 Horizontal Grip!) ==================== */
 @media (max-height: 520px) and (max-width: 960px) {
   .top-hud-inner {
@@ -3631,6 +3875,24 @@ h1, h2, h3, h4 {
     width: 64px;
     height: 64px;
     font-size: 11px;
+  }
+  .range3d-mobile-joy {
+    width: 62px;
+    height: 62px;
+    left: max(12px, env(safe-area-inset-left));
+    bottom: 118px;
+  }
+  .range3d-mobile-joy.in-snipe {
+    bottom: 78px;
+  }
+  .range3d-mobile-fire {
+    width: 56px;
+    height: 56px;
+    right: max(12px, env(safe-area-inset-right));
+    bottom: 120px;
+  }
+  .range3d-mobile-fire.in-snipe {
+    bottom: 80px;
   }
   .roam3d-interact-bar {
     bottom: calc(16px + env(safe-area-inset-bottom));

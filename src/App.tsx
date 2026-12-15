@@ -751,7 +751,7 @@ export function App() {
                 className={`btn btn-sm ${opsSubView === 'haidian' ? 'btn-primary' : 'btn-secondary'}`}
                 onClick={() => setOpsSubView('haidian')}
               >
-                海淀听力 / 短文填空 / 信息匹配 / 阅读表达
+                海淀听力 / 短文选择 / 信息匹配 / 阅读表达
               </button>
               <button
                 id="ops-switch-grammar"

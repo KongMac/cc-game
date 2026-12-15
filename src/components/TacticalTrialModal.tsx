@@ -18,7 +18,7 @@ import { SFX, speakDialogue, speakEnglish, stopSpeech } from '../utils/sound';
 import { splitSyllables } from '../utils/syllables';
 
 interface TacticalTrialModalProps {
-  mode: 'review' | 'claim';
+  mode: 'review' | 'claim' | 'rematch';
   title: string;
   subtitle: string;
   accentColor: string;
@@ -210,7 +210,11 @@ export function TacticalTrialModal({
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
               <span className="tag" style={{ background: `${accentColor}26`, color: accentColor }}>
-                {mode === 'review' ? '战前复盘 · 复习前一关' : '高阶装备考核'}
+                {mode === 'review'
+                  ? '战前复盘 · 复习前一关'
+                  : mode === 'rematch'
+                    ? '再战考核 · 必须答完 3 题'
+                    : '高阶装备考核'}
               </span>
               <strong style={{ fontSize: 15.5, color: '#f8fafc' }}>{title}</strong>
             </div>
@@ -247,7 +251,9 @@ export function TacticalTrialModal({
                 <strong style={{ fontSize: 19, color: '#fde047' }}>
                   {mode === 'review'
                     ? `战前复盘通过（${finished.hits}/${tasks.length}）· 满血满甲出击！`
-                    : `考核认证通过（${finished.hits}/${tasks.length}）· 装备/皮肤已解锁！`}
+                    : mode === 'rematch'
+                      ? `再战 3 题考核全通（${finished.hits}/${tasks.length}）· 弹药满仓重返战场！`
+                      : `考核认证通过（${finished.hits}/${tasks.length}）· 装备/皮肤已解锁！`}
                 </strong>
                 <button
                   id="btn-trial-confirm-pass"
@@ -258,6 +264,10 @@ export function TacticalTrialModal({
                   {mode === 'review' ? (
                     <>
                       <Zap size={16} /> 立即空降下一关战场！
+                    </>
+                  ) : mode === 'rematch' ? (
+                    <>
+                      <Zap size={16} /> 立即再战 · 重返战场！
                     </>
                   ) : (
                     <>
@@ -273,7 +283,9 @@ export function TacticalTrialModal({
                   差一点点（通过 {finished.hits}/{tasks.length}，需要 ≥ {passMinCorrect}）
                 </strong>
                 <div style={{ fontSize: 12.5, color: '#cbd5e1' }}>
-                  越顶级的装备考验越严格！错题已收入「错题&战绩」黑名单，复盘一下再挑战一次！
+                  {mode === 'rematch'
+                    ? '再战前必须全通这 3 道题才能继续出击！错题已自动入黑名单，再来一次立刻过！'
+                    : '越顶级的装备考验越严格！错题已收入「错题&战绩」黑名单，复盘一下再挑战一次！'}
                 </div>
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
                   <button

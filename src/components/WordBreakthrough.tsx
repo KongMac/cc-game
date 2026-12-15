@@ -15,7 +15,6 @@ import {
   Gift,
   Headphones,
   History,
-  Keyboard,
   ListChecks,
   Lock,
   Palette,
@@ -38,7 +37,10 @@ import {
 import {
   WEAPON_SKINS,
   buildPreStageReviewTasks,
+  buildRangeRematchTasks,
+  buildRematchTasks,
   buildRewardClaimTrial,
+  buildSpellingChoiceOptions,
   buildStageCrateTasks,
   computeTotalCombatPower,
   getSkinSpec,
@@ -133,6 +135,15 @@ type ActiveTrialState =
       customWords?: VocabWord[];
     }
   | {
+      mode: 'rematch';
+      title: string;
+      subtitle: string;
+      accentColor: string;
+      tasks: UnifiedTacticalTask[];
+      passMinCorrect: number;
+      onConfirm: () => void;
+    }
+  | {
       mode: 'claim';
       title: string;
       subtitle: string;
@@ -174,7 +185,7 @@ const GAME_MODES_3D: {
     shortLabel: '无人机',
     ctaLabel: '守城拦截',
     accent: '#38bdf8',
-    hint: '夜战防线拦截俯冲无人机 + 盲拼击爆母舰 · 同步提升实战校准战力',
+    hint: '夜战防线拦截俯冲无人机 + 精准拼写击爆母舰 · 同步提升实战校准战力',
   },
   {
     id: 'tower',
@@ -192,11 +203,6 @@ const VAULT_TIERS = [
   { tier: 2, relic: '非洲之心', bonusCoins: 6500, mult: 3, tag: 'B3 绝密主库 ×3' },
 ] as const;
 
-interface DiffCell {
-  char: string;
-  ok: boolean;
-}
-
 function shuffle<T>(arr: T[]): T[] {
   const copy = [...arr];
   for (let i = copy.length - 1; i > 0; i--) {
@@ -204,44 +210,6 @@ function shuffle<T>(arr: T[]): T[] {
     [copy[i], copy[j]] = [copy[j], copy[i]];
   }
   return copy;
-}
-
-function buildLetterDiff(attempt: string, target: string): {
-  attemptCells: DiffCell[];
-  targetCells: DiffCell[];
-} {
-  const a = attempt.trim().toLowerCase();
-  const t = target.trim().toLowerCase();
-  const maxLen = Math.max(a.length, t.length);
-  const attemptCells: DiffCell[] = [];
-  const targetCells: DiffCell[] = [];
-
-  for (let i = 0; i < maxLen; i++) {
-    const ac = a[i] ?? '·';
-    const tc = t[i] ?? '';
-    const match = ac === tc && tc !== '';
-    if (i < a.length || a.length === 0) {
-      attemptCells.push({ char: ac, ok: match });
-    }
-    if (tc) {
-      targetCells.push({ char: tc, ok: match });
-    }
-  }
-  return { attemptCells, targetCells };
-}
-
-function makeTilesForWord(word: string) {
-  const extras = 'aeiourstnlc';
-  const chars = word.toLowerCase().split('');
-  const distractors: string[] = [];
-  for (let i = 0; i < 3; i++) {
-    distractors.push(extras[(word.length * 3 + i * 5) % extras.length]);
-  }
-  return shuffle([...chars, ...distractors]).map((ch, idx) => ({
-    id: `${idx}-${ch}-${Math.random().toString(36).slice(2, 5)}`,
-    ch,
-    used: false,
-  }));
 }
 
 function maskWordInSentence(sentence: string, word: string): string {
@@ -291,6 +259,7 @@ export function WordBreakthrough({
   );
   const [activeRoamTasks, setActiveRoamTasks] = useState<UnifiedTacticalTask[]>([]);
   const [reviewedStageKeys, setReviewedStageKeys] = useState<Record<string, boolean>>({});
+  const [attemptedStageKeys, setAttemptedStageKeys] = useState<Record<string, boolean>>({});
   const [lastRoamResult, setLastRoamResult] = useState<RoamArenaResult | null>(null);
   const [lastRangeScore, setLastRangeScore] = useState<number>(0);
   const [activeTrial, setActiveTrial] = useState<ActiveTrialState | null>(null);
@@ -354,15 +323,18 @@ export function WordBreakthrough({
   }>(null);
   const [snipeTimeLeft, setSnipeTimeLeft] = useState(10);
 
-  // Phase 3: 3D Armored Boss Core Blind Spelling
+  // Phase 3: 3D Armored Boss Core Precision Spelling Multiple-Choice
   const [spellQueue, setSpellQueue] = useState<VocabWord[]>([]);
   const [spellIdx, setSpellIdx] = useState(0);
-  const [spellInput, setSpellInput] = useState('');
-  const [showTilePad, setShowTilePad] = useState(false);
-  const [tiles, setTiles] = useState<{ id: string; ch: string; used: boolean }[]>([]);
+  const [spellChoiceOptions, setSpellChoiceOptions] = useState<string[]>([]);
+  const [spellAnswerIdx, setSpellAnswerIdx] = useState(0);
   const [showHintLevel, setShowHintLevel] = useState(0);
-  const [repairState, setRepairState] = useState<null | { wrongAttempt: string; target: VocabWord; repairText: string }>(null);
-  const [spellPassBanner, setSpellPassBanner] = useState<string | null>(null);
+  const [spellFeedback, setSpellFeedback] = useState<null | {
+    ok: boolean;
+    pickedIdx: number;
+    correctIdx: number;
+    message: string;
+  }>(null);
 
   // Phase 4: 50m 3D Sniper Scope Context Verification
   const [contextIdx, setContextIdx] = useState(0);
@@ -385,9 +357,7 @@ export function WordBreakthrough({
   const shotSeqRef = useRef(1);
   const streakTimerRef = useRef<number | null>(null);
   const slowMoTimerRef = useRef<number | null>(null);
-
-  const spellInputRef = useRef<HTMLInputElement | null>(null);
-  const repairInputRef = useRef<HTMLInputElement | null>(null);
+  const spellTimerRef = useRef<number | null>(null);
 
   const activeGameMeta = useMemo(
     () => GAME_MODES_3D.find((m) => m.id === gameMode) || GAME_MODES_3D[0],
@@ -585,25 +555,30 @@ export function WordBreakthrough({
     [buildFourOptions, unitWords, state.speechRate]
   );
 
-  const enterSpellPhase = useCallback((words: VocabWord[]) => {
-    const q = shuffle(words);
-    setSpellQueue(q);
-    setSpellIdx(0);
-    setSpellInput('');
-    setShowHintLevel(0);
-    setRepairState(null);
-    setSpellPassBanner(null);
-    setEmpDisabledIds([]);
-    setSlowMoActive(false);
-    setTiles(makeTilesForWord(q[0].word));
-    const isTouchMobile =
-      typeof window !== 'undefined' &&
-      (window.innerWidth <= 900 || window.matchMedia?.('(pointer: coarse)').matches);
-    setShowTilePad(isTouchMobile);
-    setPhase('spell');
-    setAdsActive(false);
-    SFX.reloadWeapon();
-  }, []);
+  const enterSpellPhase = useCallback(
+    (words: VocabWord[]) => {
+      if (words.length === 0) return;
+      if (spellTimerRef.current) {
+        window.clearTimeout(spellTimerRef.current);
+        spellTimerRef.current = null;
+      }
+      const q = shuffle(words);
+      const pool = unitWords.length >= 4 ? unitWords : VOCAB_LIST;
+      const firstChoice = buildSpellingChoiceOptions(q[0].word, pool);
+      setSpellQueue(q);
+      setSpellIdx(0);
+      setSpellChoiceOptions(firstChoice.options);
+      setSpellAnswerIdx(firstChoice.answerIndex);
+      setShowHintLevel(0);
+      setSpellFeedback(null);
+      setEmpDisabledIds([]);
+      setSlowMoActive(false);
+      setPhase('spell');
+      setAdsActive(false);
+      SFX.reloadWeapon();
+    },
+    [unitWords]
+  );
 
   const enterContextPhase = useCallback(
     (words: VocabWord[]) => {
@@ -644,10 +619,41 @@ export function WordBreakthrough({
     []
   );
 
+  const openRematchGate = useCallback(
+    (stageDef: CampaignStageDef, customWords?: VocabWord[]) => {
+      const tasks = buildRematchTasks(
+        stageDef.sector,
+        stageDef.stage,
+        activeRoamStageDef.key === stageDef.key ? activeRoamTasks : undefined,
+        lastRoamResult?.stageKey === stageDef.key ? lastRoamResult.missedTaskIds : undefined
+      );
+      SFX.click();
+      setShowArsenal(false);
+      setShowWordPicker(false);
+      setActiveTrial({
+        mode: 'rematch',
+        title: `再战补给考核 · ${stageDef.shortTitle}`,
+        subtitle: `必须答对全部 3 道核心题才可重新空降「${stageDef.title}」`,
+        accentColor: '#f59e0b',
+        tasks,
+        passMinCorrect: tasks.length,
+        onConfirm: () => {
+          setAttemptedStageKeys((prev) => ({ ...prev, [stageDef.key]: false }));
+          startRoamNow(stageDef, customWords);
+        },
+      });
+    },
+    [activeRoamStageDef.key, activeRoamTasks, lastRoamResult, startRoamNow]
+  );
+
   const launchCampaignStage = useCallback(
     (stageIdx: StageIndex, customWords?: VocabWord[]) => {
       const stageDef = unitStages[stageIdx - 1] || unitStages[0];
       setActiveStage(stageDef.stage);
+      if (attemptedStageKeys[stageDef.key]) {
+        openRematchGate(stageDef, customWords);
+        return;
+      }
       if (stageDef.reviewPrevStage !== null && !reviewedStageKeys[stageDef.key]) {
         const prevDef = unitStages[stageDef.reviewPrevStage - 1];
         const reviewTasks = buildPreStageReviewTasks(stageDef.sector, stageDef.reviewPrevStage);
@@ -668,7 +674,7 @@ export function WordBreakthrough({
       }
       startRoamNow(stageDef, customWords);
     },
-    [unitStages, reviewedStageKeys, startRoamNow]
+    [unitStages, attemptedStageKeys, openRematchGate, reviewedStageKeys, startRoamNow]
   );
 
   const openRewardClaimTrial = useCallback(
@@ -754,6 +760,7 @@ export function WordBreakthrough({
   const handleCompleteRoam = useCallback(
     (res: RoamArenaResult) => {
       setLastRoamResult(res);
+      setAttemptedStageKeys((prev) => ({ ...prev, [activeRoamStageDef.key]: true }));
       setMissedWordIds(res.missedTaskIds);
       setTotalChecks(100);
       setFirstTryHits(res.firstTryPct);
@@ -818,7 +825,7 @@ export function WordBreakthrough({
       return sb - sa;
     });
     const picked = weakFirst.slice(0, Math.min(10, unitWords.length));
-    launchSquad(picked, `${sectorInfo.unitLabel} · 单元 Boss 盲拼总检`, true);
+    launchSquad(picked, `${sectorInfo.unitLabel} · 单元 Boss 精准拼写总检`, true);
   };
 
   const finishSquad = useCallback(
@@ -1269,23 +1276,24 @@ export function WordBreakthrough({
     ]
   );
 
-  // ==================== PHASE 3: 3D ARMORED CORE / MOTHERSHIP / VAULT / TURRET BLIND SPELLING ====================
+  // ==================== PHASE 3: 3D ARMORED CORE / MOTHERSHIP / VAULT / TURRET PRECISION SPELLING CHOICE ====================
   useEffect(() => {
-    if (phase === 'spell') {
-      const isTouchMobile =
-        window.innerWidth <= 900 || Boolean(window.matchMedia?.('(pointer: coarse)').matches);
-      if (!isTouchMobile) {
-        const targetRef = repairState ? repairInputRef.current : spellInputRef.current;
-        window.setTimeout(() => targetRef?.focus(), 60);
-      }
+    if (phase !== 'spell' && spellTimerRef.current) {
+      window.clearTimeout(spellTimerRef.current);
+      spellTimerRef.current = null;
     }
-  }, [phase, spellIdx, repairState]);
+    return () => {
+      if (spellTimerRef.current) {
+        window.clearTimeout(spellTimerRef.current);
+        spellTimerRef.current = null;
+      }
+    };
+  }, [phase]);
 
   const advanceSpell = useCallback(
-    (wasMiss: boolean, currentChecks: number, currentHits: number, currentCoins: number) => {
+    (nextQueue: VocabWord[], currentChecks: number, currentHits: number, currentCoins: number) => {
       const nextIdx = spellIdx + 1;
-      const totalLen = wasMiss ? spellQueue.length + 1 : spellQueue.length;
-      if (nextIdx >= totalLen) {
+      if (nextIdx >= nextQueue.length) {
         if (gameMode === 'extraction') {
           setVaultBreached(true);
           SFX.craft();
@@ -1303,18 +1311,18 @@ export function WordBreakthrough({
           enterContextPhase(squadWords);
         }
       } else {
-        const nextWord = spellQueue[nextIdx] || currentSpellWord;
+        const nextWord = nextQueue[nextIdx];
+        const pool = unitWords.length >= 4 ? unitWords : VOCAB_LIST;
+        const built = buildSpellingChoiceOptions(nextWord.word, pool);
         setSpellIdx(nextIdx);
-        setSpellInput('');
+        setSpellChoiceOptions(built.options);
+        setSpellAnswerIdx(built.answerIndex);
         setShowHintLevel(0);
-        setRepairState(null);
-        setSpellPassBanner(null);
-        setTiles(makeTilesForWord(nextWord.word));
+        setSpellFeedback(null);
       }
     },
     [
       spellIdx,
-      spellQueue,
       gameMode,
       isBossRun,
       enterExtractDecision,
@@ -1322,111 +1330,139 @@ export function WordBreakthrough({
       showCallout,
       enterContextPhase,
       squadWords,
-      currentSpellWord,
+      unitWords,
     ]
   );
 
-  const handleSpellSubmit = (e?: React.FormEvent) => {
-    e?.preventDefault();
-    if (!currentSpellWord || repairState || spellPassBanner) return;
-    const clean = spellInput.trim().toLowerCase();
-    if (!clean) return;
+  const handleSpellChoice = useCallback(
+    (choiceIdx: number) => {
+      if (!currentSpellWord || spellFeedback) return;
+      const pickedWord = spellChoiceOptions[choiceIdx];
+      if (!pickedWord) return;
 
-    const targetClean = currentSpellWord.word.trim().toLowerCase();
-    const ok = clean === targetClean;
-    const nextChecks = totalChecks + 1;
-    const nextHits = firstTryHits + (ok ? 1 : 0);
-    const bonusMul = 1 + equippedWeapon.coinBonusPct / 100;
-    const vaultMul = gameMode === 'extraction' ? VAULT_TIERS[Math.min(2, vaultTier)].mult : 1;
-    const deltaCoins = ok ? Math.round((showHintLevel === 0 ? 220 : 140) * bonusMul * vaultMul) : 0;
-    const nextCoins = earnedCoins + deltaCoins;
+      const target = currentSpellWord;
+      const ok = choiceIdx === spellAnswerIdx;
+      const nextChecks = totalChecks + 1;
+      const nextHits = firstTryHits + (ok ? 1 : 0);
+      const nextCombo = ok ? combo + 1 : 0;
+      const overdriveMul = nextCombo >= 3 ? 1.5 : 1;
+      const bonusMul = 1 + equippedWeapon.coinBonusPct / 100;
+      const vaultMul = gameMode === 'extraction' ? VAULT_TIERS[Math.min(2, vaultTier)].mult : 1;
+      const deltaCoins = ok
+        ? Math.round((showHintLevel === 0 ? 220 : 140) * bonusMul * overdriveMul * vaultMul)
+        : 0;
+      const nextCoins = earnedCoins + deltaCoins;
 
-    setTotalChecks(nextChecks);
-    setFirstTryHits(nextHits);
+      setTotalChecks(nextChecks);
+      setFirstTryHits(nextHits);
 
-    SFX.weaponFire(equippedWeapon.archetype);
-    emitRangeShot(-1, ok);
-
-    if (ok) {
-      const nextCombo = combo + 1;
-      setCombo(nextCombo);
-      setEarnedCoins(nextCoins);
-      if (gameMode === 'extraction') {
-        setExtractionBag((b) => b + deltaCoins);
-      }
-      if (gameMode === 'tower') {
-        setTowerHpPct((hp) => Math.max(0, hp - 18));
-        setUltCharge((u) => Math.min(100, u + 34));
-      }
-      SFX.hit(nextCombo + 1);
-      const hitVerb =
-        gameMode === 'siege'
-          ? '母舰护盾击穿！'
-          : gameMode === 'extraction'
-            ? '金库锁芯破译！'
-            : gameMode === 'tower'
-              ? '敌塔重创 -18%！'
-              : '穿甲击爆！';
-      setSpellPassBanner(`${hitVerb} ${currentSpellWord.word} (+${deltaCoins} 币)`);
-      onRecordAnswer({
-        dimension: 'vocab',
-        correct: true,
-        vocabId: currentSpellWord.id,
-        vocabMode: 'spelling',
-        coinsBonus: deltaCoins,
-      });
-      window.setTimeout(() => {
-        advanceSpell(false, nextChecks, nextHits, nextCoins);
-      }, 650);
-    } else {
-      setCombo(0);
-      applyDamagePenalty(0, false);
-      setMissedWordIds((prev) =>
-        prev.includes(currentSpellWord.id) ? prev : [...prev, currentSpellWord.id]
-      );
-      setSpellQueue((prev) => [...prev, currentSpellWord]);
-      SFX.ricochet();
-      speakEnglish(currentSpellWord.word, state.speechRate);
-      onRecordAnswer({
-        dimension: 'vocab',
-        correct: false,
-        vocabId: currentSpellWord.id,
-        vocabMode: 'spelling',
-        wrongBounty: {
-          sourceType: 'vocab',
-          sector: currentSpellWord.sector,
-          prompt: `盲拼核心词：${currentSpellWord.zh} (${currentSpellWord.pos})`,
-          userAnswer: clean,
-          correctAnswer: currentSpellWord.word,
-          ruleOrTip: `音节拆分：${splitSyllables(currentSpellWord.word).join(' · ')}｜常考：${currentSpellWord.tip}`,
-          rewardCoins: 350,
-        },
-      });
-      setRepairState({
-        wrongAttempt: clean,
-        target: currentSpellWord,
-        repairText: '',
-      });
-    }
-  };
-
-  const handleRepairSubmit = (e?: React.FormEvent) => {
-    e?.preventDefault();
-    if (!repairState) return;
-    if (repairState.repairText.trim().toLowerCase() === repairState.target.word.trim().toLowerCase()) {
       SFX.weaponFire(equippedWeapon.archetype);
-      SFX.hit(2);
-      emitRangeShot(-1, true);
-      setSpellPassBanner(`修复击穿成功！稍后在队尾会再次突袭复测「${repairState.target.word}」`);
-      setRepairState(null);
-      window.setTimeout(() => {
-        advanceSpell(true, totalChecks, firstTryHits, earnedCoins);
-      }, 720);
-    } else {
-      SFX.ricochet();
-      emitRangeShot(-1, false);
-    }
-  };
+      emitRangeShot(-1, ok, { overdrive: ok && nextCombo >= 3 });
+
+      if (ok) {
+        setCombo(nextCombo);
+        setEarnedCoins(nextCoins);
+        if (gameMode === 'extraction') {
+          setExtractionBag((b) => b + deltaCoins);
+        }
+        if (gameMode === 'tower') {
+          setTowerHpPct((hp) => Math.max(0, hp - 18));
+          setUltCharge((u) => Math.min(100, u + 34));
+        }
+        SFX.hit(Math.max(4, nextCombo + 1));
+        triggerKillstreak(nextCombo);
+        speakEnglish(target.word, state.speechRate);
+
+        const hitVerb =
+          gameMode === 'siege'
+            ? '母舰护盾击穿！'
+            : gameMode === 'extraction'
+              ? '金库锁芯破译！'
+              : gameMode === 'tower'
+                ? '敌塔重创 -18%！'
+                : '穿甲击爆！';
+        setSpellFeedback({
+          ok: true,
+          pickedIdx: choiceIdx,
+          correctIdx: spellAnswerIdx,
+          message: `${hitVerb} ${target.word} ${target.ipa} (+${deltaCoins} 币)`,
+        });
+        onRecordAnswer({
+          dimension: 'vocab',
+          correct: true,
+          vocabId: target.id,
+          vocabMode: 'spelling',
+          coinsBonus: deltaCoins,
+        });
+        if (spellTimerRef.current) window.clearTimeout(spellTimerRef.current);
+        spellTimerRef.current = window.setTimeout(() => {
+          advanceSpell(spellQueue, nextChecks, nextHits, nextCoins);
+        }, 680);
+      } else {
+        setCombo(0);
+        applyDamagePenalty(0, false);
+        SFX.ricochet();
+        SFX.damage();
+        setMissedWordIds((prev) => (prev.includes(target.id) ? prev : [...prev, target.id]));
+        const alreadyQueuedLater = spellQueue
+          .slice(spellIdx + 1)
+          .some((w) => w.id === target.id);
+        const nextQueue = alreadyQueuedLater ? spellQueue : [...spellQueue, target];
+        if (!alreadyQueuedLater) {
+          setSpellQueue(nextQueue);
+        }
+        setSpellFeedback({
+          ok: false,
+          pickedIdx: choiceIdx,
+          correctIdx: spellAnswerIdx,
+          message: `装甲弹开！正确拼写：${target.word} ${target.ipa} · ${target.tip}（队尾复测）`,
+        });
+        speakEnglish(target.word, state.speechRate);
+        onRecordAnswer({
+          dimension: 'vocab',
+          correct: false,
+          vocabId: target.id,
+          vocabMode: 'spelling',
+          wrongBounty: {
+            sourceType: 'vocab',
+            sector: target.sector,
+            prompt: `精准拼写选配：${target.zh} (${target.pos})`,
+            userAnswer: pickedWord,
+            correctAnswer: target.word,
+            options: spellChoiceOptions,
+            ruleOrTip: `音节拆分：${splitSyllables(target.word).join(' · ')}｜常考：${target.tip}`,
+            rewardCoins: 350,
+          },
+        });
+        if (spellTimerRef.current) window.clearTimeout(spellTimerRef.current);
+        spellTimerRef.current = window.setTimeout(() => {
+          advanceSpell(nextQueue, nextChecks, nextHits, nextCoins);
+        }, 1150);
+      }
+    },
+    [
+      currentSpellWord,
+      spellFeedback,
+      spellChoiceOptions,
+      spellAnswerIdx,
+      totalChecks,
+      firstTryHits,
+      combo,
+      equippedWeapon,
+      gameMode,
+      vaultTier,
+      showHintLevel,
+      earnedCoins,
+      emitRangeShot,
+      triggerKillstreak,
+      state.speechRate,
+      onRecordAnswer,
+      advanceSpell,
+      spellQueue,
+      applyDamagePenalty,
+      spellIdx,
+    ]
+  );
 
   // ==================== PHASE 4: 50M 3D SNIPER SCOPE CONTEXT ====================
   const handleContextChoice = (chosen: VocabWord, laneIdx?: number, isHeadshot = false) => {
@@ -1557,6 +1593,10 @@ export function WordBreakthrough({
         const idx = Number(e.key) - 1;
         if (snipeOptions[idx]) handleSnipeChoice(snipeOptions[idx], idx, false);
       }
+      if (phase === 'spell' && !spellFeedback && ['1', '2', '3', '4'].includes(e.key)) {
+        const idx = Number(e.key) - 1;
+        if (spellChoiceOptions[idx]) handleSpellChoice(idx);
+      }
       if (phase === 'context' && !contextFeedback && ['1', '2', '3', '4'].includes(e.key)) {
         const idx = Number(e.key) - 1;
         if (contextOptions[idx]) handleContextChoice(contextOptions[idx], idx, false);
@@ -1598,11 +1638,9 @@ export function WordBreakthrough({
 
   const armorPct = useMemo(() => {
     if (phase !== 'spell' || !currentSpellWord) return 100;
-    if (spellPassBanner) return 0;
-    const len = Math.max(1, currentSpellWord.word.length);
-    const activeLen = repairState ? repairState.repairText.length : spellInput.length;
-    return Math.max(12, 100 - Math.round((activeLen / len) * 86));
-  }, [phase, currentSpellWord, spellPassBanner, repairState, spellInput]);
+    if (spellFeedback?.ok) return 0;
+    return showHintLevel === 0 ? 100 : showHintLevel === 1 ? 75 : 50;
+  }, [phase, currentSpellWord, spellFeedback, showHintLevel]);
 
   const phaseTitleMap: Record<SquadPhase, string> = {
     map: showArsenal ? '3D 军械改枪台 · 360° 实景检视' : `${activeGameMeta.label} · 待命`,
@@ -1618,12 +1656,12 @@ export function WordBreakthrough({
             : `2/4 · 3D 实弹清靶 (${snipeIdx + 1}/${snipeQueue.length})`,
     spell:
       gameMode === 'siege'
-        ? `3/4 · 击坠空中母舰 (${spellIdx + 1}/${spellQueue.length})`
+        ? `3/4 · 穿甲拼写选配 · 击坠母舰 (${spellIdx + 1}/${spellQueue.length})`
         : gameMode === 'extraction'
-          ? `3/4 · 破译金库密码门 (${spellIdx + 1}/${spellQueue.length})`
+          ? `3/4 · 精准拼写选配 · 破译金库 (${spellIdx + 1}/${spellQueue.length})`
           : gameMode === 'tower'
-            ? `3/4 · 强攻敌方防御塔 (${spellIdx + 1}/${spellQueue.length})`
-            : `3/4 · 3D 重甲 Boss (${spellIdx + 1}/${spellQueue.length})`,
+            ? `3/4 · 穿甲拼写选配 · 强攻敌塔 (${spellIdx + 1}/${spellQueue.length})`
+            : `3/4 · 精准拼写选配 · 重甲核心 (${spellIdx + 1}/${spellQueue.length})`,
     context:
       gameMode === 'extraction'
         ? `4/4 · 50M 撤离掩护 (${contextIdx + 1}/${squadWords.length})`
@@ -1649,9 +1687,6 @@ export function WordBreakthrough({
   const previewCanAfford = state.havocCoins >= activeRangeWeapon.coinCost;
 
   const briefWord = squadWords[briefIdx];
-  const spellDiff = repairState
-    ? buildLetterDiff(repairState.wrongAttempt, repairState.target.word)
-    : null;
   const firstTryPct = totalChecks > 0 ? Math.round((firstTryHits / totalChecks) * 100) : 100;
   const snipeUrgency = phase === 'snipe' ? Math.max(0, Math.min(1, 1 - snipeTimeLeft / 10)) : 0;
 
@@ -1675,7 +1710,10 @@ export function WordBreakthrough({
           speechRate={state.speechRate}
           onRecordAnswer={onRecordAnswer}
           onCompleteRoam={handleCompleteRoam}
-          onAbort={() => setPhase('map')}
+          onAbort={() => {
+            setAttemptedStageKeys((prev) => ({ ...prev, [activeRoamStageDef.key]: true }));
+            setPhase('map');
+          }}
         />
       ) : (
         /* ==================== PERSISTENT FULL-SIZE 3D WEBGL MULTI-MODE STAGE ==================== */
@@ -1684,7 +1722,7 @@ export function WordBreakthrough({
             weapon={activeRangeWeapon}
             skinId={activeDisplaySkinId}
             mode={range3DMode}
-            gameMode={gameMode === 'roam' ? 'extraction' : gameMode}
+            gameMode={gameMode === 'roam' ? 'range' : gameMode}
             targetLabels={active3DTargets}
             armorPct={armorPct}
             vaultTier={vaultTier}
@@ -2019,9 +2057,11 @@ export function WordBreakthrough({
                     <Crosshair size={16} />
                     <span>
                       {gameMode === 'roam'
-                        ? activeStage === 5
-                          ? `迎战第 5 关总 BOSS`
-                          : `空降第 ${activeStage} 关 (${activeStageDef.crateCount}箱)`
+                        ? attemptedStageKeys[activeStageDef.key]
+                          ? `再战第 ${activeStage} 关（需答3题）`
+                          : activeStage === 5
+                            ? `迎战第 5 关总 BOSS`
+                            : `空降第 ${activeStage} 关 (${activeStageDef.crateCount}箱)`
                         : selectedIds.length > 0
                           ? `${activeGameMeta.ctaLabel} (${selectedIds.length}词)`
                           : `${activeGameMeta.ctaLabel} · 5词`}
@@ -2452,36 +2492,53 @@ export function WordBreakthrough({
           </>
         )}
 
-        {/* ==================== PHASE 3 OVERLAY: BOSS CORE / MOTHERSHIP / VAULT / TURRET BLIND SPELLING ==================== */}
+        {/* ==================== PHASE 3 OVERLAY: BOSS CORE / MOTHERSHIP / VAULT / TURRET PRECISION SPELLING CHOICE ==================== */}
         {phase === 'spell' && currentSpellWord && (
           <>
             <div className="range3d-intel-banner">
               <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', justifyContent: 'center' }}>
                 <span className="tag tag-cyan">
                   {gameMode === 'siege'
-                    ? `3D 空中母舰 · 护盾 ${armorPct}%`
+                    ? `穿甲拼写选配 · 空中母舰 护盾 ${armorPct}%`
                     : gameMode === 'extraction'
-                      ? `${VAULT_TIERS[Math.min(2, vaultTier)].tag} · 锁芯 ${armorPct}%`
+                      ? `精准拼写选配 · ${VAULT_TIERS[Math.min(2, vaultTier)].tag} 锁芯 ${armorPct}%`
                       : gameMode === 'tower'
-                        ? `敌方激光防御塔 · HP ${towerHpPct}%`
-                        : `3D 重甲核心 · ARMOR ${armorPct}%`}
+                        ? `穿甲拼写选配 · 激光防御塔 HP ${towerHpPct}%`
+                        : `精准拼写选配 · 3D 重甲核心 ${armorPct}%`}
                 </span>
                 <strong style={{ fontSize: 19, color: '#f8fafc' }}>
                   {currentSpellWord.pos} {currentSpellWord.zh}
                 </strong>
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  style={{ fontFamily: 'var(--font-mono)', color: '#7dd3fc' }}
-                  onClick={() => speakEnglish(currentSpellWord.word, state.speechRate)}
-                >
-                  <Volume2 size={13} /> {currentSpellWord.ipa}
-                </button>
-                {!repairState && (
+                {spellFeedback ? (
                   <button
                     type="button"
                     className="btn btn-secondary btn-sm"
-                    onClick={() => setShowHintLevel((v) => Math.min(2, v + 1))}
+                    style={{ fontFamily: 'var(--font-mono)', color: '#7dd3fc' }}
+                    onClick={() => speakEnglish(currentSpellWord.word, state.speechRate)}
+                  >
+                    <Volume2 size={13} /> {currentSpellWord.ipa}
+                  </button>
+                ) : (
+                  <span
+                    className="tag"
+                    style={{
+                      fontFamily: 'var(--font-mono)',
+                      color: '#7dd3fc',
+                      background: 'rgba(56, 189, 248, 0.14)',
+                    }}
+                  >
+                    {currentSpellWord.ipa}
+                  </span>
+                )}
+                {!spellFeedback && (
+                  <button
+                    id="btn-wb-spell-hint"
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => {
+                      SFX.click();
+                      setShowHintLevel((v) => Math.min(2, v + 1));
+                    }}
                   >
                     <Eye size={13} /> {showHintLevel === 0 ? '首尾提示' : '音节提示'}
                   </button>
@@ -2499,7 +2556,7 @@ export function WordBreakthrough({
                   </button>
                 )}
               </div>
-              {showHintLevel > 0 && !repairState && (
+              {showHintLevel > 0 && !spellFeedback && (
                 <div style={{ fontSize: 12.5, fontFamily: 'var(--font-mono)', color: 'var(--accent-amber)', marginTop: 4 }}>
                   {showHintLevel === 1
                     ? `首尾字母：${currentSpellWord.word[0]} ${'_ '.repeat(Math.max(1, currentSpellWord.word.length - 2))}${currentSpellWord.word.slice(-1)} (${currentSpellWord.word.length}位)`
@@ -2509,169 +2566,44 @@ export function WordBreakthrough({
             </div>
 
             <div className="range3d-combat-bottom">
-              {spellPassBanner && (
-                <div className="range3d-killfeed ok">
-                  <CheckCircle2 size={15} /> {spellPassBanner}
+              {spellFeedback && (
+                <div className={`range3d-killfeed ${spellFeedback.ok ? 'ok' : 'miss'}`}>
+                  {spellFeedback.ok ? <CheckCircle2 size={15} /> : <AlertTriangle size={15} />}
+                  <span>{spellFeedback.message}</span>
                 </div>
               )}
 
-              {repairState && spellDiff ? (
-                <div className="range3d-repair-box">
-                  <div style={{ fontSize: 12.5, fontWeight: 700, color: '#fda4af', marginBottom: 6 }}>
-                    装甲弹开！激光逐位红金纠错 → 完整敲对一遍立刻穿甲击爆：
-                  </div>
-                  <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', marginBottom: 8 }}>
-                    <div className="wb-diff-row">
-                      <span className="wb-diff-label">你拼的：</span>
-                      {spellDiff.attemptCells.map((cell, i) => (
-                        <span key={`a-${i}`} className={`wb-diff-char ${cell.ok ? 'ok' : 'bad'}`}>
-                          {cell.char}
-                        </span>
-                      ))}
-                    </div>
-                    <div className="wb-diff-row">
-                      <span className="wb-diff-label">正确词：</span>
-                      {spellDiff.targetCells.map((cell, i) => (
-                        <span key={`t-${i}`} className={`wb-diff-char ${cell.ok ? 'ok' : 'fix'}`}>
-                          {cell.char}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-                  <form onSubmit={handleRepairSubmit} style={{ display: 'flex', gap: 8 }}>
-                    <input
-                      ref={repairInputRef}
-                      id="wb-repair-input"
-                      type="text"
-                      autoComplete="off"
-                      autoCapitalize="off"
-                      spellCheck={false}
-                      className="tactical-input"
-                      style={{ fontFamily: 'var(--font-mono)', fontSize: 17, fontWeight: 800 }}
-                      placeholder={`完整输入 ${repairState.target.word} 补枪击穿...`}
-                      value={repairState.repairText}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        if (val.length > repairState.repairText.length) {
-                          SFX.click();
-                          emitRangeShot(-1, true, { micro: true });
-                        }
-                        setRepairState({ ...repairState, repairText: val });
-                      }}
-                    />
-                    <button id="btn-wb-repair-fire" type="submit" className="btn btn-emerald">
-                      补枪击爆
-                    </button>
-                  </form>
-                </div>
-              ) : (
-                <div className="range3d-spell-dock">
-                  <form onSubmit={handleSpellSubmit} style={{ display: 'flex', gap: 8 }}>
-                    <input
-                      ref={spellInputRef}
-                      id="wb-spell-input"
-                      type="text"
-                      autoComplete="off"
-                      autoCapitalize="off"
-                      spellCheck={false}
-                      disabled={Boolean(spellPassBanner)}
-                      className="tactical-input"
-                      style={{ fontFamily: 'var(--font-mono)', fontSize: 18, fontWeight: 800, letterSpacing: '0.06em' }}
-                      placeholder="盲拼输入英文单词..."
-                      value={spellInput}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        if (val.length > spellInput.length) {
-                          SFX.click();
-                          emitRangeShot(-1, true, { micro: true });
-                        }
-                        setSpellInput(val);
-                      }}
-                    />
+              <div className="range3d-quick-fire-bar">
+                {spellChoiceOptions.map((opt, idx) => {
+                  const isRight = Boolean(spellFeedback && idx === spellFeedback.correctIdx);
+                  const isWrong = Boolean(
+                    spellFeedback && !spellFeedback.ok && idx === spellFeedback.pickedIdx
+                  );
+                  return (
                     <button
-                      id="btn-wb-spell-fire"
-                      type="submit"
-                      className="btn btn-primary"
-                      disabled={Boolean(spellPassBanner) || !spellInput.trim()}
-                    >
-                      <Crosshair size={16} />{' '}
-                      {gameMode === 'extraction' ? '破译爆破' : gameMode === 'tower' ? '轰击敌塔' : '穿甲击爆'}
-                    </button>
-                    <button
+                      key={`${currentSpellWord.id}-${idx}-${opt}`}
+                      id={`wb-spell-choice-${idx}`}
                       type="button"
-                      className="btn btn-secondary btn-sm"
-                      onClick={() => setShowTilePad((v) => !v)}
-                      title="手机端字母按键辅助"
+                      disabled={Boolean(spellFeedback)}
+                      className={`range3d-fire-btn ${
+                        isRight ? 'correct' : isWrong ? 'wrong' : ''
+                      }`}
+                      onClick={() => handleSpellChoice(idx)}
                     >
-                      <Keyboard size={15} />
+                      <span className="kbd-key">{idx + 1}</span>
+                      <span
+                        style={{
+                          fontFamily: 'var(--font-mono)',
+                          fontWeight: 800,
+                          letterSpacing: '0.03em',
+                        }}
+                      >
+                        {opt}
+                      </span>
                     </button>
-                  </form>
-
-                  {showTilePad && (
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 8, justifyContent: 'center' }}>
-                      {tiles.map((t) => (
-                        <button
-                          key={t.id}
-                          type="button"
-                          disabled={t.used}
-                          className="btn btn-secondary btn-sm"
-                          style={{
-                            minWidth: 38,
-                            minHeight: 38,
-                            fontFamily: 'var(--font-mono)',
-                            fontSize: 16,
-                            fontWeight: 800,
-                            opacity: t.used ? 0.3 : 1,
-                          }}
-                          onClick={() => {
-                            SFX.keyTap();
-                            emitRangeShot(-1, true, { micro: true });
-                            setTiles((prev) => prev.map((x) => (x.id === t.id ? { ...x, used: true } : x)));
-                            setSpellInput((prev) => prev + t.ch);
-                          }}
-                        >
-                          {t.ch}
-                        </button>
-                      ))}
-                      <button
-                        type="button"
-                        className="btn btn-secondary btn-sm"
-                        style={{ minHeight: 38, fontWeight: 700 }}
-                        onClick={() => {
-                          if (!spellInput) return;
-                          SFX.click();
-                          const removed = spellInput.slice(-1).toLowerCase();
-                          setSpellInput((prev) => prev.slice(0, -1));
-                          setTiles((prev) => {
-                            let freed = false;
-                            return prev.map((x) => {
-                              if (!freed && x.used && x.ch === removed) {
-                                freed = true;
-                                return { ...x, used: false };
-                              }
-                              return x;
-                            });
-                          });
-                        }}
-                      >
-                        ⌫ 退格
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-secondary btn-sm"
-                        style={{ minHeight: 38, fontWeight: 700 }}
-                        onClick={() => {
-                          SFX.click();
-                          setSpellInput('');
-                          setTiles((prev) => prev.map((x) => ({ ...x, used: false })));
-                        }}
-                      >
-                        重拼
-                      </button>
-                    </div>
-                  )}
-                </div>
-              )}
+                  );
+                })}
+              </div>
             </div>
           </>
         )}
@@ -2681,7 +2613,7 @@ export function WordBreakthrough({
           <>
             <div className="range3d-intel-banner">
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, justifyContent: 'center', flexWrap: 'wrap' }}>
-                <span className="tag tag-cyan">50M 狙击语境填空 ({contextIdx + 1}/{squadWords.length})</span>
+                <span className="tag tag-cyan">50M 狙击语境选择 ({contextIdx + 1}/{squadWords.length})</span>
                 {contextFeedback && (
                   <button
                     type="button"
@@ -2965,23 +2897,34 @@ export function WordBreakthrough({
                         </button>
                       )}
                     {lastRoamResult.stageCleared && activeRoamStageDef.stage < 5 ? (
-                      <button
-                        id="btn-summary-next-stage"
-                        type="button"
-                        className="btn btn-emerald"
-                        onClick={() =>
-                          launchCampaignStage((activeRoamStageDef.stage + 1) as StageIndex)
-                        }
-                      >
-                        <ArrowRight size={15} /> 挑战第 {activeRoamStageDef.stage + 1} 关（先温故本关）
-                      </button>
+                      <>
+                        <button
+                          id="btn-summary-next-stage"
+                          type="button"
+                          className="btn btn-emerald"
+                          onClick={() =>
+                            launchCampaignStage((activeRoamStageDef.stage + 1) as StageIndex)
+                          }
+                        >
+                          <ArrowRight size={15} /> 挑战第 {activeRoamStageDef.stage + 1} 关（先温故本关）
+                        </button>
+                        <button
+                          id="btn-summary-rematch"
+                          type="button"
+                          className="btn btn-primary"
+                          onClick={() => openRematchGate(activeRoamStageDef)}
+                        >
+                          <Skull size={15} /> 再战本关（需答3题）
+                        </button>
+                      </>
                     ) : (
                       <button
+                        id="btn-summary-rematch"
                         type="button"
                         className="btn btn-primary"
-                        onClick={() => startRoamNow(activeRoamStageDef)}
+                        onClick={() => openRematchGate(activeRoamStageDef)}
                       >
-                        <Skull size={15} /> 再战「{activeRoamStageDef.shortTitle}」
+                        <Skull size={15} /> 再战「{activeRoamStageDef.shortTitle}」（需答3题）
                       </button>
                     )}
                     <button
@@ -3015,8 +2958,25 @@ export function WordBreakthrough({
                         <ArrowRight size={15} /> 继续下一批 5 词（剩 {pendingBatchWords.length} 词）
                       </button>
                     ) : (
-                      <button type="button" className="btn btn-primary" onClick={() => launchRandomFive(true)}>
-                        <Shuffle size={15} /> 再练 5 词冲更高校准分
+                      <button
+                        id="btn-summary-range-rematch"
+                        type="button"
+                        className="btn btn-primary"
+                        onClick={() => {
+                          const rematchTasks = buildRangeRematchTasks(sector, squadWords);
+                          SFX.click();
+                          setActiveTrial({
+                            mode: 'rematch',
+                            title: `再战考核 · ${activeGameMeta.label}`,
+                            subtitle: '再战必须答完并通过全部 3 道核心题才可重新开火！',
+                            accentColor: '#f59e0b',
+                            tasks: rematchTasks,
+                            passMinCorrect: rematchTasks.length,
+                            onConfirm: () => launchRandomFive(true),
+                          });
+                        }}
+                      >
+                        <Shuffle size={15} /> 再战靶场（需答3题）
                       </button>
                     )}
                     <button
@@ -3135,7 +3095,7 @@ export function WordBreakthrough({
                   className="btn btn-danger btn-sm"
                   onClick={launchUnitBoss}
                 >
-                  10词盲拼总检
+                  10词拼写总检
                 </button>
                 {selectedIds.length > 0 && (
                   <button
@@ -3265,6 +3225,8 @@ export function WordBreakthrough({
             if (trial.mode === 'review') {
               setReviewedStageKeys((prev) => ({ ...prev, [trial.targetStageDef.key]: true }));
               startRoamNow(trial.targetStageDef, trial.customWords);
+            } else if (trial.mode === 'rematch') {
+              trial.onConfirm();
             } else {
               onClaimSkinOrUpgrade({
                 stageKey: trial.stageKey,

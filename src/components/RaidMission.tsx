@@ -2,7 +2,6 @@ import { useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
-  CheckCircle2,
   Crosshair,
   Eye,
   Flame,
@@ -15,8 +14,8 @@ import {
   Shield,
   Sparkles,
   Volume2,
-  XCircle,
 } from 'lucide-react';
+import { buildSpellingChoiceOptions } from '../data/campaignSystem';
 import { CLOZE_PASSAGES } from '../data/cloze';
 import { COMBO_TITLES, MATERIAL_META, RARITY_META } from '../data/gameCatalog';
 import { GRAMMAR_QUESTIONS } from '../data/grammar';
@@ -131,10 +130,14 @@ export function RaidMission({
 
   const [spellWords, setSpellWords] = useState<VocabWord[]>([]);
   const [spellIdx, setSpellIdx] = useState(0);
-  const [spellInput, setSpellInput] = useState('');
-  const [spellTiles, setSpellTiles] = useState<{ char: string; used: boolean }[]>([]);
+  const [spellChoice, setSpellChoice] = useState<{ options: string[]; answerIndex: number }>({
+    options: [],
+    answerIndex: 0,
+  });
   const [spellFeedback, setSpellFeedback] = useState<{
     correct: boolean;
+    chosenIdx: number;
+    answerIdx: number;
     answer: string;
     tip: string;
   } | null>(null);
@@ -198,16 +201,6 @@ export function RaidMission({
     return shuffle([target.zh, ...distractors]);
   };
 
-  const buildSpellTiles = (word: string) => {
-    const clean = word.toLowerCase();
-    const extras = 'aeiourstnldc';
-    const extraChars = [
-      extras[Math.floor(Math.random() * extras.length)],
-      extras[Math.floor(Math.random() * extras.length)],
-    ];
-    return shuffle([...clean.split(''), ...extraChars]).map((char) => ({ char, used: false }));
-  };
-
   const startRaid = (mode: '3d' | '2d' = playMode) => {
     SFX.click();
     setPlayMode(mode);
@@ -228,8 +221,7 @@ export function RaidMission({
 
     setSpellWords(sWords);
     setSpellIdx(0);
-    setSpellInput('');
-    setSpellTiles(buildSpellTiles(sWords[0].word));
+    setSpellChoice(buildSpellingChoiceOptions(sWords[0].word, VOCAB_LIST));
     setSpellFeedback(null);
 
     setGrammarIdx(0);
@@ -383,33 +375,24 @@ export function RaidMission({
     } else {
       setStage(1);
       setScannerActive(false);
-      if (spellWords[0]) speakEnglish(spellWords[0].word, state.speechRate);
     }
   };
 
-  // ==================== Stage 1: Spelling Forge ====================
+  // ==================== Stage 1: Spelling Choice (Silent Before Answer) ====================
   const currentSpell = spellWords[spellIdx];
-  const handleTileTap = (idx: number) => {
+  const handleSpellChoice = (optIdx: number) => {
     if (!currentSpell || spellFeedback) return;
-    if (spellTiles[idx].used) return;
-    SFX.click();
-    const nextTiles = spellTiles.map((t, i) => (i === idx ? { ...t, used: true } : t));
-    setSpellTiles(nextTiles);
-    setSpellInput((prev) => prev + spellTiles[idx].char);
-  };
-
-  const handleClearSpelling = () => {
-    if (!currentSpell || spellFeedback) return;
-    setSpellInput('');
-    setSpellTiles((prev) => prev.map((t) => ({ ...t, used: false })));
-  };
-
-  const handleSubmitSpelling = () => {
-    if (!currentSpell || spellFeedback || !spellInput.trim()) return;
-    const target = currentSpell.word.trim().toLowerCase();
-    const attempt = spellInput.trim().toLowerCase();
-    const correct = attempt === target;
-    setSpellFeedback({ correct, answer: currentSpell.word, tip: currentSpell.tip });
+    const correct = optIdx === spellChoice.answerIndex;
+    const chosenWord = spellChoice.options[optIdx] || '';
+    setSpellFeedback({
+      correct,
+      chosenIdx: optIdx,
+      answerIdx: spellChoice.answerIndex,
+      answer: currentSpell.word,
+      tip: currentSpell.tip,
+    });
+    // Speak English aloud ONLY after answering
+    speakEnglish(currentSpell.word, state.speechRate);
     triggerOutcome(
       correct,
       'vocab',
@@ -418,10 +401,11 @@ export function RaidMission({
       {
         sourceType: 'vocab',
         sector: selectedSector,
-        prompt: `拼写锻造：${currentSpell.zh} (${currentSpell.exampleBlank})`,
+        prompt: `拼写辨识：${currentSpell.zh} (${currentSpell.exampleBlank})`,
         correctAnswer: currentSpell.word,
-        userAnswer: spellInput.trim(),
+        userAnswer: chosenWord,
         ruleOrTip: currentSpell.tip,
+        options: spellChoice.options,
         rewardCoins: 2400,
       }
     );
@@ -432,10 +416,8 @@ export function RaidMission({
     if (spellIdx + 1 < spellWords.length) {
       const nextW = spellWords[spellIdx + 1];
       setSpellIdx(spellIdx + 1);
-      setSpellInput('');
-      setSpellTiles(buildSpellTiles(nextW.word));
+      setSpellChoice(buildSpellingChoiceOptions(nextW.word, VOCAB_LIST));
       setSpellFeedback(null);
-      speakEnglish(nextW.word, state.speechRate);
     } else {
       setStage(2);
       setScannerActive(false);
@@ -706,7 +688,7 @@ export function RaidMission({
             <div className="panel-inset" style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 13 }}>
               <div>
                 <strong style={{ color: 'var(--accent-amber)' }}>极速无废操作路线（约 8 分钟打穿一单元）：</strong>
-                词汇热身 → 盲拼校验 → 语法哨站 → <strong>完形填空（带雷达线索高亮）</strong> → <strong>阅读理解（点击原文锁定证据句）</strong> → 结算撤离！
+                词汇热身 → 拼写选择 → 语法哨站 → <strong>完形填空（带雷达线索高亮）</strong> → <strong>阅读理解（点击原文锁定证据句）</strong> → 结算撤离！
               </div>
               <div>
                 <strong style={{ color: 'var(--accent-emerald)' }}>摸金撤离规则：</strong>
@@ -1059,29 +1041,33 @@ export function RaidMission({
             </div>
           )}
 
-          {/* ---------- STAGE 1: SPELLING FORGE ---------- */}
+          {/* ---------- STAGE 1: SPELLING CHOICE ---------- */}
           {stage === 1 && currentSpell && (
             <div>
               <div className="section-header">
                 <span className="tag tag-amber">
                   节点 02 · 武器箱密钥校准 ({spellIdx + 1}/{spellWords.length})
                 </span>
-                <div style={{ display: 'flex', gap: 8 }}>
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-sm"
-                    onClick={() => speakEnglish(currentSpell.word, 0.72)}
-                  >
-                    <Volume2 size={14} /> 慢速拆音
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-sm"
-                    onClick={() => speakEnglish(currentSpell.word, state.speechRate)}
-                  >
-                    <Volume2 size={14} /> 标准声纹
-                  </button>
-                </div>
+                {spellFeedback ? (
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => speakEnglish(currentSpell.word, 0.72)}
+                    >
+                      <Volume2 size={14} /> 慢速拆音
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => speakEnglish(currentSpell.word, state.speechRate)}
+                    >
+                      <Volume2 size={14} /> 标准声纹
+                    </button>
+                  </div>
+                ) : (
+                  <span className="tag tag-cyan">静默校验 · 选定后解锁声纹</span>
+                )}
               </div>
 
               <div className="panel-inset" style={{ textAlign: 'center', padding: '20px 16px' }}>
@@ -1102,85 +1088,48 @@ export function RaidMission({
                 )}
               </div>
 
-              {/* Letter slots preview */}
-              <div className="spelling-slots">
-                {currentSpell.word.split('').map((ch, idx) => {
-                  const typed = spellInput[idx] || '';
-                  let cls = 'letter-slot';
+              <div className="option-grid">
+                {spellChoice.options.map((opt, idx) => {
+                  const isAns = idx === spellChoice.answerIndex;
+                  const eliminated =
+                    scannerActive &&
+                    !isAns &&
+                    idx === (spellChoice.answerIndex + 1) % spellChoice.options.length &&
+                    !spellFeedback;
+                  let cls = 'option-btn';
                   if (spellFeedback) {
-                    cls += spellFeedback.correct ? ' correct' : ' wrong';
-                  } else if (typed) {
-                    cls += ' filled';
+                    if (isAns) cls += ' correct';
+                    else if (spellFeedback.chosenIdx === idx) cls += ' wrong';
+                  } else if (eliminated) {
+                    cls += ' eliminated';
                   }
+
                   return (
-                    <div key={idx} className={cls}>
-                      {spellFeedback ? ch : typed || (ch === '-' ? '-' : '')}
-                    </div>
+                    <button
+                      key={`${opt}-${idx}`}
+                      type="button"
+                      className={cls}
+                      disabled={!!spellFeedback}
+                      onClick={() => handleSpellChoice(idx)}
+                    >
+                      <span className="option-key">{String.fromCharCode(65 + idx)}</span>
+                      <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 700, fontSize: 16 }}>
+                        {opt}
+                      </span>
+                    </button>
                   );
                 })}
               </div>
 
-              {/* Direct Keyboard Input (PC friendly) + Touch Letter Tiles (iPad friendly) */}
-              <div style={{ maxWidth: 420, margin: '0 auto 12px', display: 'flex', gap: 8 }}>
-                <input
-                  id="input-raid-spelling"
-                  type="text"
-                  className="tactical-input"
-                  placeholder="键盘键入密钥，或点下方字母方块..."
-                  value={spellInput}
-                  disabled={!!spellFeedback}
-                  onChange={(e) => setSpellInput(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      if (spellFeedback) nextSpelling();
-                      else handleSubmitSpelling();
-                    }
-                  }}
-                  autoComplete="off"
-                  spellCheck={false}
-                />
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  disabled={!!spellFeedback}
-                  onClick={handleClearSpelling}
-                >
-                  清空
-                </button>
-              </div>
-
-              <div className="letter-bank">
-                {spellTiles.map((tile, idx) => (
-                  <button
-                    key={`${tile.char}-${idx}`}
-                    type="button"
-                    className="letter-tile"
-                    disabled={tile.used || !!spellFeedback}
-                    onClick={() => handleTileTap(idx)}
-                  >
-                    {tile.char}
-                  </button>
-                ))}
-              </div>
-
-              {!spellFeedback ? (
-                <div style={{ textAlign: 'center', marginTop: 14 }}>
-                  <button
-                    id="btn-submit-spelling"
-                    type="button"
-                    className="btn btn-primary"
-                    disabled={!spellInput.trim()}
-                    onClick={handleSubmitSpelling}
-                  >
-                    输入密钥 · 开箱摸金
-                  </button>
-                </div>
-              ) : (
+              {spellFeedback && (
                 <div className={`killcam-box ${spellFeedback.correct ? '' : 'miss'}`}>
                   <div style={{ fontWeight: 700 }}>
                     {spellFeedback.correct
                       ? `武器箱解锁成功！密钥已录入：${spellFeedback.answer}`
                       : `密钥偏差！正确密码为：${spellFeedback.answer}（已加入黑名单，下次双倍拿回）`}
+                  </div>
+                  <div style={{ fontSize: 13.5, marginTop: 4, color: 'var(--text-secondary)' }}>
+                    完整例句：{currentSpell.example}
                   </div>
                   <div className="formula-pill">速记暗号：{spellFeedback.tip}</div>
                   <div style={{ marginTop: 12 }}>
@@ -1601,7 +1550,3 @@ export function RaidMission({
     </div>
   );
 }
-
-// Keep unused icon imports clean if needed
-void CheckCircle2;
-void XCircle;

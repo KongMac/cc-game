@@ -373,12 +373,16 @@ export function TacticalRoamArena3D({
   const openCrateModalRef = useRef<((idx: number) => void) | null>(null);
   const breakBossShieldFnRef = useRef<((fullLayers: number, chipOnly?: boolean) => void) | null>(null);
   const medevacTriggerRef = useRef<(() => void) | null>(null);
+  const addLookFnRef = useRef<((dx: number, dy: number) => void) | null>(null);
+  const firePointerIdRef = useRef<number | null>(null);
+  const fireLastPosRef = useRef({ x: 0, y: 0 });
 
   const stopAutoFire = useCallback(() => {
     if (fireHoldTimerRef.current !== null) {
       window.clearInterval(fireHoldTimerRef.current);
       fireHoldTimerRef.current = null;
     }
+    firePointerIdRef.current = null;
   }, []);
 
   useEffect(() => {
@@ -387,6 +391,52 @@ export function TacticalRoamArena3D({
       window.clearTimeout(t);
       stopAutoFire();
       stopSpeech();
+    };
+  }, [stopAutoFire]);
+
+  // Global window-level multi-touch tracking for Joystick + Hold-Fire-Drag-to-Aim (zero iOS/WeChat capture drops!)
+  useEffect(() => {
+    const applyJoy = (clientX: number, clientY: number) => {
+      const maxR = 34;
+      const dx = clientX - joyOriginRef.current.x;
+      const dy = clientY - joyOriginRef.current.y;
+      const dist = Math.hypot(dx, dy);
+      const clamped = Math.min(maxR, dist);
+      const ang = Math.atan2(dy, dx);
+      const nx = dist > 2 ? (Math.cos(ang) * clamped) / maxR : 0;
+      const ny = dist > 2 ? (Math.sin(ang) * clamped) / maxR : 0;
+      joyVecRef.current = { x: nx, y: ny };
+      if (joyKnobRef.current) {
+        joyKnobRef.current.style.transform = `translate(${nx * maxR}px, ${ny * maxR}px)`;
+      }
+    };
+    const onWinMove = (e: PointerEvent) => {
+      if (joyPointerIdRef.current === e.pointerId) {
+        applyJoy(e.clientX, e.clientY);
+      } else if (firePointerIdRef.current === e.pointerId) {
+        const dx = e.clientX - fireLastPosRef.current.x;
+        const dy = e.clientY - fireLastPosRef.current.y;
+        fireLastPosRef.current = { x: e.clientX, y: e.clientY };
+        addLookFnRef.current?.(dx, dy);
+      }
+    };
+    const onWinUp = (e: PointerEvent) => {
+      if (joyPointerIdRef.current === e.pointerId) {
+        joyPointerIdRef.current = null;
+        joyVecRef.current = { x: 0, y: 0 };
+        if (joyKnobRef.current) joyKnobRef.current.style.transform = 'translate(0px, 0px)';
+      }
+      if (firePointerIdRef.current === e.pointerId) {
+        stopAutoFire();
+      }
+    };
+    window.addEventListener('pointermove', onWinMove, { passive: true });
+    window.addEventListener('pointerup', onWinUp, { passive: true });
+    window.addEventListener('pointercancel', onWinUp, { passive: true });
+    return () => {
+      window.removeEventListener('pointermove', onWinMove);
+      window.removeEventListener('pointerup', onWinUp);
+      window.removeEventListener('pointercancel', onWinUp);
     };
   }, [stopAutoFire]);
 
@@ -1303,7 +1353,8 @@ export function TacticalRoamArena3D({
       }
 
       // Generous mobile-friendly reticle cone lock (shows RED-GOLD LOCK before you even shoot!)
-      let bestDist = adsRef.current ? 0.14 : 0.17;
+      const isPortrait = camera.aspect < 1.0;
+      let bestDist = isPortrait ? (adsRef.current ? 0.17 : 0.24) : adsRef.current ? 0.14 : 0.17;
       let bestEn: Enemy3D | null = null;
       let bestHead = false;
       for (const en of enemies) {
@@ -1315,7 +1366,7 @@ export function TacticalRoamArena3D({
         tmpProj.set(en.x, headY, en.z).project(camera);
         if (tmpProj.z > -1 && tmpProj.z < 1) {
           const hd = Math.hypot(tmpProj.x - ndcX, tmpProj.y - ndcY);
-          if (hd < bestDist * 0.65) {
+          if (hd < bestDist * 0.68) {
             bestDist = hd;
             bestEn = en;
             bestHead = true;
@@ -1451,7 +1502,16 @@ export function TacticalRoamArena3D({
 
     fireFnRef.current = fireWeapon;
 
-    // Look Drag + Tap-to-Open-Crate (Touch NEVER misfires gunshots!)
+    const addLookDelta = (dx: number, dy: number) => {
+      if (pausedRef.current || finishedRef.current) return;
+      const sensX = adsRef.current ? 0.0024 : 0.0052;
+      const sensY = adsRef.current ? 0.0018 : 0.0036;
+      player.yaw -= dx * sensX;
+      player.pitch = Math.max(-0.42, Math.min(0.45, player.pitch - dy * sensY));
+    };
+    addLookFnRef.current = addLookDelta;
+
+    // Window-Tracked Multi-Touch Look Drag + Tap-to-Open-Crate (Touch NEVER misfires gunshots!)
     const dom = renderer.domElement;
     let lookPointerId: number | null = null;
     let lookStartX = 0;
@@ -1467,18 +1527,13 @@ export function TacticalRoamArena3D({
         setAdsActive((v) => !v);
         return;
       }
-      if (e.pointerId === joyPointerIdRef.current) return;
+      if (e.pointerId === joyPointerIdRef.current || e.pointerId === firePointerIdRef.current) return;
       lookPointerId = e.pointerId;
       lookStartX = e.clientX;
       lookStartY = e.clientY;
       lookLastX = e.clientX;
       lookLastY = e.clientY;
       lookDragged = false;
-      try {
-        dom.setPointerCapture?.(e.pointerId);
-      } catch {
-        // ignore
-      }
     };
 
     const onPointerMove = (e: PointerEvent) => {
@@ -1490,10 +1545,7 @@ export function TacticalRoamArena3D({
       if (Math.hypot(e.clientX - lookStartX, e.clientY - lookStartY) > 7) {
         lookDragged = true;
       }
-      const sensX = adsRef.current ? 0.0024 : 0.0054;
-      const sensY = adsRef.current ? 0.0018 : 0.0036;
-      player.yaw -= dx * sensX;
-      player.pitch = Math.max(-0.42, Math.min(0.45, player.pitch - dy * sensY));
+      addLookDelta(dx, dy);
     };
 
     const onPointerUp = (e: PointerEvent) => {
@@ -1513,9 +1565,10 @@ export function TacticalRoamArena3D({
             return;
           }
         }
-        // Mobile touch strictly uses dedicated FIRE button — zero accidental shots!
+        // Desktop mouse click ALWAYS fires straight down the fixed center crosshair (0,0)!
+        // Mobile touch strictly uses the dedicated FIRE button — zero accidental shots!
         if (e.pointerType === 'mouse') {
-          fireWeapon(e.clientX, e.clientY);
+          fireWeapon();
         }
       }
     };
@@ -1523,9 +1576,9 @@ export function TacticalRoamArena3D({
     const onContextMenu = (e: MouseEvent) => e.preventDefault();
 
     dom.addEventListener('pointerdown', onPointerDown);
-    dom.addEventListener('pointermove', onPointerMove);
-    dom.addEventListener('pointerup', onPointerUp);
-    dom.addEventListener('pointercancel', onPointerUp);
+    window.addEventListener('pointermove', onPointerMove, { passive: true });
+    window.addEventListener('pointerup', onPointerUp, { passive: true });
+    window.addEventListener('pointercancel', onPointerUp, { passive: true });
     dom.addEventListener('contextmenu', onContextMenu);
 
     const resizeObs = new ResizeObserver(() => {
@@ -1549,10 +1602,18 @@ export function TacticalRoamArena3D({
         lastNow = now;
         return;
       }
-      const dt = Math.min(0.05, (now - lastNow) / 1000);
+      const dt = Math.max(0.001, Math.min(0.05, (now - lastNow) / 1000));
       lastNow = now;
       const t = now * 0.001;
       const isNarrow = camera.aspect < 1.15;
+
+      // Clear any held movement/look state immediately when a supply crate modal pauses combat
+      if (pausedRef.current || finishedRef.current) {
+        lookPointerId = null;
+        joyPointerIdRef.current = null;
+        joyVecRef.current = { x: 0, y: 0 };
+        for (const k of Object.keys(keysRef.current)) keysRef.current[k] = false;
+      }
 
       // Player Movement (Keyboard WASD/Arrows + Mobile Virtual Joystick)
       if (!pausedRef.current && !finishedRef.current) {
@@ -1914,9 +1975,9 @@ export function TacticalRoamArena3D({
       cancelAnimationFrame(rafId);
       resizeObs.disconnect();
       dom.removeEventListener('pointerdown', onPointerDown);
-      dom.removeEventListener('pointermove', onPointerMove);
-      dom.removeEventListener('pointerup', onPointerUp);
-      dom.removeEventListener('pointercancel', onPointerUp);
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('pointercancel', onPointerUp);
       dom.removeEventListener('contextmenu', onContextMenu);
       envRT.dispose();
       renderer.dispose();
@@ -1927,6 +1988,14 @@ export function TacticalRoamArena3D({
   useEffect(() => {
     const onDown = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      if (
+        e.code === 'ArrowUp' ||
+        e.code === 'ArrowDown' ||
+        e.code === 'ArrowLeft' ||
+        e.code === 'ArrowRight'
+      ) {
+        e.preventDefault();
+      }
       keysRef.current[e.code] = true;
 
       if (activeCrateIdx !== null && activeCrate) {
@@ -1953,33 +2022,33 @@ export function TacticalRoamArena3D({
     const onUp = (e: KeyboardEvent) => {
       keysRef.current[e.code] = false;
     };
+    const onBlur = () => {
+      keysRef.current = {};
+      joyPointerIdRef.current = null;
+      joyVecRef.current = { x: 0, y: 0 };
+      if (joyKnobRef.current) joyKnobRef.current.style.transform = 'translate(0px, 0px)';
+      stopAutoFire();
+    };
     window.addEventListener('keydown', onDown);
     window.addEventListener('keyup', onUp);
+    window.addEventListener('blur', onBlur);
     return () => {
       window.removeEventListener('keydown', onDown);
       window.removeEventListener('keyup', onUp);
+      window.removeEventListener('blur', onBlur);
     };
   });
 
-  // Virtual Multi-Touch Joystick Handlers
+  // Virtual Multi-Touch Joystick Handler (Window-tracked so thumb NEVER drops outside the 96px ring!)
   const handleJoyDown = (e: React.PointerEvent<HTMLDivElement>) => {
     e.stopPropagation();
     setShowMobileGuide(false);
-    try {
-      e.currentTarget.setPointerCapture(e.pointerId);
-    } catch {
-      // ignore
-    }
     const rect = e.currentTarget.getBoundingClientRect();
     joyPointerIdRef.current = e.pointerId;
     joyOriginRef.current = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
-    updateJoyPosition(e.clientX, e.clientY);
-  };
-
-  const updateJoyPosition = (clientX: number, clientY: number) => {
     const maxR = 34;
-    const dx = clientX - joyOriginRef.current.x;
-    const dy = clientY - joyOriginRef.current.y;
+    const dx = e.clientX - joyOriginRef.current.x;
+    const dy = e.clientY - joyOriginRef.current.y;
     const dist = Math.hypot(dx, dy);
     const clamped = Math.min(maxR, dist);
     const ang = Math.atan2(dy, dx);
@@ -1988,22 +2057,6 @@ export function TacticalRoamArena3D({
     joyVecRef.current = { x: nx, y: ny };
     if (joyKnobRef.current) {
       joyKnobRef.current.style.transform = `translate(${nx * maxR}px, ${ny * maxR}px)`;
-    }
-  };
-
-  const handleJoyMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (joyPointerIdRef.current !== e.pointerId) return;
-    e.stopPropagation();
-    updateJoyPosition(e.clientX, e.clientY);
-  };
-
-  const handleJoyUp = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (joyPointerIdRef.current !== e.pointerId) return;
-    e.stopPropagation();
-    joyPointerIdRef.current = null;
-    joyVecRef.current = { x: 0, y: 0 };
-    if (joyKnobRef.current) {
-      joyKnobRef.current.style.transform = 'translate(0px, 0px)';
     }
   };
 
@@ -2017,7 +2070,7 @@ export function TacticalRoamArena3D({
   return (
     <section className="range3d-stage-shell combat-tall roam3d-shell">
       {/* LIVE 3D FREE-ROAM WEBGL CANVAS */}
-      <div className="range3d-canvas-host cursor-crosshair">
+      <div className="range3d-canvas-host cursor-grab">
         <div ref={hostRef} className="range3d-webgl-mount" />
         {damageFlash && <div className="range3d-damage-rim" aria-hidden="true" />}
 
@@ -2192,9 +2245,6 @@ export function TacticalRoamArena3D({
             id="roam-joystick"
             className="roam3d-joystick"
             onPointerDown={handleJoyDown}
-            onPointerMove={handleJoyMove}
-            onPointerUp={handleJoyUp}
-            onPointerCancel={handleJoyUp}
             aria-label="移动摇杆"
           >
             <span className="roam3d-joy-pip up" aria-hidden="true">▲</span>
@@ -2226,27 +2276,16 @@ export function TacticalRoamArena3D({
               className="roam3d-fire-circle"
               onPointerDown={(e) => {
                 e.stopPropagation();
-                try {
-                  e.currentTarget.setPointerCapture?.(e.pointerId);
-                } catch {
-                  // ignore
-                }
                 setShowMobileGuide(false);
-                fireFnRef.current?.();
                 stopAutoFire();
+                firePointerIdRef.current = e.pointerId;
+                fireLastPosRef.current = { x: e.clientX, y: e.clientY };
+                fireFnRef.current?.();
                 fireHoldTimerRef.current = window.setInterval(() => {
                   fireFnRef.current?.();
                 }, 170);
               }}
-              onPointerUp={(e) => {
-                e.stopPropagation();
-                stopAutoFire();
-              }}
-              onPointerCancel={(e) => {
-                e.stopPropagation();
-                stopAutoFire();
-              }}
-              aria-label="开火射击"
+              aria-label="开火射击（按住可拖动瞄准）"
             >
               <Crosshair size={24} />
               <span>开火</span>

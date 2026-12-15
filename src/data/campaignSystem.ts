@@ -1,6 +1,11 @@
 import { CLOZE_PASSAGES } from './cloze';
 import { GRAMMAR_QUESTIONS } from './grammar';
-import { HAIDIAN_LISTENING_MISSIONS, PASSAGE_GRAMMAR_MISSIONS } from './haidianExam';
+import {
+  HAIDIAN_LISTENING_MISSIONS,
+  PASSAGE_GRAMMAR_MISSIONS,
+  type ListeningNoteBlank,
+  type PassageGrammarBlank,
+} from './haidianExam';
 import { READING_PASSAGES } from './reading';
 import { SECTOR_MAP } from './sectors';
 import { VOCAB_LIST } from './vocab';
@@ -122,7 +127,7 @@ export const WEAPON_SKINS: WeaponSkinSpec[] = [
     unlockTrack: '第5关 · 战区总BOSS击杀',
     trialCount: 5,
     trialPassMin: 4,
-    trialDesc: '5 项终极综合+盲拼加密校验（≥4项通过）',
+    trialDesc: '5 项终极综合+拼写甄别校验（≥4项通过）',
   },
 ];
 
@@ -317,7 +322,7 @@ export function getUnitStages(sector: SectorId): CampaignStageDef[] {
       stage: 2,
       shortTitle: '2·突击',
       title: '第 2 关 · 纵深突击',
-      knowledgeFocus: `专攻：后半核心词库 (${Math.max(1, unitWords.length - half)} 词) + 实战拼写`,
+      knowledgeFocus: `专攻：后半核心词库 (${Math.max(1, unitWords.length - half)} 词) + 拼写甄别`,
       crateCount: 8,
       enemyCount: 6,
       eliteCount: 2,
@@ -353,7 +358,7 @@ export function getUnitStages(sector: SectorId): CampaignStageDef[] {
       stage: 4,
       shortTitle: '4·情报',
       title: '第 4 关 · 无线电情报拦截',
-      knowledgeFocus: `专攻：本单元无线电听力 + 语境填空 + 情报阅读`,
+      knowledgeFocus: `专攻：本单元无线电听力 + 语篇选择 + 情报阅读`,
       crateCount: 9,
       enemyCount: 7,
       eliteCount: 2,
@@ -371,7 +376,7 @@ export function getUnitStages(sector: SectorId): CampaignStageDef[] {
       stage: 5,
       shortTitle: '5·BOSS',
       title: '第 5 关 · 战区总 BOSS 决战',
-      knowledgeFocus: `综合大考：词 + 拼 + 语法 + 听 + 读全维破盾决战！`,
+      knowledgeFocus: `综合大考：词汇 + 拼写甄别 + 语法 + 听 + 读全维破盾决战！`,
       crateCount: 10,
       enemyCount: 7,
       eliteCount: 3,
@@ -393,6 +398,668 @@ function shuffle<T>(arr: T[]): T[] {
     [copy[i], copy[j]] = [copy[j], copy[i]];
   }
   return copy;
+}
+
+const SPELLING_VARIANT_GROUPS: string[][] = [
+  ['color', 'colour'],
+  ['favorite', 'favourite'],
+  ['neighbor', 'neighbour'],
+  ['humor', 'humour'],
+  ['honor', 'honour'],
+  ['flavor', 'flavour'],
+  ['behavior', 'behaviour'],
+  ['meter', 'metre'],
+  ['center', 'centre'],
+  ['theater', 'theatre'],
+  ['kilometer', 'kilometre'],
+  ['centimeter', 'centimetre'],
+  ['practice', 'practise'],
+  ['license', 'licence'],
+  ['program', 'programme'],
+  ['dialog', 'dialogue'],
+  ['catalog', 'catalogue'],
+  ['yogurt', 'yoghurt'],
+  ['traveling', 'travelling'],
+  ['traveled', 'travelled'],
+  ['traveler', 'traveller'],
+  ['canceling', 'cancelling'],
+  ['canceled', 'cancelled'],
+  ['gray', 'grey'],
+  ['organize', 'organise'],
+  ['realize', 'realise'],
+  ['recognize', 'recognise'],
+  ['apologize', 'apologise'],
+  ['math', 'maths'],
+  ['mom', 'mum'],
+  ['check', 'cheque'],
+  ['tire', 'tyre'],
+];
+
+const SPELLING_VARIANT_MAP: Map<string, Set<string>> = (() => {
+  const map = new Map<string, Set<string>>();
+  for (const group of SPELLING_VARIANT_GROUPS) {
+    const set = new Set(group);
+    for (const w of group) {
+      map.set(w, set);
+    }
+  }
+  return map;
+})();
+
+const VOWEL_SWAPS: Record<string, string[]> = {
+  a: ['e', 'o', 'u'],
+  e: ['a', 'i', 'o'],
+  i: ['e', 'a', 'o'],
+  o: ['u', 'a', 'e'],
+  u: ['o', 'a', 'e'],
+};
+
+const DOUBLABLE_CONSONANTS = new Set('bcdfglmnprstz'.split(''));
+const VOWEL_SET = new Set(['a', 'e', 'i', 'o', 'u']);
+
+function applyWordCasing(mutatedLower: string, original: string): string {
+  if (!mutatedLower) return mutatedLower;
+  if (original === original.toUpperCase() && original !== original.toLowerCase()) {
+    return mutatedLower.toUpperCase();
+  }
+  if (original[0] === original[0].toUpperCase() && original[0] !== original[0].toLowerCase()) {
+    return mutatedLower[0].toUpperCase() + mutatedLower.slice(1);
+  }
+  return mutatedLower;
+}
+
+function isCleanSpellingCandidate(candidateLower: string, originalLower: string): boolean {
+  if (!candidateLower || candidateLower === originalLower) return false;
+  if (/(.)\1\1/.test(candidateLower)) return false;
+  const equiv = SPELLING_VARIANT_MAP.get(originalLower);
+  if (equiv?.has(candidateLower)) return false;
+  return true;
+}
+
+function generateNearMissSubwords(subLower: string): {
+  suffix: string[];
+  doubleDrop: string[];
+  transpose: string[];
+  vowel: string[];
+} {
+  const suffix: string[] = [];
+  const doubleDrop: string[] = [];
+  const transpose: string[] = [];
+  const vowel: string[] = [];
+  const n = subLower.length;
+
+  const pushIfValid = (bucket: string[], cand: string) => {
+    if (isCleanSpellingCandidate(cand, subLower) && !bucket.includes(cand)) {
+      bucket.push(cand);
+    }
+  };
+
+  // 1. Common suffix & letter-cluster confusions
+  const suffixRules: [string, string[], number][] = [
+    ['tion', ['sion', 'tian', 'toin'], 5],
+    ['sion', ['tion', 'cion', 'soin'], 5],
+    ['able', ['ible', 'abel'], 5],
+    ['ible', ['able', 'ibel'], 5],
+    ['ance', ['ence'], 5],
+    ['ence', ['ance'], 5],
+    ['ment', ['mant', 'mint'], 5],
+    ['ness', ['nes', 'nass'], 5],
+    ['ful', ['full', 'fel'], 4],
+    ['ous', ['eus', 'us'], 4],
+    ['ant', ['ent'], 4],
+    ['ent', ['ant'], 4],
+    ['ian', ['ion', 'ean'], 4],
+    ['er', ['or', 'ar'], 4],
+    ['or', ['er', 'ar'], 4],
+    ['ar', ['er', 'or'], 4],
+    ['al', ['el', 'le'], 4],
+    ['el', ['al', 'le'], 4],
+    ['le', ['el', 'al'], 4],
+    ['lly', ['ly', 'ley'], 4],
+    ['ly', ['y', 'ley', 'lly'], 4],
+    ['ck', ['k', 'c'], 3],
+    ['ce', ['se'], 4],
+    ['se', ['ce'], 4],
+    ['ey', ['y', 'ay'], 4],
+  ];
+  for (const [end, replacements, minLen] of suffixRules) {
+    if (n >= minLen && subLower.endsWith(end)) {
+      const stem = subLower.slice(0, n - end.length);
+      for (const rep of replacements) {
+        pushIfValid(suffix, stem + rep);
+      }
+    }
+  }
+  if (n >= 3 && subLower.endsWith('y') && !VOWEL_SET.has(subLower[n - 2])) {
+    const stem = subLower.slice(0, n - 1);
+    pushIfValid(suffix, stem + 'ey');
+    pushIfValid(suffix, stem + 'i');
+  }
+  if (n >= 4 && subLower.endsWith('k') && !subLower.endsWith('ck') && VOWEL_SET.has(subLower[n - 2]) && (n < 3 || !VOWEL_SET.has(subLower[n - 3]))) {
+    pushIfValid(suffix, subLower.slice(0, n - 1) + 'ck');
+  }
+
+  const clusterRules: [string, string[]][] = [
+    ['ie', ['ei']],
+    ['ei', ['ie']],
+    ['ea', ['ee', 'ae']],
+    ['ee', ['ea', 'e']],
+    ['ou', ['ow', 'uo']],
+    ['ow', ['ou', 'aw']],
+    ['ph', ['f']],
+    ['ck', ['k', 'c']],
+    ['gh', ['g', 'hg']],
+  ];
+  for (const [pat, replacements] of clusterRules) {
+    const idx = subLower.indexOf(pat);
+    if (idx >= 0 && (idx > 0 || pat === 'ph')) {
+      for (const rep of replacements) {
+        pushIfValid(suffix, subLower.slice(0, idx) + rep + subLower.slice(idx + pat.length));
+      }
+    }
+  }
+
+  // 2. Dropping a double consonant or doubling an internal single consonant
+  if (n >= 4) {
+    for (let i = 0; i < n - 1; i++) {
+      const c = subLower[i];
+      if (c === subLower[i + 1] && !VOWEL_SET.has(c)) {
+        pushIfValid(doubleDrop, subLower.slice(0, i) + subLower.slice(i + 1));
+      }
+    }
+    // Prefer doubling a single consonant flanked by vowels (e.g. palace -> pallace, habit -> habbit)
+    for (let i = 1; i <= n - 2; i++) {
+      const c = subLower[i];
+      if (
+        DOUBLABLE_CONSONANTS.has(c) &&
+        VOWEL_SET.has(subLower[i - 1]) &&
+        VOWEL_SET.has(subLower[i + 1]) &&
+        subLower[i - 1] !== c &&
+        subLower[i + 1] !== c
+      ) {
+        pushIfValid(doubleDrop, subLower.slice(0, i) + c + subLower.slice(i));
+      }
+    }
+    if (doubleDrop.length === 0) {
+      for (let i = 1; i <= n - 2; i++) {
+        const c = subLower[i];
+        if (
+          DOUBLABLE_CONSONANTS.has(c) &&
+          VOWEL_SET.has(subLower[i - 1]) &&
+          subLower[i - 1] !== c &&
+          subLower[i + 1] !== c
+        ) {
+          pushIfValid(doubleDrop, subLower.slice(0, i) + c + subLower.slice(i));
+        }
+      }
+    }
+  }
+
+  // 3. Transposing 2 adjacent middle letters (prioritize swaps involving a vowel)
+  if (n >= 4) {
+    const vowelInvolved: string[] = [];
+    const consonantOnly: string[] = [];
+    for (let i = 1; i <= n - 3; i++) {
+      if (subLower[i] === subLower[i + 1]) continue;
+      const swapped = subLower.slice(0, i) + subLower[i + 1] + subLower[i] + subLower.slice(i + 2);
+      if (VOWEL_SET.has(subLower[i]) || VOWEL_SET.has(subLower[i + 1])) {
+        vowelInvolved.push(swapped);
+      } else {
+        consonantOnly.push(swapped);
+      }
+    }
+    // Also allow swapping the last two letters when one is a vowel (e.g. quiet -> quite, angle -> angel)
+    if (
+      subLower[n - 2] !== subLower[n - 1] &&
+      (VOWEL_SET.has(subLower[n - 2]) || VOWEL_SET.has(subLower[n - 1]))
+    ) {
+      vowelInvolved.push(subLower.slice(0, n - 2) + subLower[n - 1] + subLower[n - 2]);
+    }
+    for (const cand of [...vowelInvolved, ...consonantOnly]) {
+      pushIfValid(transpose, cand);
+    }
+  } else if (n === 2 && subLower[0] !== subLower[1]) {
+    pushIfValid(transpose, subLower[1] + subLower[0]);
+  }
+
+  // 4. Swapping a vowel (a/e/i/o/u), prioritizing internal vowels first
+  const hasTripleVowel = /[aeiou]{3}/.test(subLower);
+  const tryVowelAt = (i: number) => {
+    const ch = subLower[i];
+    const swaps = VOWEL_SWAPS[ch];
+    if (!swaps) return;
+    for (const rep of swaps) {
+      const cand = subLower.slice(0, i) + rep + subLower.slice(i + 1);
+      if (/(aa|ii|uu)/.test(cand)) continue;
+      if (!hasTripleVowel && /[aeiou]{3}/.test(cand)) continue;
+      pushIfValid(vowel, cand);
+    }
+  };
+  for (let i = 1; i <= n - 2; i++) {
+    tryVowelAt(i);
+  }
+  if (vowel.length < 3 && n >= 2) {
+    tryVowelAt(n - 1);
+    if (vowel.length < 3) tryVowelAt(0);
+  }
+
+  return { suffix, doubleDrop, transpose, vowel };
+}
+
+/**
+ * Generates 4 distinct English spelling choices (the exact word + 3 smart near-miss distractors).
+ * Preserves spaces/hyphens cleanly for multi-word phrases and falls back to visually similar
+ * vocabulary words when a very short word yields fewer than 3 unique near-miss mutations.
+ */
+export function buildSpellingChoiceOptions(
+  word: string,
+  pool?: VocabWord[]
+): { options: string[]; answerIndex: number } {
+  const exact = word;
+  const exactLower = exact.trim().toLowerCase();
+  const seen = new Set<string>([exactLower]);
+  const wholeEquiv = SPELLING_VARIANT_MAP.get(exactLower);
+  if (wholeEquiv) {
+    for (const eq of wholeEquiv) seen.add(eq);
+  }
+
+  const tokens = exact.split(/([\s-]+)/);
+  let targetTokenIdx = -1;
+  let bestLen = 0;
+  for (let i = 0; i < tokens.length; i++) {
+    if (/^[a-zA-Z]+$/.test(tokens[i]) && tokens[i].length >= bestLen) {
+      bestLen = tokens[i].length;
+      targetTokenIdx = i;
+    }
+  }
+
+  const distractors: string[] = [];
+  const addDistractor = (cand: string): boolean => {
+    const key = cand.trim().toLowerCase();
+    if (!key || seen.has(key)) return false;
+    seen.add(key);
+    distractors.push(cand);
+    return true;
+  };
+
+  if (targetTokenIdx >= 0) {
+    const targetSub = tokens[targetTokenIdx];
+    const subLower = targetSub.toLowerCase();
+    const buckets = generateNearMissSubwords(subLower);
+    const rebuild = (mutLower: string) =>
+      tokens
+        .map((tok, idx) => (idx === targetTokenIdx ? applyWordCasing(mutLower, tok) : tok))
+        .join('');
+
+    const orderedBuckets = [
+      shuffle(buckets.suffix),
+      shuffle(buckets.doubleDrop),
+      shuffle(buckets.transpose),
+      shuffle(buckets.vowel),
+    ];
+
+    // Round-robin across mutation strategies for diverse, exam-authentic near-miss distractors
+    let progressed = true;
+    while (distractors.length < 3 && progressed) {
+      progressed = false;
+      for (const bucket of orderedBuckets) {
+        if (distractors.length >= 3) break;
+        while (bucket.length > 0) {
+          const mut = bucket.shift()!;
+          if (addDistractor(rebuild(mut))) {
+            progressed = true;
+            break;
+          }
+        }
+      }
+    }
+  }
+
+  // Fallback for very short or edge-case words: pick visually similar words from pool || VOCAB_LIST
+  if (distractors.length < 3) {
+    const searchPools: VocabWord[][] = pool && pool.length > 0 ? [pool, VOCAB_LIST] : [VOCAB_LIST];
+    const targetChars = new Set(exactLower.replace(/[^a-z]/g, '').split(''));
+    const targetHasSep = /[\s-]/.test(exact);
+
+    for (const srcPool of searchPools) {
+      if (distractors.length >= 3) break;
+      const scored = srcPool
+        .filter((w) => !seen.has(w.word.trim().toLowerCase()))
+        .map((w) => {
+          const candLower = w.word.trim().toLowerCase();
+          let score = 0;
+          if (candLower[0] === exactLower[0]) score += 12;
+          const lenDiff = Math.abs(candLower.length - exactLower.length);
+          if (lenDiff === 0) score += 8;
+          else if (lenDiff === 1) score += 5;
+          else if (lenDiff === 2) score += 2;
+          if (candLower[candLower.length - 1] === exactLower[exactLower.length - 1]) score += 4;
+          if (/[\s-]/.test(w.word) === targetHasSep) score += 4;
+          let overlap = 0;
+          for (const ch of new Set(candLower.replace(/[^a-z]/g, '').split(''))) {
+            if (targetChars.has(ch)) overlap++;
+          }
+          score += Math.min(4, overlap);
+          return { word: w.word, score };
+        })
+        .sort((a, b) => b.score - a.score);
+
+      const topSlice = shuffle(scored.slice(0, Math.min(10, scored.length)));
+      for (const item of [...topSlice, ...scored.slice(10)]) {
+        if (distractors.length >= 3) break;
+        addDistractor(item.word);
+      }
+    }
+  }
+
+  const options = shuffle([exact, ...distractors.slice(0, 3)]);
+  return { options, answerIndex: options.indexOf(exact) };
+}
+
+const PASSAGE_GRAMMAR_TRAP_SETS: Record<string, string[]> = {
+  'go::went': ['go', 'went', 'goes', 'going'],
+  'wonder::wonderful': ['wonder', 'wonderful', 'wonderfully', 'wondering'],
+  'look::looked': ['look', 'looks', 'looked', 'looking'],
+  '::an': ['a', 'an', 'the', 'one'],
+  'something::anything': ['something', 'anything', 'nothing', 'everything'],
+  '::for': ['for', 'to', 'with', 'at'],
+  'large::largest': ['large', 'larger', 'largest', 'most large'],
+  'fast::faster': ['fast', 'faster', 'fastest', 'more fast'],
+  '::as': ['as', 'so', 'than', 'like'],
+  'help::helping': ['help', 'helps', 'helped', 'helping'],
+  'little::less': ['little', 'less', 'least', 'fewer'],
+  'good::best': ['good', 'better', 'best', 'well'],
+  'be::be': ['be', 'have', 'is', 'are'],
+  'few::fewer': ['few', 'fewer', 'fewest', 'less'],
+  'i::myself': ['I', 'me', 'my', 'myself'],
+  'stick::stick': ['stick', 'will stick', 'stuck', 'sticking'],
+  '::if': ['If', 'Unless', 'Because', 'Although'],
+  'see::seeing': ['see', 'saw', 'to see', 'seeing'],
+};
+
+const FUNCTION_WORD_GROUPS: string[][] = [
+  ['a', 'an', 'the', 'one'],
+  ['in', 'on', 'at', 'for', 'to', 'with', 'by', 'from', 'of', 'about'],
+  ['if', 'unless', 'because', 'although', 'but', 'and', 'so', 'while', 'when', 'until'],
+  ['as', 'so', 'than', 'like'],
+  ['something', 'anything', 'nothing', 'everything'],
+  ['someone', 'anyone', 'no one', 'everyone'],
+  ['some', 'any', 'no', 'every'],
+  ['I', 'me', 'my', 'myself'],
+  ['he', 'him', 'his', 'himself'],
+  ['she', 'her', 'hers', 'herself'],
+  ['we', 'us', 'our', 'ourselves'],
+  ['they', 'them', 'their', 'themselves'],
+  ['it', 'its', 'itself', 'that'],
+  ['many', 'much', 'more', 'most'],
+  ['few', 'fewer', 'fewest', 'less'],
+  ['little', 'less', 'least', 'fewer'],
+  ['be', 'have', 'is', 'are', 'was', 'were', 'been'],
+  ['do', 'does', 'did', 'done'],
+  ['will', 'would', 'can', 'could', 'should', 'must'],
+];
+
+function matchBlankCapitalization(candidate: string, reference: string): string {
+  if (!candidate) return candidate;
+  if (candidate === 'I') return 'I';
+  const refIsCap = reference.length > 0 && reference[0] === reference[0].toUpperCase() && reference[0] !== reference[0].toLowerCase();
+  if (refIsCap) {
+    return candidate[0].toUpperCase() + candidate.slice(1);
+  }
+  return candidate[0].toLowerCase() + candidate.slice(1);
+}
+
+function buildMorphologicalDistractors(baseWord: string, displayAnswer: string): string[] {
+  const b = baseWord.trim();
+  const bLow = b.toLowerCase();
+  const ansLow = displayAnswer.trim().toLowerCase();
+  const endsConsY = /[^aeiou]y$/.test(bLow);
+  const endsSilentE = bLow.endsWith('e') && !bLow.endsWith('ee') && bLow.length >= 3;
+  const endsSibilant = /(s|sh|ch|x|z|o)$/.test(bLow);
+
+  const plural3rd = endsConsY ? bLow.slice(0, -1) + 'ies' : endsSibilant ? bLow + 'es' : bLow + 's';
+  const pastReg = endsConsY ? bLow.slice(0, -1) + 'ied' : endsSilentE ? bLow + 'd' : bLow + 'ed';
+  const ingForm = endsSilentE ? bLow.slice(0, -1) + 'ing' : bLow + 'ing';
+  const compForm = endsConsY ? bLow.slice(0, -1) + 'ier' : endsSilentE ? bLow + 'r' : bLow + 'er';
+  const supForm = endsConsY ? bLow.slice(0, -1) + 'iest' : endsSilentE ? bLow + 'st' : bLow + 'est';
+  const advForm = endsConsY ? bLow.slice(0, -1) + 'ily' : bLow + 'ly';
+  const adjFul = bLow + 'ful';
+
+  if (ansLow.endsWith('est') || ansLow.endsWith('er') || ansLow.startsWith('more ') || ansLow.startsWith('most ')) {
+    return [bLow, compForm, supForm, `more ${bLow}`, `most ${bLow}`, advForm];
+  }
+  if (ansLow.endsWith('ful') || ansLow.endsWith('ly')) {
+    return [bLow, adjFul, advForm, `${bLow}fully`, ingForm, pastReg];
+  }
+  return [bLow, plural3rd, pastReg, ingForm, `to ${bLow}`, `will ${bLow}`];
+}
+
+/**
+ * Generates exam-authentic 4-option multiple-choice sets for Passage Grammar blanks,
+ * using hand-tuned Beijing Haidian Grade 8 trap sets for all 18 existing blanks plus
+ * a clean morphological / function-word fallback for future blanks.
+ */
+export function buildGrammarBlankChoiceOptions(
+  bl: PassageGrammarBlank
+): { options: string[]; answerIndex: number } {
+  const answer = bl.displayAnswer;
+  const answerLower = answer.trim().toLowerCase();
+  const baseLower = (bl.baseWord || '').trim().toLowerCase();
+  const acceptedSet = new Set<string>([
+    answerLower,
+    ...(bl.acceptedAnswers || []).map((a) => a.trim().toLowerCase()),
+  ]);
+
+  const distractors: string[] = [];
+  const seen = new Set<string>([answerLower]);
+  const addDistractor = (cand: string) => {
+    const clean = cand.trim();
+    const key = clean.toLowerCase();
+    if (!clean || acceptedSet.has(key) || seen.has(key)) return;
+    seen.add(key);
+    distractors.push(clean);
+  };
+
+  // 1. Hand-tuned Haidian trap set lookup
+  const exactTrap =
+    PASSAGE_GRAMMAR_TRAP_SETS[`${baseLower}::${answerLower}`] ||
+    (!baseLower ? PASSAGE_GRAMMAR_TRAP_SETS[`::${answerLower}`] : undefined);
+  if (exactTrap) {
+    const presetAnswer = exactTrap.find((opt) => opt.toLowerCase() === answerLower);
+    const sameCase = presetAnswer === answer;
+    for (const opt of exactTrap) {
+      if (distractors.length >= 3) break;
+      addDistractor(sameCase ? opt : matchBlankCapitalization(opt, answer));
+    }
+  }
+
+  // 2. General morphological / function-word fallback
+  if (distractors.length < 3) {
+    for (const group of FUNCTION_WORD_GROUPS) {
+      if (
+        group.some((w) => w.toLowerCase() === answerLower) ||
+        (baseLower && group.some((w) => w.toLowerCase() === baseLower))
+      ) {
+        for (const item of group) {
+          if (distractors.length >= 3) break;
+          addDistractor(matchBlankCapitalization(item, answer));
+        }
+      }
+    }
+  }
+
+  if (distractors.length < 3 && bl.baseWord) {
+    const morphs = buildMorphologicalDistractors(bl.baseWord, answer);
+    for (const m of morphs) {
+      if (distractors.length >= 3) break;
+      addDistractor(matchBlankCapitalization(m, answer));
+    }
+  }
+
+  if (distractors.length < 3) {
+    for (const fallback of ['the', 'to', 'in', 'for', 'with', 'and']) {
+      if (distractors.length >= 3) break;
+      addDistractor(matchBlankCapitalization(fallback, answer));
+    }
+  }
+
+  const options = shuffle([answer, ...distractors.slice(0, 3)]);
+  return { options, answerIndex: options.indexOf(answer) };
+}
+
+const LISTENING_NOTE_DISTRACTORS_BY_ID: Record<string, string[]> = {
+  // G7: School Library Notice
+  'lst-g7-n1': ['Monday', 'Thursday', 'Saturday'],
+  'lst-g7-n2': ['first', 'second', 'fourth'],
+  'lst-g7-n3': ['three', 'four', 'seven'],
+  'lst-g7-n4': ['quite', 'clean', 'safe'],
+
+  // U1: Summer Camp Packing Guide
+  'lst-u1-n1': ['six', 'eight', 'nine'],
+  'lst-u1-n2': ['sweater', 'scarf', 'coat'],
+  'lst-u1-n3': ['river', 'stream', 'pond'],
+  'lst-u1-n4': ['camera', 'diary', 'album'],
+
+  // U2: Community Clean-Up Day
+  'lst-u2-n1': ['north', 'east', 'west'],
+  'lst-u2-n2': ['trees', 'vegetables', 'herbs'],
+  'lst-u2-n3': ['plastic', 'glass', 'metal'],
+  'lst-u2-n4': ['blue', 'yellow', 'white'],
+
+  // U3: School Friendship Club Speech
+  'lst-u3-n1': ['quieter', 'funnier', 'calmer'],
+  'lst-u3-n2': ['excited', 'tired', 'bored'],
+  'lst-u3-n3': ['quietly', 'politely', 'calmly'],
+  'lst-u3-n4': ['smarter', 'braver', 'closer'],
+
+  // U4: Bamboo Forest Eco-Guide
+  'lst-u4-n1': ['centimeter', 'foot', 'kilometer'],
+  'lst-u4-n2': ['bears', 'turtles', 'monkeys'],
+  'lst-u4-n3': ['tall', 'warm', 'bright'],
+  'lst-u4-n4': ['safe', 'cool', 'dry'],
+
+  // U5: Healthy Breakfast Steps
+  'lst-u5-n1': ['three', 'ten', 'fifteen'],
+  'lst-u5-n2': ['white', 'soft', 'sweet'],
+  'lst-u5-n3': ['butter', 'honey', 'cream'],
+  'lst-u5-n4': ['tea', 'water', 'juice'],
+
+  // U6: Smart Goal-Setting Tips
+  'lst-u6-n1': ['February', 'April', 'May'],
+  'lst-u6-n2': ['big', 'short', 'long'],
+  'lst-u6-n3': ['bed', 'door', 'mirror'],
+  'lst-u6-n4': ['Remind', 'Challenge', 'Test'],
+
+  // U7: Future Home Robot Intro
+  'lst-u7-n1': ['solar', 'wind', 'electric'],
+  'lst-u7-n2': ['ten', 'eleven', 'twenty'],
+  'lst-u7-n3': ['traffic', 'health', 'science'],
+  'lst-u7-n4': ['vitamins', 'walks', 'rest'],
+
+  // U8: Good Communication Guide
+  'lst-u8-n1': ['book', 'pen', 'tablet'],
+  'lst-u8-n2': ['nod', 'glance', 'heart'],
+  'lst-u8-n3': ['quietly', 'calmly', 'politely'],
+  'lst-u8-n4': ['calm', 'brave', 'friendly'],
+};
+
+const NOTE_SEMANTIC_GROUPS: string[][] = [
+  ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'],
+  ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'],
+  ['first', 'second', 'third', 'fourth', 'fifth', 'sixth'],
+  ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'fifteen', 'twenty'],
+  ['north', 'south', 'east', 'west'],
+  ['red', 'blue', 'green', 'yellow', 'white', 'black', 'brown', 'orange'],
+  ['carefully', 'quietly', 'patiently', 'calmly', 'politely', 'quickly', 'slowly', 'easily'],
+  ['braver', 'stronger', 'faster', 'quieter', 'smarter', 'taller', 'calmer', 'closer'],
+  ['quiet', 'clean', 'safe', 'fresh', 'strong', 'small', 'warm', 'honest', 'nervous', 'calm'],
+];
+
+/**
+ * Generates 4 domain-matched multiple-choice options for Haidian listening monologue noteBlanks,
+ * ensuring realistic same-category distractors with zero overlap against blank.acceptedAnswers.
+ */
+export function buildNoteBlankChoiceOptions(
+  blank: ListeningNoteBlank
+): { options: string[]; answerIndex: number } {
+  const answer = blank.displayAnswer;
+  const answerLower = answer.trim().toLowerCase();
+  const acceptedSet = new Set<string>([
+    answerLower,
+    ...(blank.acceptedAnswers || []).map((a) => a.trim().toLowerCase()),
+  ]);
+
+  const distractors: string[] = [];
+  const seen = new Set<string>([answerLower]);
+  const addDistractor = (cand: string) => {
+    const clean = cand.trim();
+    const key = clean.toLowerCase();
+    if (!clean || acceptedSet.has(key) || seen.has(key)) return;
+    seen.add(key);
+    distractors.push(clean);
+  };
+
+  // 1. Curated per-blank domain distractors (all 36 G7 + U1-U8 listening note blanks)
+  const curated = LISTENING_NOTE_DISTRACTORS_BY_ID[blank.id];
+  if (curated) {
+    for (const item of curated) {
+      if (distractors.length >= 3) break;
+      addDistractor(item);
+    }
+  }
+
+  // 2. Semantic category fallback for any future listening note blanks
+  if (distractors.length < 3) {
+    if (/^\d+$/.test(answerLower)) {
+      const baseNum = parseInt(answerLower, 10);
+      for (const delta of [-2, -1, 1, 2, 3, 5]) {
+        if (distractors.length >= 3) break;
+        const n = baseNum + delta;
+        if (n > 0) addDistractor(String(n));
+      }
+    }
+
+    for (const group of NOTE_SEMANTIC_GROUPS) {
+      if (group.some((w) => w.toLowerCase() === answerLower)) {
+        for (const item of shuffle(group)) {
+          if (distractors.length >= 3) break;
+          addDistractor(matchBlankCapitalization(item, answer));
+        }
+      }
+    }
+  }
+
+  // 3. Structural fallback from VOCAB_LIST (same casing, single word, similar length/suffix)
+  if (distractors.length < 3) {
+    const isPlural = answerLower.endsWith('s') && !answerLower.endsWith('ss') && answerLower.length > 3;
+    const isAdv = answerLower.endsWith('ly');
+    const candidates = shuffle(
+      VOCAB_LIST.filter(
+        (w) =>
+          !/[\s-]/.test(w.word) &&
+          !acceptedSet.has(w.word.toLowerCase()) &&
+          !seen.has(w.word.toLowerCase()) &&
+          Math.abs(w.word.length - answerLower.length) <= 3 &&
+          (!isAdv || w.word.toLowerCase().endsWith('ly')) &&
+          (!isPlural || w.word.toLowerCase().endsWith('s'))
+      )
+    );
+    for (const item of candidates) {
+      if (distractors.length >= 3) break;
+      addDistractor(matchBlankCapitalization(item.word, answer));
+    }
+    if (distractors.length < 3) {
+      for (const item of shuffle(VOCAB_LIST)) {
+        if (distractors.length >= 3) break;
+        if (!/[\s-]/.test(item.word)) {
+          addDistractor(matchBlankCapitalization(item.word, answer));
+        }
+      }
+    }
+  }
+
+  const options = shuffle([answer, ...distractors.slice(0, 3)]);
+  return { options, answerIndex: options.indexOf(answer) };
 }
 
 function pickDistractorWords(target: VocabWord, pool: VocabWord[], count = 3): VocabWord[] {
@@ -447,22 +1114,28 @@ function makeVocabSilentTask(word: VocabWord, pool: VocabWord[], idx: number): U
   };
 }
 
-function makeSpellTask(word: VocabWord, idx: number): UnifiedTacticalTask {
+function makeSpellTask(word: VocabWord, idx: number, pool?: VocabWord[]): UnifiedTacticalTask {
+  const { options, answerIndex } = buildSpellingChoiceOptions(word.word, pool);
   return {
     id: `t-sp-${word.id}-${idx}`,
-    kind: 'spell',
+    kind: 'vocab_silent',
     dimension: 'vocab',
     vocabId: word.id,
-    codename: '主库密码输入',
+    codename: '拼写甄别锁',
     prompt: word.zh,
-    subPrompt: word.pos,
+    subPrompt: `${word.pos} · 选出唯一正确拼写`,
+    options,
+    answerIndex,
     audioText: word.word,
     ipa: word.ipa,
-    spellTarget: word.word,
     hint: word.tip,
-    explanation: `完整密钥：${word.word} ${word.ipa}（${word.zh}）`,
+    explanation: `正确拼写：${word.word} ${word.ipa}（${word.zh}）`,
     silentBeforeAnswer: true,
   };
+}
+
+function escapeRegExp(str: string): string {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
 function getGrammarTasksForSector(sector: SectorId): UnifiedTacticalTask[] {
@@ -485,23 +1158,38 @@ function getGrammarTasksForSector(sector: SectorId): UnifiedTacticalTask[] {
     });
   });
 
-  // Also convert Passage Grammar blanks for this sector into focused tactical tasks!
+  // Also convert Passage Grammar blanks for this sector into 4-option multiple-choice tactical tasks!
   const pgMission = PASSAGE_GRAMMAR_MISSIONS.find((m) => m.sector === sector);
   if (pgMission) {
     const sentences = pgMission.template.split(/(?<=[.!?])\s+/);
     pgMission.blanks.forEach((bl, idx) => {
       const marker = `{{${bl.index}}}`;
       const matchSent = sentences.find((s) => s.includes(marker)) || pgMission.template.slice(0, 180);
-      const displaySent = matchSent.replace(marker, bl.baseWord ? `________ (${bl.baseWord})` : '________');
+      let displaySent = matchSent;
+      for (const other of pgMission.blanks) {
+        if (other.index === bl.index) continue;
+        const otherPattern = other.baseWord
+          ? new RegExp(`\\{\\{${other.index}\\}\\}(?:\\s*\\(${escapeRegExp(other.baseWord)}\\))?`, 'g')
+          : new RegExp(`\\{\\{${other.index}\\}\\}`, 'g');
+        displaySent = displaySent.replace(otherPattern, other.displayAnswer);
+      }
+      const targetPattern = bl.baseWord
+        ? new RegExp(`\\{\\{${bl.index}\\}\\}(?:\\s*\\(${escapeRegExp(bl.baseWord)}\\))?`, 'g')
+        : new RegExp(`\\{\\{${bl.index}\\}\\}`, 'g');
+      displaySent = displaySent.replace(
+        targetPattern,
+        bl.baseWord ? `________ (${bl.baseWord})` : '________'
+      );
+      const { options, answerIndex } = buildGrammarBlankChoiceOptions(bl);
       tasks.push({
         id: `t-pg-${pgMission.id}-${bl.index}-${idx}`,
-        kind: 'spell',
+        kind: 'grammar',
         dimension: 'grammar',
-        codename: '指令形态校准',
+        codename: '语篇语法选配',
         prompt: displaySent,
-        subPrompt: bl.baseWord ? `填入 ${bl.baseWord} 的正确形态` : '填入 1 个功能词 (a/the/in/to/and/if...)',
-        spellTarget: bl.displayAnswer,
-        acceptedAnswers: bl.acceptedAnswers,
+        subPrompt: bl.baseWord ? `选出 (${bl.baseWord}) 的正确形态` : '选出最匹配的功能词',
+        options,
+        answerIndex,
         hint: bl.formula,
         explanation: `正确答案：${bl.displayAnswer} · ${bl.formula}`,
         silentBeforeAnswer: true,
@@ -607,19 +1295,19 @@ export function buildStageCrateTasks(
   const groupB = customWords && customWords.length > 0 ? customWords : pool.slice(half);
 
   if (stage === 1) {
-    // Stage 1: Focused Core Words Group A (8 crates: alternating audio & silent, 1 final vault spell)
+    // Stage 1: Focused Core Words Group A (8 crates: alternating audio & silent, 1 final vault spelling choice)
     const picked = shuffle(groupA.length >= 8 ? groupA : pool).slice(0, 8);
     return picked.map((w, i) => {
-      if (i === 7) return makeSpellTask(w, i);
+      if (i === 7) return makeSpellTask(w, i, pool);
       return i % 2 === 0 ? makeVocabAudioTask(w, pool, i) : makeVocabSilentTask(w, pool, i);
     });
   }
 
   if (stage === 2) {
-    // Stage 2: Focused Core Words Group B + Active Spelling (8 crates: 3 spelling vaults + 5 recognition)
+    // Stage 2: Focused Core Words Group B + Spelling Discrimination (8 crates: 3 spelling choice vaults + 5 recognition)
     const picked = shuffle(groupB.length >= 8 ? groupB : pool).slice(0, 8);
     return picked.map((w, i) => {
-      if (i === 2 || i === 5 || i === 7) return makeSpellTask(w, i);
+      if (i === 2 || i === 5 || i === 7) return makeSpellTask(w, i, pool);
       return i % 2 === 0 ? makeVocabSilentTask(w, pool, i) : makeVocabAudioTask(w, pool, i);
     });
   }
@@ -653,10 +1341,10 @@ export function buildStageCrateTasks(
     makeVocabSilentTask(pickedWords[1], pool, 1),
     ...gTasks.slice(0, 2),
     ...lrTasks.slice(0, 2),
-    makeSpellTask(pickedWords[2], 6),
+    makeSpellTask(pickedWords[2], 6, pool),
     gTasks[2] || makeVocabSilentTask(pickedWords[3], pool, 7),
     lrTasks[2] || makeVocabAudioTask(pickedWords[3], pool, 8),
-    makeSpellTask(pickedWords[3], 9),
+    makeSpellTask(pickedWords[3], 9, pool),
   ];
   return bossMix.slice(0, 10);
 }
@@ -664,8 +1352,41 @@ export function buildStageCrateTasks(
 /** Build 3-question Mandatory Pre-Stage Review drawn directly from the PREVIOUS stage's topic! */
 export function buildPreStageReviewTasks(sector: SectorId, prevStage: StageIndex): UnifiedTacticalTask[] {
   const prevPool = buildStageCrateTasks(sector, prevStage);
-  // Pick 3 crisp non-duplicate tasks from the previous stage (avoid long passage duplicates)
   return shuffle(prevPool).slice(0, 3);
+}
+
+/** Build 3-question Mandatory Rematch Gate drawn from THIS stage's topic (prioritizing missed tasks!). */
+export function buildRematchTasks(
+  sector: SectorId,
+  stage: StageIndex,
+  priorTasks?: UnifiedTacticalTask[],
+  missedIds?: string[]
+): UnifiedTacticalTask[] {
+  const missedSet = new Set(missedIds || []);
+  const missedOnes = (priorTasks || []).filter((t) => missedSet.has(t.id));
+  const freshPool = shuffle(buildStageCrateTasks(sector, stage));
+  const combined: UnifiedTacticalTask[] = [];
+  const seenPrompts = new Set<string>();
+  for (const t of [...shuffle(missedOnes), ...freshPool]) {
+    if (combined.length >= 3) break;
+    const key = `${t.kind}:${t.prompt}`;
+    if (seenPrompts.has(key)) continue;
+    seenPrompts.add(key);
+    combined.push({ ...t, id: `rematch-${combined.length}-${t.id}` });
+  }
+  return combined.slice(0, 3);
+}
+
+/** Build 3-question Mandatory Rematch Gate for Range / Siege / Tower replays! */
+export function buildRangeRematchTasks(sector: SectorId, practicedWords?: VocabWord[]): UnifiedTacticalTask[] {
+  const unitWords = VOCAB_LIST.filter((w) => w.sector === sector);
+  const pool = unitWords.length >= 6 ? unitWords : VOCAB_LIST;
+  const src = practicedWords && practicedWords.length >= 3 ? shuffle(practicedWords) : shuffle(pool);
+  return [
+    makeVocabAudioTask(src[0], pool, 301),
+    makeVocabSilentTask(src[1] || pool[1], pool, 302),
+    makeSpellTask(src[2] || pool[2], 303, pool),
+  ];
 }
 
 /**
@@ -690,15 +1411,15 @@ export function buildRewardClaimTrial(sector: SectorId, skinId: WeaponSkinId): U
     const lr = shuffle(getListeningAndReadingTasksForSector(sector));
     return lr.slice(0, 4);
   }
-  // Red (Mythic 大红): 5 hard comprehensive checks including 2 blind spellings + grammar + listening + reading!
+  // Red (Mythic 大红): 5 hard comprehensive checks including 2 spelling discriminations + grammar + listening + reading!
   const g = shuffle(getGrammarTasksForSector(sector))[0];
   const lr = shuffle(getListeningAndReadingTasksForSector(sector));
   return [
-    makeSpellTask(words[0], 201),
+    makeSpellTask(words[0], 201, pool),
     g,
     lr[0] || makeVocabSilentTask(words[1], pool, 202),
     lr[1] || makeVocabAudioTask(words[2], pool, 203),
-    makeSpellTask(words[3] || words[1], 204),
+    makeSpellTask(words[3] || words[1], 204, pool),
   ].filter(Boolean);
 }
 
