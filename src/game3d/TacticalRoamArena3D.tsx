@@ -1533,7 +1533,11 @@ export function TacticalRoamArena3D({
   const handleJoyDown = (e: React.PointerEvent<HTMLDivElement>) => {
     e.stopPropagation();
     setShowMobileGuide(false);
-    e.currentTarget.setPointerCapture(e.pointerId);
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // ignore on older Safari / WebView
+    }
     const rect = e.currentTarget.getBoundingClientRect();
     joyPointerIdRef.current = e.pointerId;
     joyOriginRef.current = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
@@ -1712,7 +1716,9 @@ export function TacticalRoamArena3D({
             <span className="roam3d-joy-pip down" aria-hidden="true">▼</span>
             <span className="roam3d-joy-pip left" aria-hidden="true">◀</span>
             <span className="roam3d-joy-pip right" aria-hidden="true">▶</span>
-            <div ref={joyKnobRef} className="roam3d-joy-knob" />
+            <div ref={joyKnobRef} className="roam3d-joy-knob">
+              <span>移动</span>
+            </div>
           </div>
 
           <div className="roam3d-action-pad">
@@ -1735,7 +1741,11 @@ export function TacticalRoamArena3D({
               className="roam3d-fire-circle"
               onPointerDown={(e) => {
                 e.stopPropagation();
-                e.currentTarget.setPointerCapture?.(e.pointerId);
+                try {
+                  e.currentTarget.setPointerCapture?.(e.pointerId);
+                } catch {
+                  // ignore
+                }
                 setShowMobileGuide(false);
                 fireFnRef.current?.();
                 stopAutoFire();
