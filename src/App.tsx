@@ -1,19 +1,107 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { BountyBoard } from './components/BountyBoard';
-import { HaidianOpsLab, type HaidianOpsSubMode } from './components/HaidianOpsLab';
-import { LoginGate } from './components/LoginGate';
-import { MathPreview } from './components/MathPreview';
-import { OpsHub } from './components/OpsHub';
-import { ParentDashboard } from './components/ParentDashboard';
-import { RaidMission } from './components/RaidMission';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { HaidianOpsSubMode } from './components/HaidianOpsLab';
+import { LoginGate, type GameUniverse } from './components/LoginGate';
 import { TopHud } from './components/TopHud';
-import { VocabArmory } from './components/VocabArmory';
-import { VoxelBase } from './components/VoxelBase';
 import { WordBreakthrough } from './components/WordBreakthrough';
-import { WritingStudio } from './components/WritingStudio';
+
+const StarlightAtelierApp = lazy(() =>
+  import('./starlight/StarlightAtelierApp').then((m) => ({ default: m.StarlightAtelierApp }))
+);
+const GlobalEditionHub = lazy(() =>
+  import('./global/GlobalEditionHub').then((m) => ({ default: m.GlobalEditionHub }))
+);
+const BountyBoard = lazy(() =>
+  import('./components/BountyBoard').then((m) => ({ default: m.BountyBoard }))
+);
+const HaidianOpsLab = lazy(() =>
+  import('./components/HaidianOpsLab').then((m) => ({ default: m.HaidianOpsLab }))
+);
+const MathPreview = lazy(() =>
+  import('./components/MathPreview').then((m) => ({ default: m.MathPreview }))
+);
+const OpsHub = lazy(() =>
+  import('./components/OpsHub').then((m) => ({ default: m.OpsHub }))
+);
+const ParentDashboard = lazy(() =>
+  import('./components/ParentDashboard').then((m) => ({ default: m.ParentDashboard }))
+);
+const RaidMission = lazy(() =>
+  import('./components/RaidMission').then((m) => ({ default: m.RaidMission }))
+);
+const VocabArmory = lazy(() =>
+  import('./components/VocabArmory').then((m) => ({ default: m.VocabArmory }))
+);
+const VoxelBase = lazy(() =>
+  import('./components/VoxelBase').then((m) => ({ default: m.VoxelBase }))
+);
+const WritingStudio = lazy(() =>
+  import('./components/WritingStudio').then((m) => ({ default: m.WritingStudio }))
+);
+import {
+  DEFAULT_BATTLEFIELD_ENV_PREFS,
+  loadBattlefieldEnvPrefs,
+  saveBattlefieldEnvPrefs,
+  type BattlefieldEnvPrefs,
+} from './data/battlefieldMaps';
 import { computeRangePowerTier, getSkinSpec } from './data/campaignSystem';
-import { GEAR_CATALOG, LOOT_POOL } from './data/gameCatalog';
+import {
+  DEFAULT_COSMETICS_SAVE,
+  DELTA_SKINS,
+  loadCosmeticsSave,
+  saveCosmeticsSave,
+  WEAPON_CHARMS,
+  WEAPON_SPRAYS,
+  type CosmeticsSaveData,
+  type DeltaSkinId,
+} from './data/deltaCosmetics';
+import {
+  evaluateTournamentPhases,
+  getPendingWrongWords,
+  loadTournamentState,
+  recordTournamentCombatResult,
+  recordUnitExamResult,
+  recordWrongRevengeCleared,
+  type ParentExamConfig,
+  type TournamentProgressState,
+} from './data/examTournamentEngine';
+import {
+  computeSafeCampaignCoins,
+  evaluateGearUnlock,
+  evaluateSkinUnlockGate,
+  GEAR_CATALOG,
+  LOOT_POOL,
+  TACTICAL_WEAPONS,
+} from './data/gameCatalog';
+import {
+  DEFAULT_CURRICULUM_SETTINGS,
+  loadCurriculumSettings,
+  saveCurriculumSettings,
+  type CurriculumSettings,
+} from './data/k12Curriculum';
+import {
+  loadSubscriptionState,
+  type ParentSubscriptionState,
+} from './data/monetizationCatalog';
+import {
+  computeDailyFullPlan,
+  DEFAULT_REGION_PROFILE,
+  loadRegionStudyProfile,
+  matchRegionCurriculum,
+  saveRegionStudyProfile,
+  type StudentRegionStudyProfile,
+} from './data/regionCurriculumMap';
+import {
+  computeCombatFuelStatus,
+  DEFAULT_ECOSYSTEM_SAVE,
+  getGadgetSpec,
+  loadEcosystemSave,
+  saveEcosystemSave,
+  type ParentRewardDrop,
+  type TacticalEcosystemSave,
+  type TacticalGadgetId,
+} from './data/tacticalEcosystem';
 import type { RoamArenaResult } from './game3d/TacticalRoamArena3D';
+import { applyPlatformDocumentAttributes } from './platform/platformBridge';
 import type {
   LootItem,
   MaterialType,
@@ -25,7 +113,7 @@ import type {
   WeaponSkinId,
   WrongBounty,
 } from './types/game';
-import { setGlobalSoundEnabled } from './utils/sound';
+import { setGlobalSoundEnabled, SFX } from './utils/sound';
 import {
   addRankStars,
   createDemoTestState,
@@ -41,6 +129,79 @@ import {
   setActiveAccountId,
   updateVocabMastery,
 } from './utils/storage';
+
+type AppEdition = 'domestic' | 'global';
+
+const UNIVERSE_PREF_PREFIX = 'apex_universe_pref_v1_';
+const EDITION_PREF_PREFIX = 'apex_edition_pref_v1_';
+
+function resolveQueryEdition(): AppEdition | null {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const qReg = params.get('region')?.trim().toLowerCase();
+    if (qReg === 'global' || qReg === 'domestic') {
+      return qReg;
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
+function loadEditionPref(accountId: string | null): AppEdition {
+  const queryEd = resolveQueryEdition();
+  if (queryEd) return queryEd;
+  if (!accountId) return 'domestic';
+  try {
+    const raw = window.localStorage.getItem(`${EDITION_PREF_PREFIX}${accountId}`);
+    if (raw === 'global' || raw === 'domestic') return raw;
+  } catch {
+    // ignore
+  }
+  return 'domestic';
+}
+
+function saveEditionPref(accountId: string, edition: AppEdition): void {
+  try {
+    window.localStorage.setItem(`${EDITION_PREF_PREFIX}${accountId}`, edition);
+  } catch {
+    // ignore
+  }
+}
+
+function resolveQueryUniverse(): GameUniverse | null {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const qUni = params.get('universe')?.trim().toLowerCase();
+    if (qUni === 'starlight' || qUni === 'tactical') {
+      return qUni;
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
+function loadUniversePref(accountId: string | null): GameUniverse {
+  const queryUni = resolveQueryUniverse();
+  if (queryUni) return queryUni;
+  if (!accountId) return 'tactical';
+  try {
+    const raw = window.localStorage.getItem(`${UNIVERSE_PREF_PREFIX}${accountId}`);
+    if (raw === 'starlight' || raw === 'tactical') return raw;
+  } catch {
+    // ignore
+  }
+  return 'tactical';
+}
+
+function saveUniversePref(accountId: string, universe: GameUniverse): void {
+  try {
+    window.localStorage.setItem(`${UNIVERSE_PREF_PREFIX}${accountId}`, universe);
+  } catch {
+    // ignore
+  }
+}
 
 function resolveInitialAccount(): string | null {
   try {
@@ -58,9 +219,33 @@ function resolveInitialAccount(): string | null {
 
 export function App() {
   const [accountId, setAccountId] = useState<string | null>(() => resolveInitialAccount());
+  const [edition, setEdition] = useState<AppEdition>(() => loadEditionPref(accountId));
+  const [universe, setUniverse] = useState<GameUniverse>(() => loadUniversePref(accountId));
   const [state, setState] = useState<PlayerState>(() =>
     accountId ? loadPlayerState(accountId) : createInitialPlayerState()
   );
+  const [eco, setEco] = useState<TacticalEcosystemSave>(() =>
+    accountId ? loadEcosystemSave(accountId) : { ...DEFAULT_ECOSYSTEM_SAVE }
+  );
+  const [curriculum, setCurriculum] = useState<CurriculumSettings>(() =>
+    accountId ? loadCurriculumSettings(accountId) : { ...DEFAULT_CURRICULUM_SETTINGS }
+  );
+  const [regionProfile, setRegionProfile] = useState<StudentRegionStudyProfile>(() =>
+    accountId ? loadRegionStudyProfile(accountId) : { ...DEFAULT_REGION_PROFILE }
+  );
+  const [cosmetics, setCosmetics] = useState<CosmeticsSaveData>(() =>
+    accountId ? loadCosmeticsSave(accountId) : { ...DEFAULT_COSMETICS_SAVE }
+  );
+  const [envPrefs, setEnvPrefs] = useState<BattlefieldEnvPrefs>(() =>
+    accountId ? loadBattlefieldEnvPrefs(accountId) : { ...DEFAULT_BATTLEFIELD_ENV_PREFS }
+  );
+  const [tournamentState, setTournamentState] = useState<TournamentProgressState>(() =>
+    loadTournamentState(accountId || 'default')
+  );
+  const [subscriptionState, setSubscriptionState] = useState<ParentSubscriptionState>(() =>
+    loadSubscriptionState(accountId || 'default')
+  );
+
   // Default landing tab: Step 1 Word Breakthrough (5-word squads for Unit 1-8!)
   const [activeTab, setActiveTab] = useState<NavTab>('vocab');
   const [activeSector, setActiveSector] = useState<SectorId>('U1');
@@ -68,9 +253,60 @@ export function App() {
   const [opsInitialMode, setOpsInitialMode] = useState<HaidianOpsSubMode>('radio');
   const [opsLaunchKey, setOpsLaunchKey] = useState(0);
   const [bountySubView, setBountySubView] = useState<'bounty' | 'plan' | 'math' | 'base'>('bounty');
+  const [dailyPlanOpenKey, setDailyPlanOpenKey] = useState(0);
+  const [inActiveCombat, setInActiveCombat] = useState(false);
+  const [eyeCareVisible, setEyeCareVisible] = useState(false);
+  const [eyeCareCounting, setEyeCareCounting] = useState(false);
+  const [eyeCareSecondsLeft, setEyeCareSecondsLeft] = useState(20);
   const [toast, setToast] = useState<string>('');
   const [isSessionActive, setIsSessionActive] = useState(true);
   const lastActivityRef = useRef<number>(0);
+  const pendingActiveSecRef = useRef<number>(0);
+  const eyeCareElapsedRef = useRef<number>(0);
+  const eyeCareTimerRef = useRef<number | null>(null);
+  const inActiveCombatRef = useRef<boolean>(false);
+  const subscriptionRef = useRef<ParentSubscriptionState>(subscriptionState);
+  const isSessionActiveRef = useRef<boolean>(true);
+  const opsBonusHistoryRef = useRef<Record<string, number[]>>({});
+
+  useEffect(() => {
+    inActiveCombatRef.current = inActiveCombat;
+  }, [inActiveCombat]);
+
+  useEffect(() => {
+    subscriptionRef.current = subscriptionState;
+  }, [subscriptionState]);
+
+  // Sync WeChat Mini-Program / native App platform attributes & capsule safe-area CSS vars once
+  useEffect(() => {
+    applyPlatformDocumentAttributes();
+  }, []);
+
+  const matchedRegion = useMemo(
+    () => matchRegionCurriculum(regionProfile.cityId, regionProfile.districtId, curriculum.currentGrade),
+    [regionProfile.cityId, regionProfile.districtId, curriculum.currentGrade]
+  );
+
+  const fuelStatus = useMemo(() => computeCombatFuelStatus(eco, state), [eco, state]);
+
+  const todayKey = getTodayKey();
+  const dailyPlanSummary = useMemo(
+    () => computeDailyFullPlan(state, regionProfile, todayKey),
+    [state, regionProfile, todayKey]
+  );
+  const dailyDimsDone = useMemo(
+    () => dailyPlanSummary.items.map((it) => it.done),
+    [dailyPlanSummary]
+  );
+  const regionDisplayLabel = `${matchedRegion.cityName} · ${matchedRegion.districtName} · ${matchedRegion.editionDisplayName}`;
+  const tournamentEvals = useMemo(
+    () => evaluateTournamentPhases(state, tournamentState, dailyPlanSummary, regionDisplayLabel),
+    [state, tournamentState, dailyPlanSummary, regionDisplayLabel]
+  );
+  const pendingWrongWords = useMemo(
+    () => getPendingWrongWords(state, tournamentState),
+    [state, tournamentState]
+  );
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -79,12 +315,117 @@ export function App() {
     }, 3400);
   }, []);
 
-  const handleLogin = (acc: string) => {
+  const handleStartEyeCareCountdown = useCallback(() => {
+    if (eyeCareCounting) return;
+    SFX.click();
+    setEyeCareCounting(true);
+    setEyeCareSecondsLeft(20);
+    let left = 20;
+    if (eyeCareTimerRef.current) window.clearInterval(eyeCareTimerRef.current);
+    eyeCareTimerRef.current = window.setInterval(() => {
+      left -= 1;
+      if (left <= 0) {
+        if (eyeCareTimerRef.current) {
+          window.clearInterval(eyeCareTimerRef.current);
+          eyeCareTimerRef.current = null;
+        }
+        setEyeCareCounting(false);
+        setEyeCareVisible(false);
+        setEyeCareSecondsLeft(20);
+        eyeCareElapsedRef.current = 0;
+        setState((prev) => ({ ...prev, havocCoins: prev.havocCoins + 300 }));
+        SFX.stimInject();
+        showToast('光学瞄具散热完成！20 秒护眼远眺达成，补给 +300 星盾币！');
+      } else {
+        setEyeCareSecondsLeft(left);
+      }
+    }, 1000);
+  }, [eyeCareCounting, showToast]);
+
+  const handleDismissEyeCare = useCallback(() => {
+    if (eyeCareTimerRef.current) {
+      window.clearInterval(eyeCareTimerRef.current);
+      eyeCareTimerRef.current = null;
+    }
+    setEyeCareCounting(false);
+    setEyeCareVisible(false);
+    setEyeCareSecondsLeft(20);
+    eyeCareElapsedRef.current = 0;
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (eyeCareTimerRef.current) {
+        window.clearInterval(eyeCareTimerRef.current);
+        eyeCareTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  // Keep document.documentElement.dataset.universe & edition synced for scoped CSS tokens
+  useEffect(() => {
+    if (typeof document !== 'undefined') {
+      document.documentElement.dataset.universe = universe;
+      document.documentElement.dataset.edition = edition;
+    }
+  }, [universe, edition]);
+
+  const handleSwitchEdition = useCallback(
+    (nextEdition: AppEdition) => {
+      setEdition(nextEdition);
+      if (accountId) {
+        saveEditionPref(accountId, nextEdition);
+      }
+      showToast(
+        nextEdition === 'global'
+          ? 'Switched to Global Edition App (COPPA & Apple Kids 9+ Safe)!'
+          : '已返回国内全学段 K1–K12 双宇宙版本！'
+      );
+    },
+    [accountId, showToast]
+  );
+
+  const handleSwitchUniverse = useCallback(
+    (nextUniverse: GameUniverse) => {
+      setUniverse(nextUniverse);
+      if (accountId) {
+        saveUniversePref(accountId, nextUniverse);
+      }
+      showToast(
+        nextUniverse === 'starlight'
+          ? '已切换至《星穹手账 · 梦想咖啡与时尚学院》，全部词汇与战考进度实时共享！'
+          : '已切换至《苍穹行动 · 战术词域》，全部词汇与战考进度实时共享！'
+      );
+    },
+    [accountId, showToast]
+  );
+
+  const handleLogin = (acc: string, preferredUniverse?: GameUniverse) => {
     setActiveAccountId(acc);
     setAccountId(acc);
+    const nextUniverse = preferredUniverse || loadUniversePref(acc);
+    setUniverse(nextUniverse);
+    saveUniversePref(acc, nextUniverse);
+    const nextEdition = loadEditionPref(acc);
+    setEdition(nextEdition);
     setState(loadPlayerState(acc));
+    setEco(loadEcosystemSave(acc));
+    setCurriculum(loadCurriculumSettings(acc));
+    setRegionProfile(loadRegionStudyProfile(acc));
+    setCosmetics(loadCosmeticsSave(acc));
+    setEnvPrefs(loadBattlefieldEnvPrefs(acc));
+    setTournamentState(loadTournamentState(acc));
+    setSubscriptionState(loadSubscriptionState(acc));
+    eyeCareElapsedRef.current = 0;
+    setEyeCareVisible(false);
     setActiveTab('vocab');
-    showToast(acc === 'test' ? '已进入测试账号 · 默认直达第一单元 5 词突围' : `欢迎归队，干员 ${acc.toUpperCase()}！先过单词关！`);
+    showToast(
+      nextUniverse === 'starlight'
+        ? `欢迎来到星穹手账，${acc.toUpperCase()}！3D 梦想咖啡馆已开灯！`
+        : acc === 'test'
+          ? '已进入测试账号 · 默认直达第一单元 5 词突围'
+          : `欢迎归队，干员 ${acc.toUpperCase()}！先过单词关！`
+    );
   };
 
   const handleLogout = () => {
@@ -93,7 +434,7 @@ export function App() {
     setActiveTab('vocab');
   };
 
-  // Sync sound setting & persist per-account state
+  // Sync sound setting & persist per-account state (only fires on real user actions or 12s batched activeSeconds flush)
   useEffect(() => {
     setGlobalSoundEnabled(state.soundEnabled);
     if (accountId) {
@@ -101,27 +442,35 @@ export function App() {
     }
   }, [accountId, state]);
 
-  // Anti-AFK real active learning timer (ticks only while logged in, interacting within 45s & tab visible)
+  useEffect(() => {
+    if (accountId) saveEcosystemSave(accountId, eco);
+  }, [accountId, eco]);
+
+  useEffect(() => {
+    if (accountId) saveCurriculumSettings(accountId, curriculum);
+  }, [accountId, curriculum]);
+
+  useEffect(() => {
+    if (accountId) saveRegionStudyProfile(accountId, regionProfile);
+  }, [accountId, regionProfile]);
+
+  useEffect(() => {
+    if (accountId) saveCosmeticsSave(accountId, cosmetics);
+  }, [accountId, cosmetics]);
+
+  useEffect(() => {
+    if (accountId) saveBattlefieldEnvPrefs(accountId, envPrefs);
+  }, [accountId, envPrefs]);
+
+  // Anti-AFK real active learning timer: counts in ref every 1s & batches setState every 12s
+  // (plus immediate flush on tab hide/pagehide/unmount) — zero 1Hz full-tree re-renders!
   useEffect(() => {
     if (!accountId) return;
     lastActivityRef.current = Date.now();
-    const bump = () => {
-      lastActivityRef.current = Date.now();
-      setIsSessionActive(true);
-    };
-    const events: (keyof WindowEventMap)[] = ['pointerdown', 'keydown', 'scroll', 'touchstart'];
-    events.forEach((ev) => window.addEventListener(ev, bump, { passive: true }));
-
-    const timer = window.setInterval(() => {
-      const hidden = document.visibilityState !== 'visible';
-      const idle = Date.now() - lastActivityRef.current > 45_000;
-      if (hidden || idle) {
-        setIsSessionActive(false);
-        return;
-      }
-      setIsSessionActive(true);
-      if (activeTab === 'parent') return;
-
+    const flushPendingSeconds = () => {
+      const delta = pendingActiveSecRef.current;
+      if (delta <= 0) return;
+      pendingActiveSecRef.current = 0;
       const today = getTodayKey();
       setState((prev) => {
         const cur = prev.dailyLogs[today] || createEmptyDailyLog(today);
@@ -131,15 +480,75 @@ export function App() {
             ...prev.dailyLogs,
             [today]: {
               ...cur,
-              activeSeconds: cur.activeSeconds + 1,
+              activeSeconds: cur.activeSeconds + delta,
             },
           },
         };
       });
+    };
+
+    const bump = () => {
+      lastActivityRef.current = Date.now();
+      if (!isSessionActiveRef.current) {
+        isSessionActiveRef.current = true;
+        setIsSessionActive(true);
+      }
+    };
+    const onVisibility = () => {
+      if (document.visibilityState !== 'visible') {
+        flushPendingSeconds();
+        if (isSessionActiveRef.current) {
+          isSessionActiveRef.current = false;
+          setIsSessionActive(false);
+        }
+      }
+    };
+    const onPageHide = () => {
+      flushPendingSeconds();
+    };
+
+    const events: (keyof WindowEventMap)[] = ['pointerdown', 'keydown', 'scroll', 'touchstart'];
+    events.forEach((ev) => window.addEventListener(ev, bump, { passive: true }));
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('pagehide', onPageHide);
+
+    const timer = window.setInterval(() => {
+      const hidden = document.visibilityState !== 'visible';
+      const idle = Date.now() - lastActivityRef.current > 45_000;
+      if (hidden || idle) {
+        flushPendingSeconds();
+        if (isSessionActiveRef.current) {
+          isSessionActiveRef.current = false;
+          setIsSessionActive(false);
+        }
+        return;
+      }
+      if (!isSessionActiveRef.current) {
+        isSessionActiveRef.current = true;
+        setIsSessionActive(true);
+      }
+      if (activeTab === 'parent') return;
+
+      pendingActiveSecRef.current += 1;
+      eyeCareElapsedRef.current += 1;
+
+      const sub = subscriptionRef.current;
+      const eyeLimitSec = Math.max(10, sub.eyeCareMinutesLimit || 20) * 60;
+      if (sub.eyeCareEnabled && !inActiveCombatRef.current && eyeCareElapsedRef.current >= eyeLimitSec) {
+        eyeCareElapsedRef.current = 0;
+        setEyeCareVisible(true);
+      }
+
+      if (pendingActiveSecRef.current >= 12) {
+        flushPendingSeconds();
+      }
     }, 1000);
 
     return () => {
+      flushPendingSeconds();
       events.forEach((ev) => window.removeEventListener(ev, bump));
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('pagehide', onPageHide);
       window.clearInterval(timer);
     };
   }, [accountId, activeTab]);
@@ -209,8 +618,20 @@ export function App() {
       };
       return next;
     });
+    setEco((prev) => ({ ...prev, sortiesSinceLastStudy: 0 }));
+    if (accountId) {
+      const vocabPts = Math.min(20, Math.round((payload.firstTryPct / 100) * 20));
+      setTournamentState(
+        recordUnitExamResult(
+          accountId,
+          payload.sector,
+          { vocab: vocabPts },
+          tournamentState.examConfig.mixFinalExamInUnitTests
+        )
+      );
+    }
     showToast(
-      `词汇突围结算：+${payload.coinsEarned.toLocaleString()} 哈夫币${
+      `词汇突围结算：+${payload.coinsEarned.toLocaleString()} 星盾币${
         payload.starsDelta > 0 ? ` & 排位 +${payload.starsDelta}★` : ''
       }`
     );
@@ -231,7 +652,10 @@ export function App() {
         next = updateVocabMastery(next, payload.vocabId, payload.vocabMode, payload.correct);
       }
       if (!payload.correct && payload.wrongBounty) {
-        next = recordWrongBounty(next, payload.wrongBounty);
+        next = recordWrongBounty(next, {
+          ...payload.wrongBounty,
+          rewardCoins: Math.min(Math.max(0, payload.wrongBounty.rewardCoins), 800),
+        });
       }
       if (payload.coinsBonus && payload.coinsBonus > 0) {
         next = { ...next, havocCoins: next.havocCoins + payload.coinsBonus };
@@ -264,6 +688,7 @@ export function App() {
     xpEarned: number;
   }) => {
     const today = getTodayKey();
+    const creditedCoins = Math.min(Math.max(0, payload.coinsEarned), payload.extracted ? 9500 : 2200);
     setState((prev) => {
       let next = addRankStars(prev, payload.starsDelta);
       const nextMaterials = { ...next.materials };
@@ -284,7 +709,7 @@ export function App() {
       next = {
         ...next,
         xp: next.xp + payload.xpEarned,
-        havocCoins: next.havocCoins + payload.coinsEarned,
+        havocCoins: next.havocCoins + creditedCoins,
         materials: nextMaterials,
         mythicStash: nextMythic,
         sectorProgress: {
@@ -314,8 +739,8 @@ export function App() {
 
     showToast(
       payload.extracted
-        ? `成功撤离！入账 +${payload.coinsEarned.toLocaleString()} 哈夫币 & 排位 +${payload.starsDelta}★`
-        : `安全箱保底撤离！逃脱目标已录入黑名单追缉令`
+        ? `成功撤离！入账 +${creditedCoins.toLocaleString()} 星盾币 & 排位 +${payload.starsDelta}★`
+        : `安全箱保底撤离！入账 +${creditedCoins.toLocaleString()} 星盾币，逃脱目标已录入黑名单`
     );
   };
 
@@ -326,10 +751,30 @@ export function App() {
     score: number;
   }) => {
     const today = getTodayKey();
-    const rewardCoins = payload.score * 650;
+    const normText = payload.text.trim().replace(/\s+/g, ' ').toLowerCase();
+    const isDuplicate = state.savedEssays.some(
+      (e) =>
+        e.sector === payload.sector &&
+        e.text.trim().replace(/\s+/g, ' ').toLowerCase() === normText
+    );
+    if (isDuplicate) {
+      showToast(`该篇战报已评定（${payload.score}/15）并归档，修改扩写后再提交可再获奖励！`);
+      return;
+    }
+
+    const rewardCoins = payload.score * 350;
     const bonusMythic = payload.score >= 12 ? LOOT_POOL.find((i) => i.id === 'lt-l2') : null;
 
     setState((prev) => {
+      if (
+        prev.savedEssays.some(
+          (e) =>
+            e.sector === payload.sector &&
+            e.text.trim().replace(/\s+/g, ' ').toLowerCase() === normText
+        )
+      ) {
+        return prev;
+      }
       let next = payload.score >= 10 ? addRankStars(prev, 1) : prev;
       const log = next.dailyLogs[today] || createEmptyDailyLog(today);
       const nextMythic = { ...next.mythicStash };
@@ -384,7 +829,7 @@ export function App() {
     });
 
     showToast(
-      `前线战报已发送（评定 ${payload.score}/15）！空投 +${rewardCoins.toLocaleString()} 哈夫币 & 高纯钻石${
+      `前线战报已发送（评定 ${payload.score}/15）！空投 +${rewardCoins.toLocaleString()} 星盾币 & 高纯钻石${
         bonusMythic ? ' + 皇家金箔徽章！' : ''
       }`
     );
@@ -425,22 +870,14 @@ export function App() {
   const handleCraftOrEquipGear = (gearId: string) => {
     const gear = GEAR_CATALOG.find((g) => g.id === gearId);
     if (!gear) return;
-    const alreadyOwned = state.unlockedGear.includes(gearId) || gear.coinCost === 0;
-    if (!alreadyOwned) {
-      if (state.havocCoins < gear.coinCost) {
-        showToast(`哈夫币不足：解锁「${gear.name}」需要 ${gear.coinCost.toLocaleString()} 币！`);
-        return;
-      }
-      for (const [m, need] of Object.entries(gear.recipe) as [MaterialType, number][]) {
-        if ((state.materials[m] || 0) < need) {
-          showToast(`打造材料不足，请先通过实战获取战利品！`);
-          return;
-        }
-      }
+    const evalNow = evaluateGearUnlock(state, gearId);
+    if (!evalNow.owned && !evalNow.canUnlock) {
+      showToast(`暂不可解锁「${gear.name}」— ${evalNow.summaryText}`);
+      return;
     }
     setState((prev) => {
-      const owned = prev.unlockedGear.includes(gearId) || gear.coinCost === 0;
-      if (owned) {
+      const check = evaluateGearUnlock(prev, gearId);
+      if (check.owned) {
         return {
           ...prev,
           unlockedGear: prev.unlockedGear.includes(gearId)
@@ -449,10 +886,7 @@ export function App() {
           equippedGear: { ...prev.equippedGear, [gear.slot]: gearId },
         };
       }
-      if (prev.havocCoins < gear.coinCost) return prev;
-      for (const [m, need] of Object.entries(gear.recipe) as [MaterialType, number][]) {
-        if ((prev.materials[m] || 0) < need) return prev;
-      }
+      if (!check.canUnlock) return prev;
       const nextMaterials = { ...prev.materials };
       for (const [m, need] of Object.entries(gear.recipe) as [MaterialType, number][]) {
         nextMaterials[m] = (nextMaterials[m] || 0) - need;
@@ -466,21 +900,28 @@ export function App() {
       };
     });
     showToast(
-      alreadyOwned
+      evalNow.owned
         ? `已切换主战装备「${gear.name}」，靶场与突围立即生效！`
-        : `解锁并装备「${gear.name}」成功！专属音效与赏金加成已激活！`
+        : `锻造解锁并装备「${gear.name}」成功！专属音效与赏金加成已激活！`
     );
   };
 
   const handleDefeatBounty = (bountyId: string, rewardCoins: number) => {
-    setState((prev) => ({
-      ...prev,
-      havocCoins: prev.havocCoins + rewardCoins,
-      wrongBounties: prev.wrongBounties.map((b) =>
-        b.id === bountyId ? { ...b, defeated: true } : b
-      ),
-    }));
-    showToast(`悬赏击杀！追回 +${rewardCoins.toLocaleString()} 哈夫币！`);
+    const existing = state.wrongBounties.find((b) => b.id === bountyId && !b.defeated);
+    if (!existing) return;
+    const safeReward = Math.min(Math.max(0, rewardCoins), 800);
+    setState((prev) => {
+      const stillActive = prev.wrongBounties.some((b) => b.id === bountyId && !b.defeated);
+      if (!stillActive) return prev;
+      return {
+        ...prev,
+        havocCoins: prev.havocCoins + safeReward,
+        wrongBounties: prev.wrongBounties.map((b) =>
+          b.id === bountyId ? { ...b, defeated: true } : b
+        ),
+      };
+    });
+    showToast(`悬赏击杀！追回 +${safeReward.toLocaleString()} 星盾币！`);
   };
 
   const handleFinishPromoExam = (passed: boolean) => {
@@ -489,15 +930,15 @@ export function App() {
       const promoted = addRankStars(prev, 2);
       return {
         ...promoted,
-        havocCoins: promoted.havocCoins + 5000,
+        havocCoins: promoted.havocCoins + 2500,
         materials: {
           ...promoted.materials,
-          diamond: promoted.materials.diamond + 2,
+          diamond: promoted.materials.diamond + 1,
           netherite: promoted.materials.netherite + 1,
         },
       };
     });
-    showToast('排位晋级赛胜利！排位 +2★，奖励下界合金 ×1 + 5,000 哈夫币！');
+    showToast('排位晋级赛胜利！排位 +2★，奖励星钛合金 ×1 + 高纯钻石 ×1 + 2,500 星盾币！');
   };
 
   const handleCompleteCampaignRun = (
@@ -506,7 +947,13 @@ export function App() {
     stage: StageIndex
   ) => {
     const today = getTodayKey();
+    const equippedWp = TACTICAL_WEAPONS.find((w) => w.id === state.equippedGear.weapon);
+    const creditedCoins = computeSafeCampaignCoins(res, stage, equippedWp?.coinBonusPct || 0);
+    const earnedNetherite = stage === 5 && res.bossDefeated && res.firstTryPct >= 80 ? 1 : 0;
+
     setState((prev) => {
+      const prevWp = TACTICAL_WEAPONS.find((w) => w.id === prev.equippedGear.weapon);
+      const safeCoins = computeSafeCampaignCoins(res, stage, prevWp?.coinBonusPct || 0);
       const starsDelta = res.bossDefeated ? 2 : res.stageCleared ? 1 : 0;
       let next = starsDelta > 0 ? addRankStars(prev, starsDelta) : prev;
       const existing = next.campaignStages[res.stageKey];
@@ -521,17 +968,19 @@ export function App() {
         accuracy: res.firstTryPct,
         kills: res.enemiesDefeated,
         bossCleared: res.bossDefeated,
-        coins: res.coinsEarned,
+        coins: safeCoins,
       };
       next = {
         ...next,
         xp: next.xp + res.cratesOpened * 35 + (res.bossDefeated ? 160 : 40),
-        havocCoins: next.havocCoins + res.coinsEarned,
+        havocCoins: next.havocCoins + safeCoins,
         materials: {
           ...next.materials,
-          iron: next.materials.iron + Math.max(1, Math.floor(res.cratesOpened / 2)),
-          redstone: next.materials.redstone + (res.stageCleared ? 2 : 1),
+          iron: next.materials.iron + (res.cratesOpened > 0 ? Math.max(1, Math.floor(res.cratesOpened / 2)) : 0),
+          redstone: next.materials.redstone + (res.stageCleared ? 2 : res.cratesOpened >= 3 ? 1 : 0),
+          lapis: next.materials.lapis + (res.stageCleared && stage >= 3 ? 1 : 0),
           diamond: next.materials.diamond + (res.bossDefeated ? 2 : 0),
+          netherite: next.materials.netherite + earnedNetherite,
         },
         campaignStages: {
           ...next.campaignStages,
@@ -561,14 +1010,81 @@ export function App() {
       };
       return next;
     });
+    if (res.cratesOpened >= 3) {
+      setEco((prev) => ({ ...prev, sortiesSinceLastStudy: 0 }));
+    }
+    if (accountId) {
+      const victory = Boolean(res.stageCleared && !res.medevacFailed);
+      recordTournamentCombatResult(accountId, stage, {
+        victory,
+        accuracyPct: res.firstTryPct,
+        cratesOpened: res.cratesOpened,
+        bossDefeated: res.bossDefeated,
+      });
+      const pts = Math.min(20, Math.round((res.firstTryPct / 100) * 20));
+      const skillScores =
+        stage <= 2
+          ? { vocab: pts }
+          : stage === 3
+            ? { grammar: pts }
+            : stage === 4
+              ? { listening: pts, reading: pts }
+              : { vocab: pts, grammar: pts, listening: pts, reading: pts };
+      const updatedTournament = recordUnitExamResult(
+        accountId,
+        sector,
+        skillScores,
+        tournamentState.examConfig.mixFinalExamInUnitTests
+      );
+      setTournamentState(updatedTournament);
+    }
     showToast(
       res.medevacFailed
-        ? `医疗紧急撤离！本局破解 ${res.cratesOpened} 箱，个人战绩已本地存档！`
+        ? `医疗紧急撤离！本局破解 ${res.cratesOpened} 箱 · +${creditedCoins.toLocaleString()} 星盾币`
         : res.bossDefeated
-          ? `击杀战区 BOSS！已本地存档，可立即开启皮肤/装备考核领取奖励！`
-          : `安全撤离！破解 ${res.cratesOpened}/${res.totalCrates} 箱 · +${res.coinsEarned.toLocaleString()} 哈夫币`
+          ? `击杀战区 BOSS！入账 +${creditedCoins.toLocaleString()} 星盾币${earnedNetherite ? ' + 星钛合金 ×1' : ''}，战考阶段进度已同步！`
+          : `安全撤离！破解 ${res.cratesOpened}/${res.totalCrates} 箱 · +${creditedCoins.toLocaleString()} 星盾币`
     );
   };
+
+  const handleWrongWordsCleared = useCallback(
+    (wordIds: string[]) => {
+      if (!accountId || wordIds.length === 0) return;
+      const updated = recordWrongRevengeCleared(accountId, wordIds);
+      setTournamentState(updated);
+      setState((prev) => {
+        const nextVocab = { ...prev.vocabMastery };
+        for (const wid of wordIds) {
+          const cur = nextVocab[wid];
+          if (cur) {
+            nextVocab[wid] = {
+              ...cur,
+              recognitionHits: cur.recognitionHits + 1,
+              level: Math.min(5, cur.level + 1),
+              lastPracticedAt: Date.now(),
+            };
+          }
+        }
+        return {
+          ...prev,
+          vocabMastery: nextVocab,
+          havocCoins: prev.havocCoins + Math.min(250, wordIds.length * 50),
+        };
+      });
+      SFX.extractSuccess();
+      showToast(`历史错题校准完成！已清零 ${wordIds.length} 道错题并同步至战考晋级目标！`);
+    },
+    [accountId, showToast]
+  );
+
+  const handleTournamentConfigChange = useCallback(
+    (_cfg: ParentExamConfig) => {
+      if (accountId) {
+        setTournamentState(loadTournamentState(accountId));
+      }
+    },
+    [accountId]
+  );
 
   const handleClaimSkinOrUpgrade = (payload: {
     stageKey?: string;
@@ -577,7 +1093,18 @@ export function App() {
     nextWeaponLevel?: number;
   }) => {
     const skinSpec = payload.skinId ? getSkinSpec(payload.skinId) : null;
+    if (payload.skinId && !payload.stageKey) {
+      const gate = evaluateSkinUnlockGate(state, payload.skinId);
+      if (!gate.canAttempt) {
+        showToast(`暂不可领取「${skinSpec?.name || payload.skinId}」：${gate.reason}`);
+        return;
+      }
+    }
     setState((prev) => {
+      if (payload.skinId && !payload.stageKey) {
+        const gate = evaluateSkinUnlockGate(prev, payload.skinId);
+        if (!gate.canAttempt) return prev;
+      }
       const unlockedSkins =
         payload.skinId && !prev.unlockedSkins.includes(payload.skinId)
           ? [...prev.unlockedSkins, payload.skinId]
@@ -613,6 +1140,16 @@ export function App() {
         campaignStages: nextCampaign,
       };
     });
+    if (payload.skinId) {
+      const targetSkin = payload.skinId as DeltaSkinId;
+      setCosmetics((prev) => ({
+        ...prev,
+        unlockedSkins: prev.unlockedSkins.includes(targetSkin)
+          ? prev.unlockedSkins
+          : [...prev.unlockedSkins, targetSkin],
+        equippedSkin: targetSkin,
+      }));
+    }
     const parts: string[] = [];
     if (skinSpec && skinSpec.id !== 'default') {
       parts.push(`3D 皮肤「${skinSpec.name}」(+${skinSpec.damageBonusPct}%伤害/+${skinSpec.armorBonus}护甲)`);
@@ -629,6 +1166,13 @@ export function App() {
       if (skinId !== 'default' && !prev.unlockedSkins.includes(skinId)) return prev;
       return { ...prev, equippedSkin: skinId };
     });
+    setCosmetics((prev) => ({
+      ...prev,
+      unlockedSkins: prev.unlockedSkins.includes(skinId)
+        ? prev.unlockedSkins
+        : [...prev.unlockedSkins, skinId],
+      equippedSkin: skinId,
+    }));
     showToast(
       `已换装 3D 武器皮肤「${spec.name}」(${
         spec.damageBonusPct > 0
@@ -637,6 +1181,217 @@ export function App() {
       })`
     );
   };
+
+  const handleConsumeGadget = useCallback((id: TacticalGadgetId) => {
+    setEco((prev) => {
+      const cur = prev.gadgetStock[id] || 0;
+      if (cur <= 0) return prev;
+      return {
+        ...prev,
+        gadgetStock: {
+          ...prev.gadgetStock,
+          [id]: Math.max(0, cur - 1),
+        },
+      };
+    });
+  }, []);
+
+  const handleCompleteStudyMission = useCallback(
+    (payload: {
+      targetGadgetId?: TacticalGadgetId;
+      nextSectorPreviewed: SectorId;
+      correctCount: number;
+      totalCount: number;
+    }) => {
+      setEco((prev) => {
+        const nextPreviewed = prev.previewedSectors.includes(payload.nextSectorPreviewed)
+          ? prev.previewedSectors
+          : [...prev.previewedSectors, payload.nextSectorPreviewed];
+        const nextUnlocked = [...prev.unlockedGadgets];
+        const nextStock = { ...prev.gadgetStock };
+
+        if (payload.targetGadgetId) {
+          const spec = getGadgetSpec(payload.targetGadgetId);
+          if (!nextUnlocked.includes(payload.targetGadgetId)) {
+            nextUnlocked.push(payload.targetGadgetId);
+          }
+          nextStock[payload.targetGadgetId] = Math.min(
+            spec.maxCarry,
+            (nextStock[payload.targetGadgetId] || 0) + spec.restockPerStudy
+          );
+        } else {
+          for (const gId of ['frag_grenade', 'smoke_grenade'] as TacticalGadgetId[]) {
+            const spec = getGadgetSpec(gId);
+            if (!nextUnlocked.includes(gId)) nextUnlocked.push(gId);
+            nextStock[gId] = Math.min(spec.maxCarry, (nextStock[gId] || 0) + 1);
+          }
+        }
+
+        return {
+          ...prev,
+          unlockedGadgets: nextUnlocked,
+          gadgetStock: nextStock,
+          studyCyclesCompleted: prev.studyCyclesCompleted + 1,
+          previewedSectors: nextPreviewed,
+          sortiesSinceLastStudy: 0,
+        };
+      });
+
+      setState((prev) => ({
+        ...prev,
+        havocCoins: prev.havocCoins + 400,
+      }));
+
+      const targetSpec = payload.targetGadgetId ? getGadgetSpec(payload.targetGadgetId) : null;
+      SFX.extractSuccess();
+      showToast(
+        targetSpec
+          ? `三步战备学习完成（${payload.correctCount}/${payload.totalCount}）！战备燃料已满 · 「${targetSpec.name}」+${targetSpec.restockPerStudy} · +400 币！`
+          : `三步战备学习完成（${payload.correctCount}/${payload.totalCount}）！战备燃料已满 · 手雷/烟雾补给 +1 · +400 币！`
+      );
+    },
+    [showToast]
+  );
+
+  const handleClaimParentDrop = useCallback(
+    (drop: ParentRewardDrop) => {
+      if (drop.claimedAt) return;
+      const now = Date.now();
+
+      setEco((prev) => {
+        const target = prev.parentDrops.find((d) => d.id === drop.id);
+        if (!target || target.claimedAt) return prev;
+        const nextUnlocked = [...prev.unlockedGadgets];
+        const nextStock = { ...prev.gadgetStock };
+
+        if (drop.gadgetPack) {
+          for (const [gId, qty] of Object.entries(drop.gadgetPack) as [TacticalGadgetId, number][]) {
+            if (!qty || qty <= 0) continue;
+            const spec = getGadgetSpec(gId);
+            if (!nextUnlocked.includes(gId)) nextUnlocked.push(gId);
+            nextStock[gId] = Math.min(spec.maxCarry, (nextStock[gId] || 0) + qty);
+          }
+        }
+
+        return {
+          ...prev,
+          unlockedGadgets: nextUnlocked,
+          gadgetStock: nextStock,
+          parentDrops: prev.parentDrops.map((d) =>
+            d.id === drop.id ? { ...d, claimedAt: now } : d
+          ),
+        };
+      });
+
+      setState((prev) => {
+        const nextUnlockedSkins =
+          drop.skinId && !prev.unlockedSkins.includes(drop.skinId)
+            ? [...prev.unlockedSkins, drop.skinId]
+            : prev.unlockedSkins;
+        const bonusCoins = drop.coinsBonus ? Math.min(Math.max(0, drop.coinsBonus), 5000) : 0;
+        return {
+          ...prev,
+          unlockedSkins: nextUnlockedSkins,
+          havocCoins: prev.havocCoins + bonusCoins,
+        };
+      });
+
+      setCosmetics((prev) => {
+        const nextSkins = [...prev.unlockedSkins];
+        const nextCharms = [...prev.unlockedCharms];
+        const nextSprays = [...prev.unlockedSprays];
+        const nextGranted = [...prev.parentGrantedIds];
+
+        const grantSkin = (id: DeltaSkinId) => {
+          if (!nextSkins.includes(id)) nextSkins.push(id);
+          if (!nextGranted.includes(id)) nextGranted.push(id);
+        };
+
+        if (drop.skinId && DELTA_SKINS.some((s) => s.id === drop.skinId)) {
+          grantSkin(drop.skinId);
+        }
+        if (
+          drop.title.includes('圣光剑影') ||
+          drop.title.includes('圣刃') ||
+          drop.title.includes('典藏')
+        ) {
+          grantSkin(drop.title.includes('绯红') || drop.title.includes('魔刃') ? 'excalibur_demon' : 'excalibur_angel');
+        }
+        for (const skin of DELTA_SKINS) {
+          if (drop.title.includes(skin.name)) grantSkin(skin.id);
+        }
+        for (const ch of WEAPON_CHARMS) {
+          if (ch.id !== 'none' && drop.title.includes(ch.name)) {
+            if (!nextCharms.includes(ch.id)) nextCharms.push(ch.id);
+            if (!nextGranted.includes(ch.id)) nextGranted.push(ch.id);
+          }
+        }
+        for (const sp of WEAPON_SPRAYS) {
+          if (sp.id !== 'none' && drop.title.includes(sp.name)) {
+            if (!nextSprays.includes(sp.id)) nextSprays.push(sp.id);
+            if (!nextGranted.includes(sp.id)) nextGranted.push(sp.id);
+          }
+        }
+
+        return {
+          ...prev,
+          unlockedSkins: nextSkins,
+          unlockedCharms: nextCharms,
+          unlockedSprays: nextSprays,
+          parentGrantedIds: nextGranted,
+        };
+      });
+
+      SFX.parentAirdrop();
+      showToast(`已领取家长专属空投「${drop.title}」！装备与奖励已自动入库！`);
+    },
+    [showToast]
+  );
+
+  const handleClaimDailyFullReward = useCallback(() => {
+    const today = getTodayKey();
+    if (regionProfile.dailyFullRewardClaimedDate === today) {
+      showToast('今日全科满勤空投已领取，明天继续保持！');
+      return;
+    }
+
+    setRegionProfile((prev) => {
+      if (prev.dailyFullRewardClaimedDate === today) return prev;
+      return { ...prev, dailyFullRewardClaimedDate: today };
+    });
+
+    setState((prev) => ({
+      ...prev,
+      havocCoins: prev.havocCoins + 1500,
+    }));
+
+    setEco((prev) => {
+      const nextUnlocked = Array.from(
+        new Set<TacticalGadgetId>([...prev.unlockedGadgets, 'frag_grenade', 'smoke_grenade'])
+      );
+      const nextStock = { ...prev.gadgetStock };
+      for (const gId of nextUnlocked) {
+        const spec = getGadgetSpec(gId);
+        nextStock[gId] = Math.min(spec.maxCarry, (nextStock[gId] || 0) + 1);
+      }
+      return {
+        ...prev,
+        unlockedGadgets: nextUnlocked,
+        gadgetStock: nextStock,
+        sortiesSinceLastStudy: 0,
+      };
+    });
+
+    SFX.parentAirdrop();
+    showToast('今日全科 6 项满勤达成！空投 +1,500 星盾币 + 全战术道具补给 +1 + 燃料加满！');
+  }, [regionProfile.dailyFullRewardClaimedDate, showToast]);
+
+  const handleRecordSortie = useCallback(() => {
+    setEco((prev) => ({
+      ...prev,
+      sortiesSinceLastStudy: prev.sortiesSinceLastStudy + 1,
+    }));
+  }, []);
 
   const handleRecordRangeScore = (payload: {
     score: number;
@@ -687,8 +1442,101 @@ export function App() {
     }
   };
 
+  if (edition === 'global') {
+    return (
+      <Suspense
+        fallback={
+          <div
+            style={{
+              minHeight: '100vh',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              background: '#0c1220',
+              color: '#7dd3fc',
+              fontWeight: 700,
+            }}
+          >
+            🌐 Launching Apex Nova Academy · Global Edition...
+          </div>
+        }
+      >
+        <GlobalEditionHub
+          accountId={accountId || 'global_explorer'}
+          initialGrade={curriculum.currentGrade}
+          onSwitchToDomestic={() => handleSwitchEdition('domestic')}
+        />
+      </Suspense>
+    );
+  }
+
   if (!accountId) {
-    return <LoginGate onLogin={handleLogin} />;
+    return (
+      <LoginGate
+        onLogin={handleLogin}
+        initialUniverse={universe}
+        onSwitchToGlobal={() => handleSwitchEdition('global')}
+      />
+    );
+  }
+
+  if (universe === 'starlight') {
+    return (
+      <Suspense
+        fallback={
+          <div
+            style={{
+              minHeight: '100vh',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              background: '#151126',
+              color: '#fbcfe8',
+              fontWeight: 700,
+            }}
+          >
+            ✨ 正在点亮《星穹手账 · 梦想咖啡与时尚学院》3D 场景...
+          </div>
+        }
+      >
+        <StarlightAtelierApp
+          accountId={accountId}
+          state={state}
+          eco={eco}
+          curriculum={curriculum}
+          regionProfile={regionProfile}
+          matchedRegion={matchedRegion}
+          tournamentState={tournamentState}
+          tournamentEvals={tournamentEvals}
+          pendingWrongWords={pendingWrongWords}
+          onUpdateState={(patch) => setState((prev) => ({ ...prev, ...patch }))}
+          onUpdateEco={setEco}
+          onUpdateCurriculum={setCurriculum}
+          onUpdateRegionProfile={setRegionProfile}
+          onRecordAnswer={handleRecordAnswer}
+          onWrongWordsCleared={handleWrongWordsCleared}
+          onTournamentStateChange={setTournamentState}
+          onTournamentConfigChange={handleTournamentConfigChange}
+          onClaimDailyFullReward={handleClaimDailyFullReward}
+          onSubscriptionChange={setSubscriptionState}
+          onImportState={handleImportState}
+          onResetProgress={() => {
+            const fresh =
+              accountId === 'test'
+                ? createDemoTestState()
+                : createInitialPlayerState(accountId.toUpperCase());
+            setState(fresh);
+            setEco((prev) => ({
+              ...DEFAULT_ECOSYSTEM_SAVE,
+              parentDrops: prev.parentDrops,
+            }));
+            setCosmetics({ ...DEFAULT_COSMETICS_SAVE });
+            showToast('已重置当前账号的游戏与学习存档');
+          }}
+          onSwitchUniverse={() => handleSwitchUniverse('tactical')}
+        />
+      </Suspense>
+    );
   }
 
   return (
@@ -696,11 +1544,62 @@ export function App() {
       <TopHud
         state={state}
         activeTab={activeTab}
-        onSelectTab={(t) => setActiveTab(t)}
+        onSelectTab={(t) => {
+          if (activeTab === 'parent' && t !== 'parent' && accountId) {
+            setTournamentState(loadTournamentState(accountId));
+            setSubscriptionState(loadSubscriptionState(accountId));
+          }
+          setActiveTab(t);
+          window.scrollTo(0, 0);
+        }}
         onToggleSound={() => setState((prev) => ({ ...prev, soundEnabled: !prev.soundEnabled }))}
         onLogout={handleLogout}
         isSessionActive={isSessionActive}
+        dailyDimCount={dailyPlanSummary.completedCount}
+        dailyDimsDone={dailyDimsDone}
+        onOpenDailyPlan={() => {
+          setActiveTab('vocab');
+          setDailyPlanOpenKey((k) => k + 1);
+        }}
+        onSwitchToStarlight={() => handleSwitchUniverse('starlight')}
+        onSwitchToGlobal={() => handleSwitchEdition('global')}
       />
+
+      {/* Psychology Council 20-Min Non-Blocking Inter-Round Eye-Care Cooldown Card (STRICTLY hidden during combat/quiz!) */}
+      {eyeCareVisible && !inActiveCombat && activeTab !== 'parent' && (
+        <div id="eyecare-cooldown-card" className="eyecare-cooldown-card" role="status">
+          <div className="eyecare-ring" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: 'var(--font-mono)', fontWeight: 800, color: '#2dd4bf', fontSize: 14 }}>
+            {eyeCareCounting ? `${eyeCareSecondsLeft}s` : '20s'}
+          </div>
+          <div style={{ flex: 1, minWidth: 160 }}>
+            <div style={{ fontSize: 13.5, fontWeight: 800, color: '#5eead4' }}>
+              光学瞄具散热 · 20-20-20 护眼补给
+            </div>
+            <div style={{ fontSize: 11.5, color: '#cbd5e1', marginTop: 2, lineHeight: 1.4 }}>
+              已专注 {subscriptionState.eyeCareMinutesLimit || 20} 分钟，向远处眺望 20 秒保护视力，完成自动补给 +300 星盾币！
+            </div>
+          </div>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            <button
+              id="btn-eyecare-start"
+              type="button"
+              className="btn btn-emerald btn-sm"
+              disabled={eyeCareCounting}
+              onClick={handleStartEyeCareCountdown}
+            >
+              {eyeCareCounting ? `远眺散热中 ${eyeCareSecondsLeft}s` : '远眺 20s 领+300币'}
+            </button>
+            <button
+              id="btn-eyecare-dismiss"
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={handleDismissEyeCare}
+            >
+              稍后
+            </button>
+          </div>
+        </div>
+      )}
 
       {toast && (
         <div
@@ -727,9 +1626,33 @@ export function App() {
       <main className="main-content">
         {activeTab === 'vocab' && (
           <WordBreakthrough
+            accountId={accountId}
             state={state}
+            eco={eco}
+            fuelStatus={fuelStatus}
+            curriculum={curriculum}
+            regionProfile={regionProfile}
+            matchedRegion={matchedRegion}
+            cosmetics={cosmetics}
+            envPrefs={envPrefs}
+            tournamentEvals={tournamentEvals}
+            pendingWrongWords={pendingWrongWords}
+            combatDifficulty={tournamentState.examConfig.combatDifficulty}
+            openDailyPlanTrigger={dailyPlanOpenKey}
             initialSector={activeSector}
             onSelectSector={(sec) => setActiveSector(sec)}
+            onUpdateCurriculum={setCurriculum}
+            onUpdateRegionProfile={setRegionProfile}
+            onUpdateCosmetics={setCosmetics}
+            onUpdateEnvPrefs={setEnvPrefs}
+            onWrongWordsCleared={handleWrongWordsCleared}
+            onCombatActiveChange={setInActiveCombat}
+            onConsumeGadget={handleConsumeGadget}
+            onCompleteStudyMission={handleCompleteStudyMission}
+            onClaimParentDrop={handleClaimParentDrop}
+            onClaimDailyFullReward={handleClaimDailyFullReward}
+            onRecordSortie={handleRecordSortie}
+            onNavigateTab={(tab) => handleNavigate(tab)}
             onBuyOrEquipWeapon={handleCraftOrEquipGear}
             onRecordAnswer={handleRecordAnswer}
             onCompleteSquad={handleCompleteWordSquad}
@@ -741,6 +1664,13 @@ export function App() {
           />
         )}
 
+        <Suspense
+          fallback={
+            <div className="panel" style={{ padding: 24, textAlign: 'center', color: 'var(--text-muted)' }}>
+              战术模块装载中...
+            </div>
+          }
+        >
         {activeTab === 'ops' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
             <div className="panel" style={{ padding: '10px 14px', display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
@@ -768,7 +1698,24 @@ export function App() {
                 state={state}
                 initialMode={opsInitialMode}
                 initialSector={activeSector}
-                onRecordAnswer={handleRecordAnswer}
+                onRecordAnswer={(payload) => {
+                  let safeBonus = payload.coinsBonus;
+                  if (safeBonus && safeBonus >= 700) {
+                    const now = Date.now();
+                    const windowMs = safeBonus >= 1500 ? 15_000 : 20_000;
+                    const maxHits = safeBonus >= 1500 ? 1 : safeBonus >= 1000 ? 2 : 4;
+                    const key = `${payload.dimension}:${safeBonus}`;
+                    const recent = (opsBonusHistoryRef.current[key] || []).filter(
+                      (t) => now - t < windowMs
+                    );
+                    if (recent.length >= maxHits) {
+                      safeBonus = 0;
+                    } else {
+                      opsBonusHistoryRef.current[key] = [...recent, now];
+                    }
+                  }
+                  handleRecordAnswer({ ...payload, coinsBonus: safeBonus });
+                }}
               />
             ) : (
               <VocabArmory
@@ -852,8 +1799,9 @@ export function App() {
             {bountySubView === 'math' && (
               <MathPreview
                 onEarnMathReward={(coins) => {
-                  if (coins > 0) {
-                    setState((prev) => ({ ...prev, havocCoins: prev.havocCoins + coins }));
+                  const safeCoins = Math.min(Math.max(0, coins), 300);
+                  if (safeCoins > 0) {
+                    setState((prev) => ({ ...prev, havocCoins: prev.havocCoins + safeCoins }));
                   }
                 }}
               />
@@ -870,7 +1818,16 @@ export function App() {
 
         {activeTab === 'parent' && (
           <ParentDashboard
+            accountId={accountId}
             state={state}
+            eco={eco}
+            onUpdateEco={setEco}
+            curriculum={curriculum}
+            onUpdateCurriculum={setCurriculum}
+            regionProfile={regionProfile}
+            onRegionProfileChange={setRegionProfile}
+            onSubscriptionChange={setSubscriptionState}
+            onTournamentConfigChange={handleTournamentConfigChange}
             onUpdateSettings={(patch) => setState((prev) => ({ ...prev, ...patch }))}
             onImportState={handleImportState}
             onResetProgress={() => {
@@ -879,10 +1836,16 @@ export function App() {
                   ? createDemoTestState()
                   : createInitialPlayerState(accountId.toUpperCase());
               setState(fresh);
+              setEco((prev) => ({
+                ...DEFAULT_ECOSYSTEM_SAVE,
+                parentDrops: prev.parentDrops,
+              }));
+              setCosmetics({ ...DEFAULT_COSMETICS_SAVE });
               showToast('已重置当前账号的游戏与学习存档');
             }}
           />
         )}
+        </Suspense>
       </main>
     </div>
   );

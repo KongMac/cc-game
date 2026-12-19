@@ -14,8 +14,39 @@ const COLS = 6;
 const ROWS = 4;
 const TILE_GAP = 3.2;
 
+function disposeObject3D(root: THREE.Object3D): void {
+  const geos = new Set<THREE.BufferGeometry>();
+  const mats = new Set<THREE.Material>();
+  const texs = new Set<THREE.Texture>();
+  root.traverse((obj) => {
+    if (obj instanceof THREE.Mesh || obj instanceof THREE.Line || obj instanceof THREE.Points) {
+      if (obj.geometry) geos.add(obj.geometry);
+    }
+    if (
+      obj instanceof THREE.Mesh ||
+      obj instanceof THREE.Sprite ||
+      obj instanceof THREE.Line ||
+      obj instanceof THREE.Points
+    ) {
+      const matList = Array.isArray(obj.material) ? obj.material : obj.material ? [obj.material] : [];
+      for (const m of matList) {
+        if (!m || m.userData?.__sharedResource) continue;
+        mats.add(m);
+        for (const val of Object.values(m as unknown as Record<string, unknown>)) {
+          if (val instanceof THREE.Texture && !val.userData?.__sharedResource) {
+            texs.add(val);
+          }
+        }
+      }
+    }
+  });
+  for (const t of texs) t.dispose();
+  for (const m of mats) m.dispose();
+  for (const g of geos) g.dispose();
+}
+
 /**
- * Real Interactive 3D Three.js Minecraft-Style Tactical Voxel Base!
+ * Real Interactive 3D Three.js Tactical Voxel Base!
  * - 360° smooth orbit drag + wheel zoom
  * - Raycast click any 3D terrain block to select & build/upgrade multi-block 3D structures
  * - Animated floating enchanted book, pulsing redstone core, spinning 3D helicopter pad, glowing beacons!
@@ -42,10 +73,20 @@ export function VoxelBase3D({ baseGrid, selectedTile, onSelectTile }: VoxelBase3
       160
     );
 
-    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    const isTouchDevice =
+      typeof window !== 'undefined' &&
+      (window.matchMedia?.('(pointer: coarse)').matches || window.innerWidth <= 900);
+    const isLowEndMobile =
+      isTouchDevice &&
+      ((navigator.hardwareConcurrency || 4) <= 4 || (window.devicePixelRatio || 1) >= 3);
+
+    const renderer = new THREE.WebGLRenderer({
+      antialias: !isLowEndMobile,
+      powerPreference: 'high-performance',
+    });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isTouchDevice ? 1.5 : 2));
     renderer.setSize(container.clientWidth, container.clientHeight);
-    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.enabled = !isLowEndMobile;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
@@ -54,9 +95,9 @@ export function VoxelBase3D({ baseGrid, selectedTile, onSelectTile }: VoxelBase3
     scene.add(new THREE.HemisphereLight(0xbcd4ec, 0x16202a, 1.0));
     const sun = new THREE.DirectionalLight(0xffe1b0, 1.45);
     sun.position.set(16, 28, 18);
-    sun.castShadow = true;
-    sun.shadow.mapSize.width = 1024;
-    sun.shadow.mapSize.height = 1024;
+    sun.castShadow = !isLowEndMobile;
+    sun.shadow.mapSize.width = isTouchDevice ? 512 : 1024;
+    sun.shadow.mapSize.height = isTouchDevice ? 512 : 1024;
     scene.add(sun);
 
     // Textures
@@ -77,7 +118,7 @@ export function VoxelBase3D({ baseGrid, selectedTile, onSelectTile }: VoxelBase3
     bedrock.receiveShadow = true;
     scene.add(bedrock);
 
-    // Decorative floating side voxel islets for Minecraft sky-island atmosphere
+    // Decorative floating side voxel islets for sky-island atmosphere
     const decoCoords: [number, number, number, number][] = [
       [-15, -2.5, -10, 3.2],
       [16, -3.2, -9, 2.6],
@@ -294,11 +335,13 @@ export function VoxelBase3D({ baseGrid, selectedTile, onSelectTile }: VoxelBase3
     updateCamera();
 
     const raycaster = new THREE.Raycaster();
+    const pickNdc = new THREE.Vector2();
     const pickTileAt = (clientX: number, clientY: number) => {
       const rect = renderer.domElement.getBoundingClientRect();
       const nx = ((clientX - rect.left) / rect.width) * 2 - 1;
       const ny = -((clientY - rect.top) / rect.height) * 2 + 1;
-      raycaster.setFromCamera(new THREE.Vector2(nx, ny), camera);
+      pickNdc.set(nx, ny);
+      raycaster.setFromCamera(pickNdc, camera);
       const hits = raycaster.intersectObjects(clickableTiles, false);
       if (hits.length > 0) {
         const idx = hits[0].object.userData.tileIndex as number;
@@ -368,17 +411,23 @@ export function VoxelBase3D({ baseGrid, selectedTile, onSelectTile }: VoxelBase3
 
     const dom = renderer.domElement;
     dom.addEventListener('pointerdown', onPointerDown);
-    window.addEventListener('pointermove', onPointerMove);
-    window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointermove', onPointerMove, { passive: true });
+    window.addEventListener('pointerup', onPointerUp, { passive: true });
     dom.addEventListener('wheel', onWheel, { passive: false });
     dom.addEventListener('touchstart', onTouchStart, { passive: true });
     dom.addEventListener('touchmove', onTouchMove, { passive: false });
-    dom.addEventListener('touchend', onTouchEnd);
-    window.addEventListener('resize', onResize);
+    dom.addEventListener('touchend', onTouchEnd, { passive: true });
+    window.addEventListener('resize', onResize, { passive: true });
 
     let rafId = 0;
     let prevT = performance.now();
+    let disposed = false;
+
     const animate = (now: number) => {
+      if (disposed || document.hidden) {
+        rafId = 0;
+        return;
+      }
       rafId = requestAnimationFrame(animate);
       const dt = Math.min(0.05, (now - prevT) / 1000);
       prevT = now;
@@ -396,10 +445,28 @@ export function VoxelBase3D({ baseGrid, selectedTile, onSelectTile }: VoxelBase3
       }
       renderer.render(scene, camera);
     };
-    rafId = requestAnimationFrame(animate);
+
+    const onVisibilityChange = () => {
+      if (disposed) return;
+      if (document.hidden) {
+        if (rafId) {
+          cancelAnimationFrame(rafId);
+          rafId = 0;
+        }
+      } else if (!rafId) {
+        prevT = performance.now();
+        rafId = requestAnimationFrame(animate);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    if (!document.hidden) {
+      rafId = requestAnimationFrame(animate);
+    }
 
     return () => {
-      cancelAnimationFrame(rafId);
+      disposed = true;
+      if (rafId) cancelAnimationFrame(rafId);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
       dom.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);
@@ -408,6 +475,12 @@ export function VoxelBase3D({ baseGrid, selectedTile, onSelectTile }: VoxelBase3
       dom.removeEventListener('touchmove', onTouchMove);
       dom.removeEventListener('touchend', onTouchEnd);
       window.removeEventListener('resize', onResize);
+      disposeObject3D(scene);
+      texGrass.dispose();
+      texStone.dispose();
+      texIron.dispose();
+      texGold.dispose();
+      texHeli.dispose();
       renderer.dispose();
     };
   }, [baseGrid, selectedTile]);

@@ -1,0 +1,262 @@
+.report-hero {
+  background: linear-gradient(155deg, rgba(229, 169, 60, 0.14) 0%, #131b28 52%, rgba(45, 212, 138, 0.08) 100%);
+  border-color: rgba(229, 169, 60, 0.34);
+}
+
+.hero-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.date-tag {
+  font-size: 23rpx;
+  color: #94a3b8;
+  font-weight: 500;
+}
+
+.student-row {
+  margin-top: 24rpx;
+  display: flex;
+  align-items: center;
+  gap: 20rpx;
+}
+
+.student-avatar {
+  width: 88rpx;
+  height: 88rpx;
+  border-radius: 20rpx;
+  background: linear-gradient(135deg, #e5a93c 0%, #d97706 100%);
+  color: #0b111b;
+  font-size: 40rpx;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.student-meta {
+  flex: 1;
+  min-width: 0;
+}
+
+.student-name {
+  font-size: 32rpx;
+  font-weight: 700;
+  color: #f8fafc;
+}
+
+.student-sub {
+  margin-top: 8rpx;
+  font-size: 24rpx;
+  color: #94a3b8;
+}
+
+.kpi-grid {
+  margin-top: 26rpx;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 12rpx;
+}
+
+.kpi-tile {
+  padding: 18rpx 10rpx;
+  border-radius: 14rpx;
+  background-color: rgba(11, 17, 27, 0.66);
+  border: 2rpx solid rgba(255, 255, 255, 0.06);
+  text-align: center;
+}
+
+.kpi-value {
+  font-size: 36rpx;
+  font-weight: 800;
+  color: #f8fafc;
+  line-height: 1.2;
+}
+
+.kpi-unit {
+  font-size: 20rpx;
+  font-weight: 600;
+  margin-left: 2rpx;
+  opacity: 0.85;
+}
+
+.kpi-label {
+  margin-top: 8rpx;
+  font-size: 20rpx;
+  color: #94a3b8;
+}
+
+.matrix-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 20rpx;
+}
+
+.matrix-title {
+  font-size: 28rpx;
+  font-weight: 700;
+  color: #eef2f6;
+}
+
+.matrix-sub {
+  font-size: 22rpx;
+  color: #94a3b8;
+}
+
+.dim-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 16rpx;
+}
+
+.dim-tile {
+  padding: 20rpx;
+  border-radius: 16rpx;
+  background-color: #0e1522;
+  border: 2rpx solid rgba(255, 255, 255, 0.07);
+}
+
+.dim-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.dim-label-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10rpx;
+}
+
+.dim-dot {
+  width: 14rpx;
+  height: 14rpx;
+  border-radius: 999rpx;
+}
+
+.dim-label {
+  font-size: 26rpx;
+  font-weight: 700;
+  color: #f1f5f9;
+}
+
+.dim-status {
+  font-size: 20rpx;
+  padding: 3rpx 10rpx;
+  border-radius: 8rpx;
+  font-weight: 600;
+}
+
+.dim-status--ok {
+  background-color: rgba(45, 212, 138, 0.16);
+  color: #2dd48a;
+}
+
+.dim-status--todo {
+  background-color: rgba(229, 169, 60, 0.16);
+  color: #e5a93c;
+}
+
+.dim-score-row {
+  margin-top: 16rpx;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8rpx;
+}
+
+.dim-score {
+  font-size: 34rpx;
+  font-weight: 800;
+}
+
+.dim-detail {
+  font-size: 20rpx;
+  color: #94a3b8;
+  text-align: right;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dim-bar-track {
+  margin-top: 12rpx;
+  height: 10rpx;
+  border-radius: 999rpx;
+  background-color: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+
+.dim-bar-fill {
+  height: 100%;
+  border-radius: 999rpx;
+}
+
+.highlight-title {
+  font-size: 28rpx;
+  font-weight: 700;
+  color: #2dd48a;
+}
+
+.highlight-body {
+  margin-top: 12rpx;
+  font-size: 25rpx;
+  line-height: 1.65;
+  color: #e2e8f0;
+}
+
+.praise-box {
+  margin-top: 18rpx;
+  padding: 20rpx;
+  border-radius: 14rpx;
+  background-color: rgba(45, 212, 191, 0.1);
+  border: 2rpx solid rgba(45, 212, 191, 0.3);
+}
+
+.praise-title {
+  font-size: 24rpx;
+  font-weight: 700;
+  color: #2dd4bf;
+}
+
+.praise-body {
+  margin-top: 10rpx;
+  font-size: 25rpx;
+  line-height: 1.6;
+  color: #f0fdfa;
+}
+
+.pledge-footer {
+  margin-top: 18rpx;
+  padding-top: 16rpx;
+  border-top: 2rpx solid rgba(255, 255, 255, 0.08);
+}
+
+.pledge-tag {
+  font-size: 22rpx;
+  color: #94a3b8;
+}
+
+.share-actions {
+  margin-top: 12rpx;
+  display: flex;
+  flex-direction: column;
+  gap: 18rpx;
+}
+
+.share-btn {
+  font-size: 31rpx;
+}
+
+.secondary-row {
+  display: flex;
+  gap: 16rpx;
+}
+
+.half-btn {
+  flex: 1;
+  font-size: 26rpx;
+}

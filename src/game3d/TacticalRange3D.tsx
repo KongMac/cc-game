@@ -4,9 +4,23 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import type { TacticalWeaponSpec } from '../data/gameCatalog';
-import { getSkinSpec } from '../data/campaignSystem';
+import {
+  getDeltaWeatherSpec,
+  type DeltaMapId,
+  type DeltaWeatherId,
+} from '../data/battlefieldMaps';
+import {
+  getDeltaSkinSpec,
+  type WeaponCharmId,
+  type WeaponSprayId,
+} from '../data/deltaCosmetics';
+import type { TacticalGadgetId } from '../data/tacticalEcosystem';
 import type { WeaponSkinId } from '../types/game';
 import { SFX } from '../utils/sound';
+import {
+  buildBattlefieldEnvironment3D,
+  type BattlefieldEnvHandle,
+} from './environmentBuilder3D';
 import {
   buildDroneSiegeWorld,
   buildExtractionVaultWorld,
@@ -14,7 +28,24 @@ import {
   paintHoloTag,
   type GameMode3D,
 } from './modes3d';
-import { applyWeaponSkin3D, buildTacticalWeapon3D, type BuiltWeapon3D } from './weapons3d';
+import {
+  animateAircraftRig,
+  animateTankRig,
+  buildAircraft3D,
+  buildTankBoss3D,
+  createEmpC4DetonationFX,
+  createFragExplosionFX,
+  createReconPulseFX,
+  createSmokeCloudFX,
+  type TacticalFXHandle,
+} from './tacticalVehicles3D';
+import {
+  animateWeaponCosmetics3D,
+  applyWeaponCosmetics3D,
+  buildTacticalWeapon3D,
+  disposeBuiltWeapon3D,
+  type BuiltWeapon3D,
+} from './weapons3d';
 
 export type { GameMode3D };
 
@@ -31,6 +62,7 @@ export interface RangeShotEvent {
   empEliminatedLanes?: number[];
   enemyCounterLane?: number;
   revealCorrectLane?: number;
+  gadgetFx?: TacticalGadgetId;
 }
 
 export type Range3DMode =
@@ -53,6 +85,11 @@ export interface Range3DTargetLabel {
 interface TacticalRange3DProps {
   weapon: TacticalWeaponSpec;
   skinId?: WeaponSkinId;
+  deltaSkinId?: string;
+  charmId?: WeaponCharmId;
+  sprayId?: WeaponSprayId;
+  mapId?: DeltaMapId;
+  weatherId?: DeltaWeatherId;
   mode: Range3DMode;
   gameMode?: GameMode3D;
   targetLabels?: Range3DTargetLabel[];
@@ -419,6 +456,11 @@ function paintTargetPlate(
 export function TacticalRange3D({
   weapon,
   skinId = 'default',
+  deltaSkinId,
+  charmId = 'none',
+  sprayId = 'none',
+  mapId = 'zero_dam',
+  weatherId = 'clear_day',
   mode,
   gameMode = 'range',
   targetLabels = [],
@@ -444,6 +486,7 @@ export function TacticalRange3D({
   const firePointerIdRef = useRef<number | null>(null);
   const fireLastPosRef = useRef({ x: 0, y: 0 });
   const fireHoldTimerRef = useRef<number | null>(null);
+  const envHandleRef = useRef<BattlefieldEnvHandle | null>(null);
   const [isTouchUI, setIsTouchUI] = useState<boolean>(() =>
     typeof window !== 'undefined' &&
     (window.matchMedia?.('(pointer: coarse)').matches || window.innerWidth <= 900)
@@ -456,6 +499,11 @@ export function TacticalRange3D({
   const stateRef = useRef({
     weapon,
     skinId,
+    deltaSkinId,
+    charmId,
+    sprayId,
+    mapId,
+    weatherId,
     mode,
     gameMode,
     targetLabels,
@@ -480,6 +528,11 @@ export function TacticalRange3D({
     stateRef.current = {
       weapon,
       skinId,
+      deltaSkinId,
+      charmId,
+      sprayId,
+      mapId,
+      weatherId,
       mode,
       gameMode,
       targetLabels,
@@ -499,7 +552,21 @@ export function TacticalRange3D({
 
   const engineRef = useRef<{
     triggerShot: (ev: RangeShotEvent) => void;
-    swapWeapon: (archetype: TacticalWeaponSpec['archetype'], nextSkin: WeaponSkinId) => void;
+    swapWeapon: (
+      archetype: string,
+      nextSkin: WeaponSkinId,
+      nextDeltaSkin?: string,
+      nextCharm?: WeaponCharmId,
+      nextSpray?: WeaponSprayId,
+      accentHex?: number
+    ) => void;
+    applyCosmetics: (
+      nextSkin: WeaponSkinId,
+      nextDeltaSkin?: string,
+      nextCharm?: WeaponCharmId,
+      nextSpray?: WeaponSprayId
+    ) => void;
+    setEnvironment: (nextMapId: DeltaMapId, nextWeatherId: DeltaWeatherId) => void;
     resetArmorCore: () => void;
     fireAtCurrentAim: () => void;
     addTouchLook: (dx: number, dy: number) => void;
@@ -586,13 +653,18 @@ export function TacticalRange3D({
     const width = Math.max(320, host.clientWidth || 760);
     const height = Math.max(260, host.clientHeight || 520);
 
+    const isTouchDevice =
+      window.matchMedia?.('(pointer: coarse)').matches || window.innerWidth <= 900;
+    const hwCores = typeof navigator !== 'undefined' ? navigator.hardwareConcurrency || 4 : 4;
+    const isLowEndMobile = isTouchDevice && hwCores <= 4;
+
     const renderer = new THREE.WebGLRenderer({
-      antialias: true,
+      antialias: !isLowEndMobile,
       powerPreference: 'high-performance',
       alpha: false,
     });
-    // Capped at 1.5x for silky 60fps across laptops, phones & software renderers
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+    // Cap DPR at <= 1.5 on touch/WeChat WebView and <= 2 on desktop for locked 60fps
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isTouchDevice ? 1.5 : 2));
     renderer.setSize(width, height);
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.08;
@@ -613,16 +685,16 @@ export function TacticalRange3D({
 
     const initAspect = width / height;
     const initPortrait = initAspect < 0.95;
-    const camera = new THREE.PerspectiveCamera(initPortrait ? 66 : 50, initAspect, 0.06, 100);
+    const camera = new THREE.PerspectiveCamera(initPortrait ? 66 : 50, initAspect, 0.06, 135);
     camera.position.set(0, 1.58, initPortrait ? 2.05 : 0.35);
     scene.add(camera);
 
-    // Balanced Camera-Attached Weapon Key Light (makes brushed gunmetal & scope glass pop cleanly)
-    const camWeaponKey = new THREE.PointLight(0xfff0d4, 2.4, 4.5, 1.3);
+    // Balanced Camera-Attached Weapon Key Light (makes brushed gunmetal, Excalibur crest & scope glass pop cleanly)
+    const camWeaponKey = new THREE.PointLight(0xfff0d4, 2.5, 4.8, 1.3);
     camWeaponKey.position.set(0.45, 0.45, 0.15);
     camera.add(camWeaponKey);
 
-    // ==================== BALANCED AAA TACTICAL LIGHTING RIG (3 LIGHTS = SUPER FAST & HIGH CONTRAST!) ====================
+    // ==================== NIGHT-MODE LIGHTING RIG (used in Siege / Extraction / Tower worlds) ====================
     const hemi = new THREE.HemisphereLight(0xd4e6fa, 0x1a222e, 0.62);
     scene.add(hemi);
 
@@ -638,81 +710,65 @@ export function TacticalRange3D({
     const muzzleFlashLight = new THREE.PointLight(0xffb547, 0, 14, 1.4);
     scene.add(muzzleFlashLight);
 
-    // ==================== TACTICAL BALLISTIC RANGE ARCHITECTURE ====================
+    // ==================== LIVE APEX LEXICON BATTLEFIELD ENVIRONMENT & DYNAMIC WEATHER ====================
+    let activeWeatherFogHex = 0x111722;
+    let activeWeatherFogDensity = 0.0085;
+    let activeWeatherBgHex = 0x111722;
+    let appliedEnvThemeKey = '';
+    let currentEnvKey = '';
+
+    const setEnvironment = (nextMapId: DeltaMapId, nextWeatherId: DeltaWeatherId) => {
+      const nextKey = `${nextMapId}:${nextWeatherId}`;
+      if (nextKey === currentEnvKey && envHandleRef.current) return;
+      currentEnvKey = nextKey;
+      if (envHandleRef.current) {
+        envHandleRef.current.dispose();
+        envHandleRef.current = null;
+      }
+      const nextEnv = buildBattlefieldEnvironment3D(scene, {
+        mapId: nextMapId,
+        weatherId: nextWeatherId,
+        arenaMode: 'range',
+        isMobile: isTouchDevice,
+      });
+      envHandleRef.current = nextEnv;
+      const wSpec = getDeltaWeatherSpec(nextWeatherId);
+      activeWeatherFogHex = parseInt(wSpec.fogHex.replace('#', ''), 16) || 0x111722;
+      activeWeatherFogDensity = wSpec.fogDensity;
+      activeWeatherBgHex = parseInt(wSpec.skyHorizonHex.replace('#', ''), 16) || 0x111722;
+      appliedEnvThemeKey = '';
+    };
+
+    setEnvironment(stateRef.current.mapId, stateRef.current.weatherId);
+
+    // ==================== OPEN-AIR TACTICAL RANGE FOREGROUND DRESSING ====================
     const rangeEnvGroup = new THREE.Group();
     scene.add(rangeEnvGroup);
 
     const concrete = createConcreteTexture();
-    concrete.map.repeat.set(10, 3);
-    concrete.bump.repeat.set(10, 3);
-    const wallMat = new THREE.MeshStandardMaterial({
+    concrete.map.repeat.set(4, 1);
+    concrete.bump.repeat.set(4, 1);
+    const parapetMat = new THREE.MeshStandardMaterial({
       map: concrete.map,
       bumpMap: concrete.bump,
-      bumpScale: 0.035,
+      bumpScale: 0.03,
       roughness: 0.82,
-      metalness: 0.08,
+      metalness: 0.1,
     });
 
+    // Subtle open-air firing line mat under the player's shooting bench (zero Z-fighting at y = 0.014)
     const floorTex = createFloorTexture();
-    const floorMat = new THREE.MeshStandardMaterial({
+    const laneMat = new THREE.MeshStandardMaterial({
       map: floorTex,
-      roughness: 0.48,
-      metalness: 0.24,
+      roughness: 0.56,
+      metalness: 0.2,
+      transparent: true,
+      opacity: 0.42,
     });
-
-    const floor = new THREE.Mesh(new THREE.PlaneGeometry(14.5, 56), floorMat);
-    floor.rotation.x = -Math.PI / 2;
-    floor.position.set(0, 0, -25);
-    rangeEnvGroup.add(floor);
-
-    const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(14.5, 56), wallMat);
-    ceiling.rotation.x = Math.PI / 2;
-    ceiling.position.set(0, 5.8, -25);
-    rangeEnvGroup.add(ceiling);
-
-    const wallL = new THREE.Mesh(new THREE.PlaneGeometry(56, 5.8), wallMat);
-    wallL.rotation.y = Math.PI / 2;
-    wallL.position.set(-7.1, 2.9, -25);
-    rangeEnvGroup.add(wallL);
-
-    const wallR = new THREE.Mesh(new THREE.PlaneGeometry(56, 5.8), wallMat);
-    wallR.rotation.y = -Math.PI / 2;
-    wallR.position.set(7.1, 2.9, -25);
-    rangeEnvGroup.add(wallR);
-
-    const backstop = new THREE.Mesh(
-      new THREE.PlaneGeometry(14.5, 6.4),
-      new THREE.MeshStandardMaterial({ color: 0x161e28, metalness: 0.52, roughness: 0.6 })
-    );
-    backstop.position.set(0, 2.9, -51);
-    backstop.rotation.x = 0.2;
-    rangeEnvGroup.add(backstop);
-
-    const trussMat = new THREE.MeshStandardMaterial({ color: 0x263140, metalness: 0.78, roughness: 0.36 });
-    const fixtureGlowMat = new THREE.MeshBasicMaterial({ color: 0xe0f2fe });
-    const amberStripMat = new THREE.MeshBasicMaterial({ color: 0xf59e0b });
-
-    for (let z = -3; z >= -47; z -= 6.5) {
-      const beam = new THREE.Mesh(new THREE.BoxGeometry(14.2, 0.22, 0.26), trussMat);
-      beam.position.set(0, 5.58, z);
-      rangeEnvGroup.add(beam);
-
-      for (const sx of [-6.95, 6.95]) {
-        const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.3, 5.8, 0.4), trussMat);
-        pillar.position.set(sx, 2.9, z);
-        rangeEnvGroup.add(pillar);
-      }
-
-      const lightBar = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.07, 0.16), fixtureGlowMat);
-      lightBar.position.set(0, 5.38, z);
-      rangeEnvGroup.add(lightBar);
-
-      for (const sx of [-6.4, 6.4]) {
-        const strip = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.08, 1.4), amberStripMat);
-        strip.position.set(sx, 0.06, z);
-        rangeEnvGroup.add(strip);
-      }
-    }
+    const firingPad = new THREE.Mesh(new THREE.PlaneGeometry(10.5, 4.6), laneMat);
+    firingPad.rotation.x = -Math.PI / 2;
+    firingPad.position.set(0, 0.014, -1.6);
+    rangeEnvGroup.add(firingPad);
 
     // Foreground Tactical Shooting Bench
     const benchGroup = new THREE.Group();
@@ -728,12 +784,12 @@ export function TacticalRange3D({
     benchGroup.add(ammoCrate);
     rangeEnvGroup.add(benchGroup);
 
-    // Far sniper bunker parapet
+    // Low far sniper bunker parapet (keeps outdoor sky dome & tactical battlefield landmarks 100% visible!)
     const bunkerWall = new THREE.Mesh(
-      new RoundedBoxGeometry(11.6, 1.25, 0.75, 2, 0.04),
-      wallMat
+      new RoundedBoxGeometry(10.8, 1.12, 0.65, 2, 0.04),
+      parapetMat
     );
-    bunkerWall.position.set(0, 0.62, -26.5);
+    bunkerWall.position.set(0, 0.56, -26.5);
     rangeEnvGroup.add(bunkerWall);
 
     // ==================== 360° GUNSMITH SHOWROOM PEDESTAL ====================
@@ -970,6 +1026,29 @@ export function TacticalRange3D({
     scene.add(siegeWorld.dronesGroup);
     siegeWorld.dronesGroup.visible = false;
 
+    // Aerial & Armored War-Machine Visual Variety across Siege / Tower / Extraction worlds!
+    const siegeGunship = buildAircraft3D('gunship', 0xef4444);
+    siegeGunship.root.scale.setScalar(0.95);
+    siegeWorld.envGroup.add(siegeGunship.root);
+
+    const siegeJet = buildAircraft3D('jet_drone', 0x38bdf8);
+    siegeJet.root.scale.setScalar(0.92);
+    siegeWorld.envGroup.add(siegeJet.root);
+
+    const vaultReconJet = buildAircraft3D('jet_drone', 0xfacc15);
+    vaultReconJet.root.scale.setScalar(0.78);
+    vaultWorld.envGroup.add(vaultReconJet.root);
+
+    const towerGuardTank = buildTankBoss3D(0xf59e0b);
+    towerGuardTank.root.position.set(-7.6, 0, -18.8);
+    towerGuardTank.root.rotation.y = 0.34;
+    towerGuardTank.root.scale.setScalar(0.84);
+    towerWorld.envGroup.add(towerGuardTank.root);
+
+    const siegeOrbitCenter = new THREE.Vector3(0, 0, -25.5);
+    const vaultOrbitCenter = new THREE.Vector3(0, 0, -17.5);
+    const activeGadgetFx: TacticalFXHandle[] = [];
+
     let orbitalUltLife = 0;
     let vaultDoorAngle = 0;
 
@@ -977,8 +1056,17 @@ export function TacticalRange3D({
     const weaponRig = new THREE.Group();
     camera.add(weaponRig);
 
-    let builtWeapon: BuiltWeapon3D = buildTacticalWeapon3D(stateRef.current.weapon.archetype);
-    applyWeaponSkin3D(builtWeapon, getSkinSpec(stateRef.current.skinId));
+    const initWp = stateRef.current.weapon;
+    let builtWeapon: BuiltWeapon3D = buildTacticalWeapon3D(
+      initWp.modelVariant || initWp.archetype,
+      undefined,
+      initWp.accentHex
+    );
+    applyWeaponCosmetics3D(builtWeapon, {
+      skinSpec: getDeltaSkinSpec(stateRef.current.deltaSkinId || stateRef.current.skinId),
+      charmId: stateRef.current.charmId,
+      sprayId: stateRef.current.sprayId,
+    });
     weaponRig.add(builtWeapon.root);
 
     const flashGroup = new THREE.Group();
@@ -1082,8 +1170,30 @@ export function TacticalRange3D({
       return [];
     };
 
+    const sparkMatCache = new Map<number, THREE.MeshBasicMaterial>();
+    const getSparkMat = (colorHex: number): THREE.MeshBasicMaterial => {
+      let mat = sparkMatCache.get(colorHex);
+      if (!mat) {
+        mat = new THREE.MeshBasicMaterial({ color: colorHex });
+        sparkMatCache.set(colorHex, mat);
+      }
+      return mat;
+    };
+    const tracerUnitGeo = new THREE.CylinderGeometry(1, 0.7, 1, 8);
+    tracerUnitGeo.rotateX(Math.PI / 2);
+    const shockRingUnitGeo = new THREE.RingGeometry(0.18, 0.28, 28);
+
+    // Pre-allocated scratch vectors for 0-GC 60fps animate() and raycasting!
+    const tmpTracerDir = new THREE.Vector3();
+    const tmpCamTarget = new THREE.Vector3();
+    const tmpBriefPos = new THREE.Vector3(0.05, -0.15, -0.54);
+    const tmpHipPos = new THREE.Vector3();
+    const tmpBasePos = new THREE.Vector3();
+    const tmpPetalTarget = new THREE.Vector3();
+    const tmpNdc = new THREE.Vector2();
+
     const spawnSparks = (pos: THREE.Vector3, colorHex: number, count: number, speed = 8.2) => {
-      const mat = new THREE.MeshBasicMaterial({ color: colorHex });
+      const mat = getSparkMat(colorHex);
       for (let i = 0; i < count; i++) {
         const mesh = new THREE.Mesh(sparkGeo, mat);
         mesh.position.copy(pos);
@@ -1126,12 +1236,10 @@ export function TacticalRange3D({
       colorHex: number,
       thick = false
     ) => {
-      const dir = new THREE.Vector3().subVectors(to, from);
-      const len = dir.length();
+      tmpTracerDir.subVectors(to, from);
+      const len = tmpTracerDir.length();
       if (len < 0.1) return;
       const radius = thick ? 0.044 : 0.015;
-      const geo = new THREE.CylinderGeometry(radius, radius * 0.7, len, 8);
-      geo.rotateX(Math.PI / 2);
       const mat = new THREE.MeshBasicMaterial({
         color: colorHex,
         transparent: true,
@@ -1139,8 +1247,9 @@ export function TacticalRange3D({
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       });
-      const mesh = new THREE.Mesh(geo, mat);
-      mesh.position.copy(from).addScaledVector(dir, 0.5);
+      const mesh = new THREE.Mesh(tracerUnitGeo, mat);
+      mesh.scale.set(radius, radius, len);
+      mesh.position.copy(from).addScaledVector(tmpTracerDir, 0.5);
       mesh.lookAt(to);
       scene.add(mesh);
       tracers.push({ mesh, life: thick ? 0.26 : 0.13, maxLife: thick ? 0.26 : 0.13 });
@@ -1148,7 +1257,7 @@ export function TacticalRange3D({
 
     const spawnShockRing = (pos: THREE.Vector3, colorHex: number, maxScale = 2.6) => {
       const mesh = new THREE.Mesh(
-        new THREE.RingGeometry(0.18, 0.28, 28),
+        shockRingUnitGeo,
         new THREE.MeshBasicMaterial({
           color: colorHex,
           transparent: true,
@@ -1176,11 +1285,33 @@ export function TacticalRange3D({
       coreSphere.scale.setScalar(1);
     };
 
-    const swapWeapon = (archetype: TacticalWeaponSpec['archetype'], nextSkin: WeaponSkinId) => {
+    const applyCosmetics = (
+      nextSkin: WeaponSkinId,
+      nextDeltaSkin?: string,
+      nextCharm: WeaponCharmId = 'none',
+      nextSpray: WeaponSprayId = 'none'
+    ) => {
+      applyWeaponCosmetics3D(builtWeapon, {
+        skinSpec: getDeltaSkinSpec(nextDeltaSkin || nextSkin),
+        charmId: nextCharm,
+        sprayId: nextSpray,
+      });
+    };
+
+    const swapWeapon = (
+      archetype: string,
+      nextSkin: WeaponSkinId,
+      nextDeltaSkin?: string,
+      nextCharm: WeaponCharmId = 'none',
+      nextSpray: WeaponSprayId = 'none',
+      accentHex?: number
+    ) => {
+      if (flashGroup.parent) flashGroup.parent.remove(flashGroup);
       const parent = builtWeapon.root.parent;
       if (parent) parent.remove(builtWeapon.root);
-      builtWeapon = buildTacticalWeapon3D(archetype);
-      applyWeaponSkin3D(builtWeapon, getSkinSpec(nextSkin));
+      disposeBuiltWeapon3D(builtWeapon);
+      builtWeapon = buildTacticalWeapon3D(archetype, undefined, accentHex);
+      applyCosmetics(nextSkin, nextDeltaSkin, nextCharm, nextSpray);
       builtWeapon.muzzlePoint.add(flashGroup);
       const isNarrow = camera.aspect < 1.15;
       if (stateRef.current.mode === 'armory' || stateRef.current.mode === 'victory') {
@@ -1201,6 +1332,125 @@ export function TacticalRange3D({
       const isAwm = wp.archetype === 'awm';
 
       const useDrones = st.gameMode !== 'range';
+
+      // APEX LEXICON 3D TACTICAL GADGET FX (shared seamlessly across Range / Siege / Tower / Extraction!)
+      if (ev.gadgetFx) {
+        const knockOrCrashLanes = (lanes: number[], sparkHex: number, ringHex: number) => {
+          lanes.forEach((laneIdx) => {
+            if (useDrones) {
+              const dr = siegeWorld.drones[laneIdx];
+              if (!dr) return;
+              dr.crashing = true;
+              dr.crashVel.set((Math.random() - 0.5) * 4.8, -4.5, -2.6);
+              spawnSparks(dr.root.position.clone(), sparkHex, 28, 11);
+              spawnShockRing(dr.root.position.clone(), ringHex, 2.9);
+            } else {
+              const rig = targetRigs[laneIdx];
+              if (!rig) return;
+              rig.targetKnock = -1.46;
+              rig.hitFlash = 0.75;
+              const p = new THREE.Vector3(
+                rig.root.position.x,
+                rig.root.position.y + 1.6,
+                rig.root.position.z + 0.15
+              );
+              spawnSparks(p, sparkHex, 26, 10.5);
+              spawnShockRing(p, ringHex, 2.9);
+            }
+          });
+        };
+
+        if (ev.gadgetFx === 'frag_grenade') {
+          let targetCenter =
+            st.gameMode === 'tower'
+              ? new THREE.Vector3(0, 2.0, -14.5)
+              : st.gameMode === 'extraction'
+                ? new THREE.Vector3(0, 1.3, -12.0)
+                : st.gameMode === 'siege'
+                  ? new THREE.Vector3(0, 1.8, -11.5)
+                  : new THREE.Vector3(0, 1.1, -10.5);
+          if (ev.lane >= 0 && ev.lane < 4) {
+            if (useDrones && siegeWorld.drones[ev.lane]) {
+              targetCenter = siegeWorld.drones[ev.lane].root.position.clone();
+            } else if (!useDrones && targetRigs[ev.lane]) {
+              const rig = targetRigs[ev.lane];
+              targetCenter = new THREE.Vector3(rig.root.position.x, rig.root.position.y + 1.4, rig.root.position.z);
+            }
+          }
+          activeGadgetFx.push(createFragExplosionFX(scene, targetCenter));
+          SFX.fragExplode();
+          spawnSparks(targetCenter, 0xfdba74, 38, 14);
+          spawnShockRing(targetCenter, 0xf97316, 4.4);
+          recoilPitch = Math.min(0.24, recoilPitch + 0.15);
+          recoilRoll = (Math.random() - 0.5) * 0.08;
+          armorShake = Math.max(armorShake, 0.45);
+          const blastLanes =
+            ev.empEliminatedLanes && ev.empEliminatedLanes.length > 0
+              ? ev.empEliminatedLanes
+              : ev.hit && ev.lane >= 0 && ev.lane < 4
+                ? [ev.lane]
+                : [];
+          knockOrCrashLanes(blastLanes, 0xfdba74, 0xf97316);
+          setHitmarker('headshot');
+          hitmarkerTimer = 0.44;
+          return;
+        }
+
+        if (ev.gadgetFx === 'smoke_grenade') {
+          const smokePos = new THREE.Vector3(0, 1.0, -5.5);
+          activeGadgetFx.push(createSmokeCloudFX(scene, smokePos, 3.6, 5.5));
+          SFX.smokeHiss();
+          spawnShockRing(new THREE.Vector3(0, 0.4, -5.5), 0xcbd5e1, 2.6);
+          recoilZ = Math.min(0.24, recoilZ + 0.045);
+          return;
+        }
+
+        if (ev.gadgetFx === 'recon_arrow') {
+          const reconOrigin = new THREE.Vector3(0, 1.2, -4);
+          activeGadgetFx.push(createReconPulseFX(scene, reconOrigin, 16));
+          SFX.reconPulse();
+          builtWeapon.muzzlePoint.getWorldPosition(tmpMuzzleWorld);
+          spawnTracer(tmpMuzzleWorld, reconOrigin, 0x22d3ee, true);
+          recoilZ = Math.min(0.24, recoilZ + 0.055);
+          if (
+            typeof ev.revealCorrectLane === 'number' &&
+            ev.revealCorrectLane >= 0 &&
+            ev.revealCorrectLane < targetRigs.length
+          ) {
+            targetRigs[ev.revealCorrectLane].hitFlash = 0.95;
+          }
+          return;
+        }
+
+        if (ev.gadgetFx === 'combat_stim') {
+          SFX.stimInject();
+          spawnShockRing(new THREE.Vector3(0, 1.48, -2.4), 0x2dd48a, 3.8);
+          spawnShockRing(new THREE.Vector3(0, 1.48, -2.6), 0xfde047, 2.8);
+          spawnSparks(new THREE.Vector3(0, 1.32, -2.2), 0x34d399, 20, 6.2);
+          recoilZ = Math.min(0.24, recoilZ + 0.04);
+          return;
+        }
+
+        if (ev.gadgetFx === 'emp_c4') {
+          const empPos = new THREE.Vector3(0, 2.2, -10.5);
+          activeGadgetFx.push(createEmpC4DetonationFX(scene, empPos));
+          SFX.empDetonate();
+          spawnSparks(empPos, 0x38bdf8, 34, 13);
+          spawnSparks(empPos, 0xfde047, 22, 11);
+          recoilPitch = Math.min(0.24, recoilPitch + 0.11);
+          armorShake = Math.max(armorShake, 0.5);
+          const empLanes =
+            ev.empEliminatedLanes && ev.empEliminatedLanes.length > 0
+              ? ev.empEliminatedLanes
+              : ev.hit && ev.lane >= 0 && ev.lane < 4
+                ? [ev.lane]
+                : [];
+          knockOrCrashLanes(empLanes, 0x38bdf8, 0xfacc15);
+          setHitmarker('headshot');
+          hitmarkerTimer = 0.45;
+          return;
+        }
+      }
 
       // [R] SKY-SPLITTING 3D ORBITAL ULTIMATE BEAM ON ENEMY TURRET!
       if (ev.orbitalUlt) {
@@ -1287,7 +1537,25 @@ export function TacticalRange3D({
       if (isAwm && !ev.micro) boltCycleT = 1.0;
 
       const accentInt = parseInt(wp.accentColor.replace('#', ''), 16) || 0xf59e0b;
-      const tracerColor = ev.overdrive || st.overdriveActive ? 0xfde047 : isRail ? 0x38bdf8 : accentInt;
+      const activeDeltaSkin = getDeltaSkinSpec(st.deltaSkinId || st.skinId);
+      const isExcalibur =
+        activeDeltaSkin.id === 'excalibur_angel' || activeDeltaSkin.id === 'excalibur_demon';
+      const triggerExcaliburHitFx = (hitPos: THREE.Vector3) => {
+        if (!isExcalibur) return;
+        SFX.petalKillChime();
+        const isDemon = activeDeltaSkin.id === 'excalibur_demon';
+        spawnSparks(hitPos, isDemon ? 0xfb7185 : 0xfef08a, 24, 13.5);
+        spawnSparks(hitPos, isDemon ? 0xfacc15 : 0xf472b6, 18, 10.5);
+        spawnShockRing(hitPos, isDemon ? 0xf43f5e : 0xfef08a, 3.8);
+      };
+      const tracerColor =
+        ev.overdrive || st.overdriveActive
+          ? 0xfde047
+          : isExcalibur || activeDeltaSkin.id !== 'default'
+            ? activeDeltaSkin.tracerHex
+            : isRail
+              ? 0x38bdf8
+              : accentInt;
 
       flashLife = ev.micro ? 0.045 : 0.078;
       flashMat.color.setHex(isRail ? 0x38bdf8 : 0xffd27d);
@@ -1306,7 +1574,7 @@ export function TacticalRange3D({
           builtWeapon.muzzlePoint.getWorldQuaternion(new THREE.Quaternion())
         );
         targetWorld.copy(tmpMuzzleWorld).addScaledVector(forward, 10);
-        spawnTracer(tmpMuzzleWorld, targetWorld, tracerColor, isRail);
+        spawnTracer(tmpMuzzleWorld, targetWorld, tracerColor, isRail || isExcalibur);
         spawnSparks(tmpMuzzleWorld.clone().addScaledVector(forward, 0.25), tracerColor, 14, 5.2);
         return;
       }
@@ -1315,13 +1583,19 @@ export function TacticalRange3D({
         if (useDrones) {
           const dr = siegeWorld.drones[ev.lane];
           targetWorld.copy(dr.root.position).add(new THREE.Vector3(0, ev.headshot ? 0.28 : -0.35, 0.2));
-          spawnTracer(tmpMuzzleWorld, targetWorld, ev.hit ? tracerColor : 0xf43f5e, isRail || Boolean(ev.headshot));
+          spawnTracer(
+            tmpMuzzleWorld,
+            targetWorld,
+            ev.hit ? tracerColor : 0xf43f5e,
+            isRail || isExcalibur || Boolean(ev.headshot)
+          );
 
           if (ev.hit) {
             dr.crashing = true;
             dr.crashVel.set((Math.random() - 0.5) * 4.5, 2.2, -3.5);
             spawnSparks(targetWorld, ev.headshot ? 0xfde047 : 0xff8c32, ev.headshot ? 48 : 32, 12);
             spawnShockRing(targetWorld, ev.headshot ? 0xfde047 : 0x2dd48a, ev.headshot ? 3.4 : 2.4);
+            triggerExcaliburHitFx(targetWorld);
             setHitmarker(ev.headshot ? 'headshot' : 'hit');
             hitmarkerTimer = 0.34;
           } else {
@@ -1340,7 +1614,12 @@ export function TacticalRange3D({
             rig.root.position.y + hitY * rig.root.scale.y,
             rig.root.position.z + 0.14
           );
-          spawnTracer(tmpMuzzleWorld, targetWorld, ev.hit ? tracerColor : 0xf43f5e, isRail || Boolean(ev.headshot));
+          spawnTracer(
+            tmpMuzzleWorld,
+            targetWorld,
+            ev.hit ? tracerColor : 0xf43f5e,
+            isRail || isExcalibur || Boolean(ev.headshot)
+          );
 
           if (ev.hit) {
             rig.targetKnock = -1.46;
@@ -1356,6 +1635,7 @@ export function TacticalRange3D({
             if (ev.headshot) {
               spawnShockRing(targetWorld, 0xf59e0b, 4.4);
             }
+            triggerExcaliburHitFx(targetWorld);
             setHitmarker(ev.headshot ? 'headshot' : 'hit');
             hitmarkerTimer = 0.34;
           } else {
@@ -1393,7 +1673,12 @@ export function TacticalRange3D({
           bossCenter.y + (ev.micro ? (Math.random() - 0.5) * 0.65 : 0),
           bossCenter.z + 0.65
         );
-        spawnTracer(tmpMuzzleWorld, targetWorld, ev.hit ? tracerColor : 0xf43f5e, isRail || !ev.micro);
+        spawnTracer(
+          tmpMuzzleWorld,
+          targetWorld,
+          ev.hit ? tracerColor : 0xf43f5e,
+          isRail || isExcalibur || !ev.micro
+        );
 
         if (ev.micro) {
           armorShake = 0.24;
@@ -1408,6 +1693,7 @@ export function TacticalRange3D({
           }
           spawnSparks(targetWorld, 0xfde047, 50, 12.6);
           spawnShockRing(targetWorld, 0x2dd48a, 4.2);
+          triggerExcaliburHitFx(targetWorld);
           setHitmarker('headshot');
           hitmarkerTimer = 0.4;
         } else {
@@ -1445,7 +1731,8 @@ export function TacticalRange3D({
     const findTargetAtNdc = (ndcX: number, ndcY: number, allowAssist: boolean) => {
       const activeBoxes = getActiveHitboxes();
       if (activeBoxes.length === 0) return { idx: -1, isHead: false };
-      raycaster.setFromCamera(new THREE.Vector2(ndcX, ndcY), camera);
+      tmpNdc.set(ndcX, ndcY);
+      raycaster.setFromCamera(tmpNdc, camera);
       const hits = raycaster.intersectObjects(activeBoxes, false);
       if (hits.length > 0) {
         return {
@@ -1548,6 +1835,8 @@ export function TacticalRange3D({
     engineRef.current = {
       triggerShot,
       swapWeapon,
+      applyCosmetics,
+      setEnvironment,
       resetArmorCore,
       fireAtCurrentAim,
       addTouchLook,
@@ -1713,8 +2002,19 @@ export function TacticalRange3D({
       const gMode = st.gameMode;
       const useDrones = gMode !== 'range';
 
-      // Seamless 0ms switching between all 4 complete 3D environments!
-      rangeEnvGroup.visible = gMode === 'range' || isShowcase;
+      // Seamless 0ms switching between all 4 complete 3D environments + live tactical Map/Weather!
+      const useBattlefieldEnv = gMode === 'range' || isShowcase;
+      rangeEnvGroup.visible = useBattlefieldEnv;
+      if (envHandleRef.current) {
+        envHandleRef.current.root.visible = useBattlefieldEnv;
+        if (useBattlefieldEnv) {
+          envHandleRef.current.update(dt, t);
+        }
+      }
+      hemi.visible = !useBattlefieldEnv;
+      keyDir.visible = !useBattlefieldEnv;
+      rimDir.visible = !useBattlefieldEnv;
+
       siegeWorld.envGroup.visible = gMode === 'siege' && !isShowcase;
       vaultWorld.envGroup.visible = gMode === 'extraction' && !isShowcase;
       towerWorld.envGroup.visible = gMode === 'tower' && !isShowcase;
@@ -1729,18 +2029,29 @@ export function TacticalRange3D({
       armorCoreGroup.visible = gMode === 'range' && curMode === 'spell';
       siegeWorld.mothershipGroup.visible = gMode === 'siege' && curMode === 'spell';
 
-      // Dynamic Sky / Fog Tint per 3D World!
-      const wantBgHex =
-        isShowcase || gMode === 'range'
-          ? 0x111722
-          : gMode === 'siege'
-            ? 0x0a1324
-            : gMode === 'extraction'
-              ? 0x141219
-              : 0x111829;
-      (scene.background as THREE.Color).setHex(wantBgHex);
-      if (scene.fog instanceof THREE.FogExp2) {
-        scene.fog.color.setHex(wantBgHex);
+      // Dynamic Sky / Fog Tint per 3D World (preserves active Delta Weather fog/sky in Range & Gunsmith!)
+      const envThemeKey = useBattlefieldEnv ? 'battlefield' : gMode;
+      if (appliedEnvThemeKey !== envThemeKey) {
+        appliedEnvThemeKey = envThemeKey;
+        if (useBattlefieldEnv) {
+          if (scene.background instanceof THREE.Color) {
+            scene.background.setHex(activeWeatherBgHex);
+          }
+          if (scene.fog instanceof THREE.FogExp2) {
+            scene.fog.color.setHex(activeWeatherFogHex);
+            scene.fog.density = activeWeatherFogDensity;
+          }
+        } else {
+          const wantBgHex =
+            gMode === 'siege' ? 0x0a1324 : gMode === 'extraction' ? 0x141219 : 0x111829;
+          if (scene.background instanceof THREE.Color) {
+            scene.background.setHex(wantBgHex);
+          }
+          if (scene.fog instanceof THREE.FogExp2) {
+            scene.fog.color.setHex(wantBgHex);
+            scene.fog.density = 0.0085;
+          }
+        }
       }
 
       if (isShowcase && builtWeapon.root.parent !== armoryPivot) {
@@ -1781,10 +2092,8 @@ export function TacticalRange3D({
 
       if (isShowcase) {
         weaponRig.visible = true;
-        camera.position.lerp(
-          new THREE.Vector3(0, 1.74, isNarrow ? 1.05 : 0.48),
-          Math.min(1, rawDt * 6)
-        );
+        tmpCamTarget.set(0, 1.74, isNarrow ? 1.05 : 0.48);
+        camera.position.lerp(tmpCamTarget, Math.min(1, rawDt * 6));
         camera.lookAt(0, 1.66, -1.45);
         if (!isDraggingArmory) {
           armoryYaw += rawDt * (curMode === 'victory' ? 0.55 : 0.34);
@@ -1829,10 +2138,8 @@ export function TacticalRange3D({
 
         const bobY = moveMag > 0.06 ? Math.sin(walkBob) * 0.022 : 0;
         const baseZ = isPortrait ? 2.05 : 0.35;
-        camera.position.lerp(
-          new THREE.Vector3(camOffsetX, 1.58 + bobY, baseZ + camOffsetZ),
-          Math.min(1, rawDt * 12)
-        );
+        tmpCamTarget.set(camOffsetX, 1.58 + bobY, baseZ + camOffsetZ);
+        camera.position.lerp(tmpCamTarget, Math.min(1, rawDt * 12));
 
         if (now - lastAttrSync > 100) {
           lastAttrSync = now;
@@ -1877,21 +2184,21 @@ export function TacticalRange3D({
 
         if (curMode === 'brief') {
           weaponRig.visible = true;
-          weaponRig.position.lerp(new THREE.Vector3(0.05, -0.15, -0.54), Math.min(1, rawDt * 7));
+          weaponRig.position.lerp(tmpBriefPos, Math.min(1, rawDt * 7));
           weaponRig.rotation.x += (0.14 - weaponRig.rotation.x) * Math.min(1, rawDt * 7);
           weaponRig.rotation.y += (0.72 + Math.sin(t * 1.1) * 0.08 - weaponRig.rotation.y) * Math.min(1, rawDt * 7);
           weaponRig.rotation.z += (-0.18 - weaponRig.rotation.z) * Math.min(1, rawDt * 7);
         } else {
-          const hipPos = new THREE.Vector3(
+          tmpHipPos.set(
             isNarrow ? builtWeapon.hipOffset.x * 0.56 : builtWeapon.hipOffset.x * 0.86,
             isNarrow ? builtWeapon.hipOffset.y + 0.02 : builtWeapon.hipOffset.y + 0.02,
             isNarrow ? builtWeapon.hipOffset.z + 0.06 : builtWeapon.hipOffset.z + 0.04
           );
-          const basePos = new THREE.Vector3().lerpVectors(hipPos, builtWeapon.adsOffset, adsLerp);
+          tmpBasePos.lerpVectors(tmpHipPos, builtWeapon.adsOffset, adsLerp);
           weaponRig.position.set(
-            basePos.x + breathX - pointerNdcX * 0.022 * (1 - adsLerp),
-            basePos.y + breathY + pointerNdcY * 0.014 * (1 - adsLerp),
-            basePos.z + recoilZ
+            tmpBasePos.x + breathX - pointerNdcX * 0.022 * (1 - adsLerp),
+            tmpBasePos.y + breathY + pointerNdcY * 0.014 * (1 - adsLerp),
+            tmpBasePos.z + recoilZ
           );
           weaponRig.rotation.set(
             recoilPitch + pointerNdcY * 0.11 * (1 - adsLerp * 0.7),
@@ -1912,7 +2219,8 @@ export function TacticalRange3D({
         laserDot.visible = showLaser;
         if (showLaser) {
           builtWeapon.laserOrigin.getWorldPosition(tmpLaserWorld);
-          raycaster.setFromCamera(new THREE.Vector2(pointerNdcX, pointerNdcY), camera);
+          tmpNdc.set(pointerNdcX, pointerNdcY);
+          raycaster.setFromCamera(tmpNdc, camera);
           const laserTargets = curMode === 'spell' ? [coreSphere] : getActiveHitboxes();
           const hits = raycaster.intersectObjects(laserTargets, false);
           if (hits.length > 0) {
@@ -1961,6 +2269,7 @@ export function TacticalRange3D({
           m.emissiveIntensity = 1.6 + Math.sin(t * 7 - idx * 0.7) * 0.7 + flashLife * 25;
         });
       }
+      animateWeaponCosmetics3D(builtWeapon, t, isShowcase);
 
       if (flashLife > 0) {
         flashLife = Math.max(0, flashLife - rawDt);
@@ -1993,6 +2302,8 @@ export function TacticalRange3D({
       // ==================== MODE 2: DRONE SIEGE ANIMATIONS ====================
       if (siegeWorld.envGroup.visible) {
         siegeWorld.radarDish.rotation.y += dt * 1.1;
+        animateAircraftRig(siegeGunship, dt, t, siegeOrbitCenter, 13.5, 9.8, empWaveLife > 0);
+        animateAircraftRig(siegeJet, dt, t + 2.4, siegeOrbitCenter, 17.5, 11.4, empWaveLife > 0);
         if (siegeWorld.mothershipGroup.visible) {
           siegeWorld.mothershipGroup.position.y = 2.65 + Math.sin(t * 2.0) * 0.18;
           siegeWorld.mothershipGroup.position.x =
@@ -2017,6 +2328,7 @@ export function TacticalRange3D({
         vaultWorld.relicMeshes.forEach((m, idx) => {
           m.visible = idx === activeRelicIdx;
         });
+        animateAircraftRig(vaultReconJet, dt, t + 1.1, vaultOrbitCenter, 9.2, 8.6, empWaveLife > 0);
       }
 
       // ==================== MODE 4: TOWER CLASH ENEMY TURRET & ORBITAL ULTIMATE ====================
@@ -2028,6 +2340,15 @@ export function TacticalRange3D({
         towerWorld.turretCrystal.visible = hpFrac > 0.01;
         towerWorld.turretShield.visible = hpFrac > 0.15;
         (towerWorld.turretShield.material as THREE.MeshBasicMaterial).opacity = 0.1 + hpFrac * 0.22;
+        towerGuardTank.shieldMesh.visible = hpFrac > 0.25 && orbitalUltLife <= 0;
+        animateTankRig(
+          towerGuardTank,
+          dt,
+          t,
+          camera.position,
+          empWaveLife > 0 || orbitalUltLife > 0,
+          armorShake > 0.2 ? Math.min(1, armorShake) : 0
+        );
 
         if (orbitalUltLife > 0) {
           orbitalUltLife = Math.max(0, orbitalUltLife - rawDt);
@@ -2243,7 +2564,8 @@ export function TacticalRange3D({
         } else {
           const spread = 1 + (1 - hpRatio) * 0.24;
           for (const p of armorPetals) {
-            p.mesh.position.lerp(p.basePos.clone().multiplyScalar(spread), Math.min(1, rawDt * 8));
+            tmpPetalTarget.copy(p.basePos).multiplyScalar(spread);
+            p.mesh.position.lerp(tmpPetalTarget, Math.min(1, rawDt * 8));
           }
         }
       }
@@ -2275,7 +2597,6 @@ export function TacticalRange3D({
         tr.life -= rawDt;
         if (tr.life <= 0) {
           scene.remove(tr.mesh);
-          tr.mesh.geometry.dispose();
           (tr.mesh.material as THREE.Material).dispose();
           tracers.splice(i, 1);
           continue;
@@ -2288,7 +2609,6 @@ export function TacticalRange3D({
         sr.life -= rawDt;
         if (sr.life <= 0) {
           scene.remove(sr.mesh);
-          sr.mesh.geometry.dispose();
           (sr.mesh.material as THREE.Material).dispose();
           shockRings.splice(i, 1);
           continue;
@@ -2298,13 +2618,35 @@ export function TacticalRange3D({
         (sr.mesh.material as THREE.MeshBasicMaterial).opacity = 1 - prog;
       }
 
+      for (let i = activeGadgetFx.length - 1; i >= 0; i--) {
+        if (!activeGadgetFx[i].update(rawDt)) {
+          activeGadgetFx.splice(i, 1);
+        }
+      }
+
       renderer.render(scene, camera);
     };
 
-    rafId = requestAnimationFrame(animate);
+    const onVisibilityChange = () => {
+      if (document.hidden) {
+        if (rafId) {
+          cancelAnimationFrame(rafId);
+          rafId = 0;
+        }
+      } else if (!rafId) {
+        lastNow = performance.now();
+        rafId = requestAnimationFrame(animate);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+
+    if (!document.hidden) {
+      rafId = requestAnimationFrame(animate);
+    }
 
     return () => {
-      cancelAnimationFrame(rafId);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      if (rafId) cancelAnimationFrame(rafId);
       resizeObs.disconnect();
       dom.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('pointermove', onPointerMove);
@@ -2314,14 +2656,86 @@ export function TacticalRange3D({
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', onWindowBlur);
       dom.removeEventListener('contextmenu', onContextMenu);
+      for (const fx of activeGadgetFx) fx.dispose();
+      activeGadgetFx.length = 0;
+      if (envHandleRef.current) {
+        envHandleRef.current.dispose();
+        envHandleRef.current = null;
+      }
+      for (const tr of tracers) {
+        scene.remove(tr.mesh);
+        (tr.mesh.material as THREE.Material).dispose();
+      }
+      tracers.length = 0;
+      for (const sr of shockRings) {
+        scene.remove(sr.mesh);
+        (sr.mesh.material as THREE.Material).dispose();
+      }
+      shockRings.length = 0;
+      for (const mat of sparkMatCache.values()) mat.dispose();
+      sparkMatCache.clear();
+      tracerUnitGeo.dispose();
+      shockRingUnitGeo.dispose();
+      sparkGeo.dispose();
+      shellGeo.dispose();
+      shellMat.dispose();
+      if (flashGroup.parent) flashGroup.parent.remove(flashGroup);
+      disposeBuiltWeapon3D(builtWeapon);
+      siegeGunship.dispose();
+      siegeJet.dispose();
+      vaultReconJet.dispose();
+      towerGuardTank.dispose();
+      for (const rig of targetRigs) rig.texture.dispose();
+      for (const dr of siegeWorld.drones) dr.texture.dispose();
+      floorTex.dispose();
+      concrete.map.dispose();
+      concrete.bump.dispose();
+      const disposedGeos = new Set<THREE.BufferGeometry>();
+      const disposedMats = new Set<THREE.Material>();
+      const disposedTexs = new Set<THREE.Texture>();
+      scene.traverse((obj) => {
+        if (obj instanceof THREE.Mesh || obj instanceof THREE.Line || obj instanceof THREE.Points) {
+          if (obj.geometry && !obj.geometry.userData?.__sharedResource) {
+            disposedGeos.add(obj.geometry);
+          }
+          const matList = Array.isArray(obj.material) ? obj.material : [obj.material];
+          for (const m of matList) {
+            if (!m || m.userData?.__sharedResource) continue;
+            disposedMats.add(m);
+            const std = m as THREE.MeshStandardMaterial;
+            for (const tx of [std.map, std.bumpMap, std.roughnessMap, std.emissiveMap, std.alphaMap]) {
+              if (tx && !tx.userData?.__sharedResource) disposedTexs.add(tx);
+            }
+          }
+        }
+      });
+      for (const g of disposedGeos) g.dispose();
+      for (const m of disposedMats) m.dispose();
+      for (const tx of disposedTexs) tx.dispose();
       envRT.dispose();
       renderer.dispose();
     };
   }, []);
 
   useEffect(() => {
-    engineRef.current?.swapWeapon(weapon.archetype, skinId);
-  }, [weapon.archetype, skinId]);
+    const st = stateRef.current;
+    engineRef.current?.swapWeapon(
+      weapon.modelVariant || weapon.archetype,
+      st.skinId,
+      st.deltaSkinId,
+      st.charmId,
+      st.sprayId,
+      weapon.accentHex
+    );
+  }, [weapon.id, weapon.modelVariant, weapon.archetype, weapon.accentHex]);
+
+  useEffect(() => {
+    engineRef.current?.applyCosmetics(skinId, deltaSkinId, charmId, sprayId);
+  }, [skinId, deltaSkinId, charmId, sprayId]);
+
+  useEffect(() => {
+    engineRef.current?.setEnvironment(mapId, weatherId);
+  }, [mapId, weatherId]);
 
   useEffect(() => {
     if (mode === 'spell' && (lastModeRef.current !== 'spell' || armorPct >= 99)) {
@@ -2337,7 +2751,7 @@ export function TacticalRange3D({
   }, [shotEvent]);
 
   const showCrosshair = mode === 'lobby' || mode === 'snipe' || mode === 'context';
-  const showMobileRangePads = isTouchUI && (mode === 'lobby' || mode === 'snipe');
+  const showMobileRangePads = isTouchUI && (mode === 'snipe' || mode === 'context');
 
   const handleRangeJoyDown = (e: React.PointerEvent<HTMLDivElement>) => {
     e.stopPropagation();

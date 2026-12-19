@@ -1,10 +1,13 @@
 import { useMemo, useState } from 'react';
-import { ArrowUpCircle, Check, Coins, Hammer, Shield, Sparkles, Trophy } from 'lucide-react';
+import { ArrowUpCircle, Check, Coins, Hammer, Lock, Shield, Sparkles, Trophy } from 'lucide-react';
 import {
   BASE_BUILDINGS,
+  evaluateGearUnlock,
   GEAR_CATALOG,
+  getPlayerProgressionStats,
   LOOT_POOL,
   MATERIAL_META,
+  RANK_LADDER,
   RARITY_META,
 } from '../data/gameCatalog';
 import { VoxelBase3D } from '../game3d/VoxelBase3D';
@@ -52,11 +55,11 @@ export function VoxelBase({ state, onBuildOrUpgrade, onCraftOrEquipGear }: Voxel
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-      {/* Material Inventory Bar (Minecraft style) */}
+      {/* Material Inventory Bar (Voxel style) */}
       <div className="panel">
         <div className="section-header">
           <div>
-            <span className="tag tag-emerald">3D 我的世界体素沙盒 × 三角洲军械锻造 × 大红收藏馆</span>
+            <span className="tag tag-emerald">3D 体素战术基地 × 苍穹军械锻造 × 绝密收藏馆</span>
             <h1 style={{ fontSize: 24, marginTop: 6, display: 'flex', alignItems: 'center', gap: 8 }}>
               <Hammer size={22} color="var(--accent-emerald)" /> 3D 方块战术基地 · 用战利品实时搭建堡垒
             </h1>
@@ -305,7 +308,7 @@ export function VoxelBase({ state, onBuildOrUpgrade, onCraftOrEquipGear }: Voxel
                           onBuildOrUpgrade(selectedTile, b.id);
                         }}
                       >
-                        {ok ? `在此地块建造 ${b.name}` : '材料或哈夫币不足'}
+                        {ok ? `在此地块建造 ${b.name}` : '材料或星盾币不足'}
                       </button>
                     </div>
                   );
@@ -317,83 +320,125 @@ export function VoxelBase({ state, onBuildOrUpgrade, onCraftOrEquipGear }: Voxel
       )}
 
       {/* TAB 2: 3x3 GEAR CRAFTING ARMORY */}
-      {subTab === 'armory' && (
-        <div className="grid-3">
-          {GEAR_CATALOG.map((gear) => {
-            const owned = state.unlockedGear.includes(gear.id);
-            const equipped = Object.values(state.equippedGear).includes(gear.id);
-            const rm = RARITY_META[gear.rarity];
-            const ok = canAfford(gear.recipe, gear.coinCost);
-            return (
-              <div key={gear.id} className="panel" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <span className="tag" style={{ background: rm.bg, color: rm.color }}>
-                    {rm.label}
-                  </span>
-                  <span className="tag">{gear.slot === 'weapon' ? '主武器' : gear.slot === 'armor' ? '防弹护甲' : '战术挂件'}</span>
-                </div>
-                <h3 style={{ fontSize: 17, color: rm.color }}>{gear.name}</h3>
-                <p style={{ fontSize: 13, color: 'var(--text-secondary)', margin: 0 }}>{gear.description}</p>
-
-                <div className="panel-inset" style={{ fontSize: 12.5, display: 'flex', flexDirection: 'column', gap: 3 }}>
-                  {gear.hpBonus > 0 && <div>• 最大生命 +{gear.hpBonus} HP</div>}
-                  {gear.scannerBonus > 0 && <div>• 局内透视雷达 +{gear.scannerBonus} 次</div>}
-                  {gear.lootLuckBonus > 0 && <div>• 大红爆率 +{gear.lootLuckBonus}%</div>}
-                  {gear.coinBonusPct > 0 && <div>• 哈夫币收益 +{gear.coinBonusPct}%</div>}
-                  {gear.safeBoxBonus > 0 && <div>• 安全箱扩容 +{gear.safeBoxBonus} 格</div>}
-                  {gear.hpBonus === 0 && gear.scannerBonus === 0 && gear.lootLuckBonus === 0 && (
-                    <div>• 标准新兵初始配装</div>
-                  )}
-                </div>
-
-                {!owned && (
-                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                    <span className="tag tag-amber">{gear.coinCost.toLocaleString()} 币</span>
-                    {(Object.entries(gear.recipe) as [MaterialType, number][]).map(([m, n]) => (
-                      <span key={m} className="tag">
-                        {MATERIAL_META[m].emoji} {MATERIAL_META[m].short} ×{n}
-                      </span>
-                    ))}
-                  </div>
-                )}
-
-                <div style={{ marginTop: 'auto', paddingTop: 6 }}>
-                  {equipped ? (
-                    <button type="button" className="btn btn-secondary" style={{ width: '100%' }} disabled>
-                      <Check size={15} /> 已装备上阵
-                    </button>
-                  ) : owned ? (
-                    <button
-                      type="button"
-                      className="btn btn-emerald"
-                      style={{ width: '100%' }}
-                      onClick={() => {
-                        SFX.click();
-                        onCraftOrEquipGear(gear.id);
-                      }}
-                    >
-                      <Shield size={15} /> 立即装备
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      className="btn btn-primary"
-                      style={{ width: '100%' }}
-                      disabled={!ok}
-                      onClick={() => {
-                        SFX.craft();
-                        onCraftOrEquipGear(gear.id);
-                      }}
-                    >
-                      <Hammer size={15} /> {ok ? '工作台锻造并装备' : '材料不足'}
-                    </button>
-                  )}
-                </div>
+      {subTab === 'armory' && (() => {
+        const progStats = getPlayerProgressionStats(state);
+        const curRank = RANK_LADDER[state.rankIndex] || RANK_LADDER[0];
+        return (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <div className="panel-inset" style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', fontSize: 12.5 }}>
+              <span style={{ color: 'var(--text-secondary)' }}>
+                <strong style={{ color: 'var(--accent-amber)' }}>干员军械资格进度：</strong>
+                高阶主枪需同时达成学习里程碑 + 打造材料 + 星盾币
+              </span>
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                <span className="tag tag-cyan">已掌握 {progStats.wordsMastered} 词</span>
+                <span className="tag tag-emerald">已通关 {progStats.totalStagesCleared} 关</span>
+                <span className="tag tag-crimson">击杀 BOSS {progStats.bossDefeatedCount} 次</span>
+                <span className="tag" style={{ color: curRank.color }}>段位 {curRank.name}</span>
               </div>
-            );
-          })}
-        </div>
-      )}
+            </div>
+
+            <div className="grid-3">
+              {GEAR_CATALOG.map((gear) => {
+                const unlock = evaluateGearUnlock(state, gear.id);
+                const owned = unlock.owned;
+                const equipped = Object.values(state.equippedGear).includes(gear.id);
+                const rm = RARITY_META[gear.rarity];
+                return (
+                  <div key={gear.id} className="panel" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <span className="tag" style={{ background: rm.bg, color: rm.color }}>
+                        {rm.label}
+                      </span>
+                      <span className="tag">{gear.slot === 'weapon' ? '主武器' : gear.slot === 'armor' ? '防弹护甲' : '战术挂件'}</span>
+                    </div>
+                    <h3 style={{ fontSize: 17, color: rm.color }}>{gear.name}</h3>
+                    <p style={{ fontSize: 13, color: 'var(--text-secondary)', margin: 0 }}>{gear.description}</p>
+
+                    <div className="panel-inset" style={{ fontSize: 12.5, display: 'flex', flexDirection: 'column', gap: 3 }}>
+                      {gear.hpBonus > 0 && <div>• 最大生命 +{gear.hpBonus} HP</div>}
+                      {gear.scannerBonus > 0 && <div>• 局内透视雷达 +{gear.scannerBonus} 次</div>}
+                      {gear.lootLuckBonus > 0 && <div>• 大红爆率 +{gear.lootLuckBonus}%</div>}
+                      {gear.coinBonusPct > 0 && <div>• 星盾币收益 +{gear.coinBonusPct}%</div>}
+                      {gear.safeBoxBonus > 0 && <div>• 安全箱扩容 +{gear.safeBoxBonus} 格</div>}
+                      {gear.hpBonus === 0 && gear.scannerBonus === 0 && gear.lootLuckBonus === 0 && (
+                        <div>• 标准新兵初始配装</div>
+                      )}
+                    </div>
+
+                    {!owned && unlock.checks.length > 0 && (
+                      <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
+                        {unlock.checks.map((chk) => (
+                          <span
+                            key={chk.key}
+                            className={`tag ${chk.met ? 'tag-emerald' : chk.key === 'coins' ? 'tag-amber' : ''}`}
+                            style={
+                              chk.met
+                                ? { fontSize: 11 }
+                                : {
+                                    fontSize: 11,
+                                    color: chk.key === 'coins' ? '#fde047' : '#fda4af',
+                                    background: chk.key === 'coins' ? 'rgba(245,158,11,0.14)' : 'rgba(244,63,94,0.14)',
+                                    border: `1px solid ${chk.key === 'coins' ? 'rgba(245,158,11,0.35)' : 'rgba(244,63,94,0.35)'}`,
+                                  }
+                            }
+                            title={chk.detail}
+                          >
+                            {chk.met ? '✓ ' : ''}
+                            {chk.label}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+
+                    <div style={{ marginTop: 'auto', paddingTop: 6 }}>
+                      {equipped ? (
+                        <button type="button" className="btn btn-secondary" style={{ width: '100%' }} disabled>
+                          <Check size={15} /> 已装备上阵
+                        </button>
+                      ) : owned ? (
+                        <button
+                          type="button"
+                          className="btn btn-emerald"
+                          style={{ width: '100%' }}
+                          onClick={() => {
+                            SFX.click();
+                            onCraftOrEquipGear(gear.id);
+                          }}
+                        >
+                          <Shield size={15} /> 立即装备
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          className={`btn ${unlock.canUnlock ? 'btn-primary' : 'btn-secondary'}`}
+                          style={{ width: '100%' }}
+                          disabled={!unlock.canUnlock}
+                          title={unlock.summaryText}
+                          onClick={() => {
+                            SFX.craft();
+                            onCraftOrEquipGear(gear.id);
+                          }}
+                        >
+                          {unlock.canUnlock ? (
+                            <>
+                              <Hammer size={15} /> 工作台锻造并装备
+                            </>
+                          ) : (
+                            <>
+                              <Lock size={14} /> 尚差 {unlock.missingChecks.length} 项解锁条件
+                            </>
+                          )}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        );
+      })()}
 
       {/* TAB 3: MYTHIC RED LOOT VAULT ("大红收藏馆") */}
       {subTab === 'vault' && (

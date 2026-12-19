@@ -1,0 +1,30 @@
+<view class="webview-host">
+  <web-view
+    wx:if="{{!loadError}}"
+    src="{{webUrl}}"
+    bindmessage="onWebMessage"
+    bindload="onWebLoad"
+    binderror="onWebError"
+  />
+
+  <view wx:if="{{loadError}}" class="page-shell fallback-shell">
+    <view class="tactical-card tactical-card--amber">
+      <view class="badge-pill badge-pill--amber">APEX LEXICON · 连接诊断</view>
+      <view class="fallback-title">3D 词境突围加载受阻</view>
+      <view class="fallback-desc">
+        当前 WebView 暂时无法打开目标页面。若您正在微信开发者工具中调试，请确认已勾选「详情 → 本地设置 → 不校验合法域名、web-view（业务域名）」，或已在微信公众平台配置正式业务域名。
+      </view>
+      <view class="url-box">
+        <text class="url-label">当前目标地址：</text>
+        <text class="url-value" selectable="true">{{webUrl}}</text>
+      </view>
+      <view class="error-detail" wx:if="{{errorDetail}}">诊断信息：{{errorDetail}}</view>
+    </view>
+
+    <view class="action-stack">
+      <button class="btn-primary" bindtap="onRetryLoad">重新加载 3D 词境突围</button>
+      <button class="btn-emerald" bindtap="onOpenReportPreview">查看原生「每日 6 维全科战报」</button>
+      <button class="btn-ghost" bindtap="onOpenPayPreview">体验家长专属收银台（沙箱）</button>
+    </view>
+  </view>
+</view>

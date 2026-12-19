@@ -34,7 +34,7 @@ export interface ExtractionWorld3D {
   envGroup: THREE.Group;
   vaultDoorPivot: THREE.Group;
   relicPivot: THREE.Group;
-  relicMeshes: THREE.Mesh[]; // 0: Watch, 1: Mandelbrick, 2: Heart of Africa
+  relicMeshes: THREE.Mesh[]; // 0: Watch, 1: Quantum Cube, 2: Crimson Star Core
   beaconBeam: THREE.Mesh;
   laserGrid: THREE.Group;
 }
@@ -400,7 +400,7 @@ export function buildDroneSiegeWorld(): SiegeWorld3D {
 }
 
 /**
- * MODE 3: DELTA FORCE ARMORED BANK VAULT EXTRACTION (GOLDEN MYTHIC RELICS + VAULT DOOR + BEACON!)
+ * MODE 3: APEX LEXICON ARMORED BANK VAULT EXTRACTION (GOLDEN MYTHIC RELICS + VAULT DOOR + BEACON!)
  */
 export function buildExtractionVaultWorld(): ExtractionWorld3D {
   const envGroup = new THREE.Group();
@@ -523,7 +523,7 @@ export function buildExtractionVaultWorld(): ExtractionWorld3D {
   watchMesh.rotation.x = Math.PI / 2;
   relicPivot.add(watchMesh);
 
-  // Relic 1: Mandelbrick Encrypted Cube (曼德尔砖)
+  // Relic 1: Quantum Cipher Cube (量子词砖)
   const brickMesh = new THREE.Mesh(
     new RoundedBoxGeometry(1.08, 1.08, 1.08, 3, 0.08),
     new THREE.MeshStandardMaterial({
@@ -537,7 +537,7 @@ export function buildExtractionVaultWorld(): ExtractionWorld3D {
   brickMesh.visible = false;
   relicPivot.add(brickMesh);
 
-  // Relic 2: Heart of Africa Mythic Diamond (非洲之心!)
+  // Relic 2: Crimson Star Core Mythic Diamond (赤星之心!)
   const diamondMesh = new THREE.Mesh(
     new THREE.OctahedronGeometry(0.92, 0),
     new THREE.MeshStandardMaterial({

@@ -93,6 +93,205 @@ function playNoiseBurst(
   src.stop(now + duration + 0.02);
 }
 
+let longNoiseBuffer: AudioBuffer | null = null;
+
+if (typeof document !== 'undefined') {
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden && audioCtx && audioCtx.state === 'running') {
+      audioCtx.suspend().catch(() => {});
+    }
+  });
+}
+
+function withAudioCtx(fn: (ctx: AudioContext) => void): void {
+  try {
+    if (typeof document !== 'undefined' && document.hidden) return;
+    const ctx = getCtx();
+    if (!ctx) return;
+    fn(ctx);
+  } catch {
+    // Gracefully ignore Web Audio errors in headless or restricted contexts
+  }
+}
+
+function getLongNoiseBuffer(ctx: AudioContext): AudioBuffer {
+  if (longNoiseBuffer && longNoiseBuffer.sampleRate === ctx.sampleRate) return longNoiseBuffer;
+  const length = Math.floor(ctx.sampleRate * 1.2);
+  const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
+  const data = buffer.getChannelData(0);
+  for (let i = 0; i < length; i++) {
+    data[i] = Math.random() * 2 - 1;
+  }
+  longNoiseBuffer = buffer;
+  return buffer;
+}
+
+interface SweptNoiseOptions {
+  duration: number;
+  filterType: BiquadFilterType;
+  startFreq: number;
+  endFreq?: number;
+  midFreq?: number;
+  midRatio?: number;
+  q?: number;
+  volume: number;
+  attack?: number;
+  delay?: number;
+  swell?: boolean;
+}
+
+function playSweptNoise(ctx: AudioContext, opts: SweptNoiseOptions): void {
+  const {
+    duration,
+    filterType,
+    startFreq,
+    endFreq,
+    midFreq,
+    midRatio = 0.42,
+    q = 1.2,
+    volume,
+    attack = 0.01,
+    delay = 0,
+    swell = false,
+  } = opts;
+  const now = ctx.currentTime + delay;
+  const safeDuration = Math.max(0.015, duration);
+  const safeAttack = Math.max(0.002, Math.min(attack, safeDuration * 0.45));
+  const safeVol = Math.max(0.001, volume);
+
+  const src = ctx.createBufferSource();
+  src.buffer = getLongNoiseBuffer(ctx);
+  src.loop = true;
+
+  const filter = ctx.createBiquadFilter();
+  filter.type = filterType;
+  filter.Q.setValueAtTime(q, now);
+  filter.frequency.setValueAtTime(Math.max(20, startFreq), now);
+  if (midFreq !== undefined) {
+    const midTime = now + Math.max(0.004, Math.min(safeDuration * midRatio, safeDuration - 0.004));
+    filter.frequency.exponentialRampToValueAtTime(Math.max(20, midFreq), midTime);
+    filter.frequency.exponentialRampToValueAtTime(
+      Math.max(20, endFreq ?? startFreq),
+      now + safeDuration
+    );
+  } else if (endFreq !== undefined) {
+    filter.frequency.exponentialRampToValueAtTime(Math.max(20, endFreq), now + safeDuration);
+  }
+
+  const gain = ctx.createGain();
+  gain.gain.setValueAtTime(0.0008, now);
+  if (swell) {
+    const peakTime = now + Math.max(safeAttack, Math.min(safeDuration * midRatio, safeDuration - 0.005));
+    gain.gain.linearRampToValueAtTime(safeVol, peakTime);
+  } else {
+    gain.gain.linearRampToValueAtTime(safeVol, now + safeAttack);
+  }
+  gain.gain.exponentialRampToValueAtTime(0.0008, now + safeDuration);
+
+  src.connect(filter);
+  filter.connect(gain);
+  gain.connect(ctx.destination);
+  src.onended = () => {
+    try {
+      src.disconnect();
+      filter.disconnect();
+      gain.disconnect();
+    } catch {
+      // ignore
+    }
+  };
+  src.start(now);
+  src.stop(now + safeDuration + 0.03);
+}
+
+interface ShapedToneOptions {
+  type: OscillatorType;
+  startFreq: number;
+  endFreq?: number;
+  duration: number;
+  volume: number;
+  attack?: number;
+  delay?: number;
+  detune?: number;
+  filterType?: BiquadFilterType;
+  filterFreq?: number;
+  filterEndFreq?: number;
+  filterQ?: number;
+  swell?: boolean;
+  peakRatio?: number;
+}
+
+function playShapedTone(ctx: AudioContext, opts: ShapedToneOptions): void {
+  const {
+    type,
+    startFreq,
+    endFreq,
+    duration,
+    volume,
+    attack = 0.01,
+    delay = 0,
+    detune = 0,
+    filterType,
+    filterFreq,
+    filterEndFreq,
+    filterQ = 1.0,
+    swell = false,
+    peakRatio = 0.35,
+  } = opts;
+  const now = ctx.currentTime + delay;
+  const safeDuration = Math.max(0.015, duration);
+  const safeAttack = Math.max(0.002, Math.min(attack, safeDuration * 0.45));
+  const safeVol = Math.max(0.001, volume);
+
+  const osc = ctx.createOscillator();
+  osc.type = type;
+  osc.frequency.setValueAtTime(Math.max(20, startFreq), now);
+  if (detune !== 0) {
+    osc.detune.setValueAtTime(detune, now);
+  }
+  if (endFreq !== undefined) {
+    osc.frequency.exponentialRampToValueAtTime(Math.max(20, endFreq), now + safeDuration);
+  }
+
+  const gain = ctx.createGain();
+  gain.gain.setValueAtTime(0.0008, now);
+  if (swell) {
+    const peakTime = now + Math.max(safeAttack, Math.min(safeDuration * peakRatio, safeDuration - 0.005));
+    gain.gain.linearRampToValueAtTime(safeVol, peakTime);
+  } else {
+    gain.gain.linearRampToValueAtTime(safeVol, now + safeAttack);
+  }
+  gain.gain.exponentialRampToValueAtTime(0.0008, now + safeDuration);
+
+  let activeFilter: BiquadFilterNode | null = null;
+  if (filterType && filterFreq !== undefined) {
+    activeFilter = ctx.createBiquadFilter();
+    activeFilter.type = filterType;
+    activeFilter.Q.setValueAtTime(filterQ, now);
+    activeFilter.frequency.setValueAtTime(Math.max(20, filterFreq), now);
+    if (filterEndFreq !== undefined) {
+      activeFilter.frequency.exponentialRampToValueAtTime(Math.max(20, filterEndFreq), now + safeDuration);
+    }
+    osc.connect(activeFilter);
+    activeFilter.connect(gain);
+  } else {
+    osc.connect(gain);
+  }
+
+  gain.connect(ctx.destination);
+  osc.onended = () => {
+    try {
+      osc.disconnect();
+      activeFilter?.disconnect();
+      gain.disconnect();
+    } catch {
+      // ignore
+    }
+  };
+  osc.start(now);
+  osc.stop(now + safeDuration + 0.03);
+}
+
 export const SFX = {
   /** Crisp tactile UI click */
   click() {
@@ -113,8 +312,50 @@ export const SFX = {
   },
 
   /** Signature realistic Web Audio gunshot tailored to each equipped firearm! */
-  weaponFire(archetype: 'm4a1' | 'mp5' | 'hk416' | 'scarh' | 'awm' | 'railgun' = 'm4a1') {
-    if (archetype === 'mp5') {
+  weaponFire(
+    archetype:
+      | 'm4a1'
+      | 'mp5'
+      | 'hk416'
+      | 'scarh'
+      | 'awm'
+      | 'railgun'
+      | 'vector'
+      | 'vector_pulse'
+      | 'sonic'
+      | 'm870'
+      | 'm870_dragon'
+      | 'dragon'
+      | 'k437'
+      | 'k437_blade'
+      | 'excalibur'
+      | 'lmg'
+      | 'lmg_belt'
+      | 'pistol'
+      | 'pistol_heavy'
+      | 'deagle'
+      | 'bow'
+      | 'tactical_bow'
+      | 'ak_pattern'
+      | 'bullpup'
+      | 'rifle'
+      | 'smg'
+      | 'heavy'
+      | 'sniper' = 'm4a1'
+  ) {
+    if (archetype === 'sonic' || archetype === 'vector' || archetype === 'vector_pulse') {
+      this.fireSonicVector();
+    } else if (archetype === 'dragon' || archetype === 'm870' || archetype === 'm870_dragon') {
+      this.fireDragonShotgun();
+    } else if (archetype === 'excalibur' || archetype === 'k437' || archetype === 'k437_blade') {
+      this.fireExcaliburRifle();
+    } else if (archetype === 'lmg' || archetype === 'lmg_belt') {
+      this.fireHeavyLmg();
+    } else if (archetype === 'pistol' || archetype === 'pistol_heavy' || archetype === 'deagle') {
+      this.fireDesertEagle();
+    } else if (archetype === 'bow' || archetype === 'tactical_bow') {
+      this.fireTacticalBow();
+    } else if (archetype === 'mp5' || archetype === 'smg') {
       // Silenced rapid 2-round SMG phut-phut
       [0, 0.075].forEach((d) => {
         playNoiseBurst(0.055, 'bandpass', 2100, 0.17, d, 1.4);
@@ -126,13 +367,13 @@ export const SFX = {
         playNoiseBurst(0.068, 'bandpass', 1650, 0.2, d, 1.0);
         playTone(185, 0.075, 'sawtooth', 0.15, d, 50);
       });
-    } else if (archetype === 'scarh') {
+    } else if (archetype === 'scarh' || archetype === 'heavy') {
       // Heavy 7.62mm booming battle rifle punch
       playNoiseBurst(0.13, 'lowpass', 1200, 0.26, 0, 0.7);
       playNoiseBurst(0.07, 'highpass', 2200, 0.14, 0, 1.1);
       playTone(135, 0.15, 'sawtooth', 0.22, 0, 32);
       playTone(860, 0.04, 'square', 0.06, 0.05, 420);
-    } else if (archetype === 'awm') {
+    } else if (archetype === 'awm' || archetype === 'sniper') {
       // Thunderous .338 Magnum sniper crack + metallic bolt-action clack-clack!
       playNoiseBurst(0.22, 'lowpass', 950, 0.3, 0, 0.6);
       playNoiseBurst(0.09, 'bandpass', 2600, 0.22, 0, 0.9);
@@ -148,7 +389,7 @@ export const SFX = {
       playTone(140, 0.26, 'sawtooth', 0.24, 0.07, 28);
       playTone(1680, 0.14, 'triangle', 0.12, 0.08, 420);
     } else {
-      // M4A1 balanced tactical crack
+      // M4-T balanced tactical crack
       this.rifleShot(false);
     }
   },
@@ -218,7 +459,7 @@ export const SFX = {
     playTone(1760, 0.2, 'sine', 0.07, 0.22);
   },
 
-  /** Minecraft anvil / tactical crafting sound */
+  /** Voxel anvil / tactical crafting sound */
   craft() {
     playNoiseBurst(0.06, 'bandpass', 2200, 0.14, 0);
     playTone(340, 0.09, 'square', 0.12, 0, 220);
@@ -261,6 +502,1381 @@ export const SFX = {
     const notes = [440, 554.37, 659.25, 880, 1108.73];
     notes.forEach((n, i) => {
       playTone(n, 0.24, 'triangle', 0.16, i * 0.085);
+    });
+  },
+
+  /** Frag Grenade: deep sub-bass boom + filtered burst noise + metallic shrapnel crackle */
+  fragExplode(): void {
+    withAudioCtx((ctx) => {
+      // Initial detonation crack & mid-low punch
+      playSweptNoise(ctx, {
+        duration: 0.15,
+        filterType: 'bandpass',
+        startFreq: 1850,
+        endFreq: 320,
+        q: 0.9,
+        volume: 0.24,
+        attack: 0.004,
+      });
+      playShapedTone(ctx, {
+        type: 'triangle',
+        startFreq: 240,
+        endFreq: 46,
+        duration: 0.13,
+        volume: 0.22,
+        attack: 0.004,
+      });
+
+      // Deep sub-bass boom + gritty low-end body
+      playShapedTone(ctx, {
+        type: 'sine',
+        startFreq: 118,
+        endFreq: 24,
+        duration: 0.56,
+        volume: 0.3,
+        attack: 0.008,
+      });
+      playShapedTone(ctx, {
+        type: 'sawtooth',
+        startFreq: 84,
+        endFreq: 22,
+        duration: 0.48,
+        volume: 0.18,
+        attack: 0.006,
+        filterType: 'lowpass',
+        filterFreq: 270,
+        filterEndFreq: 65,
+      });
+
+      // Rolling debris blast tail
+      playSweptNoise(ctx, {
+        duration: 0.62,
+        filterType: 'lowpass',
+        startFreq: 960,
+        endFreq: 140,
+        q: 0.8,
+        volume: 0.26,
+        attack: 0.012,
+        delay: 0.018,
+      });
+
+      // Metallic shrapnel crackle & flying fragment pings
+      const shrapnelHits: Array<{ delay: number; freq: number; dur: number; vol: number }> = [
+        { delay: 0.055, freq: 3800, dur: 0.032, vol: 0.11 },
+        { delay: 0.105, freq: 2750, dur: 0.038, vol: 0.095 },
+        { delay: 0.165, freq: 4600, dur: 0.028, vol: 0.085 },
+        { delay: 0.235, freq: 3100, dur: 0.04, vol: 0.07 },
+        { delay: 0.32, freq: 4200, dur: 0.035, vol: 0.055 },
+      ];
+      shrapnelHits.forEach((hit) => {
+        playSweptNoise(ctx, {
+          duration: hit.dur,
+          filterType: 'bandpass',
+          startFreq: hit.freq,
+          endFreq: hit.freq * 0.62,
+          q: 3.4,
+          volume: hit.vol,
+          attack: 0.003,
+          delay: hit.delay,
+        });
+      });
+      playShapedTone(ctx, {
+        type: 'triangle',
+        startFreq: 3250,
+        endFreq: 1380,
+        duration: 0.075,
+        volume: 0.045,
+        attack: 0.003,
+        delay: 0.09,
+      });
+      playShapedTone(ctx, {
+        type: 'triangle',
+        startFreq: 2680,
+        endFreq: 1120,
+        duration: 0.08,
+        volume: 0.04,
+        attack: 0.003,
+        delay: 0.19,
+      });
+    });
+  },
+
+  /** Tactical Smoke Grenade: sharp canister pop + smooth sweeping bandpass white-noise hiss (~0.8s) */
+  smokeHiss(): void {
+    withAudioCtx((ctx) => {
+      // Sharp canister primer pop + aluminum ping
+      playShapedTone(ctx, {
+        type: 'triangle',
+        startFreq: 430,
+        endFreq: 108,
+        duration: 0.065,
+        volume: 0.18,
+        attack: 0.003,
+      });
+      playSweptNoise(ctx, {
+        duration: 0.048,
+        filterType: 'bandpass',
+        startFreq: 2650,
+        endFreq: 1200,
+        q: 2.0,
+        volume: 0.2,
+        attack: 0.002,
+      });
+      playShapedTone(ctx, {
+        type: 'sine',
+        startFreq: 1940,
+        endFreq: 1620,
+        duration: 0.055,
+        volume: 0.05,
+        attack: 0.003,
+        delay: 0.008,
+      });
+
+      // Smooth ~0.82s sweeping pressurized bandpass white-noise hiss
+      playSweptNoise(ctx, {
+        duration: 0.82,
+        filterType: 'bandpass',
+        startFreq: 1150,
+        midFreq: 3350,
+        endFreq: 1480,
+        midRatio: 0.34,
+        q: 1.65,
+        volume: 0.2,
+        attack: 0.065,
+        delay: 0.038,
+      });
+      // Airy upper-band steam sizzle for realism
+      playSweptNoise(ctx, {
+        duration: 0.76,
+        filterType: 'highpass',
+        startFreq: 3500,
+        endFreq: 2150,
+        q: 0.9,
+        volume: 0.085,
+        attack: 0.085,
+        delay: 0.055,
+      });
+    });
+  },
+
+  /** Recon Arrow: futuristic tactical sonar ping + harmonic high-tech sweep */
+  reconPulse(): void {
+    withAudioCtx((ctx) => {
+      // Telemetry lock micro-chirp
+      playShapedTone(ctx, {
+        type: 'sine',
+        startFreq: 2420,
+        endFreq: 3240,
+        duration: 0.038,
+        volume: 0.08,
+        attack: 0.003,
+      });
+
+      // Signature crystalline sonar ping + octave & fifth harmonics
+      playShapedTone(ctx, {
+        type: 'sine',
+        startFreq: 1318.51,
+        endFreq: 1328,
+        duration: 0.5,
+        volume: 0.17,
+        attack: 0.008,
+        delay: 0.02,
+      });
+      playShapedTone(ctx, {
+        type: 'sine',
+        startFreq: 2637.02,
+        duration: 0.35,
+        volume: 0.08,
+        attack: 0.008,
+        delay: 0.025,
+      });
+      playShapedTone(ctx, {
+        type: 'triangle',
+        startFreq: 1975.53,
+        duration: 0.28,
+        volume: 0.055,
+        attack: 0.01,
+        delay: 0.03,
+      });
+
+      // High-tech harmonic radar scan sweep + subtle bounce echo
+      playShapedTone(ctx, {
+        type: 'sine',
+        startFreq: 340,
+        endFreq: 1760,
+        duration: 0.34,
+        volume: 0.11,
+        attack: 0.018,
+        delay: 0.045,
+      });
+      playSweptNoise(ctx, {
+        duration: 0.42,
+        filterType: 'bandpass',
+        startFreq: 920,
+        endFreq: 4200,
+        q: 4.5,
+        volume: 0.08,
+        attack: 0.04,
+        delay: 0.04,
+        swell: true,
+        midRatio: 0.45,
+      });
+      playShapedTone(ctx, {
+        type: 'sine',
+        startFreq: 1318.51,
+        duration: 0.32,
+        volume: 0.075,
+        attack: 0.012,
+        delay: 0.26,
+      });
+    });
+  },
+
+  /** Combat Stim: crisp pneumatic injector click + uplifting dual-oscillator heal chime */
+  stimInject(): void {
+    withAudioCtx((ctx) => {
+      // Crisp pneumatic injector latch click
+      playShapedTone(ctx, {
+        type: 'square',
+        startFreq: 1480,
+        endFreq: 620,
+        duration: 0.028,
+        volume: 0.085,
+        attack: 0.002,
+      });
+      playSweptNoise(ctx, {
+        duration: 0.024,
+        filterType: 'highpass',
+        startFreq: 3400,
+        q: 1.8,
+        volume: 0.13,
+        attack: 0.002,
+      });
+
+      // Compressed-air micro-hiss
+      playSweptNoise(ctx, {
+        duration: 0.095,
+        filterType: 'bandpass',
+        startFreq: 4200,
+        endFreq: 1750,
+        q: 2.2,
+        volume: 0.14,
+        attack: 0.008,
+        delay: 0.022,
+      });
+
+      // Uplifting dual-oscillator heal chime (sine + detuned warm triangle pair)
+      const chimeNotes = [523.25, 659.25, 783.99, 1046.5];
+      chimeNotes.forEach((freq, i) => {
+        const delay = 0.085 + i * 0.068;
+        const dur = i === chimeNotes.length - 1 ? 0.34 : 0.19;
+        playShapedTone(ctx, {
+          type: 'sine',
+          startFreq: freq,
+          duration: dur,
+          volume: 0.125,
+          attack: 0.012,
+          delay,
+        });
+        playShapedTone(ctx, {
+          type: 'triangle',
+          startFreq: freq,
+          duration: dur * 0.92,
+          volume: 0.068,
+          attack: 0.014,
+          delay,
+          detune: 7,
+        });
+      });
+      // Top harmonic sparkle
+      playShapedTone(ctx, {
+        type: 'sine',
+        startFreq: 1318.51,
+        duration: 0.28,
+        volume: 0.07,
+        attack: 0.015,
+        delay: 0.31,
+      });
+    });
+  },
+
+  /** EMP / C4 Armor-Breaker: electric arc zap + descending bass power-down wobble */
+  empDetonate(): void {
+    withAudioCtx((ctx) => {
+      // High-voltage electric arc zaps
+      const zaps: Array<{ delay: number; start: number; end: number; dur: number; vol: number }> = [
+        { delay: 0, start: 2900, end: 680, dur: 0.055, vol: 0.14 },
+        { delay: 0.036, start: 3450, end: 920, dur: 0.05, vol: 0.13 },
+        { delay: 0.078, start: 2150, end: 420, dur: 0.075, vol: 0.12 },
+      ];
+      zaps.forEach((z) => {
+        playShapedTone(ctx, {
+          type: 'sawtooth',
+          startFreq: z.start,
+          endFreq: z.end,
+          duration: z.dur,
+          volume: z.vol,
+          attack: 0.002,
+          delay: z.delay,
+          filterType: 'bandpass',
+          filterFreq: 2400,
+          filterEndFreq: 900,
+          filterQ: 2.2,
+        });
+      });
+      playSweptNoise(ctx, {
+        duration: 0.18,
+        filterType: 'bandpass',
+        startFreq: 5200,
+        endFreq: 1400,
+        q: 3.2,
+        volume: 0.19,
+        attack: 0.003,
+      });
+
+      // Descending EMP bass power-down wobble with decelerating LFO filter modulation
+      const start = ctx.currentTime + 0.04;
+      const dur = 0.62;
+      const carrier = ctx.createOscillator();
+      carrier.type = 'sawtooth';
+      carrier.frequency.setValueAtTime(240, start);
+      carrier.frequency.exponentialRampToValueAtTime(34, start + dur);
+
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.Q.setValueAtTime(4.2, start);
+      filter.frequency.setValueAtTime(1350, start);
+      filter.frequency.exponentialRampToValueAtTime(140, start + dur);
+
+      const lfo = ctx.createOscillator();
+      lfo.type = 'sine';
+      lfo.frequency.setValueAtTime(16, start);
+      lfo.frequency.exponentialRampToValueAtTime(4.5, start + dur);
+
+      const lfoDepth = ctx.createGain();
+      lfoDepth.gain.setValueAtTime(360, start);
+      lfoDepth.gain.exponentialRampToValueAtTime(45, start + dur);
+
+      const amp = ctx.createGain();
+      amp.gain.setValueAtTime(0.0008, start);
+      amp.gain.linearRampToValueAtTime(0.21, start + 0.025);
+      amp.gain.exponentialRampToValueAtTime(0.0008, start + dur);
+
+      lfo.connect(lfoDepth);
+      lfoDepth.connect(filter.frequency);
+      carrier.connect(filter);
+      filter.connect(amp);
+      amp.connect(ctx.destination);
+
+      carrier.start(start);
+      lfo.start(start);
+      carrier.stop(start + dur + 0.03);
+      lfo.stop(start + dur + 0.03);
+
+      // Supporting clean sub-bass drop
+      playShapedTone(ctx, {
+        type: 'sine',
+        startFreq: 140,
+        endFreq: 28,
+        duration: 0.62,
+        volume: 0.22,
+        attack: 0.014,
+        delay: 0.04,
+      });
+    });
+  },
+
+  /** Tank Boss 120mm Cannon: heavy low-end cannon thump + resonant metallic barrel ring */
+  tankCannon(): void {
+    withAudioCtx((ctx) => {
+      // Thunderous 120mm muzzle shockwave + sharp exit crack
+      playSweptNoise(ctx, {
+        duration: 0.48,
+        filterType: 'lowpass',
+        startFreq: 1500,
+        endFreq: 180,
+        q: 0.8,
+        volume: 0.3,
+        attack: 0.005,
+      });
+      playSweptNoise(ctx, {
+        duration: 0.11,
+        filterType: 'bandpass',
+        startFreq: 2200,
+        endFreq: 650,
+        q: 0.9,
+        volume: 0.22,
+        attack: 0.003,
+      });
+
+      // Heavy low-end cannon thump
+      playShapedTone(ctx, {
+        type: 'sine',
+        startFreq: 135,
+        endFreq: 24,
+        duration: 0.52,
+        volume: 0.32,
+        attack: 0.005,
+      });
+      playShapedTone(ctx, {
+        type: 'sawtooth',
+        startFreq: 98,
+        endFreq: 26,
+        duration: 0.42,
+        volume: 0.22,
+        attack: 0.005,
+        filterType: 'lowpass',
+        filterFreq: 320,
+        filterEndFreq: 70,
+      });
+
+      // Steel breech & barrel resonant metallic ring (inharmonic partials)
+      const partials: Array<{ type: OscillatorType; freq: number; dur: number; vol: number }> = [
+        { type: 'sine', freq: 412, dur: 0.65, vol: 0.09 },
+        { type: 'triangle', freq: 685, dur: 0.52, vol: 0.065 },
+        { type: 'sine', freq: 1140, dur: 0.38, vol: 0.045 },
+        { type: 'sine', freq: 1790, dur: 0.26, vol: 0.025 },
+      ];
+      partials.forEach((p) => {
+        playShapedTone(ctx, {
+          type: p.type,
+          startFreq: p.freq,
+          endFreq: p.freq * 0.985,
+          duration: p.dur,
+          volume: p.vol,
+          attack: 0.008,
+          delay: 0.025,
+        });
+      });
+    });
+  },
+
+  /** Attack Gunship / Fighter Drone: short Doppler jet & rotor whoosh sweep */
+  aircraftPass(): void {
+    withAudioCtx((ctx) => {
+      // Sweeping Doppler airframe jet whoosh
+      playSweptNoise(ctx, {
+        duration: 0.68,
+        filterType: 'bandpass',
+        startFreq: 420,
+        midFreq: 2600,
+        endFreq: 340,
+        midRatio: 0.42,
+        q: 1.9,
+        volume: 0.22,
+        attack: 0.03,
+        swell: true,
+      });
+      playSweptNoise(ctx, {
+        duration: 0.62,
+        filterType: 'highpass',
+        startFreq: 1900,
+        midFreq: 3500,
+        endFreq: 1100,
+        midRatio: 0.4,
+        q: 0.9,
+        volume: 0.085,
+        attack: 0.04,
+        delay: 0.02,
+        swell: true,
+      });
+
+      // Doppler turbine whine
+      playShapedTone(ctx, {
+        type: 'sawtooth',
+        startFreq: 920,
+        endFreq: 310,
+        duration: 0.62,
+        volume: 0.095,
+        attack: 0.04,
+        delay: 0.02,
+        filterType: 'bandpass',
+        filterFreq: 1650,
+        filterEndFreq: 480,
+        filterQ: 2.4,
+        swell: true,
+        peakRatio: 0.38,
+      });
+      playShapedTone(ctx, {
+        type: 'sine',
+        startFreq: 1840,
+        endFreq: 620,
+        duration: 0.56,
+        volume: 0.04,
+        attack: 0.04,
+        delay: 0.03,
+        swell: true,
+        peakRatio: 0.38,
+      });
+
+      // Gunship rotor blade chop flutter (AM LFO)
+      const start = ctx.currentTime + 0.03;
+      const dur = 0.6;
+      const rotorOsc = ctx.createOscillator();
+      rotorOsc.type = 'triangle';
+      rotorOsc.frequency.setValueAtTime(98, start);
+      rotorOsc.frequency.exponentialRampToValueAtTime(66, start + dur);
+
+      const rotorFilter = ctx.createBiquadFilter();
+      rotorFilter.type = 'lowpass';
+      rotorFilter.frequency.setValueAtTime(260, start);
+      rotorFilter.frequency.exponentialRampToValueAtTime(140, start + dur);
+
+      const chopGain = ctx.createGain();
+      chopGain.gain.setValueAtTime(0.55, start);
+
+      const chopLfo = ctx.createOscillator();
+      chopLfo.type = 'sine';
+      chopLfo.frequency.setValueAtTime(19, start);
+      chopLfo.frequency.exponentialRampToValueAtTime(13, start + dur);
+
+      const chopDepth = ctx.createGain();
+      chopDepth.gain.setValueAtTime(0.42, start);
+
+      const envGain = ctx.createGain();
+      envGain.gain.setValueAtTime(0.0008, start);
+      envGain.gain.linearRampToValueAtTime(0.13, start + dur * 0.4);
+      envGain.gain.exponentialRampToValueAtTime(0.0008, start + dur);
+
+      chopLfo.connect(chopDepth);
+      chopDepth.connect(chopGain.gain);
+      rotorOsc.connect(rotorFilter);
+      rotorFilter.connect(chopGain);
+      chopGain.connect(envGain);
+      envGain.connect(ctx.destination);
+
+      rotorOsc.start(start);
+      chopLfo.start(start);
+      rotorOsc.stop(start + dur + 0.03);
+      chopLfo.stop(start + dur + 0.03);
+    });
+  },
+
+  /** Parent Reward Airdrop & Grade Upgrade: bright, rewarding heroic fanfare chord */
+  parentAirdrop(): void {
+    withAudioCtx((ctx) => {
+      // Warm heroic bass foundation + sparkle swoosh
+      playShapedTone(ctx, {
+        type: 'triangle',
+        startFreq: 130.81,
+        duration: 0.78,
+        volume: 0.15,
+        attack: 0.02,
+      });
+      playSweptNoise(ctx, {
+        duration: 0.2,
+        filterType: 'bandpass',
+        startFreq: 2400,
+        endFreq: 5800,
+        q: 2.6,
+        volume: 0.065,
+        attack: 0.02,
+        swell: true,
+        midRatio: 0.5,
+      });
+
+      // Ascending heroic pickup notes into triumphant C-major-9th fanfare chord
+      const pickupNotes = [
+        { freq: 523.25, delay: 0.0 },
+        { freq: 783.99, delay: 0.075 },
+        { freq: 880.0, delay: 0.145 },
+      ];
+      pickupNotes.forEach((n) => {
+        playShapedTone(ctx, {
+          type: 'triangle',
+          startFreq: n.freq,
+          duration: 0.15,
+          volume: 0.13,
+          attack: 0.008,
+          delay: n.delay,
+        });
+      });
+
+      // Full heroic chord swell
+      const lowerTriad = [523.25, 659.25, 783.99];
+      lowerTriad.forEach((freq) => {
+        playShapedTone(ctx, {
+          type: 'triangle',
+          startFreq: freq,
+          duration: 0.64,
+          volume: 0.11,
+          attack: 0.018,
+          delay: 0.21,
+        });
+        playShapedTone(ctx, {
+          type: 'sine',
+          startFreq: freq,
+          duration: 0.62,
+          volume: 0.06,
+          attack: 0.022,
+          delay: 0.21,
+          detune: 4,
+        });
+      });
+      const upperSparkle = [1046.5, 1174.66, 1318.51];
+      upperSparkle.forEach((freq, i) => {
+        playShapedTone(ctx, {
+          type: 'sine',
+          startFreq: freq,
+          duration: 0.66,
+          volume: 0.09,
+          attack: 0.024,
+          delay: 0.22 + i * 0.018,
+        });
+      });
+      // Celebratory crystalline bell crown
+      playShapedTone(ctx, {
+        type: 'sine',
+        startFreq: 1567.98,
+        duration: 0.48,
+        volume: 0.075,
+        attack: 0.014,
+        delay: 0.34,
+      });
+    });
+  },
+
+  /** Magazine Empty: crisp dry-fire metallic click when ammo hits 0 */
+  ammoEmpty(): void {
+    withAudioCtx((ctx) => {
+      // Trigger sear snap + sharp firing-pin tick
+      playSweptNoise(ctx, {
+        duration: 0.018,
+        filterType: 'highpass',
+        startFreq: 3600,
+        q: 1.8,
+        volume: 0.17,
+        attack: 0.002,
+      });
+      playShapedTone(ctx, {
+        type: 'square',
+        startFreq: 2450,
+        endFreq: 980,
+        duration: 0.022,
+        volume: 0.095,
+        attack: 0.002,
+      });
+
+      // Hollow empty-chamber metallic clack
+      playShapedTone(ctx, {
+        type: 'triangle',
+        startFreq: 1180,
+        endFreq: 540,
+        duration: 0.042,
+        volume: 0.105,
+        attack: 0.003,
+        delay: 0.012,
+      });
+      playShapedTone(ctx, {
+        type: 'sine',
+        startFreq: 3150,
+        endFreq: 2400,
+        duration: 0.032,
+        volume: 0.06,
+        attack: 0.002,
+        delay: 0.014,
+      });
+    });
+  },
+
+  /** 圣光剑影 (Excalibur) Inspect/Equip: crystalline metallic blade draw shimmer + radiant golden chord */
+  excaliburUnsheathe(): void {
+    withAudioCtx((ctx) => {
+      // Scabbard release latch + upward metallic steel draw sweep
+      playShapedTone(ctx, {
+        type: 'square',
+        startFreq: 2100,
+        endFreq: 940,
+        duration: 0.026,
+        volume: 0.075,
+        attack: 0.002,
+      });
+      playSweptNoise(ctx, {
+        duration: 0.3,
+        filterType: 'bandpass',
+        startFreq: 1400,
+        midFreq: 5600,
+        endFreq: 3100,
+        midRatio: 0.58,
+        q: 4.2,
+        volume: 0.14,
+        attack: 0.015,
+        swell: true,
+      });
+
+      // Crystalline steel blade resonance sliding clear
+      playShapedTone(ctx, {
+        type: 'sine',
+        startFreq: 1760,
+        endFreq: 2349.32,
+        duration: 0.28,
+        volume: 0.07,
+        attack: 0.014,
+        delay: 0.01,
+      });
+      playShapedTone(ctx, {
+        type: 'triangle',
+        startFreq: 2637.02,
+        endFreq: 3520,
+        duration: 0.24,
+        volume: 0.048,
+        attack: 0.012,
+        delay: 0.03,
+      });
+      playShapedTone(ctx, {
+        type: 'sine',
+        startFreq: 4186.01,
+        duration: 0.22,
+        volume: 0.035,
+        attack: 0.01,
+        delay: 0.09,
+      });
+
+      // Blade-tip crystalline ring-out (detuned shimmer pair)
+      playShapedTone(ctx, {
+        type: 'sine',
+        startFreq: 1174.66,
+        duration: 0.46,
+        volume: 0.1,
+        attack: 0.008,
+        delay: 0.2,
+      });
+      playShapedTone(ctx, {
+        type: 'sine',
+        startFreq: 1174.66,
+        duration: 0.44,
+        volume: 0.06,
+        attack: 0.01,
+        delay: 0.2,
+        detune: 6,
+      });
+
+      // Radiant golden D-major-add9 angelic/knightly chord swell
+      playShapedTone(ctx, {
+        type: 'triangle',
+        startFreq: 146.83,
+        duration: 0.68,
+        volume: 0.13,
+        attack: 0.03,
+        delay: 0.22,
+      });
+      const goldenChord: Array<{ freq: number; delay: number; vol: number; dur: number }> = [
+        { freq: 587.33, delay: 0.24, vol: 0.105, dur: 0.66 },
+        { freq: 739.99, delay: 0.265, vol: 0.095, dur: 0.64 },
+        { freq: 880.0, delay: 0.29, vol: 0.1, dur: 0.64 },
+        { freq: 1318.51, delay: 0.32, vol: 0.085, dur: 0.62 },
+        { freq: 1760.0, delay: 0.35, vol: 0.065, dur: 0.56 },
+      ];
+      goldenChord.forEach((n) => {
+        playShapedTone(ctx, {
+          type: 'triangle',
+          startFreq: n.freq,
+          duration: n.dur,
+          volume: n.vol,
+          attack: 0.02,
+          delay: n.delay,
+        });
+        playShapedTone(ctx, {
+          type: 'sine',
+          startFreq: n.freq,
+          duration: n.dur * 0.94,
+          volume: n.vol * 0.55,
+          attack: 0.024,
+          delay: n.delay,
+          detune: 5,
+        });
+      });
+    });
+  },
+
+  /** 圣光剑影 (Excalibur) Hit/Kill: bright luminous harmonic petal & sword-flash chime */
+  petalKillChime(): void {
+    withAudioCtx((ctx) => {
+      // Luminous sword-slash light-flash air swish + crisp blade ping
+      playSweptNoise(ctx, {
+        duration: 0.095,
+        filterType: 'bandpass',
+        startFreq: 2400,
+        endFreq: 6200,
+        q: 3.0,
+        volume: 0.11,
+        attack: 0.005,
+      });
+      playShapedTone(ctx, {
+        type: 'sine',
+        startFreq: 2349.32,
+        endFreq: 1760,
+        duration: 0.08,
+        volume: 0.095,
+        attack: 0.003,
+      });
+
+      // Sparkling rose-petal / light-feather harmonic cascade
+      const petalNotes: Array<{ freq: number; delay: number; dur: number; vol: number }> = [
+        { freq: 880.0, delay: 0.015, dur: 0.18, vol: 0.115 },
+        { freq: 1108.73, delay: 0.055, dur: 0.2, vol: 0.115 },
+        { freq: 1318.51, delay: 0.095, dur: 0.24, vol: 0.12 },
+        { freq: 1760.0, delay: 0.135, dur: 0.34, vol: 0.125 },
+      ];
+      petalNotes.forEach((p, idx) => {
+        playShapedTone(ctx, {
+          type: 'sine',
+          startFreq: p.freq,
+          duration: p.dur,
+          volume: p.vol,
+          attack: 0.008,
+          delay: p.delay,
+        });
+        if (idx >= 2) {
+          playShapedTone(ctx, {
+            type: 'triangle',
+            startFreq: p.freq,
+            duration: p.dur * 0.88,
+            volume: p.vol * 0.48,
+            attack: 0.01,
+            delay: p.delay,
+            detune: 6,
+          });
+        }
+      });
+
+      // Airy crystalline overtone bloom
+      playShapedTone(ctx, {
+        type: 'sine',
+        startFreq: 2637.02,
+        duration: 0.3,
+        volume: 0.055,
+        attack: 0.012,
+        delay: 0.165,
+      });
+    });
+  },
+
+  /** V-45 声波脉冲冲锋枪: crisp high-RPM sci-fi acoustic pulse chirp + tight sub-thump */
+  fireSonicVector(): void {
+    withAudioCtx((ctx) => {
+      // High-RPM 3-pulse downward-recoil acoustic micro-burst (~1250 RPM cadence)
+      const pulses = [0, 0.048, 0.096];
+      pulses.forEach((delay, idx) => {
+        const pitchLift = 1 + idx * 0.04;
+        // Sci-fi acoustic pulse chirp
+        playShapedTone(ctx, {
+          type: 'triangle',
+          startFreq: 1560 * pitchLift,
+          endFreq: 540 * pitchLift,
+          duration: 0.044,
+          volume: 0.135,
+          attack: 0.002,
+          delay,
+          filterType: 'bandpass',
+          filterFreq: 2200,
+          filterEndFreq: 900,
+          filterQ: 2.2,
+        });
+        playShapedTone(ctx, {
+          type: 'sine',
+          startFreq: 3120 * pitchLift,
+          endFreq: 1260 * pitchLift,
+          duration: 0.036,
+          volume: 0.065,
+          attack: 0.002,
+          delay,
+        });
+        // Tight downward-recoil sub-thump
+        playShapedTone(ctx, {
+          type: 'sine',
+          startFreq: 198,
+          endFreq: 52,
+          duration: 0.048,
+          volume: 0.155,
+          attack: 0.002,
+          delay,
+        });
+        // Crisp acoustic air-snap transient
+        playSweptNoise(ctx, {
+          duration: 0.032,
+          filterType: 'bandpass',
+          startFreq: 3400,
+          endFreq: 1750,
+          q: 2.6,
+          volume: 0.115,
+          attack: 0.002,
+          delay,
+        });
+      });
+
+      // Subtle side equalizer acoustic resonance tail
+      playShapedTone(ctx, {
+        type: 'sine',
+        startFreq: 880,
+        endFreq: 1320,
+        duration: 0.06,
+        volume: 0.045,
+        attack: 0.006,
+        delay: 0.125,
+      });
+    });
+  },
+
+  /** SG-870 龙息词阵霰弹枪: booming multi-pellet shotgun blast + sizzling ember crackle tail */
+  fireDragonShotgun(): void {
+    withAudioCtx((ctx) => {
+      // Heavy 12-gauge booming low-end chest punch
+      playShapedTone(ctx, {
+        type: 'sine',
+        startFreq: 128,
+        endFreq: 26,
+        duration: 0.3,
+        volume: 0.3,
+        attack: 0.004,
+      });
+      playShapedTone(ctx, {
+        type: 'sawtooth',
+        startFreq: 104,
+        endFreq: 28,
+        duration: 0.26,
+        volume: 0.21,
+        attack: 0.004,
+        filterType: 'lowpass',
+        filterFreq: 620,
+        filterEndFreq: 110,
+      });
+      playSweptNoise(ctx, {
+        duration: 0.32,
+        filterType: 'lowpass',
+        startFreq: 1650,
+        endFreq: 220,
+        q: 0.75,
+        volume: 0.28,
+        attack: 0.004,
+      });
+
+      // Staggered 5-pellet incendiary scatter crack
+      const pellets: Array<{ delay: number; freq: number; vol: number }> = [
+        { delay: 0.0, freq: 2900, vol: 0.15 },
+        { delay: 0.011, freq: 2350, vol: 0.14 },
+        { delay: 0.022, freq: 3450, vol: 0.13 },
+        { delay: 0.034, freq: 2600, vol: 0.12 },
+        { delay: 0.047, freq: 3150, vol: 0.11 },
+      ];
+      pellets.forEach((p) => {
+        playSweptNoise(ctx, {
+          duration: 0.042,
+          filterType: 'bandpass',
+          startFreq: p.freq,
+          endFreq: p.freq * 0.55,
+          q: 1.5,
+          volume: p.vol,
+          attack: 0.002,
+          delay: p.delay,
+        });
+      });
+
+      // Fiery dragon's-breath magnesium whoosh + sizzling ember crackle tail
+      playSweptNoise(ctx, {
+        duration: 0.36,
+        filterType: 'bandpass',
+        startFreq: 2800,
+        endFreq: 1150,
+        q: 1.4,
+        volume: 0.13,
+        attack: 0.015,
+        delay: 0.055,
+      });
+      const embers: Array<{ delay: number; freq: number; dur: number; vol: number }> = [
+        { delay: 0.1, freq: 4800, dur: 0.024, vol: 0.09 },
+        { delay: 0.155, freq: 5600, dur: 0.02, vol: 0.08 },
+        { delay: 0.215, freq: 4400, dur: 0.026, vol: 0.075 },
+        { delay: 0.28, freq: 6100, dur: 0.022, vol: 0.068 },
+        { delay: 0.35, freq: 5100, dur: 0.024, vol: 0.06 },
+        { delay: 0.42, freq: 5800, dur: 0.022, vol: 0.05 },
+      ];
+      embers.forEach((e) => {
+        playSweptNoise(ctx, {
+          duration: e.dur,
+          filterType: 'highpass',
+          startFreq: e.freq,
+          q: 2.2,
+          volume: e.vol,
+          attack: 0.002,
+          delay: e.delay,
+        });
+      });
+    });
+  },
+
+  /** K-437 圣光剑影突击步枪: refined metallic rifle crack + brief shimmering sword-steel harmonic overtone */
+  fireExcaliburRifle(): void {
+    withAudioCtx((ctx) => {
+      // Refined supersonic rifle crack + tight chamber punch
+      playSweptNoise(ctx, {
+        duration: 0.078,
+        filterType: 'bandpass',
+        startFreq: 2350,
+        endFreq: 820,
+        q: 1.1,
+        volume: 0.21,
+        attack: 0.002,
+      });
+      playShapedTone(ctx, {
+        type: 'sawtooth',
+        startFreq: 190,
+        endFreq: 44,
+        duration: 0.095,
+        volume: 0.17,
+        attack: 0.003,
+        filterType: 'lowpass',
+        filterFreq: 860,
+        filterEndFreq: 180,
+      });
+      playShapedTone(ctx, {
+        type: 'sine',
+        startFreq: 155,
+        endFreq: 42,
+        duration: 0.09,
+        volume: 0.14,
+        attack: 0.003,
+      });
+      // Crisp metallic bolt-carrier snap
+      playShapedTone(ctx, {
+        type: 'square',
+        startFreq: 1120,
+        endFreq: 640,
+        duration: 0.032,
+        volume: 0.055,
+        attack: 0.002,
+        delay: 0.024,
+      });
+
+      // Brief shimmering sword-steel harmonic overtone
+      playShapedTone(ctx, {
+        type: 'sine',
+        startFreq: 1760,
+        endFreq: 1774,
+        duration: 0.22,
+        volume: 0.068,
+        attack: 0.006,
+        delay: 0.012,
+      });
+      playShapedTone(ctx, {
+        type: 'sine',
+        startFreq: 2637.02,
+        duration: 0.18,
+        volume: 0.042,
+        attack: 0.006,
+        delay: 0.016,
+        detune: 6,
+      });
+      playShapedTone(ctx, {
+        type: 'triangle',
+        startFreq: 3520,
+        duration: 0.12,
+        volume: 0.025,
+        attack: 0.005,
+        delay: 0.02,
+      });
+    });
+  },
+
+  /** Gunsmith Switch / Inspect: tactile crisp bolt & latch metallic click */
+  weaponInspectClick(): void {
+    withAudioCtx((ctx) => {
+      // Precision selector/latch detent tick
+      playSweptNoise(ctx, {
+        duration: 0.018,
+        filterType: 'highpass',
+        startFreq: 3800,
+        q: 2.0,
+        volume: 0.13,
+        attack: 0.002,
+      });
+      playShapedTone(ctx, {
+        type: 'square',
+        startFreq: 2200,
+        endFreq: 1080,
+        duration: 0.02,
+        volume: 0.075,
+        attack: 0.002,
+      });
+
+      // Solid machined-steel bolt/latch seat click
+      playSweptNoise(ctx, {
+        duration: 0.032,
+        filterType: 'bandpass',
+        startFreq: 2800,
+        endFreq: 1650,
+        q: 2.6,
+        volume: 0.11,
+        attack: 0.002,
+        delay: 0.026,
+      });
+      playShapedTone(ctx, {
+        type: 'triangle',
+        startFreq: 920,
+        endFreq: 520,
+        duration: 0.042,
+        volume: 0.085,
+        attack: 0.003,
+        delay: 0.028,
+      });
+      playShapedTone(ctx, {
+        type: 'sine',
+        startFreq: 2680,
+        endFreq: 2320,
+        duration: 0.036,
+        volume: 0.048,
+        attack: 0.003,
+        delay: 0.03,
+      });
+    });
+  },
+
+  /** 轻机枪 (M-249 / MG-201 / PK-762): deep rhythmic heavy machine-gun thud + metallic belt-clink transient */
+  fireHeavyLmg(): void {
+    withAudioCtx((ctx) => {
+      // Rhythmic 3-round heavy belt-fed burst (deep ~680 RPM cadence)
+      const shots = [0, 0.088, 0.176];
+      shots.forEach((delay, idx) => {
+        // Heavy open-bolt receiver thud + low-end chest punch
+        playShapedTone(ctx, {
+          type: 'sawtooth',
+          startFreq: 138 - idx * 3,
+          endFreq: 32,
+          duration: 0.095,
+          volume: 0.21,
+          attack: 0.003,
+          delay,
+          filterType: 'lowpass',
+          filterFreq: 680,
+          filterEndFreq: 120,
+        });
+        playShapedTone(ctx, {
+          type: 'sine',
+          startFreq: 112,
+          endFreq: 30,
+          duration: 0.09,
+          volume: 0.18,
+          attack: 0.003,
+          delay,
+        });
+        // Dense muzzle bark
+        playSweptNoise(ctx, {
+          duration: 0.085,
+          filterType: 'bandpass',
+          startFreq: 1280,
+          endFreq: 420,
+          q: 0.85,
+          volume: 0.22,
+          attack: 0.003,
+          delay,
+        });
+        // Metallic ammo-belt clink & open-bolt cycle transient
+        playSweptNoise(ctx, {
+          duration: 0.022,
+          filterType: 'highpass',
+          startFreq: 3600,
+          q: 2.4,
+          volume: 0.09,
+          attack: 0.002,
+          delay: delay + 0.032,
+        });
+        playShapedTone(ctx, {
+          type: 'triangle',
+          startFreq: 2450 + idx * 140,
+          endFreq: 1680 + idx * 90,
+          duration: 0.028,
+          volume: 0.055,
+          attack: 0.002,
+          delay: delay + 0.035,
+        });
+      });
+
+      // Trailing spent brass link settle clink
+      playShapedTone(ctx, {
+        type: 'sine',
+        startFreq: 3100,
+        endFreq: 2200,
+        duration: 0.035,
+        volume: 0.04,
+        attack: 0.003,
+        delay: 0.245,
+      });
+    });
+  },
+
+  /** 手枪副武 / DE-50 沙暴手炮: massive hand-cannon punch + crisp steel slide-snap ring */
+  fireDesertEagle(): void {
+    withAudioCtx((ctx) => {
+      // Thunderous .50 AE hand-cannon low-end blast & sharp muzzle whip
+      playShapedTone(ctx, {
+        type: 'sine',
+        startFreq: 148,
+        endFreq: 28,
+        duration: 0.22,
+        volume: 0.29,
+        attack: 0.003,
+      });
+      playShapedTone(ctx, {
+        type: 'sawtooth',
+        startFreq: 132,
+        endFreq: 32,
+        duration: 0.19,
+        volume: 0.22,
+        attack: 0.003,
+        filterType: 'lowpass',
+        filterFreq: 920,
+        filterEndFreq: 160,
+      });
+      playSweptNoise(ctx, {
+        duration: 0.16,
+        filterType: 'bandpass',
+        startFreq: 2100,
+        endFreq: 460,
+        q: 0.8,
+        volume: 0.27,
+        attack: 0.002,
+      });
+      playSweptNoise(ctx, {
+        duration: 0.065,
+        filterType: 'highpass',
+        startFreq: 3000,
+        q: 1.2,
+        volume: 0.16,
+        attack: 0.002,
+      });
+
+      // Heavy stainless-steel slide recoil slam + forward battery lock snap
+      playShapedTone(ctx, {
+        type: 'square',
+        startFreq: 1420,
+        endFreq: 720,
+        duration: 0.028,
+        volume: 0.085,
+        attack: 0.002,
+        delay: 0.042,
+      });
+      playSweptNoise(ctx, {
+        duration: 0.024,
+        filterType: 'highpass',
+        startFreq: 3400,
+        q: 2.0,
+        volume: 0.12,
+        attack: 0.002,
+        delay: 0.085,
+      });
+      playShapedTone(ctx, {
+        type: 'triangle',
+        startFreq: 1860,
+        endFreq: 1120,
+        duration: 0.038,
+        volume: 0.085,
+        attack: 0.002,
+        delay: 0.086,
+      });
+
+      // Signature crisp metallic slide ring
+      playShapedTone(ctx, {
+        type: 'sine',
+        startFreq: 2780,
+        endFreq: 2690,
+        duration: 0.15,
+        volume: 0.055,
+        attack: 0.004,
+        delay: 0.045,
+      });
+      playShapedTone(ctx, {
+        type: 'sine',
+        startFreq: 4120,
+        duration: 0.095,
+        volume: 0.032,
+        attack: 0.003,
+        delay: 0.088,
+      });
+    });
+  },
+
+  /** 复合战术弓 · 猎鹰: taut carbon bowstring twang + sleek whistling arrow whoosh */
+  fireTacticalBow(): void {
+    withAudioCtx((ctx) => {
+      // Release-aid caliper snap + damped carbon limb recoil thump
+      playSweptNoise(ctx, {
+        duration: 0.016,
+        filterType: 'highpass',
+        startFreq: 3800,
+        q: 2.0,
+        volume: 0.12,
+        attack: 0.002,
+      });
+      playShapedTone(ctx, {
+        type: 'sine',
+        startFreq: 165,
+        endFreq: 62,
+        duration: 0.075,
+        volume: 0.16,
+        attack: 0.003,
+      });
+
+      // Taut carbon bowstring twang (tension pitch drop + tight harmonic overtones)
+      playShapedTone(ctx, {
+        type: 'triangle',
+        startFreq: 295,
+        endFreq: 218,
+        duration: 0.24,
+        volume: 0.17,
+        attack: 0.003,
+        delay: 0.006,
+        filterType: 'lowpass',
+        filterFreq: 1800,
+        filterEndFreq: 520,
+      });
+      playShapedTone(ctx, {
+        type: 'sawtooth',
+        startFreq: 590,
+        endFreq: 436,
+        duration: 0.18,
+        volume: 0.075,
+        attack: 0.003,
+        delay: 0.006,
+        filterType: 'bandpass',
+        filterFreq: 1200,
+        filterEndFreq: 480,
+        filterQ: 3.0,
+      });
+      playShapedTone(ctx, {
+        type: 'sine',
+        startFreq: 885,
+        endFreq: 654,
+        duration: 0.12,
+        volume: 0.045,
+        attack: 0.004,
+        delay: 0.008,
+      });
+
+      // Sleek high-velocity carbon arrow air-slice & whistle whoosh
+      playSweptNoise(ctx, {
+        duration: 0.31,
+        filterType: 'bandpass',
+        startFreq: 1300,
+        midFreq: 4200,
+        endFreq: 1600,
+        midRatio: 0.36,
+        q: 2.8,
+        volume: 0.17,
+        attack: 0.014,
+        delay: 0.018,
+        swell: true,
+      });
+      playShapedTone(ctx, {
+        type: 'sine',
+        startFreq: 2480,
+        endFreq: 1520,
+        duration: 0.24,
+        volume: 0.05,
+        attack: 0.02,
+        delay: 0.03,
+        swell: true,
+        peakRatio: 0.32,
+      });
     });
   },
 };

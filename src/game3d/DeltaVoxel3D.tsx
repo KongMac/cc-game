@@ -473,10 +473,57 @@ export function DeltaVoxel3D({
     );
     camera.rotation.order = 'YXZ';
 
-    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    const disposeObject3D = (root: THREE.Object3D): void => {
+      const geos = new Set<THREE.BufferGeometry>();
+      const mats = new Set<THREE.Material>();
+      const texs = new Set<THREE.Texture>();
+      root.traverse((obj) => {
+        if (obj instanceof THREE.Mesh || obj instanceof THREE.Line || obj instanceof THREE.Points) {
+          if (obj.geometry && !obj.geometry.userData?.__sharedResource) {
+            geos.add(obj.geometry);
+          }
+        }
+        if (
+          obj instanceof THREE.Mesh ||
+          obj instanceof THREE.Sprite ||
+          obj instanceof THREE.Line ||
+          obj instanceof THREE.Points
+        ) {
+          const matList = Array.isArray(obj.material)
+            ? obj.material
+            : obj.material
+              ? [obj.material]
+              : [];
+          for (const m of matList) {
+            if (!m || m.userData?.__sharedResource) continue;
+            mats.add(m);
+            for (const val of Object.values(m as unknown as Record<string, unknown>)) {
+              if (val instanceof THREE.Texture && !val.userData?.__sharedResource) {
+                texs.add(val);
+              }
+            }
+          }
+        }
+      });
+      for (const t of texs) t.dispose();
+      for (const m of mats) m.dispose();
+      for (const g of geos) g.dispose();
+    };
+
+    const isTouchDevice =
+      typeof window !== 'undefined' &&
+      (window.matchMedia?.('(pointer: coarse)').matches || window.innerWidth <= 900);
+    const isLowEndMobile =
+      isTouchDevice &&
+      ((navigator.hardwareConcurrency || 4) <= 4 || (window.devicePixelRatio || 1) >= 3);
+
+    const renderer = new THREE.WebGLRenderer({
+      antialias: !isLowEndMobile,
+      powerPreference: 'high-performance',
+    });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isTouchDevice ? 1.5 : 2));
     renderer.setSize(container.clientWidth, container.clientHeight);
-    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.enabled = !isLowEndMobile;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
@@ -487,9 +534,9 @@ export function DeltaVoxel3D({
 
     const sun = new THREE.DirectionalLight(biome.sunColor, 1.35);
     sun.position.set(22, 36, 18);
-    sun.castShadow = true;
-    sun.shadow.mapSize.width = 1024;
-    sun.shadow.mapSize.height = 1024;
+    sun.castShadow = !isLowEndMobile;
+    sun.shadow.mapSize.width = isTouchDevice ? 512 : 1024;
+    sun.shadow.mapSize.height = isTouchDevice ? 512 : 1024;
     sun.shadow.camera.near = 5;
     sun.shadow.camera.far = 90;
     const d = 34;
@@ -558,7 +605,7 @@ export function DeltaVoxel3D({
     addVoxelBox(-MAP_HALF - 1, 0, 2, 5, MAP_HALF * 2 + 4, wallMat);
     addVoxelBox(MAP_HALF + 1, 0, 2, 5, MAP_HALF * 2 + 4, wallMat);
 
-    // 4 Corner Voxel Watchtowers (pure Minecraft × Delta Force silhouette!)
+    // 4 Corner Voxel Watchtowers (pure Tactical Voxel silhouette!)
     const towerSpots: [number, number][] = [
       [-23, -23],
       [23, -23],
@@ -888,15 +935,32 @@ export function DeltaVoxel3D({
     const keys: Record<string, boolean> = {};
     const touchMove = { x: 0, y: 0 };
 
+    const debrisGeo = new THREE.BoxGeometry(0.28, 0.28, 0.28);
+    debrisGeo.userData.__sharedResource = true;
+    const debrisMatCache = new Map<number, THREE.MeshStandardMaterial>();
+    const enemyBulletGeo = new THREE.SphereGeometry(0.24, 8, 8);
+    enemyBulletGeo.userData.__sharedResource = true;
+    const enemyBulletMat = new THREE.MeshBasicMaterial({ color: 0xf43f5e });
+    enemyBulletMat.userData.__sharedResource = true;
+
+    const getDebrisMat = (colorHex: number): THREE.MeshStandardMaterial => {
+      let mat = debrisMatCache.get(colorHex);
+      if (!mat) {
+        mat = new THREE.MeshStandardMaterial({
+          color: colorHex,
+          emissive: colorHex,
+          emissiveIntensity: 0.4,
+        });
+        mat.userData.__sharedResource = true;
+        debrisMatCache.set(colorHex, mat);
+      }
+      return mat;
+    };
+
     const spawnExplosion = (x: number, y: number, z: number, colorHex: number, count = 16) => {
-      const mat = new THREE.MeshStandardMaterial({
-        color: colorHex,
-        emissive: colorHex,
-        emissiveIntensity: 0.4,
-      });
-      const geo = new THREE.BoxGeometry(0.28, 0.28, 0.28);
+      const mat = getDebrisMat(colorHex);
       for (let i = 0; i < count; i++) {
-        const m = new THREE.Mesh(geo, mat);
+        const m = new THREE.Mesh(debrisGeo, mat);
         m.position.set(x, y, z);
         scene.add(m);
         debris.push({
@@ -948,7 +1012,10 @@ export function DeltaVoxel3D({
     };
 
     const clearBots = () => {
-      activeBots.forEach((b) => scene.remove(b.group));
+      activeBots.forEach((b) => {
+        scene.remove(b.group);
+        disposeObject3D(b.group);
+      });
       activeBots = [];
     };
 
@@ -1081,6 +1148,9 @@ export function DeltaVoxel3D({
 
     // Raycaster for crisp 3D shooting
     const raycaster = new THREE.Raycaster();
+    const centerNdc = new THREE.Vector2(0, 0);
+    const tmpTracerStart = new THREE.Vector3();
+    const tmpTracerEnd = new THREE.Vector3();
 
     const fireWeapon = () => {
       if (finishedRef.current || activeModalRef.current) return;
@@ -1089,21 +1159,19 @@ export function DeltaVoxel3D({
       muzzleFlash.material.opacity = 0.95;
       SFX.rifleShot(overdriveLeftRef.current > 0);
 
-      raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
+      raycaster.setFromCamera(centerNdc, camera);
       const hitMeshes = activeBots.filter((b) => b.alive).map((b) => b.hitMesh);
       const hitsFound = raycaster.intersectObjects(hitMeshes, false);
 
       // Compute 3D laser bullet tracer endpoint
-      const startPt = new THREE.Vector3();
-      muzzleFlash.getWorldPosition(startPt);
-      const endPt = new THREE.Vector3();
+      muzzleFlash.getWorldPosition(tmpTracerStart);
       if (hitsFound.length > 0) {
-        endPt.copy(hitsFound[0].point);
+        tmpTracerEnd.copy(hitsFound[0].point);
       } else {
-        raycaster.ray.at(48, endPt);
+        raycaster.ray.at(48, tmpTracerEnd);
       }
 
-      const tracerGeo = new THREE.BufferGeometry().setFromPoints([startPt, endPt]);
+      const tracerGeo = new THREE.BufferGeometry().setFromPoints([tmpTracerStart, tmpTracerEnd]);
       const tracerMat = new THREE.LineBasicMaterial({
         color: overdriveLeftRef.current > 0 ? 0xfacc15 : 0x38bdf8,
         transparent: true,
@@ -1478,11 +1546,17 @@ export function DeltaVoxel3D({
       return { px, pz };
     };
 
-    // Draw Live Tactical Minimap
+    // Draw Live Tactical Minimap (cached 2D ctx, throttled to ~13Hz inside animate loop)
+    let cachedMinimapCanvas: HTMLCanvasElement | null = null;
+    let cachedMinimapCtx: CanvasRenderingContext2D | null = null;
     const drawMinimap = () => {
       const cvs = minimapRef.current;
       if (!cvs) return;
-      const ctx = cvs.getContext('2d');
+      if (cvs !== cachedMinimapCanvas) {
+        cachedMinimapCanvas = cvs;
+        cachedMinimapCtx = cvs.getContext('2d');
+      }
+      const ctx = cachedMinimapCtx;
       if (!ctx) return;
       const w = cvs.width;
       const h = cvs.height;
@@ -1584,8 +1658,14 @@ export function DeltaVoxel3D({
     let prevTime = performance.now();
     let bobPhase = 0;
     let promptThrottle = 0;
+    let lastMinimapDraw = 0;
+    let disposed = false;
 
     const animate = (now: number) => {
+      if (disposed || document.hidden) {
+        rafId = 0;
+        return;
+      }
       rafId = requestAnimationFrame(animate);
       const dt = Math.min(0.05, (now - prevTime) / 1000);
       prevTime = now;
@@ -1683,10 +1763,7 @@ export function DeltaVoxel3D({
             const dz = player.z - bot.group.position.z;
             const dist = Math.hypot(dx, dy, dz) || 1;
             if (dist < 32) {
-              const orb = new THREE.Mesh(
-                new THREE.SphereGeometry(0.24, 8, 8),
-                new THREE.MeshBasicMaterial({ color: 0xf43f5e })
-              );
+              const orb = new THREE.Mesh(enemyBulletGeo, enemyBulletMat);
               orb.position.set(bot.group.position.x, 2.1, bot.group.position.z);
               scene.add(orb);
               enemyBullets.push({
@@ -1755,6 +1832,7 @@ export function DeltaVoxel3D({
             airdropCrate.landed = true;
             spawnExplosion(0, 1.5, 2, 0x2dd48a, 24);
             scene.remove(airdropCrate.group);
+            disposeObject3D(airdropCrate.group);
             const dropA = rollExtractionLoot(comboRef.current + 4, statsRef.current.lootLuck + 25, true, true);
             const dropB = rollExtractionLoot(comboRef.current + 2, statsRef.current.lootLuck + 15, true, false);
             spawnFloorLoot(-1.2, 2, dropA);
@@ -1772,6 +1850,7 @@ export function DeltaVoxel3D({
           if (dist < 2.6) {
             fl.collected = true;
             scene.remove(fl.mesh);
+            disposeObject3D(fl.mesh);
             backpackRef.current = [...backpackRef.current, fl.item];
             setBackpack([...backpackRef.current]);
             SFX.pickup(fl.item.rarity);
@@ -1856,18 +1935,39 @@ export function DeltaVoxel3D({
         if (t.life <= 0) {
           scene.remove(t.line);
           t.line.geometry.dispose();
+          (t.line.material as THREE.Material).dispose();
           tracers.splice(i, 1);
         }
       }
 
       renderer.render(scene, camera);
-      drawMinimap();
+      if (now - lastMinimapDraw > 75) {
+        lastMinimapDraw = now;
+        drawMinimap();
+      }
     };
 
-    rafId = requestAnimationFrame(animate);
+    const onVisibilityChange = () => {
+      if (disposed) return;
+      if (document.hidden) {
+        if (rafId) {
+          cancelAnimationFrame(rafId);
+          rafId = 0;
+        }
+      } else if (!rafId) {
+        prevTime = performance.now();
+        rafId = requestAnimationFrame(animate);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    if (!document.hidden) {
+      rafId = requestAnimationFrame(animate);
+    }
 
     return () => {
-      cancelAnimationFrame(rafId);
+      disposed = true;
+      if (rafId) cancelAnimationFrame(rafId);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
       stopSpeech();
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
@@ -1879,6 +1979,27 @@ export function DeltaVoxel3D({
       if (document.pointerLockElement === renderer.domElement) {
         document.exitPointerLock?.();
       }
+      clearBots();
+      for (const t of tracers) {
+        scene.remove(t.line);
+        t.line.geometry.dispose();
+        (t.line.material as THREE.Material).dispose();
+      }
+      tracers.length = 0;
+      debris.length = 0;
+      enemyBullets.length = 0;
+      disposeObject3D(scene);
+      debrisGeo.dispose();
+      for (const mat of debrisMatCache.values()) mat.dispose();
+      debrisMatCache.clear();
+      enemyBulletGeo.dispose();
+      enemyBulletMat.dispose();
+      texGround.dispose();
+      texWall.dispose();
+      texCover.dispose();
+      texGold.dispose();
+      texVault.dispose();
+      texHelipad.dispose();
       renderer.dispose();
     };
   }, [biome, sector]);

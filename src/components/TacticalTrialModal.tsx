@@ -1,10 +1,12 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Award,
   CheckCircle2,
   Eye,
   Headphones,
   Keyboard,
+  Mic,
+  MicOff,
   Radio,
   ShieldCheck,
   Sparkles,
@@ -13,9 +15,58 @@ import {
   Zap,
 } from 'lucide-react';
 import type { UnifiedTacticalTask } from '../data/campaignSystem';
+import {
+  DEFAULT_PARENT_EXAM_CONFIG,
+  getGamePlayMixProfile,
+  loadTournamentState,
+  type ParentExamConfig,
+} from '../data/examTournamentEngine';
+import {
+  evaluateSpokenMatch,
+  getSentenceExamTasks,
+  getSpeakingCommandTasks,
+  isSpeechRecognitionSupported,
+  type SpeakingCommandItem,
+} from '../data/sentenceSpeakingDeck';
 import type { SectorId, SkillDimension, WrongBounty } from '../types/game';
 import { SFX, speakDialogue, speakEnglish, stopSpeech } from '../utils/sound';
+import { getActiveAccountId } from '../utils/storage';
 import { splitSyllables } from '../utils/syllables';
+
+interface BrowserSpeechRecognitionResultEvent {
+  results: {
+    length: number;
+    [index: number]: {
+      length: number;
+      [altIndex: number]: { transcript?: string };
+    };
+  };
+}
+
+interface BrowserSpeechRecognitionErrorEvent {
+  error?: string;
+}
+
+interface BrowserSpeechRecognition {
+  lang: string;
+  continuous: boolean;
+  interimResults: boolean;
+  maxAlternatives: number;
+  onresult: ((ev: BrowserSpeechRecognitionResultEvent) => void) | null;
+  onerror: ((ev: BrowserSpeechRecognitionErrorEvent) => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+  abort: () => void;
+}
+
+type SpeechRecognitionCtor = new () => BrowserSpeechRecognition;
+
+type EffectiveTrialTask = UnifiedTacticalTask & {
+  examBadge?: string;
+  sentenceTemplate?: string;
+  speakingItem?: SpeakingCommandItem;
+};
 
 interface TacticalTrialModalProps {
   mode: 'review' | 'claim' | 'rematch';
@@ -26,6 +77,8 @@ interface TacticalTrialModalProps {
   tasks: UnifiedTacticalTask[];
   passMinCorrect: number;
   speechRate: number;
+  examConfig?: ParentExamConfig;
+  gradeLevel?: number;
   onRecordAnswer: (payload: {
     dimension: SkillDimension;
     correct: boolean;
@@ -36,6 +89,17 @@ interface TacticalTrialModalProps {
   }) => void;
   onPass: (correctCount: number, total: number) => void;
   onClose: () => void;
+}
+
+interface TrialFeedbackState {
+  ok: boolean;
+  chosenIdx?: number;
+  correctAnswerText: string;
+  ipa?: string;
+  hint?: string;
+  explanation: string;
+  msg: string;
+  nextHits: number;
 }
 
 function makeTiles(word: string) {
@@ -54,6 +118,15 @@ function makeTiles(word: string) {
   }));
 }
 
+function getSpeechRecognitionCtor(): SpeechRecognitionCtor | null {
+  if (typeof window === 'undefined') return null;
+  const win = window as unknown as {
+    SpeechRecognition?: SpeechRecognitionCtor;
+    webkitSpeechRecognition?: SpeechRecognitionCtor;
+  };
+  return win.SpeechRecognition || win.webkitSpeechRecognition || null;
+}
+
 export function TacticalTrialModal({
   mode,
   title,
@@ -63,36 +136,188 @@ export function TacticalTrialModal({
   tasks,
   passMinCorrect,
   speechRate,
+  examConfig,
+  gradeLevel = 8,
   onRecordAnswer,
   onPass,
   onClose,
 }: TacticalTrialModalProps) {
+  const resolvedExamConfig = useMemo<ParentExamConfig>(() => {
+    if (examConfig) return examConfig;
+    try {
+      const acc = getActiveAccountId() || 'default';
+      return loadTournamentState(acc).examConfig || DEFAULT_PARENT_EXAM_CONFIG;
+    } catch {
+      return DEFAULT_PARENT_EXAM_CONFIG;
+    }
+  }, [examConfig]);
+
+  const mixProfile = useMemo(() => getGamePlayMixProfile(resolvedExamConfig), [resolvedExamConfig]);
+
+  // Mix 4-choice exam sentences (default ON) & optional capped speaking cards (default OFF) cleanly without changing total length
+  const effectiveTasks = useMemo<EffectiveTrialTask[]>(() => {
+    const list: EffectiveTrialTask[] = tasks.map((t) => ({ ...t }));
+    if (list.length < 2) return list;
+
+    const usedSlots = new Set<number>([0]); // Keep Q1 as the primary focused task
+
+    if (mixProfile.sentenceRatio > 0) {
+      const sentItems = getSentenceExamTasks(gradeLevel, 1);
+      if (sentItems.length > 0) {
+        const s = sentItems[0];
+        let targetSlot = list.findIndex((t, i) => i > 0 && t.kind !== 'spell');
+        if (targetSlot < 0) targetSlot = list.length - 1;
+        usedSlots.add(targetSlot);
+        list[targetSlot] = {
+          id: `trial-${s.id}`,
+          kind: 'grammar',
+          dimension: 'grammar',
+          codename: `考纲句型 · ${s.examTag}`,
+          examBadge: s.examTag,
+          subPrompt: s.examTag,
+          prompt: s.prompt,
+          sentenceTemplate: s.sentenceTemplate,
+          options: [...s.options],
+          answerIndex: s.answerIndex,
+          explanation: s.explanation,
+          audioText: s.speakText,
+          hint: s.phoneticHint,
+          silentBeforeAnswer: true,
+        };
+      }
+    }
+
+    if (mixProfile.speakingMaxPerMission > 0) {
+      const wantSpeak = Math.min(
+        mixProfile.speakingMaxPerMission,
+        list.length >= 5 ? 2 : 1
+      );
+      const speakItems = getSpeakingCommandTasks(gradeLevel, wantSpeak);
+      let injected = 0;
+      for (let i = list.length - 1; i >= 1 && injected < speakItems.length; i--) {
+        if (usedSlots.has(i) && list.length > 2) continue;
+        const sp = speakItems[injected++];
+        usedSlots.add(i);
+        list[i] = {
+          id: `trial-${sp.id}`,
+          kind: 'listening',
+          dimension: 'listening',
+          codename: `语音呼号 · ${sp.examTag}`,
+          examBadge: sp.examTag,
+          subPrompt: sp.examTag,
+          prompt: sp.targetSentence,
+          options: [...sp.fallbackOptions],
+          answerIndex: sp.fallbackAnswerIndex,
+          explanation: `${sp.targetSentence} — ${sp.chineseCue}（${sp.phoneticTips}）`,
+          audioText: sp.targetSentence,
+          hint: sp.phoneticTips,
+          silentBeforeAnswer: false,
+          speakingItem: sp,
+        };
+      }
+    }
+
+    return list;
+  }, [tasks, mixProfile.sentenceRatio, mixProfile.speakingMaxPerMission, gradeLevel]);
+
+  const micSupported = useMemo(() => isSpeechRecognitionSupported(), []);
   const [idx, setIdx] = useState(0);
   const [correctCount, setCorrectCount] = useState(0);
-  const [feedback, setFeedback] = useState<null | { ok: boolean; chosenIdx?: number; msg: string }>(null);
+  const [feedback, setFeedback] = useState<TrialFeedbackState | null>(null);
   const [spellInput, setSpellInput] = useState('');
   const [hintLevel, setHintLevel] = useState(0);
   const [tiles, setTiles] = useState<{ id: string; ch: string; used: boolean }[]>(() =>
-    tasks[0]?.kind === 'spell' && tasks[0].spellTarget ? makeTiles(tasks[0].spellTarget) : []
+    effectiveTasks[0]?.kind === 'spell' && effectiveTasks[0].spellTarget
+      ? makeTiles(effectiveTasks[0].spellTarget)
+      : []
   );
   const [showTilePad, setShowTilePad] = useState(true);
   const [finished, setFinished] = useState<null | { passed: boolean; hits: number }>(null);
+  const [speakingFallbackMode, setSpeakingFallbackMode] = useState(!micSupported);
+  const [isListeningMic, setIsListeningMic] = useState(false);
+  const [spokenTranscript, setSpokenTranscript] = useState('');
+  const [spokenStatusNote, setSpokenStatusNote] = useState('');
 
-  const task = tasks[idx];
+  const advanceTimerRef = useRef<number | null>(null);
+  const recognitionRef = useRef<BrowserSpeechRecognition | null>(null);
+  const task = effectiveTasks[idx];
 
-  const resetForTaskIndex = (nextIdx: number) => {
-    const nextTask = tasks[nextIdx];
-    setFeedback(null);
-    setSpellInput('');
-    setHintLevel(0);
-    if (nextTask?.kind === 'spell' && nextTask.spellTarget) {
-      setTiles(makeTiles(nextTask.spellTarget));
-      setShowTilePad(true);
-    } else {
-      setTiles([]);
+  const stopMicRecognition = useCallback(() => {
+    if (recognitionRef.current) {
+      try {
+        recognitionRef.current.onresult = null;
+        recognitionRef.current.onerror = null;
+        recognitionRef.current.onend = null;
+        recognitionRef.current.abort();
+      } catch {
+        // Ignore browser abort race
+      }
+      recognitionRef.current = null;
     }
-    setIdx(nextIdx);
-  };
+    setIsListeningMic(false);
+  }, []);
+
+  const clearAdvanceTimer = useCallback(() => {
+    if (advanceTimerRef.current !== null) {
+      window.clearTimeout(advanceTimerRef.current);
+      advanceTimerRef.current = null;
+    }
+  }, []);
+
+  const handleClose = useCallback(() => {
+    clearAdvanceTimer();
+    stopMicRecognition();
+    stopSpeech();
+    onClose();
+  }, [clearAdvanceTimer, stopMicRecognition, onClose]);
+
+  const resetForTaskIndex = useCallback(
+    (nextIdx: number) => {
+      clearAdvanceTimer();
+      stopMicRecognition();
+      const nextTask = effectiveTasks[nextIdx];
+      setFeedback(null);
+      setSpellInput('');
+      setHintLevel(0);
+      setSpeakingFallbackMode(!micSupported);
+      setSpokenTranscript('');
+      setSpokenStatusNote('');
+      if (nextTask?.kind === 'spell' && nextTask.spellTarget) {
+        setTiles(makeTiles(nextTask.spellTarget));
+        setShowTilePad(true);
+      } else {
+        setTiles([]);
+      }
+      setIdx(nextIdx);
+    },
+    [clearAdvanceTimer, stopMicRecognition, effectiveTasks, micSupported]
+  );
+
+  const proceedToNextStep = useCallback(
+    (nextHits: number) => {
+      clearAdvanceTimer();
+      stopMicRecognition();
+      stopSpeech();
+      if (idx + 1 >= effectiveTasks.length) {
+        const passed = nextHits >= passMinCorrect;
+        setFeedback(null);
+        setFinished({ passed, hits: nextHits });
+        if (passed) SFX.extractSuccess();
+        else SFX.damage();
+      } else {
+        resetForTaskIndex(idx + 1);
+      }
+    },
+    [clearAdvanceTimer, stopMicRecognition, idx, passMinCorrect, resetForTaskIndex, effectiveTasks.length]
+  );
+
+  useEffect(() => {
+    return () => {
+      clearAdvanceTimer();
+      stopMicRecognition();
+      stopSpeech();
+    };
+  }, [clearAdvanceTimer, stopMicRecognition]);
 
   useEffect(() => {
     if (!task) return;
@@ -107,39 +332,184 @@ export function TacticalTrialModal({
     return () => stopSpeech();
   }, [idx, task, speechRate]);
 
+  // Desktop Space / Enter support to confirm wrong-answer explanation or skip correct-answer delay
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      if (e.code !== 'Space' && e.code !== 'Enter') return;
+      if (feedback && !finished) {
+        e.preventDefault();
+        SFX.click();
+        proceedToNextStep(feedback.nextHits);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [feedback, finished, proceedToNextStep]);
+
   if (!task) return null;
 
-  const advance = (wasOk: boolean) => {
-    const nextHits = correctCount + (wasOk ? 1 : 0);
-    setCorrectCount(nextHits);
+  const scheduleCorrectAdvance = (nextHits: number) => {
+    clearAdvanceTimer();
+    advanceTimerRef.current = window.setTimeout(() => {
+      proceedToNextStep(nextHits);
+    }, 950);
+  };
 
-    window.setTimeout(() => {
-      stopSpeech();
-      if (idx + 1 >= tasks.length) {
-        const passed = nextHits >= passMinCorrect;
-        setFinished({ passed, hits: nextHits });
-        if (passed) SFX.extractSuccess();
-        else SFX.damage();
-      } else {
-        resetForTaskIndex(idx + 1);
-      }
-    }, wasOk ? 780 : 1350);
+  const replayTaskAudio = (slow = false) => {
+    const rate = slow ? Math.min(0.75, speechRate) : speechRate;
+    if (task.kind === 'listening' && task.dialogueTurns && task.dialogueTurns.length > 0) {
+      speakDialogue(task.dialogueTurns, { rate });
+    } else if (task.audioText) {
+      speakEnglish(task.audioText, rate);
+    }
+  };
+
+  const startSpeakingMic = () => {
+    if (!task.speakingItem || feedback || finished) return;
+    if (isListeningMic) {
+      stopMicRecognition();
+      return;
+    }
+    const Ctor = getSpeechRecognitionCtor();
+    if (!Ctor) {
+      setSpokenStatusNote('当前设备不支持语音识别，已自动为您切换静音 4 选 1 模式！');
+      setSpeakingFallbackMode(true);
+      return;
+    }
+    stopSpeech();
+    stopMicRecognition();
+    const item = task.speakingItem;
+    try {
+      const rec = new Ctor();
+      rec.lang = 'en-US';
+      rec.continuous = false;
+      rec.interimResults = false;
+      rec.maxAlternatives = 2;
+      recognitionRef.current = rec;
+      setIsListeningMic(true);
+      setSpokenStatusNote('正在聆听英文呼号... 请清晰朗读上方句子');
+
+      rec.onresult = (ev) => {
+        const transcript = ev.results?.[0]?.[0]?.transcript?.trim() || '';
+        stopMicRecognition();
+        if (!transcript) {
+          setSpokenStatusNote('未捕捉到清晰语音，可重试或点击「静音 4 选 1」直接作答');
+          return;
+        }
+        setSpokenTranscript(transcript);
+        const match = evaluateSpokenMatch(transcript, item.targetSentence, item.keyWords);
+        const nextHits = correctCount + (match.passed ? 1 : 0);
+        setCorrectCount(nextHits);
+
+        if (match.passed) {
+          SFX.hit(4);
+          setFeedback({
+            ok: true,
+            correctAnswerText: item.targetSentence,
+            explanation: `${match.feedback}（匹配度 ${match.scorePct}%）`,
+            msg: `语音呼号通过（${match.scorePct}%）！${match.feedback}`,
+            nextHits,
+          });
+        } else {
+          SFX.ricochet();
+          speakEnglish(item.targetSentence, Math.min(0.75, speechRate));
+          setFeedback({
+            ok: false,
+            correctAnswerText: item.targetSentence,
+            hint: item.phoneticTips,
+            explanation: `识别到「${transcript}」（匹配度 ${match.scorePct}%）。${match.feedback}`,
+            msg: `弹道偏差 · 口语校准 · 标准呼号：${item.targetSentence}`,
+            nextHits,
+          });
+        }
+
+        onRecordAnswer({
+          dimension: 'listening',
+          correct: match.passed,
+          coinsBonus: match.passed ? 220 : 0,
+          wrongBounty: match.passed
+            ? undefined
+            : {
+                sourceType: 'listening',
+                sector,
+                prompt: `口语跟读：${item.chineseCue}`,
+                correctAnswer: item.targetSentence,
+                userAnswer: transcript,
+                ruleOrTip: item.phoneticTips,
+                options: [...item.fallbackOptions],
+                rewardCoins: 800,
+              },
+        });
+
+        if (match.passed) {
+          scheduleCorrectAdvance(nextHits);
+        }
+      };
+
+      rec.onerror = (ev) => {
+        stopMicRecognition();
+        const code = ev?.error || 'unknown';
+        setSpokenStatusNote(
+          code === 'not-allowed' || code === 'service-not-allowed'
+            ? '未开启麦克风权限，已自动切换静音 4 选 1 模式，畅快作答不卡关！'
+            : '麦克风信号较弱或环境嘈杂，已为您切换静音 4 选 1 模式！'
+        );
+        setSpeakingFallbackMode(true);
+      };
+
+      rec.onend = () => {
+        setIsListeningMic(false);
+        recognitionRef.current = null;
+      };
+
+      rec.start();
+    } catch {
+      stopMicRecognition();
+      setSpokenStatusNote('语音通道暂不可用，已自动切换静音 4 选 1 模式！');
+      setSpeakingFallbackMode(true);
+    }
   };
 
   const handleOption = (optIdx: number) => {
     if (feedback || finished) return;
+    stopMicRecognition();
     const ok = optIdx === task.answerIndex;
+    const nextHits = correctCount + (ok ? 1 : 0);
+    setCorrectCount(nextHits);
+    const correctAnswerText = task.options?.[task.answerIndex ?? 0] || '';
+    const extraHint =
+      task.hint && !task.explanation.includes(task.hint) ? task.hint : undefined;
+
     if (ok) {
       SFX.hit(3);
-      if (task.kind === 'vocab_silent' && task.audioText) {
+      if ((task.kind === 'vocab_silent' || task.sentenceTemplate) && task.audioText) {
         speakEnglish(task.audioText, speechRate);
       }
-      setFeedback({ ok: true, chosenIdx: optIdx, msg: `校验通过！${task.explanation}` });
+      setFeedback({
+        ok: true,
+        chosenIdx: optIdx,
+        correctAnswerText,
+        ipa: task.ipa,
+        explanation: task.explanation,
+        msg: `校验通过！${task.explanation}`,
+        nextHits,
+      });
     } else {
       SFX.ricochet();
-      if (task.audioText) speakEnglish(task.audioText, speechRate);
-      setFeedback({ ok: false, chosenIdx: optIdx, msg: `解析：${task.explanation}` });
+      if (task.audioText) speakEnglish(task.audioText, Math.min(0.75, speechRate));
+      setFeedback({
+        ok: false,
+        chosenIdx: optIdx,
+        correctAnswerText,
+        ipa: task.ipa,
+        hint: extraHint,
+        explanation: task.explanation,
+        msg: `弹道偏差 · 战术校准 · 正确答案：${correctAnswerText}`,
+        nextHits,
+      });
     }
+
     onRecordAnswer({
       dimension: task.dimension,
       correct: ok,
@@ -152,14 +522,18 @@ export function TacticalTrialModal({
             sourceType: task.dimension === 'writing' ? 'grammar' : task.dimension,
             sector,
             prompt: task.passageExcerpt ? `${task.passageExcerpt} — ${task.prompt}` : task.prompt,
-            correctAnswer: task.options?.[task.answerIndex ?? 0] || '',
+            correctAnswer: correctAnswerText,
             userAnswer: task.options?.[optIdx] || '',
             ruleOrTip: task.explanation,
             options: task.options,
             rewardCoins: 1800,
           },
     });
-    advance(ok);
+
+    // Snappy auto-advance on CORRECT answers; NEVER auto-advance on WRONG answers!
+    if (ok) {
+      scheduleCorrectAdvance(nextHits);
+    }
   };
 
   const handleSpellSubmit = (e?: React.FormEvent) => {
@@ -169,15 +543,36 @@ export function TacticalTrialModal({
     if (!clean) return;
     const accepted = task.acceptedAnswers?.map((x) => x.toLowerCase()) || [task.spellTarget.toLowerCase()];
     const ok = accepted.includes(clean);
+    const nextHits = correctCount + (ok ? 1 : 0);
+    setCorrectCount(nextHits);
+    const extraHint =
+      task.hint && !task.explanation.includes(task.hint) ? task.hint : undefined;
+
     if (ok) {
       SFX.hit(4);
       if (task.audioText) speakEnglish(task.audioText, speechRate);
-      setFeedback({ ok: true, msg: `密钥拼写精准！${task.explanation}` });
+      setFeedback({
+        ok: true,
+        correctAnswerText: task.spellTarget,
+        ipa: task.ipa,
+        explanation: task.explanation,
+        msg: `密钥拼写精准！${task.explanation}`,
+        nextHits,
+      });
     } else {
       SFX.ricochet();
-      if (task.audioText) speakEnglish(task.audioText, speechRate);
-      setFeedback({ ok: false, msg: `正确密钥：${task.spellTarget}（${task.explanation}）` });
+      if (task.audioText) speakEnglish(task.audioText, Math.min(0.75, speechRate));
+      setFeedback({
+        ok: false,
+        correctAnswerText: task.spellTarget,
+        ipa: task.ipa,
+        hint: extraHint,
+        explanation: task.explanation,
+        msg: `密钥偏差 · 音节校准 · 正确密钥：${task.spellTarget}`,
+        nextHits,
+      });
     }
+
     onRecordAnswer({
       dimension: task.dimension,
       correct: ok,
@@ -196,11 +591,107 @@ export function TacticalTrialModal({
             rewardCoins: 2400,
           },
     });
-    advance(ok);
+
+    if (ok) {
+      scheduleCorrectAdvance(nextHits);
+    }
+  };
+
+  const hasAudioReplay = Boolean(
+    task.audioText || (task.kind === 'listening' && task.dialogueTurns && task.dialogueTurns.length > 0)
+  );
+  const isLastTask = idx + 1 >= effectiveTasks.length;
+
+  const renderFeedbackPanel = () => {
+    if (!feedback) return null;
+    if (feedback.ok) {
+      return (
+        <div
+          className="range3d-killfeed ok"
+          style={{ width: '100%', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}
+        >
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, textAlign: 'left', flex: '1 1 200px' }}>
+            <CheckCircle2 size={15} style={{ flexShrink: 0 }} />
+            <span>{feedback.msg}</span>
+          </span>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            style={{ padding: '4px 10px', fontSize: 12 }}
+            onClick={() => {
+              SFX.click();
+              proceedToNextStep(feedback.nextHits);
+            }}
+          >
+            {isLastTask ? '查看结果 →' : '下一题 →'}
+          </button>
+        </div>
+      );
+    }
+
+    return (
+      <div
+        className="range3d-killfeed miss quiz-hold-banner"
+        style={{
+          width: '100%',
+          flexDirection: 'column',
+          alignItems: 'stretch',
+          textAlign: 'left',
+          padding: '10px 12px',
+          gap: 7,
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6 }}>
+          <strong style={{ fontSize: 14, color: '#fef3c7' }}>
+            {feedback.msg}
+            {feedback.ipa && !feedback.explanation.includes(feedback.ipa) && (
+              <span style={{ marginLeft: 6, fontFamily: 'var(--font-mono)', fontSize: 12.5, color: '#7dd3fc' }}>
+                {feedback.ipa}
+              </span>
+            )}
+          </strong>
+          {hasAudioReplay && (
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              style={{ padding: '4px 9px', fontSize: 12, color: '#7dd3fc' }}
+              onClick={() => replayTaskAudio(true)}
+            >
+              <Volume2 size={13} /> {task.kind === 'listening' && !task.speakingItem ? '0.75× 慢速重听电台' : '0.75× 慢速重听'}
+            </button>
+          )}
+        </div>
+        <div style={{ fontSize: 12.8, lineHeight: 1.5, color: '#f8fafc', fontWeight: 500 }}>
+          解析：{feedback.explanation}
+        </div>
+        {feedback.hint && (
+          <div style={{ fontSize: 12.2, lineHeight: 1.45, color: '#fde68a', fontWeight: 600 }}>
+            速记提示：{feedback.hint}
+          </div>
+        )}
+        <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 2 }}>
+          <button
+            id="btn-trial-continue"
+            type="button"
+            className="btn btn-primary btn-sm quiz-confirm-btn"
+            style={{ width: '100%', justifyContent: 'center', fontWeight: 800, padding: '8px 12px' }}
+            onClick={() => {
+              SFX.click();
+              proceedToNextStep(feedback.nextHits);
+            }}
+          >
+            {isLastTask ? '校准完成 · 查看考核结果' : '校准完成 · 锁定下一目标'}
+            <span className="roam3d-kbd-prefix" style={{ opacity: 0.85, fontSize: 11.5, marginLeft: 4 }}>
+              (Space / Enter)
+            </span>
+          </button>
+        </div>
+      </div>
+    );
   };
 
   return (
-    <div className="roam3d-quiz-backdrop" onClick={onClose}>
+    <div className="roam3d-quiz-backdrop" onClick={handleClose}>
       <div
         className="roam3d-quiz-card"
         style={{ borderColor: accentColor }}
@@ -223,10 +714,7 @@ export function TacticalTrialModal({
           <button
             type="button"
             className="hud-icon-btn"
-            onClick={() => {
-              stopSpeech();
-              onClose();
-            }}
+            onClick={handleClose}
             aria-label="关闭考核弹窗"
           >
             <X size={15} />
@@ -236,7 +724,7 @@ export function TacticalTrialModal({
         {/* Progress Bar */}
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 12, color: '#cbd5e1' }}>
           <span>
-            进度：{Math.min(idx + 1, tasks.length)} / {tasks.length}（需通过 ≥ {passMinCorrect} 项）
+            进度：{Math.min(idx + 1, effectiveTasks.length)} / {effectiveTasks.length}（需通过 ≥ {passMinCorrect} 项）
           </span>
           <span style={{ fontFamily: 'var(--font-mono)', color: '#6ee7b7', fontWeight: 700 }}>
             已通过 {correctCount}
@@ -250,16 +738,16 @@ export function TacticalTrialModal({
                 <Award size={36} color={accentColor} />
                 <strong style={{ fontSize: 19, color: '#fde047' }}>
                   {mode === 'review'
-                    ? `战前复盘通过（${finished.hits}/${tasks.length}）· 满血满甲出击！`
+                    ? `战前复盘通过（${finished.hits}/${effectiveTasks.length}）· 满血满甲出击！`
                     : mode === 'rematch'
-                      ? `再战 3 题考核全通（${finished.hits}/${tasks.length}）· 弹药满仓重返战场！`
-                      : `考核认证通过（${finished.hits}/${tasks.length}）· 装备/皮肤已解锁！`}
+                      ? `再战 3 题考核全通（${finished.hits}/${effectiveTasks.length}）· 弹药满仓重返战场！`
+                      : `考核认证通过（${finished.hits}/${effectiveTasks.length}）· 装备/皮肤已解锁！`}
                 </strong>
                 <button
                   id="btn-trial-confirm-pass"
                   type="button"
                   className="btn btn-primary"
-                  onClick={() => onPass(finished.hits, tasks.length)}
+                  onClick={() => onPass(finished.hits, effectiveTasks.length)}
                 >
                   {mode === 'review' ? (
                     <>
@@ -280,12 +768,12 @@ export function TacticalTrialModal({
               <>
                 <ShieldCheck size={34} color="#fb7185" />
                 <strong style={{ fontSize: 17, color: '#fda4af' }}>
-                  差一点点（通过 {finished.hits}/{tasks.length}，需要 ≥ {passMinCorrect}）
+                  差一点就通关了（通过 {finished.hits}/${effectiveTasks.length}，需要 ≥ {passMinCorrect}）
                 </strong>
                 <div style={{ fontSize: 12.5, color: '#cbd5e1' }}>
                   {mode === 'rematch'
-                    ? '再战前必须全通这 3 道题才能继续出击！错题已自动入黑名单，再来一次立刻过！'
-                    : '越顶级的装备考验越严格！错题已收入「错题&战绩」黑名单，复盘一下再挑战一次！'}
+                    ? '再战前必须全通这 3 道题才能继续出击！错题已自动收录战术复盘本，再来一次立刻过！'
+                    : '越顶级的装备考验越严格！错题已收录战术复盘本，校准一下再挑战一次！'}
                 </div>
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
                   <button
@@ -299,7 +787,7 @@ export function TacticalTrialModal({
                   >
                     重新考核
                   </button>
-                  <button type="button" className="btn btn-secondary btn-sm" onClick={onClose}>
+                  <button type="button" className="btn btn-secondary btn-sm" onClick={handleClose}>
                     返回整备
                   </button>
                 </div>
@@ -312,7 +800,132 @@ export function TacticalTrialModal({
               <div className="roam3d-intel-excerpt">{task.passageExcerpt}</div>
             )}
 
-            {task.kind !== 'spell' ? (
+            {task.speakingItem ? (
+              /* OPTIONAL GUARDED SPEAKING CALLSIGN CARD (1-TAP SILENT 4-CHOICE FALLBACK!) */
+              <>
+                <div className="roam3d-quiz-prompt" style={{ gap: 8 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', justifyContent: 'center' }}>
+                    <span className="tag tag-cyan">语音呼号 · 口语跟读解码</span>
+                    <span className="tag tag-amber">{task.speakingItem.examTag}</span>
+                  </div>
+                  <strong style={{ fontSize: 17, color: '#f8fafc', textAlign: 'center', lineHeight: 1.45 }}>
+                    {task.speakingItem.targetSentence}
+                  </strong>
+                  <div style={{ fontSize: 13, color: '#cbd5e1', textAlign: 'center' }}>
+                    中文语境：{task.speakingItem.chineseCue}
+                  </div>
+                  <div style={{ fontSize: 12, color: '#fde68a', textAlign: 'center' }}>
+                    发音要点：{task.speakingItem.phoneticTips}
+                  </div>
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      style={{ color: '#7dd3fc' }}
+                      onClick={() =>
+                        speakEnglish(task.speakingItem!.targetSentence, Math.min(0.75, speechRate))
+                      }
+                    >
+                      <Volume2 size={14} /> 0.75× 慢速听读
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => speakEnglish(task.speakingItem!.targetSentence, speechRate)}
+                    >
+                      <Headphones size={14} /> 标准示范
+                    </button>
+                  </div>
+                </div>
+
+                {renderFeedbackPanel()}
+
+                {!speakingFallbackMode && micSupported ? (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8, alignItems: 'center' }}>
+                    <button
+                      id="btn-trial-speak-mic"
+                      type="button"
+                      disabled={Boolean(feedback)}
+                      className={`btn ${isListeningMic ? 'btn-danger' : 'btn-emerald'}`}
+                      style={{ width: '100%', justifyContent: 'center', minHeight: 46, fontWeight: 800 }}
+                      onClick={startSpeakingMic}
+                    >
+                      <Mic size={16} />
+                      <span>{isListeningMic ? '正在聆听英文呼号...（点击结束）' : '🎤 按住/点击开始口语呼号'}</span>
+                    </button>
+                    {spokenStatusNote && (
+                      <div style={{ fontSize: 12, color: '#7dd3fc', textAlign: 'center' }}>{spokenStatusNote}</div>
+                    )}
+                    {spokenTranscript && !feedback && (
+                      <div style={{ fontSize: 12, color: '#cbd5e1', textAlign: 'center' }}>
+                        已识别：{spokenTranscript}
+                      </div>
+                    )}
+                    <button
+                      id="btn-trial-speaking-fallback"
+                      type="button"
+                      disabled={Boolean(feedback)}
+                      className="btn btn-secondary btn-sm"
+                      style={{ width: '100%', justifyContent: 'center' }}
+                      onClick={() => {
+                        stopMicRecognition();
+                        setSpeakingFallbackMode(true);
+                        setSpokenStatusNote('已切至静音 4 选 1 呼号解码（适合安静环境/无麦设备）');
+                      }}
+                    >
+                      <MicOff size={14} /> 静音/环境嘈杂 · 切 4 选 1
+                    </button>
+                  </div>
+                ) : (
+                  <>
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 8,
+                        flexWrap: 'wrap',
+                        fontSize: 12,
+                        color: '#94a3b8',
+                      }}
+                    >
+                      <span>{spokenStatusNote || '静音 4 选 1 模式：选出最符合中文语境的英文呼号'}</span>
+                      {micSupported && !feedback && (
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          style={{ padding: '3px 8px', fontSize: 11.5 }}
+                          onClick={() => {
+                            setSpeakingFallbackMode(false);
+                            setSpokenStatusNote('');
+                          }}
+                        >
+                          <Mic size={12} /> 切回口语跟读
+                        </button>
+                      )}
+                    </div>
+                    <div className="roam3d-quiz-grid">
+                      {(task.options || []).map((optText, i) => {
+                        const isRight = Boolean(feedback) && i === task.answerIndex;
+                        const isWrong = Boolean(feedback) && !feedback?.ok && feedback?.chosenIdx === i;
+                        return (
+                          <button
+                            key={`trial-opt-${i}`}
+                            id={`trial-opt-${i}`}
+                            type="button"
+                            disabled={Boolean(feedback)}
+                            className={`range3d-fire-btn ${isRight ? 'correct' : isWrong ? 'wrong' : ''}`}
+                            onClick={() => handleOption(i)}
+                          >
+                            <span style={{ fontWeight: 800, lineHeight: 1.3 }}>{optText}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </>
+                )}
+              </>
+            ) : task.kind !== 'spell' ? (
               <>
                 <div className="roam3d-quiz-prompt">
                   {task.kind === 'vocab_audio' ? (
@@ -343,26 +956,49 @@ export function TacticalTrialModal({
                       <strong style={{ fontSize: 16, color: '#f8fafc' }}>{task.prompt}</strong>
                     </div>
                   ) : (
-                    <div style={{ textAlign: 'center', display: 'flex', flexDirection: 'column', gap: 5, alignItems: 'center' }}>
-                      {task.subPrompt && <span className="tag tag-amber">{task.subPrompt}</span>}
-                      <strong style={{ fontSize: task.kind === 'vocab_silent' ? 20 : 16, color: '#f8fafc', whiteSpace: 'pre-line' }}>
+                    <div style={{ textAlign: 'center', display: 'flex', flexDirection: 'column', gap: 6, alignItems: 'center' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', justifyContent: 'center' }}>
+                        {task.examBadge && <span className="tag tag-cyan">考纲实战</span>}
+                        {task.subPrompt && <span className="tag tag-amber">{task.subPrompt}</span>}
+                      </div>
+                      <strong style={{ fontSize: task.kind === 'vocab_silent' ? 20 : 15.5, color: '#f8fafc', whiteSpace: 'pre-line' }}>
                         {task.prompt}
                       </strong>
+                      {task.sentenceTemplate && (
+                        <div
+                          className="panel-inset"
+                          style={{
+                            width: '100%',
+                            padding: '10px 12px',
+                            fontSize: 15,
+                            fontWeight: 700,
+                            color: '#e0f2fe',
+                            whiteSpace: 'pre-line',
+                          }}
+                        >
+                          {task.sentenceTemplate}
+                        </div>
+                      )}
+                      {task.sentenceTemplate && task.audioText && Boolean(feedback) && (
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          style={{ color: '#7dd3fc' }}
+                          onClick={() => speakEnglish(task.audioText!, speechRate)}
+                        >
+                          <Volume2 size={13} /> 听整句示范
+                        </button>
+                      )}
                     </div>
                   )}
                 </div>
 
-                {feedback && (
-                  <div className={`range3d-killfeed ${feedback.ok ? 'ok' : 'miss'}`} style={{ width: '100%', justifyContent: 'center', textAlign: 'center' }}>
-                    {feedback.ok && <CheckCircle2 size={15} />}
-                    <span>{feedback.msg}</span>
-                  </div>
-                )}
+                {renderFeedbackPanel()}
 
                 <div className="roam3d-quiz-grid">
                   {(task.options || []).map((optText, i) => {
-                    const isRight = feedback && i === task.answerIndex;
-                    const isWrong = feedback && !feedback.ok && feedback.chosenIdx === i;
+                    const isRight = Boolean(feedback) && i === task.answerIndex;
+                    const isWrong = Boolean(feedback) && !feedback?.ok && feedback?.chosenIdx === i;
                     return (
                       <button
                         key={`trial-opt-${i}`}
@@ -383,7 +1019,7 @@ export function TacticalTrialModal({
                 <div className="roam3d-quiz-prompt">
                   {task.subPrompt && <span className="tag tag-amber">{task.subPrompt}</span>}
                   <strong style={{ fontSize: 19, color: '#f8fafc', textAlign: 'center' }}>{task.prompt}</strong>
-                  {task.audioText && (
+                  {task.audioText && (!task.silentBeforeAnswer || Boolean(feedback)) && (
                     <button
                       type="button"
                       className="btn btn-secondary btn-sm"
@@ -396,25 +1032,45 @@ export function TacticalTrialModal({
                   <button
                     type="button"
                     className="btn btn-secondary btn-sm"
+                    disabled={hintLevel >= 2 || Boolean(feedback)}
                     onClick={() => setHintLevel((v) => Math.min(2, v + 1))}
                   >
-                    <Eye size={13} /> {hintLevel === 0 ? '首尾提示' : '音节提示'}
+                    <Eye size={13} /> {hintLevel === 0 ? '首尾提示' : hintLevel === 1 ? '音节提示' : '已显示全部提示'}
                   </button>
                 </div>
 
                 {hintLevel > 0 && task.spellTarget && (
-                  <div style={{ fontSize: 12.5, fontFamily: 'var(--font-mono)', color: 'var(--accent-amber)', textAlign: 'center' }}>
-                    {hintLevel === 1
-                      ? `首尾：${task.spellTarget[0]} ${'_ '.repeat(Math.max(1, task.spellTarget.length - 2))}${task.spellTarget.slice(-1)} (${task.spellTarget.length}位)`
-                      : `音节：${splitSyllables(task.spellTarget).map((c) => `${c[0]}${'·'.repeat(Math.max(0, c.length - 1))}`).join(' - ')}`}
+                  <div
+                    style={{
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 3,
+                      fontSize: 12.5,
+                      fontFamily: 'var(--font-mono)',
+                      color: 'var(--accent-amber)',
+                      textAlign: 'center',
+                      background: 'rgba(245, 158, 11, 0.1)',
+                      border: '1px solid rgba(245, 158, 11, 0.35)',
+                      borderRadius: 8,
+                      padding: '6px 10px',
+                    }}
+                  >
+                    <div>
+                      首尾：{task.spellTarget[0]} {'_ '.repeat(Math.max(1, task.spellTarget.length - 2))}
+                      {task.spellTarget.slice(-1)} ({task.spellTarget.length}位)
+                    </div>
+                    {hintLevel >= 2 && (
+                      <div>
+                        音节：
+                        {splitSyllables(task.spellTarget)
+                          .map((c) => `${c[0]}${'·'.repeat(Math.max(0, c.length - 1))}`)
+                          .join(' - ')}
+                      </div>
+                    )}
                   </div>
                 )}
 
-                {feedback && (
-                  <div className={`range3d-killfeed ${feedback.ok ? 'ok' : 'miss'}`} style={{ width: '100%', justifyContent: 'center' }}>
-                    {feedback.ok && <CheckCircle2 size={15} />} {feedback.msg}
-                  </div>
-                )}
+                {renderFeedbackPanel()}
 
                 <form onSubmit={handleSpellSubmit} style={{ display: 'flex', gap: 8 }}>
                   <input
@@ -447,7 +1103,7 @@ export function TacticalTrialModal({
                       <button
                         key={t.id}
                         type="button"
-                        disabled={t.used}
+                        disabled={t.used || Boolean(feedback)}
                         className="btn btn-secondary btn-sm"
                         style={{ minWidth: 38, minHeight: 38, fontFamily: 'var(--font-mono)', fontSize: 16, fontWeight: 800, opacity: t.used ? 0.3 : 1 }}
                         onClick={() => {
@@ -461,6 +1117,7 @@ export function TacticalTrialModal({
                     ))}
                     <button
                       type="button"
+                      disabled={Boolean(feedback)}
                       className="btn btn-secondary btn-sm"
                       style={{ minHeight: 38 }}
                       onClick={() => {

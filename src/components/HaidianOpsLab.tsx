@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CheckCircle2,
   Cpu,
@@ -134,6 +134,8 @@ export function HaidianOpsLab({
   const [briefResults, setBriefResults] = useState<
     Record<string, { passed: boolean; earned: number; max: number; feedback: string }>
   >({});
+
+  useEffect(() => () => stopSpeech(), []);
 
   const switchSector = (next: SectorId) => {
     SFX.click();
@@ -366,11 +368,11 @@ export function HaidianOpsLab({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-      {/* Top Ops Switcher — 100% Delta Force Worldbuilding */}
+      {/* Top Ops Switcher — 100% Apex Lexicon Worldbuilding */}
       <div className="panel">
         <div className="section-header" style={{ marginBottom: 12 }}>
           <div>
-            <span className="tag tag-cyan">前线特种情报订单 · 完成后直发哈夫币与基地矿石</span>
+            <span className="tag tag-cyan">前线特种情报订单 · 完成后直发星盾币与基地矿石</span>
             <h2 style={{ fontSize: 22, marginTop: 6 }}>选择当前黑市情报行动</h2>
           </div>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -595,7 +597,22 @@ export function HaidianOpsLab({
                     </div>
                     {picked !== undefined && (
                       <div className={`killcam-box ${picked === cq.answerIndex ? 'hit' : 'miss'}`} style={{ marginTop: 8, fontSize: 12.5 }}>
-                        {cq.tip}
+                        {picked !== cq.answerIndex && (
+                          <div style={{ fontWeight: 700, color: '#fde68a', marginBottom: 4 }}>
+                            弹道偏差 · 战术校准 · 正确答案：{cq.options[cq.answerIndex]}
+                          </div>
+                        )}
+                        <div>{cq.tip}</div>
+                        {picked !== cq.answerIndex && !showDialogueScript && (
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            style={{ marginTop: 6, padding: '3px 9px', fontSize: 11.5 }}
+                            onClick={() => setShowDialogueScript(true)}
+                          >
+                            展开原声稿核对
+                          </button>
+                        )}
                       </div>
                     )}
                   </div>
@@ -799,8 +816,13 @@ export function HaidianOpsLab({
                       </div>
                     )}
                     {st === 'err' && (
-                      <div style={{ fontSize: 12, color: 'var(--accent-crimson)', marginTop: 6 }}>
-                        正确词：{b.displayAnswer} · {b.tip}（点选正确选项重新核验！）
+                      <div className="killcam-box miss" style={{ marginTop: 8, padding: '8px 10px', fontSize: 12.5 }}>
+                        <div style={{ fontWeight: 700, color: '#fde68a' }}>
+                          密钥偏差 · 音节校准 · 正确词：{b.displayAnswer}
+                        </div>
+                        <div style={{ marginTop: 3, color: 'var(--text-secondary)' }}>
+                          {b.tip}（点选正确选项即可完成校准）
+                        </div>
                       </div>
                     )}
                   </div>
@@ -809,7 +831,7 @@ export function HaidianOpsLab({
             </div>
 
             <button type="button" className="btn btn-emerald" onClick={handleVerifyRadioNotes}>
-              核验 4 位声纹密码（全中 +1,800 哈夫币）
+              核验 4 位声纹密码（全中 +1,800 星盾币）
             </button>
           </div>
         </div>
@@ -820,7 +842,7 @@ export function HaidianOpsLab({
         <div className="panel">
           <div className="section-header" style={{ marginBottom: 12 }}>
             <div>
-              <span className="tag tag-emerald">空投物资精准派单 · 3 分钟稳赚 2,250 哈夫币</span>
+              <span className="tag tag-emerald">空投物资精准派单 · 3 分钟稳赚 2,250 星盾币</span>
               <h3 style={{ fontSize: 19, marginTop: 6 }}>{matchMission.codename}</h3>
               <p style={{ margin: '4px 0 0', fontSize: 13, color: 'var(--text-secondary)' }}>
                 {matchMission.briefZh}
@@ -939,7 +961,7 @@ export function HaidianOpsLab({
         <div className="panel">
           <div className="section-header" style={{ marginBottom: 12 }}>
             <div>
-              <span className="tag tag-amber">短文语法选择 · 战场芯片电码修复（4 选 1，+2,200 哈夫币）</span>
+              <span className="tag tag-amber">短文语法选择 · 战场芯片电码修复（4 选 1，+2,200 星盾币）</span>
               <h3 style={{ fontSize: 19, marginTop: 6 }}>{chipMission.codename}</h3>
               <div style={{ fontSize: 13, color: 'var(--text-secondary)', marginTop: 2 }}>
                 {chipMission.title} — 点击文中空格或下方 4 选 1 卡片锁定正确词形 / 功能词（冠词·介词·连词）！
@@ -1091,6 +1113,23 @@ export function HaidianOpsLab({
                       );
                     })}
                   </div>
+                  {st === 'err' && (
+                    <div
+                      style={{
+                        marginTop: 7,
+                        fontSize: 12,
+                        color: '#fecdd3',
+                        background: 'rgba(229, 72, 77, 0.14)',
+                        border: '1px solid rgba(229, 72, 77, 0.35)',
+                        borderRadius: 6,
+                        padding: '5px 8px',
+                        lineHeight: 1.45,
+                      }}
+                    >
+                      <strong style={{ color: '#fda4af' }}>解析：</strong>
+                      {b.formula}
+                    </div>
+                  )}
                 </div>
               );
             })}
@@ -1118,7 +1157,7 @@ export function HaidianOpsLab({
           )}
 
           <button type="button" className="btn btn-emerald" onClick={handleVerifyChip}>
-            <Cpu size={15} /> 通电检测 6 处芯片字节（全绿激活爆哈夫币！）
+            <Cpu size={15} /> 通电检测 6 处芯片字节（全绿激活爆星盾币！）
           </button>
         </div>
       )}

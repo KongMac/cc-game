@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
@@ -32,7 +32,7 @@ import type {
   VocabWord,
   WrongBounty,
 } from '../types/game';
-import { SFX, speakEnglish } from '../utils/sound';
+import { SFX, speakEnglish, stopSpeech } from '../utils/sound';
 import {
   computeOperatorStats,
   pickSmartVocab,
@@ -100,6 +100,7 @@ export function RaidMission({
   // Raid runtime state
   const [stage, setStage] = useState<NodeStage>(0);
   const [hp, setHp] = useState(stats.maxHp);
+  const [pendingMia, setPendingMia] = useState(false);
   const [combo, setCombo] = useState(0);
   const [maxCombo, setMaxCombo] = useState(0);
   const [hits, setHits] = useState(0);
@@ -153,6 +154,7 @@ export function RaidMission({
 
   const [clozeActiveBlank, setClozeActiveBlank] = useState(1);
   const [clozeAnswers, setClozeAnswers] = useState<Record<number, { chosen: number; correct: boolean }>>({});
+  const clozeTimerRef = useRef<number | null>(null);
 
   const [readingIdx, setReadingIdx] = useState(0);
   const [lockedSentence, setLockedSentence] = useState<number | null>(null);
@@ -174,6 +176,20 @@ export function RaidMission({
     starsDelta: number;
     accuracyPct: number;
   } | null>(null);
+
+  const clearClozeTimer = useCallback(() => {
+    if (clozeTimerRef.current !== null) {
+      window.clearTimeout(clozeTimerRef.current);
+      clozeTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      clearClozeTimer();
+      stopSpeech();
+    };
+  }, [clearClozeTimer]);
 
   const sectorGrammar = useMemo(() => {
     const own = GRAMMAR_QUESTIONS.filter((q) => q.sector === selectedSector);
@@ -203,8 +219,11 @@ export function RaidMission({
 
   const startRaid = (mode: '3d' | '2d' = playMode) => {
     SFX.click();
+    clearClozeTimer();
+    stopSpeech();
     setPlayMode(mode);
     setSummaryData(null);
+    setPendingMia(false);
     if (mode === '3d') {
       setPhase('active');
       return;
@@ -259,7 +278,6 @@ export function RaidMission({
     bountyMeta?: Omit<WrongBounty, 'id' | 'createdAt' | 'defeated'>
   ) => {
     setTotalQs((t) => t + 1);
-    setScannerActive(false);
 
     onRecordAnswer({
       dimension,
@@ -291,18 +309,21 @@ export function RaidMission({
       } else {
         setCombo(0);
         SFX.damage();
-        setHp((prev) => {
-          const nextHp = Math.max(0, prev - 22);
-          if (nextHp <= 0) {
-            setTimeout(() => finalizeExtraction(false), 650);
-          }
-          return nextHp;
-        });
+        const nextHp = Math.max(0, hp - 22);
+        setHp(nextHp);
+        // Never boot the student away in 650ms before reading the wrong-answer explanation!
+        // Hold on the explanation until they tap "我记住了，查看撤离结算".
+        if (nextHp <= 0) {
+          setPendingMia(true);
+        }
       }
     }
   };
 
   const finalizeExtraction = (extracted: boolean) => {
+    clearClozeTimer();
+    stopSpeech();
+    setPendingMia(false);
     const sorted = [...backpack].sort((a, b) => b.value - a.value);
     const securedLoot = extracted ? sorted : sorted.slice(0, stats.safeBoxSlots);
     const lostLoot = extracted ? [] : sorted.slice(stats.safeBoxSlots);
@@ -343,9 +364,12 @@ export function RaidMission({
   // ==================== Stage 0: Vocab Recon ====================
   const currentRecon = reconWords[reconIdx];
   const handleReconChoice = (opt: string) => {
-    if (!currentRecon || reconFeedback) return;
+    if (!currentRecon || reconFeedback || pendingMia) return;
     const correct = opt === currentRecon.zh;
     setReconFeedback({ correct, chosen: opt, answer: currentRecon.zh, tip: currentRecon.tip });
+    if (!correct) {
+      speakEnglish(currentRecon.word, Math.min(0.75, state.speechRate));
+    }
     triggerOutcome(
       correct,
       'vocab',
@@ -366,6 +390,12 @@ export function RaidMission({
 
   const nextRecon = () => {
     SFX.click();
+    stopSpeech();
+    if (pendingMia) {
+      finalizeExtraction(false);
+      return;
+    }
+    setScannerActive(false);
     if (reconIdx + 1 < reconWords.length) {
       const nextWord = reconWords[reconIdx + 1];
       setReconIdx(reconIdx + 1);
@@ -374,14 +404,13 @@ export function RaidMission({
       speakEnglish(nextWord.word, state.speechRate);
     } else {
       setStage(1);
-      setScannerActive(false);
     }
   };
 
   // ==================== Stage 1: Spelling Choice (Silent Before Answer) ====================
   const currentSpell = spellWords[spellIdx];
   const handleSpellChoice = (optIdx: number) => {
-    if (!currentSpell || spellFeedback) return;
+    if (!currentSpell || spellFeedback || pendingMia) return;
     const correct = optIdx === spellChoice.answerIndex;
     const chosenWord = spellChoice.options[optIdx] || '';
     setSpellFeedback({
@@ -391,8 +420,8 @@ export function RaidMission({
       answer: currentSpell.word,
       tip: currentSpell.tip,
     });
-    // Speak English aloud ONLY after answering
-    speakEnglish(currentSpell.word, state.speechRate);
+    // Speak English aloud ONLY after answering (0.75x slow calibration on wrong answer!)
+    speakEnglish(currentSpell.word, correct ? state.speechRate : Math.min(0.75, state.speechRate));
     triggerOutcome(
       correct,
       'vocab',
@@ -413,6 +442,12 @@ export function RaidMission({
 
   const nextSpelling = () => {
     SFX.click();
+    stopSpeech();
+    if (pendingMia) {
+      finalizeExtraction(false);
+      return;
+    }
+    setScannerActive(false);
     if (spellIdx + 1 < spellWords.length) {
       const nextW = spellWords[spellIdx + 1];
       setSpellIdx(spellIdx + 1);
@@ -420,14 +455,13 @@ export function RaidMission({
       setSpellFeedback(null);
     } else {
       setStage(2);
-      setScannerActive(false);
     }
   };
 
   // ==================== Stage 2: Grammar Tactical Strike ====================
   const currentGrammar = sectorGrammar[grammarIdx];
   const handleGrammarChoice = (optIdx: number) => {
-    if (!currentGrammar || grammarFeedback) return;
+    if (!currentGrammar || grammarFeedback || pendingMia) return;
     const correct = optIdx === currentGrammar.answerIndex;
     setGrammarFeedback({
       correct,
@@ -450,23 +484,51 @@ export function RaidMission({
 
   const nextGrammar = () => {
     SFX.click();
+    if (pendingMia) {
+      finalizeExtraction(false);
+      return;
+    }
+    setScannerActive(false);
     if (grammarIdx + 1 < sectorGrammar.length) {
       setGrammarIdx(grammarIdx + 1);
       setGrammarFeedback(null);
     } else {
       setStage(3);
-      setScannerActive(false);
     }
   };
 
   // ==================== Stage 3: Cloze Decoder ====================
   const currentClozeBlank = sectorCloze.blanks.find((b) => b.index === clozeActiveBlank);
   const allClozeAnswered = Object.keys(clozeAnswers).length >= sectorCloze.blanks.length;
+  const nextUnsolvedClozeBlank = useMemo(() => {
+    return (
+      sectorCloze.blanks.find((b) => b.index > clozeActiveBlank && !clozeAnswers[b.index]) ||
+      sectorCloze.blanks.find((b) => b.index !== clozeActiveBlank && !clozeAnswers[b.index]) ||
+      null
+    );
+  }, [sectorCloze.blanks, clozeActiveBlank, clozeAnswers]);
+
+  const advanceClozeBlank = () => {
+    SFX.click();
+    clearClozeTimer();
+    if (pendingMia) {
+      finalizeExtraction(false);
+      return;
+    }
+    setScannerActive(false);
+    if (nextUnsolvedClozeBlank) {
+      setClozeActiveBlank(nextUnsolvedClozeBlank.index);
+    } else if (allClozeAnswered) {
+      setStage(4);
+    }
+  };
 
   const handleClozeChoice = (optIdx: number) => {
-    if (!currentClozeBlank || clozeAnswers[currentClozeBlank.index]) return;
+    if (!currentClozeBlank || clozeAnswers[currentClozeBlank.index] || pendingMia) return;
+    clearClozeTimer();
     const correct = optIdx === currentClozeBlank.answerIndex;
-    setClozeAnswers((prev) => ({ ...prev, [currentClozeBlank.index]: { chosen: optIdx, correct } }));
+    const nextAnswers = { ...clozeAnswers, [currentClozeBlank.index]: { chosen: optIdx, correct } };
+    setClozeAnswers(nextAnswers);
     triggerOutcome(correct, 'cloze', false, undefined, {
       sourceType: 'cloze',
       sector: selectedSector,
@@ -478,19 +540,25 @@ export function RaidMission({
       rewardCoins: 2500,
     });
 
-    // Auto advance to next unsolved blank
-    const nextBlank = sectorCloze.blanks.find(
-      (b) => b.index > currentClozeBlank.index && !clozeAnswers[b.index]
-    );
-    if (nextBlank) {
-      setTimeout(() => setClozeActiveBlank(nextBlank.index), 450);
+    // Only auto-advance on CORRECT answers (950ms, cancelable). NEVER auto-advance on WRONG answers!
+    if (correct) {
+      const nextBlank =
+        sectorCloze.blanks.find((b) => b.index > currentClozeBlank.index && !nextAnswers[b.index]) ||
+        sectorCloze.blanks.find((b) => !nextAnswers[b.index]);
+      if (nextBlank) {
+        clozeTimerRef.current = window.setTimeout(() => {
+          clozeTimerRef.current = null;
+          setScannerActive(false);
+          setClozeActiveBlank(nextBlank.index);
+        }, 950);
+      }
     }
   };
 
   // ==================== Stage 4: Reading Boss (Evidence Lock-On) ====================
   const currentReadingQ = sectorReading.questions[readingIdx];
   const handleReadingChoice = (optIdx: number) => {
-    if (!currentReadingQ || readingFeedback) return;
+    if (!currentReadingQ || readingFeedback || pendingMia) return;
     const correct = optIdx === currentReadingQ.answerIndex;
     setReadingFeedback({
       correct,
@@ -513,15 +581,46 @@ export function RaidMission({
 
   const nextReadingQ = () => {
     SFX.click();
+    if (pendingMia) {
+      finalizeExtraction(false);
+      return;
+    }
+    setScannerActive(false);
     if (readingIdx + 1 < sectorReading.questions.length) {
       setReadingIdx(readingIdx + 1);
       setReadingFeedback(null);
       setLockedSentence(null);
     } else {
       setStage(5);
-      setScannerActive(false);
     }
   };
+
+  // Desktop Space / Enter support to confirm feedback and continue smoothly
+  useEffect(() => {
+    if (phase !== 'active' || playMode !== '2d') return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      if (e.code !== 'Space' && e.code !== 'Enter') return;
+      if (stage === 0 && reconFeedback) {
+        e.preventDefault();
+        nextRecon();
+      } else if (stage === 1 && spellFeedback) {
+        e.preventDefault();
+        nextSpelling();
+      } else if (stage === 2 && grammarFeedback) {
+        e.preventDefault();
+        nextGrammar();
+      } else if (stage === 3 && currentClozeBlank && clozeAnswers[currentClozeBlank.index]) {
+        e.preventDefault();
+        advanceClozeBlank();
+      } else if (stage === 4 && readingFeedback) {
+        e.preventDefault();
+        nextReadingQ();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  });
 
   // Operator Skills
   const activateScanner = () => {
@@ -575,8 +674,15 @@ export function RaidMission({
           <button
             key={`blank-${blankNum}`}
             type="button"
+            disabled={pendingMia}
             className={`cloze-blank-chip ${isCurrent ? 'active' : ''} ${solved ? 'solved' : ''}`}
-            onClick={() => setClozeActiveBlank(blankNum)}
+            onClick={() => {
+              clearClozeTimer();
+              if (blankNum !== clozeActiveBlank) {
+                setScannerActive(false);
+                setClozeActiveBlank(blankNum);
+              }
+            }}
           >
             {displayWord}
           </button>
@@ -605,7 +711,7 @@ export function RaidMission({
           <div className="section-header">
             <div>
               <span className="tag tag-amber" style={{ marginBottom: 6 }}>
-                战前整备 · DELTA EXTRACTION BRIEFING
+                战前整备 · APEX EXTRACTION BRIEFING
               </span>
               <h1 style={{ fontSize: 26, marginTop: 4 }}>选择突围战区并检查战术配装</h1>
             </div>
@@ -760,7 +866,7 @@ export function RaidMission({
             </div>
           </div>
           <div className="panel-inset" style={{ textAlign: 'center' }}>
-            <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>入账哈夫币</div>
+            <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>入账星盾币</div>
             <div style={{ fontFamily: 'var(--font-mono)', fontSize: 20, fontWeight: 700, color: 'var(--accent-emerald)' }}>
               +{summaryData.coinsEarned.toLocaleString()}
             </div>
@@ -1024,15 +1130,36 @@ export function RaidMission({
               {reconFeedback && (
                 <div className={`killcam-box ${reconFeedback.correct ? '' : 'miss'}`}>
                   <div style={{ fontWeight: 700 }}>
-                    {reconFeedback.correct ? '命中目标！空投箱已解锁' : `护甲承伤 · 正确含义：${reconFeedback.answer}`}
+                    {reconFeedback.correct
+                      ? '命中目标！空投箱已解锁'
+                      : `弹道偏差 · 战术校准 · 正确含义：${reconFeedback.answer}（${currentRecon.word} ${currentRecon.ipa}）`}
                   </div>
                   <div style={{ fontSize: 13.5, marginTop: 4, color: 'var(--text-secondary)' }}>
                     译文：{currentRecon.exampleZh}
                   </div>
                   <div className="formula-pill">战术备忘：{reconFeedback.tip}</div>
-                  <div style={{ marginTop: 12 }}>
+                  <div style={{ marginTop: 12, display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                    {!reconFeedback.correct && (
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        onClick={() => speakEnglish(currentRecon.word, Math.min(0.75, state.speechRate))}
+                      >
+                        <Volume2 size={14} /> 0.75× 慢速重听
+                      </button>
+                    )}
                     <button type="button" className="btn btn-primary btn-sm" onClick={nextRecon}>
-                      <span>{reconIdx + 1 < reconWords.length ? '下一个目标' : '突入节点 02：武器箱解密'}</span>
+                      <span>
+                        {pendingMia
+                          ? '校准完成 · 查看撤离结算'
+                          : reconFeedback.correct
+                            ? reconIdx + 1 < reconWords.length
+                              ? '下一个目标'
+                              : '突入节点 02：武器箱解密'
+                            : reconIdx + 1 < reconWords.length
+                              ? '校准完成 · 锁定下一目标'
+                              : '校准完成 · 突入节点 02'}
+                      </span>
                       <ArrowRight size={14} />
                     </button>
                   </div>
@@ -1053,9 +1180,9 @@ export function RaidMission({
                     <button
                       type="button"
                       className="btn btn-secondary btn-sm"
-                      onClick={() => speakEnglish(currentSpell.word, 0.72)}
+                      onClick={() => speakEnglish(currentSpell.word, 0.75)}
                     >
-                      <Volume2 size={14} /> 慢速拆音
+                      <Volume2 size={14} /> 0.75× 慢速拆音
                     </button>
                     <button
                       type="button"
@@ -1126,15 +1253,34 @@ export function RaidMission({
                   <div style={{ fontWeight: 700 }}>
                     {spellFeedback.correct
                       ? `武器箱解锁成功！密钥已录入：${spellFeedback.answer}`
-                      : `密钥偏差！正确密码为：${spellFeedback.answer}（已加入黑名单，下次双倍拿回）`}
+                      : `密钥偏差 · 音节校准 · 正确密码：${spellFeedback.answer} ${currentSpell.ipa}（已收录战术复盘本）`}
                   </div>
                   <div style={{ fontSize: 13.5, marginTop: 4, color: 'var(--text-secondary)' }}>
                     完整例句：{currentSpell.example}
                   </div>
                   <div className="formula-pill">速记暗号：{spellFeedback.tip}</div>
-                  <div style={{ marginTop: 12 }}>
+                  <div style={{ marginTop: 12, display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                    {!spellFeedback.correct && (
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        onClick={() => speakEnglish(currentSpell.word, 0.75)}
+                      >
+                        <Volume2 size={14} /> 0.75× 慢速重听
+                      </button>
+                    )}
                     <button type="button" className="btn btn-primary btn-sm" onClick={nextSpelling}>
-                      <span>{spellIdx + 1 < spellWords.length ? '开启下一只武器箱' : '突入节点 03：火力哨站'}</span>
+                      <span>
+                        {pendingMia
+                          ? '校准完成 · 查看撤离结算'
+                          : spellFeedback.correct
+                            ? spellIdx + 1 < spellWords.length
+                              ? '开启下一只武器箱'
+                              : '突入节点 03：火力哨站'
+                            : spellIdx + 1 < spellWords.length
+                              ? '校准完成 · 锁定下一目标'
+                              : '校准完成 · 突入节点 03'}
+                      </span>
                       <ArrowRight size={14} />
                     </button>
                   </div>
@@ -1195,7 +1341,9 @@ export function RaidMission({
               {grammarFeedback && (
                 <div className={`killcam-box ${grammarFeedback.correct ? '' : 'miss'}`}>
                   <div style={{ fontWeight: 700 }}>
-                    {grammarFeedback.correct ? '精准爆头！哨站防线已击穿' : '弹道偏移 · 战术终端已同步最优指令'}
+                    {grammarFeedback.correct
+                      ? '精准爆头！哨站防线已击穿'
+                      : `弹道偏差 · 战术校准 · 正确答案：${currentGrammar.options[currentGrammar.answerIndex]}`}
                   </div>
                   <div className="formula-pill">速胜口诀：{grammarFeedback.formula}</div>
                   <div style={{ fontSize: 13.5, marginTop: 6, color: 'var(--text-secondary)' }}>
@@ -1203,7 +1351,17 @@ export function RaidMission({
                   </div>
                   <div style={{ marginTop: 12 }}>
                     <button type="button" className="btn btn-primary btn-sm" onClick={nextGrammar}>
-                      <span>{grammarIdx + 1 < sectorGrammar.length ? '锁定下一哨站' : '突入节点 04：加密电台'}</span>
+                      <span>
+                        {pendingMia
+                          ? '校准完成 · 查看撤离结算'
+                          : grammarFeedback.correct
+                            ? grammarIdx + 1 < sectorGrammar.length
+                              ? '锁定下一哨站'
+                              : '突入节点 04：加密电台'
+                            : grammarIdx + 1 < sectorGrammar.length
+                              ? '校准完成 · 锁定下一目标'
+                              : '校准完成 · 突入节点 04'}
+                      </span>
                       <ArrowRight size={14} />
                     </button>
                   </div>
@@ -1229,7 +1387,7 @@ export function RaidMission({
 
               {currentClozeBlank && (
                 <div style={{ marginTop: 16 }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
                     <strong style={{ fontSize: 14, color: 'var(--accent-amber)' }}>
                       当前修复第 {currentClozeBlank.index} 处断码（点击文中编号可切换）
                     </strong>
@@ -1252,7 +1410,7 @@ export function RaidMission({
                           key={opt}
                           type="button"
                           className={cls}
-                          disabled={!!res}
+                          disabled={!!res || pendingMia}
                           onClick={() => handleClozeChoice(idx)}
                         >
                           <span className="option-key">{String.fromCharCode(65 + idx)}</span>
@@ -1266,20 +1424,56 @@ export function RaidMission({
                     <div
                       className={`killcam-box ${clozeAnswers[currentClozeBlank.index].correct ? '' : 'miss'}`}
                     >
-                      <strong>电台解码：</strong>
-                      {currentClozeBlank.explanation}
+                      <div style={{ fontWeight: 700, marginBottom: 4 }}>
+                        {clozeAnswers[currentClozeBlank.index].correct
+                          ? `信号锁定！第 ${currentClozeBlank.index} 空答案：${currentClozeBlank.options[currentClozeBlank.answerIndex]}`
+                          : `密钥偏差 · 音节校准 · 第 ${currentClozeBlank.index} 空正确答案：${currentClozeBlank.options[currentClozeBlank.answerIndex]}`}
+                      </div>
+                      {!clozeAnswers[currentClozeBlank.index].correct && (
+                        <div className="formula-pill" style={{ marginBottom: 6 }}>
+                          关键线索：{currentClozeBlank.clueText}
+                        </div>
+                      )}
+                      <div style={{ fontSize: 13.5, color: 'var(--text-secondary)' }}>
+                        <strong>电台解码：</strong>
+                        {currentClozeBlank.explanation}
+                      </div>
+                      {(pendingMia || nextUnsolvedClozeBlank || allClozeAnswered) && (
+                        <div style={{ marginTop: 12 }}>
+                          <button
+                            id="btn-raid-cloze-continue"
+                            type="button"
+                            className={`btn btn-sm ${clozeAnswers[currentClozeBlank.index].correct ? 'btn-secondary' : 'btn-primary'}`}
+                            onClick={advanceClozeBlank}
+                          >
+                            <span>
+                              {pendingMia
+                                ? '校准完成 · 查看撤离结算'
+                                : nextUnsolvedClozeBlank
+                                  ? clozeAnswers[currentClozeBlank.index].correct
+                                    ? `修复第 ${nextUnsolvedClozeBlank.index} 处断码`
+                                    : `校准完成 · 修复第 ${nextUnsolvedClozeBlank.index} 处断码`
+                                  : clozeAnswers[currentClozeBlank.index].correct
+                                    ? '突入绝密保险箱 Boss'
+                                    : '校准完成 · 突入绝密保险箱 Boss'}
+                            </span>
+                            <ArrowRight size={14} />
+                          </button>
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>
               )}
 
-              {allClozeAnswered && (
+              {allClozeAnswered && !pendingMia && (
                 <div style={{ marginTop: 16, textAlign: 'right' }}>
                   <button
                     type="button"
                     className="btn btn-emerald"
                     onClick={() => {
                       SFX.click();
+                      clearClozeTimer();
                       setStage(4);
                       setScannerActive(false);
                     }}
@@ -1371,7 +1565,7 @@ export function RaidMission({
                   <div style={{ fontWeight: 700 }}>
                     {readingFeedback.correct
                       ? '保险箱破译成功！高价值战利品掉落！'
-                      : '判断失误！系统已用绿线标出原文第 ' + (readingFeedback.evidenceIdx + 1) + ' 句核心证据'}
+                      : `弹道偏差 · 战术校准 · 正确答案：${currentReadingQ.options[currentReadingQ.answerIndex]}（系统已用绿线标出原文第 ${readingFeedback.evidenceIdx + 1} 句核心证据）`}
                   </div>
                   <div style={{ fontSize: 13.5, marginTop: 4, color: 'var(--text-secondary)' }}>
                     {readingFeedback.explanation}
@@ -1379,9 +1573,15 @@ export function RaidMission({
                   <div style={{ marginTop: 12 }}>
                     <button type="button" className="btn btn-primary btn-sm" onClick={nextReadingQ}>
                       <span>
-                        {readingIdx + 1 < sectorReading.questions.length
-                          ? '下一道情报题'
-                          : '抵达撤离点！准备直升机起飞'}
+                        {pendingMia
+                          ? '校准完成 · 查看撤离结算'
+                          : readingFeedback.correct
+                            ? readingIdx + 1 < sectorReading.questions.length
+                              ? '下一道情报题'
+                              : '抵达撤离点！准备直升机起飞'
+                            : readingIdx + 1 < sectorReading.questions.length
+                              ? '校准完成 · 锁定下一目标'
+                              : '校准完成 · 准备直升机起飞'}
                       </span>
                       <ArrowRight size={14} />
                     </button>
@@ -1400,7 +1600,7 @@ export function RaidMission({
               <h2 style={{ fontSize: 26, margin: '12px 0 8px' }}>直升机已抵达！立即安全撤离变现？</h2>
               <p style={{ color: 'var(--text-secondary)', maxWidth: 540, margin: '0 auto 20px' }}>
                 你已成功打穿 <strong>{sectorInfo.unitLabel}</strong> 全部 5 道英语防线！当前战术背包共装载{' '}
-                <strong style={{ color: 'var(--accent-amber)' }}>{backpack.length} 件战利品</strong>，现在即可安全撤离入账哈夫币、钻石方块材料与排位星星。
+                <strong style={{ color: 'var(--accent-amber)' }}>{backpack.length} 件战利品</strong>，现在即可安全撤离入账星盾币、钻石方块材料与排位星星。
               </p>
               <button
                 id="btn-confirm-extract"

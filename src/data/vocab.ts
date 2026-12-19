@@ -201,7 +201,7 @@ const CORE_VOCAB_LIST: VocabWord[] = [
     example: 'We visited the Victory Museum to remember history.',
     exampleBlank: 'We visited the ___ Museum to remember history.',
     exampleZh: '我们参观了胜利博物馆以铭记历史。',
-    tip: '王者荣耀 VICTORY！拼写 vic-to-ry，复数 victories。',
+    tip: '排位胜利 VICTORY！拼写 vic-to-ry，复数 victories。',
   },
   {
     id: 'u1-10', sector: 'U1', word: 'remind', ipa: '/rɪˈmaɪnd/', pos: 'v.', zh: '提醒；使想起',
@@ -273,7 +273,7 @@ const CORE_VOCAB_LIST: VocabWord[] = [
     example: 'Could you please pack up your books before dinner?',
     exampleBlank: 'Could you please ___ up your books before dinner?',
     exampleZh: '晚饭前你能把书收拾打包好吗？',
-    tip: '核心短语：pack up（打包收拾），类似三角洲背包 backpack！',
+    tip: '核心短语：pack up（打包收拾），类似战术背包 backpack！',
   },
   {
     id: 'u2-2', sector: 'U2', word: 'invite', ipa: '/ɪnˈvaɪt/', pos: 'v.', zh: '邀请',
@@ -977,7 +977,7 @@ const CORE_VOCAB_LIST: VocabWord[] = [
     example: 'Time is the most valuable resource before the exam.',
     exampleBlank: 'Time is the most ___ resource before the exam.',
     exampleZh: '考前时间是最宝贵的资源。',
-    tip: 'value（价值）去 e 加 able → valuable，三角洲“大红”就是 valuable loot！',
+    tip: 'value（价值）去 e 加 able → valuable，行动中的“绝密大红”就是 valuable loot！',
   },
   {
     id: 'u7-15', sector: 'U7', word: 'impossible', ipa: '/ɪmˈpɒsəbl/', pos: 'adj.', zh: '不可能的',

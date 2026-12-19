@@ -807,7 +807,7 @@ export const INFO_MATCH_MISSIONS: InfoMatchMission[] = [
       {
         id: 'im-2-q2',
         name: '2. Alex（方块建造师）',
-        needEn: 'Alex loves Minecraft and architecture. He dreams of designing future eco-friendly cities in 3D.',
+        needEn: 'Alex loves voxel design and architecture. He dreams of designing future eco-friendly cities in 3D.',
         answerCode: 'C',
         clueZh: '关键词对齐：architecture + future cities + 3D → 秒选 C！',
       },

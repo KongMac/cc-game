@@ -115,7 +115,7 @@ export const SECTOR_BIOMES: Record<SectorId, SectorBiome> = {
   },
 };
 
-/** Generate crisp Minecraft-inspired pixelated voxel texture */
+/** Generate crisp pixelated voxel texture */
 export function createVoxelBlockTexture(
   baseColor: string,
   accentColor: string,

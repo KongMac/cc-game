@@ -3,7 +3,9 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import {
+  Bomb,
   CheckCircle2,
+  Cloud,
   Crosshair,
   Eye,
   Flame,
@@ -13,28 +15,76 @@ import {
   Keyboard,
   Lock,
   Package,
+  Plane,
   PlaneTakeoff,
+  Radar,
   Radio,
   RotateCcw,
   Shield,
   Skull,
+  Syringe,
   Volume2,
   X,
   Zap,
 } from 'lucide-react';
+import type { DeltaMapId, DeltaWeatherId } from '../data/battlefieldMaps';
 import {
   assignCrateSupplyTypes,
   CRATE_SUPPLY_META,
-  getSkinSpec,
   type CampaignStageDef,
   type CrateSupplyType,
   type UnifiedTacticalTask,
 } from '../data/campaignSystem';
-import type { TacticalWeaponSpec } from '../data/gameCatalog';
+import {
+  getDeltaSkinSpec,
+  type DeltaSkinSpec,
+  type WeaponCharmId,
+  type WeaponSprayId,
+} from '../data/deltaCosmetics';
+import {
+  getDifficultyTuning,
+  type CombatDifficultyId,
+} from '../data/examTournamentEngine';
+import { TACTICAL_WEAPONS, type TacticalWeaponSpec } from '../data/gameCatalog';
+import {
+  STAGE_WAR_MACHINE_THEMES,
+  TACTICAL_GADGETS,
+  type TacticalGadgetId,
+} from '../data/tacticalEcosystem';
 import type { SkillDimension, WeaponSkinId, WrongBounty } from '../types/game';
 import { SFX, speakDialogue, speakEnglish, stopSpeech } from '../utils/sound';
 import { splitSyllables } from '../utils/syllables';
-import { applyWeaponSkin3D, buildTacticalWeapon3D, type BuiltWeapon3D } from './weapons3d';
+import {
+  animateEnemy3D,
+  buildEnemy3D,
+  ENEMY_ARCHETYPES,
+  pickEnemyArchetype,
+  type Enemy3DHandle,
+  type EnemyAnimState,
+  type EnemyArchetypeId,
+} from './enemyModels3D';
+import { buildBattlefieldEnvironment3D } from './environmentBuilder3D';
+import {
+  animateAircraftRig,
+  animateTankRig,
+  buildAircraft3D,
+  buildTankBoss3D,
+  createEmpC4DetonationFX,
+  createFragExplosionFX,
+  createReconPulseFX,
+  createSmokeCloudFX,
+  type AircraftRig3D,
+  type AircraftVariant,
+  type TacticalFXHandle,
+  type TankRig3D,
+} from './tacticalVehicles3D';
+import {
+  animateWeaponCosmetics3D,
+  applyWeaponCosmetics3D,
+  buildTacticalWeapon3D,
+  disposeBuiltWeapon3D,
+  type BuiltWeapon3D,
+} from './weapons3d';
 
 export interface RoamArenaResult {
   stageKey: string;
@@ -56,11 +106,19 @@ export interface RoamArenaResult {
 interface TacticalRoamArena3DProps {
   weapon: TacticalWeaponSpec;
   skinId: WeaponSkinId;
+  deltaSkinId?: string;
+  charmId?: WeaponCharmId;
+  sprayId?: WeaponSprayId;
+  mapId?: DeltaMapId;
+  weatherId?: DeltaWeatherId;
+  combatDifficulty?: CombatDifficultyId;
   damageBonusPct: number;
   armorBonus: number;
   stageDef: CampaignStageDef;
   tasks: UnifiedTacticalTask[];
   speechRate: number;
+  gadgetStock?: Record<TacticalGadgetId, number>;
+  onConsumeGadget?: (id: TacticalGadgetId) => void;
   onRecordAnswer: (payload: {
     dimension: SkillDimension;
     correct: boolean;
@@ -72,6 +130,22 @@ interface TacticalRoamArena3DProps {
   onCompleteRoam: (result: RoamArenaResult) => void;
   onAbort: () => void;
 }
+
+const ROAM_GADGET_KEYS: Record<TacticalGadgetId, { key: string; code: string; shortLabel: string }> = {
+  frag_grenade: { key: 'G', code: 'KeyG', shortLabel: '手雷' },
+  smoke_grenade: { key: 'V', code: 'KeyV', shortLabel: '烟雾' },
+  recon_arrow: { key: 'X', code: 'KeyX', shortLabel: '扫描' },
+  combat_stim: { key: 'C', code: 'KeyC', shortLabel: '医疗' },
+  emp_c4: { key: 'B', code: 'KeyB', shortLabel: '电磁C4' },
+};
+
+const DEFAULT_FALLBACK_GADGET_STOCK: Record<TacticalGadgetId, number> = {
+  frag_grenade: 2,
+  smoke_grenade: 1,
+  recon_arrow: 1,
+  combat_stim: 1,
+  emp_c4: 1,
+};
 
 interface CrateData {
   id: string;
@@ -94,16 +168,31 @@ interface ObstacleBox {
 interface Enemy3D {
   id: number;
   name: string;
+  roleBadge?: string;
+  unitKind: 'infantry' | 'tank' | 'aircraft';
+  archetypeId?: EnemyArchetypeId;
+  aircraftVariant?: AircraftVariant;
   isBoss: boolean;
   isElite: boolean;
   root: THREE.Group;
-  leftLeg: THREE.Mesh;
-  rightLeg: THREE.Mesh;
+  rigHandle?: Enemy3DHandle;
+  hpBarGroup: THREE.Group;
   hpBarFill: THREE.Mesh;
   shieldDome?: THREE.Mesh;
-  bodyHitbox: THREE.Mesh;
-  headHitbox: THREE.Mesh;
+  shieldMesh?: THREE.Object3D;
+  bodyHitbox: THREE.Object3D;
+  headHitbox: THREE.Object3D;
+  tankRig?: TankRig3D;
+  aircraftRig?: AircraftRig3D;
+  tankRecoil?: number;
+  orbitCenter?: THREE.Vector3;
+  orbitRadius?: number;
+  orbitAltitude?: number;
+  weakpointBonus?: number;
+  damageMultiplier?: number;
+  fireAnimTimer?: number;
   x: number;
+  y: number;
   z: number;
   homeX: number;
   homeZ: number;
@@ -157,10 +246,85 @@ interface AimLockInfo {
   locked: boolean;
   isHead: boolean;
   name: string;
+  roleBadge?: string;
   hpPct: number;
   isBoss: boolean;
   shieldLayers: number;
   stunned: boolean;
+}
+
+interface RoamQuizFeedback {
+  ok: boolean;
+  chosenIdx?: number;
+  correctText?: string;
+  ipa?: string;
+  hint?: string;
+  explanation: string;
+  msg: string;
+}
+
+interface WeaponAmmoConfig {
+  start: number;
+  max: number;
+  fireIntervalMs: number;
+}
+
+function getWeaponAmmoConfig(wp: TacticalWeaponSpec): WeaponAmmoConfig {
+  const variant = wp.modelVariant || wp.id || wp.archetype;
+  const sp = wp.soundProfile;
+  const fireIntervalMs =
+    sp === 'sonic' || variant === 'vector_pulse'
+      ? 135
+      : sp === 'lmg' || variant === 'lmg_belt'
+        ? 145
+        : sp === 'smg' || variant === 'mp5'
+          ? 165
+          : sp === 'excalibur' || variant === 'k437_blade'
+            ? 180
+            : sp === 'pistol' || variant === 'pistol_heavy'
+              ? 210
+              : sp === 'dragon' || variant === 'm870_dragon'
+                ? 340
+                : sp === 'bow' || variant === 'tactical_bow'
+                  ? 330
+                  : sp === 'sniper' || variant === 'awm'
+                    ? 320
+                    : sp === 'railgun' || variant === 'railgun'
+                      ? 300
+                      : sp === 'heavy' || variant === 'scarh'
+                        ? 215
+                        : 190;
+
+  if (typeof wp.ammoCapacity === 'number' && wp.ammoCapacity > 0) {
+    const start = Math.max(12, Math.round(wp.ammoCapacity));
+    return { start, max: Math.max(start + 16, Math.round(start * 1.8)), fireIntervalMs };
+  }
+
+  switch (variant) {
+    case 'vector_pulse':
+      return { start: 40, max: 72, fireIntervalMs };
+    case 'm870_dragon':
+      return { start: 18, max: 36, fireIntervalMs };
+    case 'k437_blade':
+      return { start: 32, max: 64, fireIntervalMs };
+    case 'mp5':
+    case 'wp-mp5':
+      return { start: 30, max: 60, fireIntervalMs };
+    case 'hk416':
+    case 'wp-iron':
+      return { start: 28, max: 56, fireIntervalMs };
+    case 'scarh':
+    case 'wp-scar':
+      return { start: 24, max: 48, fireIntervalMs };
+    case 'awm':
+    case 'wp-diamond':
+      return { start: 18, max: 36, fireIntervalMs };
+    case 'railgun':
+    case 'wp-railgun':
+      return { start: 20, max: 40, fireIntervalMs };
+    default:
+      return { start: 26, max: 52, fireIntervalMs };
+  }
 }
 
 const ARENA_HALF = 26;
@@ -180,7 +344,19 @@ const CRATE_ANCHORS: [number, number][] = [
   [16.2, -15.0],
 ];
 
-const RELIC_NAMES = ['黄金怀表', '曼德尔砖', '非洲之心', '龙焰加密芯', '绝密怀表'];
+// Perimeter flanker drop coordinates (always filtered >= 12m away from player!)
+const REINFORCEMENT_COORDS: [number, number, number][] = [
+  [-20.0, 14.0, 4.0],
+  [20.0, 14.0, 4.0],
+  [-20.5, -1.5, 4.2],
+  [20.5, -1.5, 4.2],
+  [-19.5, -18.0, 4.2],
+  [19.5, -18.0, 4.2],
+  [-8.0, -20.5, 3.8],
+  [8.0, -20.5, 3.8],
+];
+
+const RELIC_NAMES = ['黄金怀表', '量子词砖', '赤星之心', '龙焰加密芯', '绝密怀表'];
 
 function shuffle<T>(arr: T[]): T[] {
   const copy = [...arr];
@@ -221,46 +397,22 @@ function makeTiles(word: string) {
   }));
 }
 
-function createBrightGroundTexture(): THREE.CanvasTexture {
-  const c = document.createElement('canvas');
-  c.width = 512;
-  c.height = 512;
-  const ctx = c.getContext('2d')!;
-  // Brighter slate concrete so dark-trimmed enemies & crates pop with high contrast!
-  ctx.fillStyle = '#3b4a5e';
-  ctx.fillRect(0, 0, 512, 512);
-  ctx.strokeStyle = 'rgba(203, 213, 225, 0.22)';
-  ctx.lineWidth = 3;
-  for (let i = 0; i <= 512; i += 64) {
-    ctx.beginPath();
-    ctx.moveTo(i, 0);
-    ctx.lineTo(i, 512);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(0, i);
-    ctx.lineTo(512, i);
-    ctx.stroke();
-  }
-  ctx.fillStyle = 'rgba(255,255,255,0.04)';
-  for (let i = 0; i < 700; i++) {
-    ctx.fillRect((i * 73) % 512, (i * 137) % 512, 2, 2);
-  }
-  const tex = new THREE.CanvasTexture(c);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(14, 14);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
 export function TacticalRoamArena3D({
   weapon,
   skinId,
+  deltaSkinId,
+  charmId,
+  sprayId,
+  mapId = 'zero_dam',
+  weatherId = 'clear_day',
+  combatDifficulty = 'hardcore',
   damageBonusPct,
   armorBonus,
   stageDef,
   tasks,
   speechRate,
+  gadgetStock,
+  onConsumeGadget,
   onRecordAnswer,
   onCompleteRoam,
   onAbort,
@@ -269,7 +421,13 @@ export function TacticalRoamArena3D({
   const minimapRef = useRef<HTMLCanvasElement | null>(null);
   const joyKnobRef = useRef<HTMLDivElement | null>(null);
 
-  const skinSpec = useMemo(() => getSkinSpec(skinId), [skinId]);
+  const weaponSpec = useMemo(
+    () => TACTICAL_WEAPONS.find((w) => w.id === weapon.id) || weapon,
+    [weapon]
+  );
+  const skinSpec = useMemo<DeltaSkinSpec>(() => getDeltaSkinSpec(deltaSkinId || skinId), [deltaSkinId, skinId]);
+  const stageTheme = useMemo(() => STAGE_WAR_MACHINE_THEMES[stageDef.stage], [stageDef.stage]);
+  const diffTuning = useMemo(() => getDifficultyTuning(combatDifficulty), [combatDifficulty]);
   const maxArmor = 100 + armorBonus;
 
   // Build 8-10 tactical supply crates strictly from this stage's focused knowledge tasks!
@@ -294,10 +452,29 @@ export function TacticalRoamArena3D({
     });
   }, [tasks, stageDef]);
 
+  const ammoCfg = useMemo(() => {
+    const base = getWeaponAmmoConfig(weaponSpec);
+    const start = Math.max(12, Math.round(base.start * diffTuning.ammoMul));
+    const max = Math.max(start + 16, Math.round(base.max * diffTuning.ammoMul));
+    return { start, max, fireIntervalMs: base.fireIntervalMs };
+  }, [weaponSpec, diffTuning.ammoMul]);
+  const [localGadgetStock, setLocalGadgetStock] = useState<Record<TacticalGadgetId, number>>(
+    () => ({ ...DEFAULT_FALLBACK_GADGET_STOCK })
+  );
+  const effectiveGadgetStock = gadgetStock ?? localGadgetStock;
+
   const [crates, setCrates] = useState<CrateData[]>(initialCrates);
   const [hp, setHp] = useState(100);
   const [armor, setArmor] = useState(maxArmor);
+  const [ammo, setAmmo] = useState(ammoCfg.start);
   const [ammoBoostSec, setAmmoBoostSec] = useState(0);
+  const [smokeSec, setSmokeSec] = useState(0);
+  const [reconSec, setReconSec] = useState(0);
+  const [stimSec, setStimSec] = useState(0);
+  const [gadgetCooldowns, setGadgetCooldowns] = useState<Partial<Record<TacticalGadgetId, number>>>({});
+  const [aircraftAliveCount, setAircraftAliveCount] = useState(stageTheme.hasAircraft ? stageTheme.aircraftCount : 0);
+  const [stageDmgBoostPct, setStageDmgBoostPct] = useState(0);
+  const [reinforcementsSpawned, setReinforcementsSpawned] = useState(false);
   const [bagCoins, setBagCoins] = useState(0);
   const [relics, setRelics] = useState<string[]>([]);
   const [kills, setKills] = useState(0);
@@ -335,13 +512,15 @@ export function TacticalRoamArena3D({
 
   // Supply Crate Decryption Terminal State
   const [activeCrateIdx, setActiveCrateIdx] = useState<number | null>(null);
-  const [quizFeedback, setQuizFeedback] = useState<null | { ok: boolean; chosenIdx?: number; msg: string }>(null);
+  const [quizFeedback, setQuizFeedback] = useState<RoamQuizFeedback | null>(null);
+  const [crateHadWrong, setCrateHadWrong] = useState(false);
   const [spellInput, setSpellInput] = useState('');
   const [hintLevel, setHintLevel] = useState(0);
   const [showTilePad, setShowTilePad] = useState(false);
   const [tiles, setTiles] = useState<{ id: string; ch: string; used: boolean }[]>([]);
   const [repairAttempt, setRepairAttempt] = useState<string | null>(null);
   const [repairText, setRepairText] = useState('');
+  const [repairError, setRepairError] = useState('');
 
   // Scoring trackers
   const [totalChecks, setTotalChecks] = useState(0);
@@ -352,6 +531,8 @@ export function TacticalRoamArena3D({
   const repairInputRef = useRef<HTMLInputElement | null>(null);
   const calloutTimerRef = useRef<number | null>(null);
   const dmgPopupTimerRef = useRef<number | null>(null);
+  const quizCloseTimerRef = useRef<number | null>(null);
+  const reinforcementToastTimerRef = useRef<number | null>(null);
   const fireHoldTimerRef = useRef<number | null>(null);
   const finishedRef = useRef(false);
 
@@ -359,9 +540,24 @@ export function TacticalRoamArena3D({
   const cratesRef = useRef<CrateData[]>(crates);
   const pausedRef = useRef(false);
   const adsRef = useRef(false);
+  const ammoRef = useRef(ammoCfg.start);
+  const maxAmmoRef = useRef(ammoCfg.max);
   const ammoBoostRef = useRef(0);
-  const weaponRef = useRef(weapon);
-  const skinRef = useRef(skinSpec);
+  const smokeSecRef = useRef(0);
+  const reconSecRef = useRef(0);
+  const stimSecRef = useRef(0);
+  const gadgetStockRef = useRef<Record<TacticalGadgetId, number>>(effectiveGadgetStock);
+  const gadgetCooldownsRef = useRef<Partial<Record<TacticalGadgetId, number>>>({});
+  const stageDmgBoostRef = useRef(0);
+  const reinforcementsTriggeredRef = useRef(false);
+  const lastDryFireToastRef = useRef(0);
+  const lastShieldWarnToastRef = useRef(0);
+  const lastEmergencyAmmoAtRef = useRef(0);
+  const weaponRef = useRef(weaponSpec);
+  const skinRef = useRef<DeltaSkinSpec>(skinSpec);
+  const charmRef = useRef<WeaponCharmId | undefined>(charmId);
+  const sprayRef = useRef<WeaponSprayId | undefined>(sprayId);
+  const builtWeaponRef = useRef<BuiltWeapon3D | null>(null);
   const dmgBonusRef = useRef(damageBonusPct);
   const maxArmorRef = useRef(maxArmor);
   const joyVecRef = useRef({ x: 0, y: 0 });
@@ -372,10 +568,19 @@ export function TacticalRoamArena3D({
   const openCrateFnRef = useRef<((idx: number) => void) | null>(null);
   const openCrateModalRef = useRef<((idx: number) => void) | null>(null);
   const breakBossShieldFnRef = useRef<((fullLayers: number, chipOnly?: boolean) => void) | null>(null);
+  const spawnReinforcementsFnRef = useRef<((reason: string) => void) | null>(null);
+  const executeGadget3DFnRef = useRef<((id: TacticalGadgetId) => boolean) | null>(null);
   const medevacTriggerRef = useRef<(() => void) | null>(null);
   const addLookFnRef = useRef<((dx: number, dy: number) => void) | null>(null);
   const firePointerIdRef = useRef<number | null>(null);
   const fireLastPosRef = useRef({ x: 0, y: 0 });
+
+  const clearQuizCloseTimer = useCallback(() => {
+    if (quizCloseTimerRef.current !== null) {
+      window.clearTimeout(quizCloseTimerRef.current);
+      quizCloseTimerRef.current = null;
+    }
+  }, []);
 
   const stopAutoFire = useCallback(() => {
     if (fireHoldTimerRef.current !== null) {
@@ -385,14 +590,37 @@ export function TacticalRoamArena3D({
     firePointerIdRef.current = null;
   }, []);
 
+  const closeCrateModal = useCallback(() => {
+    clearQuizCloseTimer();
+    stopSpeech();
+    setActiveCrateIdx(null);
+    setQuizFeedback(null);
+    setCrateHadWrong(false);
+    setRepairAttempt(null);
+    setRepairText('');
+    setRepairError('');
+  }, [clearQuizCloseTimer]);
+
+  const dismissWrongQuizFeedback = useCallback(() => {
+    SFX.click();
+    stopSpeech();
+    setQuizFeedback(null);
+  }, []);
+
   useEffect(() => {
     const t = window.setTimeout(() => setShowMobileGuide(false), 5200);
     return () => {
       window.clearTimeout(t);
+      if (calloutTimerRef.current !== null) window.clearTimeout(calloutTimerRef.current);
+      if (dmgPopupTimerRef.current !== null) window.clearTimeout(dmgPopupTimerRef.current);
+      if (reinforcementToastTimerRef.current !== null) {
+        window.clearTimeout(reinforcementToastTimerRef.current);
+      }
+      clearQuizCloseTimer();
       stopAutoFire();
       stopSpeech();
     };
-  }, [stopAutoFire]);
+  }, [clearQuizCloseTimer, stopAutoFire]);
 
   // Global window-level multi-touch tracking for Joystick + Hold-Fire-Drag-to-Aim (zero iOS/WeChat capture drops!)
   useEffect(() => {
@@ -440,21 +668,63 @@ export function TacticalRoamArena3D({
     };
   }, [stopAutoFire]);
 
+  // Unified 1Hz tactical buff & gadget cooldown ticker (pauses cleanly when crate quiz modal is open!)
+  const anyBuffOrCdActive =
+    ammoBoostSec > 0 ||
+    smokeSec > 0 ||
+    reconSec > 0 ||
+    stimSec > 0 ||
+    Object.values(gadgetCooldowns).some((v) => (v || 0) > 0);
+
   useEffect(() => {
-    if (ammoBoostSec <= 0) {
-      ammoBoostRef.current = 0;
-      return;
-    }
-    ammoBoostRef.current = ammoBoostSec;
+    if (!anyBuffOrCdActive) return;
     const id = window.setInterval(() => {
-      setAmmoBoostSec((prev) => {
-        const next = Math.max(0, prev - 1);
+      if (pausedRef.current || finishedRef.current) return;
+      if (ammoBoostRef.current > 0) {
+        const next = Math.max(0, ammoBoostRef.current - 1);
         ammoBoostRef.current = next;
-        return next;
+        setAmmoBoostSec(next);
+      }
+      if (smokeSecRef.current > 0) {
+        const next = Math.max(0, smokeSecRef.current - 1);
+        smokeSecRef.current = next;
+        setSmokeSec(next);
+      }
+      if (reconSecRef.current > 0) {
+        const next = Math.max(0, reconSecRef.current - 1);
+        reconSecRef.current = next;
+        setReconSec(next);
+      }
+      if (stimSecRef.current > 0) {
+        const next = Math.max(0, stimSecRef.current - 1);
+        stimSecRef.current = next;
+        setStimSec(next);
+      }
+      setGadgetCooldowns((prev) => {
+        let changed = false;
+        const next: Partial<Record<TacticalGadgetId, number>> = {};
+        for (const [k, v] of Object.entries(prev) as [TacticalGadgetId, number][]) {
+          if (v > 1) {
+            next[k] = v - 1;
+            changed = true;
+          } else if (v > 0) {
+            changed = true;
+          }
+        }
+        gadgetCooldownsRef.current = next;
+        return changed ? next : prev;
       });
     }, 1000);
     return () => window.clearInterval(id);
-  }, [ammoBoostSec > 0]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [anyBuffOrCdActive]);
+
+  useEffect(() => {
+    ammoBoostRef.current = ammoBoostSec;
+  }, [ammoBoostSec]);
+
+  useEffect(() => {
+    gadgetStockRef.current = effectiveGadgetStock;
+  }, [effectiveGadgetStock]);
 
   useEffect(() => {
     cratesRef.current = crates;
@@ -470,12 +740,21 @@ export function TacticalRoamArena3D({
   }, [adsActive]);
 
   useEffect(() => {
-    weaponRef.current = weapon;
-  }, [weapon]);
+    weaponRef.current = weaponSpec;
+  }, [weaponSpec]);
 
   useEffect(() => {
     skinRef.current = skinSpec;
-  }, [skinSpec]);
+    charmRef.current = charmId;
+    sprayRef.current = sprayId;
+    if (builtWeaponRef.current) {
+      applyWeaponCosmetics3D(builtWeaponRef.current, {
+        skinSpec,
+        charmId,
+        sprayId,
+      });
+    }
+  }, [skinSpec, charmId, sprayId]);
 
   useEffect(() => {
     dmgBonusRef.current = damageBonusPct;
@@ -484,6 +763,18 @@ export function TacticalRoamArena3D({
   useEffect(() => {
     maxArmorRef.current = maxArmor;
   }, [maxArmor]);
+
+  useEffect(() => {
+    maxAmmoRef.current = ammoCfg.max;
+  }, [ammoCfg.max]);
+
+  const addAmmo = useCallback((delta: number, fillMax = false) => {
+    const cap = maxAmmoRef.current;
+    const next = fillMax ? cap : Math.min(cap, Math.max(0, ammoRef.current + delta));
+    ammoRef.current = next;
+    setAmmo(next);
+    return next;
+  }, []);
 
   const showToast = useCallback(
     (title: string, sub: string, tone: 'gold' | 'cyan' | 'danger' = 'gold', ms = 1750) => {
@@ -500,14 +791,56 @@ export function TacticalRoamArena3D({
     dmgPopupTimerRef.current = window.setTimeout(() => setDmgPopup(null), 580);
   }, []);
 
+  const triggerGadget = useCallback(
+    (id: TacticalGadgetId) => {
+      if (pausedRef.current || finishedRef.current) return;
+      const spec = TACTICAL_GADGETS.find((g) => g.id === id);
+      const count = gadgetStockRef.current[id] || 0;
+      if (count <= 0) {
+        SFX.ammoEmpty();
+        showToast(
+          `${spec?.name || '该道具'}已耗尽！`,
+          '该道具已耗尽！回大厅点「战术道具补给」做三步学习题补充！',
+          'danger',
+          2400
+        );
+        return;
+      }
+      const cdLeft = gadgetCooldownsRef.current[id] || 0;
+      if (cdLeft > 0) {
+        showToast(`${spec?.name || '道具'}冷却中`, `剩余 ${cdLeft} 秒即可再次部署`, 'cyan', 1100);
+        return;
+      }
+      const fired = executeGadget3DFnRef.current?.(id);
+      if (!fired) return;
+
+      if (onConsumeGadget) {
+        onConsumeGadget(id);
+      } else {
+        setLocalGadgetStock((prev) => ({ ...prev, [id]: Math.max(0, (prev[id] || 0) - 1) }));
+      }
+      // Short tactile cooldown (4-6s) so rapid mis-taps don't waste 2 charges in a row
+      const shortCd = id === 'frag_grenade' ? 3 : id === 'emp_c4' ? 5 : 4;
+      setGadgetCooldowns((prev) => {
+        const next = { ...prev, [id]: shortCd };
+        gadgetCooldownsRef.current = next;
+        return next;
+      });
+    },
+    [onConsumeGadget, showToast]
+  );
+
   const openedCount = useMemo(() => crates.filter((c) => c.opened).length, [crates]);
+  const minCratesRequired = Math.min(crates.length, stageDef.minCratesToExtract || 4);
   const activeCrate = activeCrateIdx !== null ? crates[activeCrateIdx] : null;
-  const canExtract = bossHud.defeated || openedCount >= Math.min(crates.length, 4);
+  // Extraction strictly requires BOTH defeating the Boss AND cracking the mandatory crate quota!
+  const canExtract = bossHud.defeated && openedCount >= minCratesRequired;
 
   const triggerExtraction = useCallback(
     (extractedAtPad: boolean, medevacFailed = false) => {
       if (finishedRef.current) return;
       finishedRef.current = true;
+      clearQuizCloseTimer();
       stopAutoFire();
       stopSpeech();
 
@@ -518,7 +851,7 @@ export function TacticalRoamArena3D({
       const score = Math.round(
         openedCount * 260 + kills * 120 + headshots * 90 + (bossHud.defeated ? 1400 : 0) + pct * 8
       );
-      const stageCleared = !medevacFailed && (bossHud.defeated || openedCount >= crates.length);
+      const stageCleared = !medevacFailed && bossHud.defeated && openedCount >= minCratesRequired;
 
       if (medevacFailed) SFX.damage();
       else SFX.extractSuccess();
@@ -541,6 +874,7 @@ export function TacticalRoamArena3D({
       });
     },
     [
+      clearQuizCloseTimer,
       stopAutoFire,
       totalChecks,
       firstTryHits,
@@ -549,6 +883,7 @@ export function TacticalRoamArena3D({
       stageDef.key,
       bagCoins,
       openedCount,
+      minCratesRequired,
       kills,
       headshots,
       crates.length,
@@ -566,15 +901,18 @@ export function TacticalRoamArena3D({
     (idx: number) => {
       const crate = cratesRef.current[idx];
       if (!crate || crate.opened) return;
+      clearQuizCloseTimer();
       SFX.click();
       stopAutoFire();
       stopSpeech();
       setActiveCrateIdx(idx);
       setQuizFeedback(null);
+      setCrateHadWrong(false);
       setSpellInput('');
       setHintLevel(0);
       setRepairAttempt(null);
       setRepairText('');
+      setRepairError('');
 
       const isTouchMobile =
         typeof window !== 'undefined' &&
@@ -602,18 +940,19 @@ export function TacticalRoamArena3D({
         }
       }
     },
-    [speechRate, stopAutoFire]
+    [clearQuizCloseTimer, speechRate, stopAutoFire]
   );
 
   useEffect(() => {
     openCrateModalRef.current = openCrateModal;
   }, [openCrateModal]);
 
-  // Unlock supply crate & apply real combat gear/heal/Boss shield break!
+  // Unlock supply crate & apply real combat gear/ammo/heal/Boss shield break!
   const unlockActiveCrate = useCallback(
     (crateIdx: number, crate: CrateData, wasFirstTry: boolean) => {
       const mul = 1 + weapon.coinBonusPct / 100;
       const gained = Math.round(crate.rewardCoins * mul);
+      const nextOpenedCount = cratesRef.current.filter((c, i) => c.opened || i === crateIdx).length;
       setCrates((prev) => prev.map((c, i) => (i === crateIdx ? { ...c, opened: true } : c)));
       openCrateFnRef.current?.(crateIdx);
       setBagCoins((c) => c + gained);
@@ -622,35 +961,44 @@ export function TacticalRoamArena3D({
       }
 
       let supplyToastTitle = `${CRATE_SUPPLY_META[crate.supplyType].name}已解锁!`;
-      let supplyToastSub = `+${gained} 哈夫币`;
+      let supplyToastSub = `+${gained} 星盾币`;
 
       if (crate.supplyType === 'medkit') {
-        setHp((h) => Math.min(100, h + 45));
-        setArmor((a) => Math.min(maxArmorRef.current, a + 40));
+        setHp((h) => Math.min(100, h + 50));
+        setArmor((a) => Math.min(maxArmorRef.current, a + 50));
+        addAmmo(10);
         supplyToastTitle = '生命与护甲紧急补给!';
-        supplyToastSub = `+45 生命 · +40 护甲 · +${gained} 币`;
+        supplyToastSub = `+50 生命 · +50 护甲 · +10 弹药 · +${gained} 币`;
       } else if (crate.supplyType === 'ammo') {
+        addAmmo(28);
         setAmmoBoostSec(18);
         setArmor((a) => Math.min(maxArmorRef.current, a + 25));
-        supplyToastTitle = '穿甲弹药过载激活!';
-        supplyToastSub = `18秒 +55% 穿甲伤害 · +25 护甲`;
+        supplyToastTitle = '穿甲弹药补给 + 过载激活!';
+        supplyToastSub = `+28 弹药 · 18秒 +55% 伤害 · +25 护甲`;
       } else if (crate.supplyType === 'shield_breaker') {
         breakBossShieldFnRef.current?.(1, false);
+        addAmmo(16);
         setArmor((a) => Math.min(maxArmorRef.current, a + 25));
         supplyToastTitle = '电磁干扰引爆 · BOSS 破盾!';
-        supplyToastSub = `炸毁 BOSS 1层护盾并暴露弱点 8 秒（2.5× 伤害）！`;
+        supplyToastSub = `炸毁 BOSS 1层护盾 · 虚弱 8秒(2.2×伤害) · +16 弹药`;
       } else if (crate.supplyType === 'mythic_vault') {
         setHp(100);
         setArmor(maxArmorRef.current);
+        addAmmo(0, true);
         setAmmoBoostSec(20);
+        stageDmgBoostRef.current += 15;
+        setStageDmgBoostPct(stageDmgBoostRef.current);
         breakBossShieldFnRef.current?.(1, false);
         supplyToastTitle = `绝密大红入包 · ${crate.relicName || '绝密金箱'}!`;
-        supplyToastSub = `满血满甲 + 穿甲过载 + 炸毁 BOSS 1层护盾！`;
+        supplyToastSub = `满血满甲满弹 + 永久火力+15% + 破 BOSS 1层护盾！`;
       } else {
-        setArmor((a) => Math.min(maxArmorRef.current, a + 20));
+        addAmmo(18);
+        stageDmgBoostRef.current += 15;
+        setStageDmgBoostPct(stageDmgBoostRef.current);
+        setArmor((a) => Math.min(maxArmorRef.current, a + 25));
         breakBossShieldFnRef.current?.(0, true);
-        supplyToastTitle = '军械补给芯片到手!';
-        supplyToastSub = `+${gained} 币 · +20 护甲 · 削弱 BOSS 护盾`;
+        supplyToastTitle = '军械补给芯片 · 火力永久升级!';
+        supplyToastSub = `+18 弹药 · 本局伤害 +15% · +25 护甲 · 削弱 BOSS 护盾`;
       }
 
       SFX.craft();
@@ -667,36 +1015,54 @@ export function TacticalRoamArena3D({
         supplyToastTitle,
         supplyToastSub,
         crate.supplyType === 'shield_breaker' || crate.supplyType === 'mythic_vault' ? 'gold' : 'cyan',
-        2200
+        2400
       );
+
+      // Mid-stage reinforcement wave once halfway through required crates (never spawns twice)
+      const halfwayCrates = Math.max(2, Math.floor(minCratesRequired / 2));
+      if (nextOpenedCount >= halfwayCrates && !reinforcementsTriggeredRef.current) {
+        spawnReinforcementsFnRef.current?.(`已破解 ${nextOpenedCount} 个宝箱`);
+      }
     },
-    [weapon.coinBonusPct, onRecordAnswer, showToast]
+    [addAmmo, minCratesRequired, onRecordAnswer, showToast, weapon.coinBonusPct]
   );
 
   const handleOptionAnswer = (optIdx: number) => {
     if (activeCrateIdx === null || !activeCrate || quizFeedback) return;
     const task = activeCrate.task;
     const ok = optIdx === task.answerIndex;
+    const correctText = task.options?.[task.answerIndex ?? 0] || task.spellTarget || '';
+    const extraHint = task.hint && !task.explanation.includes(task.hint) ? task.hint : undefined;
     setTotalChecks((c) => c + 1);
 
     if (ok) {
-      setFirstTryHits((h) => h + 1);
+      const wasFirstTry = !crateHadWrong;
+      if (wasFirstTry) {
+        setFirstTryHits((h) => h + 1);
+      }
       // Speak English AFTER answering silent zh->en!
       if (task.kind === 'vocab_silent' && task.audioText) {
         speakEnglish(task.audioText, speechRate);
       }
-      setQuizFeedback({ ok: true, chosenIdx: optIdx, msg: `解码成功！${task.explanation}` });
-      unlockActiveCrate(activeCrateIdx, activeCrate, true);
-      window.setTimeout(() => {
-        stopSpeech();
-        setActiveCrateIdx(null);
-        setQuizFeedback(null);
+      setQuizFeedback({
+        ok: true,
+        chosenIdx: optIdx,
+        correctText,
+        ipa: task.ipa,
+        explanation: task.explanation,
+        msg: `解码成功！${task.explanation}`,
+      });
+      unlockActiveCrate(activeCrateIdx, activeCrate, wasFirstTry);
+      clearQuizCloseTimer();
+      quizCloseTimerRef.current = window.setTimeout(() => {
+        closeCrateModal();
       }, 950);
     } else {
       SFX.ricochet();
+      setCrateHadWrong(true);
       setMissedTaskIds((prev) => (prev.includes(task.id) ? prev : [...prev, task.id]));
       if (task.audioText) {
-        speakEnglish(task.audioText, speechRate);
+        speakEnglish(task.audioText, Math.min(0.75, speechRate));
       }
       onRecordAnswer({
         dimension: task.dimension,
@@ -707,19 +1073,23 @@ export function TacticalRoamArena3D({
           sourceType: task.dimension === 'writing' ? 'grammar' : task.dimension,
           sector: stageDef.sector,
           prompt: task.passageExcerpt ? `${task.passageExcerpt} — ${task.prompt}` : task.prompt,
-          correctAnswer: task.options?.[task.answerIndex ?? 0] || task.spellTarget || '',
+          correctAnswer: correctText,
           userAnswer: task.options?.[optIdx] || '',
           ruleOrTip: task.explanation,
           options: task.options,
           rewardCoins: 1800,
         },
       });
+      // NEVER auto-dismiss wrong-answer feedback! Keep enemies safely paused until student clicks confirm!
       setQuizFeedback({
         ok: false,
         chosenIdx: optIdx,
-        msg: `密钥错误！提示：${task.hint || task.explanation} — 再选一次开启补给箱`,
+        correctText,
+        ipa: task.ipa,
+        hint: extraHint,
+        explanation: task.explanation,
+        msg: `弹道偏差 · 战术校准 · 正确答案：${correctText}`,
       });
-      window.setTimeout(() => setQuizFeedback(null), 1350);
     }
   };
 
@@ -738,18 +1108,32 @@ export function TacticalRoamArena3D({
     if (ok) {
       setFirstTryHits((h) => h + 1);
       if (task.audioText) speakEnglish(task.audioText, speechRate);
-      setQuizFeedback({ ok: true, msg: `主库解锁！${task.explanation}` });
+      setQuizFeedback({
+        ok: true,
+        correctText: target,
+        ipa: task.ipa,
+        explanation: task.explanation,
+        msg: `主库解锁！${task.explanation}`,
+      });
       unlockActiveCrate(activeCrateIdx, activeCrate, true);
-      window.setTimeout(() => {
-        setActiveCrateIdx(null);
-        setQuizFeedback(null);
+      clearQuizCloseTimer();
+      quizCloseTimerRef.current = window.setTimeout(() => {
+        closeCrateModal();
       }, 980);
     } else {
       SFX.ricochet();
+      setCrateHadWrong(true);
       setMissedTaskIds((prev) => (prev.includes(task.id) ? prev : [...prev, task.id]));
-      if (task.audioText) speakEnglish(task.audioText, speechRate);
+      if (task.audioText) speakEnglish(task.audioText, Math.min(0.75, speechRate));
       setRepairAttempt(clean);
       setRepairText('');
+      setRepairError('');
+      const isTouchMobile =
+        typeof window !== 'undefined' &&
+        (window.innerWidth <= 900 || window.matchMedia?.('(pointer: coarse)').matches);
+      if (!isTouchMobile) {
+        window.setTimeout(() => repairInputRef.current?.focus(), 60);
+      }
       onRecordAnswer({
         dimension: task.dimension,
         correct: false,
@@ -771,18 +1155,26 @@ export function TacticalRoamArena3D({
   const handleRepairCrateSubmit = (e?: React.FormEvent) => {
     e?.preventDefault();
     if (activeCrateIdx === null || !activeCrate || !repairAttempt) return;
-    const target = (activeCrate.task.spellTarget || '').trim().toLowerCase();
-    const accepted = activeCrate.task.acceptedAnswers?.map((x) => x.toLowerCase()) || [target];
+    const target = (activeCrate.task.spellTarget || '').trim();
+    const accepted = activeCrate.task.acceptedAnswers?.map((x) => x.toLowerCase()) || [target.toLowerCase()];
     if (accepted.includes(repairText.trim().toLowerCase())) {
       setRepairAttempt(null);
-      setQuizFeedback({ ok: true, msg: `校准复核通过！${activeCrate.task.explanation}` });
+      setRepairError('');
+      setQuizFeedback({
+        ok: true,
+        correctText: target,
+        ipa: activeCrate.task.ipa,
+        explanation: activeCrate.task.explanation,
+        msg: `校准复核通过！${activeCrate.task.explanation}`,
+      });
       unlockActiveCrate(activeCrateIdx, activeCrate, false);
-      window.setTimeout(() => {
-        setActiveCrateIdx(null);
-        setQuizFeedback(null);
+      clearQuizCloseTimer();
+      quizCloseTimerRef.current = window.setTimeout(() => {
+        closeCrateModal();
       }, 900);
     } else {
       SFX.ricochet();
+      setRepairError(`刚才输入「${repairText.trim()}」还差一点，对照上方金色正确字母再敲一遍「${target}」！`);
       setRepairText('');
     }
   };
@@ -794,13 +1186,18 @@ export function TacticalRoamArena3D({
 
     const width = Math.max(320, host.clientWidth || 760);
     const height = Math.max(260, host.clientHeight || 520);
+    const isTouch =
+      typeof window !== 'undefined' &&
+      (window.matchMedia?.('(pointer: coarse)').matches || 'ontouchstart' in window);
+    const isLowEndMobile =
+      isTouch && ((typeof navigator !== 'undefined' && (navigator.hardwareConcurrency || 4) <= 4) || width < 440);
 
     const renderer = new THREE.WebGLRenderer({
-      antialias: true,
+      antialias: !isLowEndMobile,
       powerPreference: 'high-performance',
       alpha: false,
     });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isTouch ? 1.5 : 2));
     renderer.setSize(width, height);
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.22;
@@ -809,135 +1206,59 @@ export function TacticalRoamArena3D({
     host.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
-    // Bright crisp tactical dusk-daylight sky for razor-sharp target contrast!
-    scene.background = new THREE.Color(0x22344d);
-    scene.fog = new THREE.FogExp2(0x22344d, 0.0082);
 
     const pmrem = new THREE.PMREMGenerator(renderer);
     const envRT = pmrem.fromScene(new RoomEnvironment(), 0.04);
     scene.environment = envRT.texture;
-    scene.environmentIntensity = 0.95;
+    scene.environmentIntensity = 0.85;
     pmrem.dispose();
 
-    const camera = new THREE.PerspectiveCamera(62, width / height, 0.06, 130);
+    const camera = new THREE.PerspectiveCamera(62, width / height, 0.06, 145);
     scene.add(camera);
 
-    // High-clarity daylight rig (3 lights = silky 60fps & zero dark muddy enemies!)
-    scene.add(new THREE.HemisphereLight(0xf0f7ff, 0x334155, 1.25));
-    const sun = new THREE.DirectionalLight(0xfff4e0, 1.9);
-    sun.position.set(18, 34, 20);
-    scene.add(sun);
+    // AAA-Mobile Apex Lexicon Battlefield Environment, Gradient Sky Dome, Landmarks, Cover & Dynamic Weather!
+    const envHandle = buildBattlefieldEnvironment3D(scene, {
+      mapId,
+      weatherId,
+      arenaMode: 'roam',
+      isMobile: isTouch,
+    });
 
     const muzzleFlashLight = new THREE.PointLight(0xffb84d, 0, 8, 1.8);
     muzzleFlashLight.position.set(0.2, -0.05, -1.0);
     camera.add(muzzleFlashLight);
 
-    // First-person PBR Weapon with Equipped 3D Skin!
+    // First-person PBR Weapon with Equipped Delta Skin, 3D Charm, Spray & Excalibur Visuals!
     const weaponRig = new THREE.Group();
     camera.add(weaponRig);
-    const builtWeapon: BuiltWeapon3D = buildTacticalWeapon3D(weaponRef.current.archetype);
-    applyWeaponSkin3D(builtWeapon, skinRef.current);
+    const builtWeapon: BuiltWeapon3D = buildTacticalWeapon3D(
+      weaponRef.current.modelVariant || weaponRef.current.archetype
+    );
+    applyWeaponCosmetics3D(builtWeapon, {
+      skinSpec: skinRef.current,
+      charmId: charmRef.current,
+      sprayId: sprayRef.current,
+    });
+    builtWeaponRef.current = builtWeapon;
     weaponRig.add(builtWeapon.root);
 
-    // Bright High-Contrast Tactical Courtyard Ground
-    const groundTex = createBrightGroundTexture();
-    const ground = new THREE.Mesh(
-      new THREE.PlaneGeometry(ARENA_HALF * 2.2, ARENA_HALF * 2.2),
-      new THREE.MeshStandardMaterial({ map: groundTex, roughness: 0.82, metalness: 0.08 })
-    );
-    ground.rotation.x = -Math.PI / 2;
-    scene.add(ground);
+    // Solid cover AABBs from environmentBuilder3D (+0.55m player collision radius!)
+    const PLAYER_COVER_PAD = 0.55;
+    const obstacles: ObstacleBox[] = envHandle.coverBoxes.map((b) => ({
+      minX: b.minX - PLAYER_COVER_PAD,
+      maxX: b.maxX + PLAYER_COVER_PAD,
+      minZ: b.minZ - PLAYER_COVER_PAD,
+      maxZ: b.maxZ + PLAYER_COVER_PAD,
+    }));
 
-    // Perimeter Compound Walls
-    const wallMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.72, metalness: 0.25 });
-    const stripeMat = new THREE.MeshBasicMaterial({ color: 0xfbbf24 });
-    const addWall = (x: number, z: number, w: number, d: number) => {
-      const m = new THREE.Mesh(new THREE.BoxGeometry(w, 4.4, d), wallMat);
-      m.position.set(x, 2.2, z);
-      scene.add(m);
-      const s = new THREE.Mesh(new THREE.BoxGeometry(w + 0.04, 0.16, d + 0.04), stripeMat);
-      s.position.set(x, 3.6, z);
-      scene.add(s);
-    };
-    addWall(0, -ARENA_HALF - 0.6, ARENA_HALF * 2 + 2, 1.2);
-    addWall(0, ARENA_HALF + 0.6, ARENA_HALF * 2 + 2, 1.2);
-    addWall(-ARENA_HALF - 0.6, 0, 1.2, ARENA_HALF * 2 + 2);
-    addWall(ARENA_HALF + 0.6, 0, 1.2, ARENA_HALF * 2 + 2);
-
-    // Distant city silhouette towers
-    const towerMat = new THREE.MeshStandardMaterial({ color: 0x1e2c40, roughness: 0.9 });
-    [
-      [-34, -36, 10, 22, 10],
-      [0, -40, 14, 28, 10],
-      [34, -34, 11, 24, 11],
-      [-38, 0, 9, 18, 16],
-      [38, -4, 10, 20, 14],
-    ].forEach(([tx, tz, tw, th, td]) => {
-      const b = new THREE.Mesh(new THREE.BoxGeometry(tw, th, td), towerMat);
-      b.position.set(tx, th / 2, tz);
-      scene.add(b);
-    });
-
-    // Tactical Cover Containers & Concrete Barriers (with clean AABB collision!)
-    const obstacles: ObstacleBox[] = [];
-    const containerMats = [
-      new THREE.MeshStandardMaterial({ color: 0x346b5c, roughness: 0.52, metalness: 0.35 }),
-      new THREE.MeshStandardMaterial({ color: 0x2c5282, roughness: 0.52, metalness: 0.35 }),
-      new THREE.MeshStandardMaterial({ color: 0x8c5a2b, roughness: 0.55, metalness: 0.32 }),
-    ];
-    const concreteMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.85, metalness: 0.05 });
-
-    const addCover = (
-      cx: number,
-      cz: number,
-      w: number,
-      h: number,
-      d: number,
-      style: 'container' | 'concrete',
-      colorIdx = 0
-    ) => {
-      const mat = style === 'container' ? containerMats[colorIdx % containerMats.length] : concreteMat;
-      const mesh = new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 2, 0.06), mat);
-      mesh.position.set(cx, h / 2, cz);
-      scene.add(mesh);
-      if (style === 'container') {
-        const trim = new THREE.Mesh(new THREE.BoxGeometry(w + 0.04, 0.14, d + 0.04), stripeMat);
-        trim.position.set(cx, h - 0.2, cz);
-        scene.add(trim);
-      }
-      obstacles.push({
-        minX: cx - w / 2 - 0.65,
-        maxX: cx + w / 2 + 0.65,
-        minZ: cz - d / 2 - 0.65,
-        maxZ: cz + d / 2 + 0.65,
-      });
-    };
-
-    // Open tactical lanes + cover positions around Boss Courtyard
-    addCover(-8.0, 5.2, 5.0, 2.6, 2.3, 'container', 0);
-    addCover(8.0, 5.2, 5.0, 2.6, 2.3, 'container', 1);
-    addCover(-15.5, -7.8, 2.5, 2.6, 5.2, 'container', 2);
-    addCover(15.5, -7.8, 2.5, 2.6, 5.2, 'container', 0);
-    addCover(-6.5, -4.5, 2.8, 1.35, 1.1, 'concrete');
-    addCover(6.5, -4.5, 2.8, 1.35, 1.1, 'concrete');
-    addCover(4.4, 12.2, 3.0, 1.25, 1.0, 'concrete');
-    addCover(0, -8.5, 3.8, 1.45, 1.2, 'concrete');
-
-    // Emerald Helicopter Extraction Pad (LZ) at North end
-    const padGroup = new THREE.Group();
-    padGroup.position.set(EXTRACT_POS.x, 0.03, EXTRACT_POS.z);
-    const padDisc = new THREE.Mesh(
-      new THREE.CylinderGeometry(3.4, 3.6, 0.08, 28),
-      new THREE.MeshStandardMaterial({ color: 0x16322b, roughness: 0.58, metalness: 0.4 })
-    );
-    padGroup.add(padDisc);
+    // Subtle vertical Emerald Extraction LZ Sky Beacon over the env's Helipad
     const padRing = new THREE.Mesh(
       new THREE.RingGeometry(2.9, 3.35, 32),
       new THREE.MeshBasicMaterial({ color: 0x2dd48a, side: THREE.DoubleSide })
     );
     padRing.rotation.x = -Math.PI / 2;
-    padRing.position.y = 0.06;
-    padGroup.add(padRing);
+    padRing.position.set(EXTRACT_POS.x, 0.08, EXTRACT_POS.z);
+    scene.add(padRing);
     const padBeam = new THREE.Mesh(
       new THREE.CylinderGeometry(0.9, 1.4, 18, 16, 1, true),
       new THREE.MeshBasicMaterial({
@@ -949,9 +1270,8 @@ export function TacticalRoamArena3D({
         depthWrite: false,
       })
     );
-    padBeam.position.y = 9;
-    padGroup.add(padBeam);
-    scene.add(padGroup);
+    padBeam.position.set(EXTRACT_POS.x, 9, EXTRACT_POS.z);
+    scene.add(padBeam);
 
     // ==================== 8-10 COLOR-CODED 3D SUPPLY CRATES ====================
     const crates3D: Crate3D[] = [];
@@ -1041,33 +1361,10 @@ export function TacticalRoamArena3D({
       [0.0, -3.5, 3.8],
       [-4.2, 8.5, 3.6],
       [4.5, -14.0, 4.0],
+      [-16.0, 6.0, 3.8],
+      [16.0, 6.0, 3.8],
+      [-4.5, -14.0, 4.0],
     ];
-
-    const limbMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.55, roughness: 0.35 });
-    const trooperMat = new THREE.MeshStandardMaterial({
-      color: 0xe11d48,
-      emissive: 0x4c0519,
-      emissiveIntensity: 0.45,
-      metalness: 0.4,
-      roughness: 0.35,
-    });
-    const eliteMat = new THREE.MeshStandardMaterial({
-      color: 0xd97706,
-      emissive: 0x451a03,
-      emissiveIntensity: 0.5,
-      metalness: 0.65,
-      roughness: 0.25,
-    });
-    const bossMat = new THREE.MeshStandardMaterial({
-      color: 0x991b1b,
-      emissive: 0x7f1d1d,
-      emissiveIntensity: 0.65,
-      metalness: 0.78,
-      roughness: 0.22,
-    });
-    const visorWhiteMat = new THREE.MeshBasicMaterial({ color: 0x7dd3fc, toneMapped: false });
-    const visorGoldMat = new THREE.MeshBasicMaterial({ color: 0xfde047, toneMapped: false });
-    const botGunMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, metalness: 0.85, roughness: 0.25 });
 
     const createSoldier = (opts: {
       id: number;
@@ -1079,129 +1376,255 @@ export function TacticalRoamArena3D({
       isBoss: boolean;
       maxHp: number;
       shieldLayers: number;
+      archetypeId?: EnemyArchetypeId;
     }): Enemy3D => {
-      const scale = opts.isBoss ? 2.05 : opts.isElite ? 1.22 : 1.05;
-      const root = new THREE.Group();
+      const archetypeId: EnemyArchetypeId =
+        opts.archetypeId ||
+        pickEnemyArchetype(
+          opts.isBoss ? 'boss' : opts.isElite ? 'elite' : 'patrol',
+          stageDef.stage,
+          opts.id
+        );
+      const archSpec = ENEMY_ARCHETYPES[archetypeId];
+      const rigHandle = buildEnemy3D(archetypeId, { isMobile: isTouch });
+      const root = rigHandle.group;
       root.position.set(opts.x, 0, opts.z);
-      root.scale.setScalar(scale);
 
-      const chestMat = opts.isBoss ? bossMat : opts.isElite ? eliteMat : trooperMat;
-      const visorMat = opts.isBoss || opts.isElite ? visorGoldMat : visorWhiteMat;
-
-      const leftLeg = new THREE.Mesh(new RoundedBoxGeometry(0.25, 0.84, 0.27, 2, 0.04), limbMat);
-      leftLeg.position.set(-0.19, 0.42, 0);
-      root.add(leftLeg);
-      const rightLeg = new THREE.Mesh(new RoundedBoxGeometry(0.25, 0.84, 0.27, 2, 0.04), limbMat);
-      rightLeg.position.set(0.19, 0.42, 0);
-      root.add(rightLeg);
-
-      const torso = new THREE.Mesh(new RoundedBoxGeometry(0.74, 0.8, 0.42, 2, 0.06), chestMat);
-      torso.position.set(0, 1.2, 0);
-      root.add(torso);
-
-      // High-visibility glowing shoulder pauldrons for Elites & Boss
-      if (opts.isElite || opts.isBoss) {
-        const pauldronGeo = new RoundedBoxGeometry(0.26, 0.24, 0.44, 2, 0.05);
-        const lp = new THREE.Mesh(pauldronGeo, visorGoldMat);
-        lp.position.set(-0.48, 1.44, 0);
-        root.add(lp);
-        const rp = new THREE.Mesh(pauldronGeo, visorGoldMat);
-        rp.position.set(0.48, 1.44, 0);
-        root.add(rp);
+      // Sync shield aura for heavy juggernaut & boss commander
+      rigHandle.setShieldActive(
+        opts.isBoss ? opts.shieldLayers > 0 : archetypeId === 'heavy_juggernaut' || Boolean(archSpec.hasFrontShield)
+      );
+      if (rigHandle.laserBeam) {
+        rigHandle.laserBeam.visible = false;
       }
 
-      const head = new THREE.Mesh(new RoundedBoxGeometry(0.42, 0.4, 0.42, 2, 0.08), limbMat);
-      head.position.set(0, 1.8, 0);
-      root.add(head);
-      const visor = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.12, 0.08), visorMat);
-      visor.position.set(0, 1.81, 0.2);
-      root.add(visor);
+      // Tag hitboxes + optional ballistic riot shield mesh for raycast hit detection
+      rigHandle.bodyHitbox.userData = {
+        ...rigHandle.bodyHitbox.userData,
+        enemyId: opts.id,
+        isHead: false,
+      };
+      rigHandle.headHitbox.userData = {
+        ...rigHandle.headHitbox.userData,
+        enemyId: opts.id,
+        isHead: true,
+      };
+      if (rigHandle.shieldMesh) {
+        rigHandle.shieldMesh.userData = {
+          ...rigHandle.shieldMesh.userData,
+          enemyId: opts.id,
+          isHead: false,
+          isShield: true,
+        };
+      }
 
-      const rifle = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.13, 0.85), botGunMat);
-      rifle.position.set(0.36, 1.2, 0.42);
-      root.add(rifle);
-
-      // Translucent pulsing Energy Shield Dome on Boss!
-      let shieldDome: THREE.Mesh | undefined;
-      if (opts.isBoss && opts.shieldLayers > 0) {
-        shieldDome = new THREE.Mesh(
-          new THREE.SphereGeometry(1.38, 22, 16),
+      // Reuse rigHandle's built-in overhead HP bar group & fill (or build fallback if omitted)
+      let hpBarGroup = rigHandle.hpBarGroup;
+      let hpBarFill = rigHandle.hpBarFill;
+      if (!hpBarGroup || !hpBarFill) {
+        hpBarGroup = new THREE.Group();
+        hpBarGroup.position.set(0, opts.isBoss ? 2.85 : 2.34, 0);
+        const hpBg = new THREE.Mesh(
+          new THREE.PlaneGeometry(1.12, 0.14),
+          new THREE.MeshBasicMaterial({ color: 0x090f1a, side: THREE.DoubleSide })
+        );
+        hpBarGroup.add(hpBg);
+        hpBarFill = new THREE.Mesh(
+          new THREE.PlaneGeometry(1.06, 0.1),
           new THREE.MeshBasicMaterial({
-            color: 0x38bdf8,
-            transparent: true,
-            opacity: 0.24,
-            wireframe: false,
+            color: opts.isBoss ? 0xfacc15 : opts.isElite ? 0xfb923c : 0xf43f5e,
             side: THREE.DoubleSide,
-            depthWrite: false,
           })
         );
-        shieldDome.position.set(0, 1.2, 0);
-        root.add(shieldDome);
+        hpBarFill.position.set(0, 0, 0.01);
+        hpBarGroup.add(hpBarFill);
+        root.add(hpBarGroup);
       }
 
-      // High-contrast Overhead HP Bar
-      const hpBg = new THREE.Mesh(
-        new THREE.PlaneGeometry(1.12, 0.14),
-        new THREE.MeshBasicMaterial({ color: 0x090f1a, side: THREE.DoubleSide })
+      const scaledMaxHp = Math.max(
+        50,
+        Math.round(opts.maxHp * (opts.isBoss ? 1 : archSpec.hpMultiplier) * diffTuning.enemyHpMul)
       );
-      hpBg.position.set(0, 2.34, 0);
-      root.add(hpBg);
-
-      const hpBarFill = new THREE.Mesh(
-        new THREE.PlaneGeometry(1.06, 0.1),
-        new THREE.MeshBasicMaterial({
-          color: opts.isBoss ? 0xfacc15 : opts.isElite ? 0xfb923c : 0xf43f5e,
-          side: THREE.DoubleSide,
-        })
-      );
-      hpBarFill.position.set(0, 2.34, 0.01);
-      root.add(hpBarFill);
-
-      // Generous raycast hitboxes
-      const bodyHitbox = new THREE.Mesh(
-        new THREE.BoxGeometry(1.05, 1.5, 0.85),
-        new THREE.MeshBasicMaterial({ visible: false })
-      );
-      bodyHitbox.position.set(0, 0.88, 0);
-      bodyHitbox.userData = { enemyId: opts.id, isHead: false };
-      root.add(bodyHitbox);
-
-      const headHitbox = new THREE.Mesh(
-        new THREE.BoxGeometry(0.68, 0.56, 0.68),
-        new THREE.MeshBasicMaterial({ visible: false })
-      );
-      headHitbox.position.set(0, 1.82, 0);
-      headHitbox.userData = { enemyId: opts.id, isHead: true };
-      root.add(headHitbox);
+      const baseSpeed = opts.isBoss ? 2.15 : opts.isElite ? 2.4 : 1.95 + (opts.id % 3) * 0.22;
+      const displayName = opts.isBoss ? opts.name : archSpec.name;
 
       scene.add(root);
       return {
         id: opts.id,
-        name: opts.name,
+        name: displayName,
+        roleBadge: archSpec.roleBadge,
+        unitKind: 'infantry',
+        archetypeId,
         isBoss: opts.isBoss,
         isElite: opts.isElite,
         root,
-        leftLeg,
-        rightLeg,
+        rigHandle,
+        hpBarGroup,
         hpBarFill,
-        shieldDome,
-        bodyHitbox,
-        headHitbox,
+        shieldDome: rigHandle.shieldRing,
+        shieldMesh: rigHandle.shieldMesh,
+        bodyHitbox: rigHandle.bodyHitbox,
+        headHitbox: rigHandle.headHitbox,
+        weakpointBonus: archSpec.weakpointBonus,
+        damageMultiplier: archSpec.damageMultiplier,
+        fireAnimTimer: 0,
         x: opts.x,
+        y: archSpec.isFlying ? 1.85 : 0,
         z: opts.z,
         homeX: opts.x,
         homeZ: opts.z,
         patrolAngle: opts.id * 1.15,
         patrolRadius: opts.patrolRadius,
-        speed: opts.isBoss ? 1.85 : opts.isElite ? 2.25 : 1.75 + (opts.id % 3) * 0.25,
+        speed: baseSpeed * archSpec.speedMultiplier,
+        hp: scaledMaxHp,
+        maxHp: scaledMaxHp,
+        shieldLayers: opts.shieldLayers,
+        maxShieldLayers: opts.shieldLayers,
+        stunTimer: 0,
+        alive: true,
+        respawnTimer: 0,
+        fireCooldown: opts.isBoss ? 1.3 : 1.25 + (opts.id % 4) * 0.25,
+        hitFlash: 0,
+      };
+    };
+
+    const createTankBoss = (opts: {
+      id: number;
+      name: string;
+      x: number;
+      z: number;
+      maxHp: number;
+      shieldLayers: number;
+      accentHex: number;
+    }): Enemy3D => {
+      const tankRig = buildTankBoss3D(opts.accentHex);
+      tankRig.root.position.set(opts.x, 0, opts.z);
+      tankRig.shieldMesh.visible = opts.shieldLayers > 0;
+      tankRig.bodyHitbox.userData = { ...tankRig.bodyHitbox.userData, enemyId: opts.id, isHead: false };
+      tankRig.weakHitbox.userData = { ...tankRig.weakHitbox.userData, enemyId: opts.id, isHead: true };
+
+      const hpBarGroup = new THREE.Group();
+      hpBarGroup.scale.setScalar(1.75);
+      const hpBg = new THREE.Mesh(
+        new THREE.PlaneGeometry(1.12, 0.14),
+        new THREE.MeshBasicMaterial({ color: 0x090f1a, side: THREE.DoubleSide })
+      );
+      hpBarGroup.add(hpBg);
+      const hpBarFill = new THREE.Mesh(
+        new THREE.PlaneGeometry(1.06, 0.1),
+        new THREE.MeshBasicMaterial({ color: 0xfacc15, side: THREE.DoubleSide })
+      );
+      hpBarFill.position.set(0, 0, 0.01);
+      hpBarGroup.add(hpBarFill);
+      tankRig.hpBarAnchor.add(hpBarGroup);
+
+      scene.add(tankRig.root);
+      return {
+        id: opts.id,
+        name: opts.name,
+        unitKind: 'tank',
+        isBoss: true,
+        isElite: true,
+        root: tankRig.root,
+        hpBarGroup,
+        hpBarFill,
+        shieldDome: tankRig.shieldMesh,
+        bodyHitbox: tankRig.bodyHitbox,
+        headHitbox: tankRig.weakHitbox,
+        tankRig,
+        tankRecoil: 0,
+        x: opts.x,
+        y: 0,
+        z: opts.z,
+        homeX: opts.x,
+        homeZ: opts.z,
+        patrolAngle: 0,
+        patrolRadius: 5.5,
+        speed: 1.85,
         hp: opts.maxHp,
         maxHp: opts.maxHp,
         shieldLayers: opts.shieldLayers,
         maxShieldLayers: opts.shieldLayers,
         stunTimer: 0,
         alive: true,
-        respawnTimer: 0,
-        fireCooldown: opts.isBoss ? 1.6 : 1.5 + opts.id * 0.3,
+        respawnTimer: 99999,
+        fireCooldown: 1.5,
+        hitFlash: 0,
+      };
+    };
+
+    const createAircraftUnit = (opts: {
+      id: number;
+      name: string;
+      variant: AircraftVariant;
+      orbitCenter: THREE.Vector3;
+      orbitRadius: number;
+      orbitAltitude: number;
+      maxHp: number;
+      accentHex: number;
+    }): Enemy3D => {
+      const aircraftRig = buildAircraft3D(opts.variant, opts.accentHex);
+      aircraftRig.shieldMesh.visible = false;
+      aircraftRig.root.position.set(
+        opts.orbitCenter.x + opts.orbitRadius,
+        opts.orbitAltitude,
+        opts.orbitCenter.z
+      );
+      aircraftRig.bodyHitbox.userData = { ...aircraftRig.bodyHitbox.userData, enemyId: opts.id, isHead: false };
+      aircraftRig.weakHitbox.userData = { ...aircraftRig.weakHitbox.userData, enemyId: opts.id, isHead: true };
+
+      const hpBarGroup = new THREE.Group();
+      hpBarGroup.scale.setScalar(1.45);
+      const hpBg = new THREE.Mesh(
+        new THREE.PlaneGeometry(1.12, 0.14),
+        new THREE.MeshBasicMaterial({ color: 0x090f1a, side: THREE.DoubleSide })
+      );
+      hpBarGroup.add(hpBg);
+      const hpBarFill = new THREE.Mesh(
+        new THREE.PlaneGeometry(1.06, 0.1),
+        new THREE.MeshBasicMaterial({
+          color: opts.variant === 'jet_drone' ? 0x38bdf8 : 0xc084fc,
+          side: THREE.DoubleSide,
+        })
+      );
+      hpBarFill.position.set(0, 0, 0.01);
+      hpBarGroup.add(hpBarFill);
+      aircraftRig.hpBarAnchor.add(hpBarGroup);
+
+      scene.add(aircraftRig.root);
+      return {
+        id: opts.id,
+        name: opts.name,
+        unitKind: 'aircraft',
+        aircraftVariant: opts.variant,
+        isBoss: false,
+        isElite: true,
+        root: aircraftRig.root,
+        hpBarGroup,
+        hpBarFill,
+        shieldDome: aircraftRig.shieldMesh,
+        bodyHitbox: aircraftRig.bodyHitbox,
+        headHitbox: aircraftRig.weakHitbox,
+        aircraftRig,
+        orbitCenter: opts.orbitCenter,
+        orbitRadius: opts.orbitRadius,
+        orbitAltitude: opts.orbitAltitude,
+        x: aircraftRig.root.position.x,
+        y: opts.orbitAltitude,
+        z: aircraftRig.root.position.z,
+        homeX: opts.orbitCenter.x,
+        homeZ: opts.orbitCenter.z,
+        patrolAngle: opts.id * 1.4,
+        patrolRadius: opts.orbitRadius,
+        speed: opts.variant === 'jet_drone' ? 5.2 : 3.8,
+        hp: opts.maxHp,
+        maxHp: opts.maxHp,
+        shieldLayers: 0,
+        maxShieldLayers: 0,
+        stunTimer: 0,
+        alive: true,
+        respawnTimer: 99999,
+        fireCooldown: 2.1 + (opts.id % 2) * 0.9,
         hitFlash: 0,
       };
     };
@@ -1219,25 +1642,61 @@ export function TacticalRoamArena3D({
           patrolRadius: rad,
           isElite,
           isBoss: false,
-          maxHp: isElite ? 190 + stageDef.stage * 20 : 105 + stageDef.stage * 12,
+          maxHp: isElite ? 275 + stageDef.stage * 38 : 150 + stageDef.stage * 22,
           shieldLayers: 0,
         })
       );
     }
 
-    // Spawn the Towering Multi-Phase Sector Boss guarding the North Compound!
-    const bossEnemy = createSoldier({
-      id: enemies.length,
-      name: stageDef.bossName,
-      x: 0,
-      z: -15.6,
-      patrolRadius: 4.5,
-      isElite: true,
-      isBoss: true,
-      maxHp: stageDef.bossHp,
-      shieldLayers: stageDef.bossShieldLayers,
-    });
+    // Stage War Machines (Stage 1-2 Infantry Commander, Stage 3 Gunship, Stage 4 Main Battle Tank, Stage 5 Tank + 2 Aircraft!)
+    const warTheme = STAGE_WAR_MACHINE_THEMES[stageDef.stage];
+    const bossEnemy: Enemy3D = warTheme.hasTank
+      ? createTankBoss({
+          id: enemies.length,
+          name: `${stageDef.bossName} · 主战坦克`,
+          x: 0,
+          z: -15.4,
+          maxHp: Math.max(120, Math.round(stageDef.bossHp * diffTuning.enemyHpMul)),
+          shieldLayers: stageDef.bossShieldLayers,
+          accentHex: stageDef.stage === 5 ? 0xf43f5e : 0xf59e0b,
+        })
+      : createSoldier({
+          id: enemies.length,
+          name: stageDef.bossName,
+          x: 0,
+          z: -15.6,
+          patrolRadius: 4.5,
+          isElite: true,
+          isBoss: true,
+          maxHp: stageDef.bossHp,
+          shieldLayers: stageDef.bossShieldLayers,
+        });
     enemies.push(bossEnemy);
+
+    if (warTheme.hasAircraft && warTheme.aircraftCount > 0) {
+      const variants: AircraftVariant[] =
+        warTheme.aircraftVariant === 'mixed'
+          ? ['gunship', 'jet_drone']
+          : Array.from({ length: warTheme.aircraftCount }, () =>
+              warTheme.aircraftVariant === 'jet_drone' ? 'jet_drone' : 'gunship'
+            );
+      variants.slice(0, warTheme.aircraftCount).forEach((variant, idx) => {
+        const isJet = variant === 'jet_drone';
+        const rawAirHp = (isJet ? 540 : 620) + stageDef.stage * 45;
+        enemies.push(
+          createAircraftUnit({
+            id: enemies.length,
+            name: isJet ? '隐身战机无人机' : '武装攻击直升机',
+            variant,
+            orbitCenter: new THREE.Vector3(0, 0, isJet ? -3.5 : -5.5),
+            orbitRadius: isJet ? 15.5 : 13.0,
+            orbitAltitude: isJet ? 8.4 : 7.0 + idx * 0.8,
+            maxHp: Math.max(120, Math.round(rawAirHp * diffTuning.enemyHpMul)),
+            accentHex: isJet ? 0x38bdf8 : 0xc084fc,
+          })
+        );
+      });
+    }
 
     let shieldChipPool = 0;
     const syncBossHud = () => {
@@ -1250,37 +1709,28 @@ export function TacticalRoamArena3D({
         defeated: !bossEnemy.alive,
       });
     };
+    syncBossHud();
 
-    breakBossShieldFnRef.current = (fullLayers: number, chipOnly = false) => {
-      if (!bossEnemy.alive) return;
-      if (chipOnly) {
-        shieldChipPool += 1;
-        if (shieldChipPool >= 2 && bossEnemy.shieldLayers > 0) {
-          shieldChipPool = 0;
-          bossEnemy.shieldLayers = Math.max(0, bossEnemy.shieldLayers - 1);
-          bossEnemy.stunTimer = 6;
-        }
-      } else if (fullLayers > 0) {
-        bossEnemy.shieldLayers = Math.max(0, bossEnemy.shieldLayers - fullLayers);
-        bossEnemy.stunTimer = 8.5;
-        spawnSparks(new THREE.Vector3(bossEnemy.x, 2.5, bossEnemy.z), 0x38bdf8, 42);
-      }
-      if (bossEnemy.shieldDome) {
-        bossEnemy.shieldDome.visible = bossEnemy.shieldLayers > 0;
-      }
-      syncBossHud();
-    };
-
-    // Tracers & Sparks pools
+    // Tracers, Sparks & 3D Tactical Gadget FX handles (pooled/cached for zero per-frame GC spikes!)
     const tracers: Tracer3D[] = [];
     const sparks: Spark3D[] = [];
+    const activeFX: TacticalFXHandle[] = [];
     const sparkGeo = new THREE.BoxGeometry(0.07, 0.07, 0.07);
+    const tracerUnitGeo = new THREE.CylinderGeometry(1, 1, 1, 6);
+    tracerUnitGeo.rotateX(Math.PI / 2);
+    const sparkMatCache = new Map<number, THREE.MeshBasicMaterial>();
+    const getSparkMat = (colorHex: number): THREE.MeshBasicMaterial => {
+      let mat = sparkMatCache.get(colorHex);
+      if (!mat) {
+        mat = new THREE.MeshBasicMaterial({ color: colorHex });
+        sparkMatCache.set(colorHex, mat);
+      }
+      return mat;
+    };
 
     const spawnTracer = (from: THREE.Vector3, to: THREE.Vector3, colorHex: number, thick = false) => {
       const dist = Math.max(0.2, from.distanceTo(to));
       const r = thick ? 0.036 : 0.018;
-      const geo = new THREE.CylinderGeometry(r, r, dist, 6);
-      geo.rotateX(Math.PI / 2);
       const mat = new THREE.MeshBasicMaterial({
         color: colorHex,
         transparent: true,
@@ -1288,7 +1738,8 @@ export function TacticalRoamArena3D({
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       });
-      const mesh = new THREE.Mesh(geo, mat);
+      const mesh = new THREE.Mesh(tracerUnitGeo, mat);
+      mesh.scale.set(r, r, dist);
       mesh.position.copy(from).lerp(to, 0.5);
       mesh.lookAt(to);
       scene.add(mesh);
@@ -1296,8 +1747,8 @@ export function TacticalRoamArena3D({
     };
 
     const spawnSparks = (pos: THREE.Vector3, colorHex: number, count = 18) => {
+      const mat = getSparkMat(colorHex);
       for (let i = 0; i < count; i++) {
-        const mat = new THREE.MeshBasicMaterial({ color: colorHex });
         const mesh = new THREE.Mesh(sparkGeo, mat);
         mesh.position.copy(pos);
         scene.add(mesh);
@@ -1312,8 +1763,15 @@ export function TacticalRoamArena3D({
       }
     };
 
-    // Player Physics State
+    // Player Physics State & preallocated scratch vectors (zero per-frame heap allocations!)
     const player = { x: 0, z: 19.5, yaw: 0, pitch: 0 };
+    const tmpPlayerWorld = new THREE.Vector3();
+    const tmpEnemyMuzzle = new THREE.Vector3();
+    const tmpEnemyFrom = new THREE.Vector3();
+    const tmpEnemyTo = new THREE.Vector3();
+    const tmpHipPos = new THREE.Vector3();
+    const tmpWpPos = new THREE.Vector3();
+    const tmpRayNdc = new THREE.Vector2();
     let recoilZ = 0;
     let recoilPitch = 0;
     let boltSlide = 0;
@@ -1326,9 +1784,167 @@ export function TacticalRoamArena3D({
     let lastAtPad = false;
     let lastLockKey = '';
 
+    // Shared kill settlement for gunfire, Frag Grenade & EMP C4
+    const handleEnemyDefeated = (enemy: Enemy3D, isCritKill: boolean, viaGadgetLabel?: string) => {
+      const wp = weaponRef.current;
+      enemy.alive = false;
+      enemy.root.visible = false;
+      enemy.respawnTimer = enemy.isBoss || enemy.unitKind === 'aircraft' ? 99999 : 14;
+      const blastY = enemy.unitKind === 'aircraft' ? enemy.y : enemy.isBoss ? 2.4 : 1.3;
+      spawnSparks(new THREE.Vector3(enemy.x, blastY, enemy.z), 0xfde047, enemy.isBoss ? 68 : enemy.unitKind === 'aircraft' ? 52 : 36);
+      if (
+        skinRef.current.specialFx === 'excalibur_angel' ||
+        skinRef.current.specialFx === 'excalibur_demon'
+      ) {
+        SFX.petalKillChime();
+        spawnSparks(
+          new THREE.Vector3(enemy.x, blastY + 0.35, enemy.z),
+          skinRef.current.specialFx === 'excalibur_angel' ? 0xfef08a : 0xfb7185,
+          22
+        );
+      }
+      if (enemy.unitKind === 'aircraft' || enemy.unitKind === 'tank') {
+        activeFX.push(createFragExplosionFX(scene, new THREE.Vector3(enemy.x, blastY, enemy.z)));
+        SFX.fragExplode();
+      }
+      const baseReward = enemy.isBoss
+        ? 1100
+        : enemy.unitKind === 'aircraft'
+          ? 520
+          : enemy.isElite
+            ? 280
+            : isCritKill
+              ? 210
+              : 140;
+      const reward = Math.round(baseReward * (1 + wp.coinBonusPct / 100));
+      setKills((k) => k + 1);
+      if (isCritKill) setHeadshots((hs) => hs + 1);
+      setBagCoins((c) => c + reward);
+
+      if (enemy.unitKind === 'aircraft') {
+        setAircraftAliveCount(enemies.filter((e) => e.unitKind === 'aircraft' && e.alive).length);
+      }
+
+      // No free HP sustain from regular patrols — Medkit crates & Stim truly matter!
+      if (enemy.isBoss) {
+        setArmor((a) => Math.min(maxArmorRef.current, a + 40));
+        setHp((cur) => Math.min(100, cur + 30));
+      } else if (enemy.unitKind === 'aircraft') {
+        setArmor((a) => Math.min(maxArmorRef.current, a + 18));
+      } else if (enemy.isElite) {
+        setArmor((a) => Math.min(maxArmorRef.current, a + 6));
+      }
+
+      if (enemy.isBoss) {
+        SFX.extractSuccess();
+        syncBossHud();
+        const openedNow = cratesRef.current.filter((c) => c.opened).length;
+        const reqNow = Math.min(cratesRef.current.length, stageDef.minCratesToExtract || 4);
+        showToast(
+          `BOSS 已击破 · ${enemy.name}!`,
+          openedNow >= reqNow
+            ? `+${reward} 币！快前往绿色 H 直升机撤离点带出战利品！`
+            : `+${reward} 币！还需破解 ${reqNow - openedNow} 个宝箱即可解锁直升机撤离！`,
+          'gold',
+          3400
+        );
+      } else if (enemy.unitKind === 'aircraft') {
+        showToast(
+          `空中目标击落 · ${enemy.name}!`,
+          `+${reward} 星盾币 · 护甲 +18`,
+          'gold',
+          2200
+        );
+      } else if (!viaGadgetLabel) {
+        showToast(
+          isCritKill ? 'HEADSHOT · 一枪爆头!' : enemy.isElite ? '击毙重装精英!' : '击毙巡逻敌军!',
+          enemy.isElite ? `+${reward} 星盾币 · 护甲 +6` : `+${reward} 星盾币`,
+          isCritKill || enemy.isElite ? 'gold' : 'cyan',
+          1100
+        );
+      }
+    };
+
+    // Mid-stage Reinforcement Wave (spawns flankers at safe >= 12m distance from player!)
+    const spawnReinforcements = (reason: string) => {
+      if (reinforcementsTriggeredRef.current || finishedRef.current) return;
+      reinforcementsTriggeredRef.current = true;
+      setReinforcementsSpawned(true);
+      const want = Math.max(1, stageDef.reinforcementCount || 2);
+      const ranked = REINFORCEMENT_COORDS.map(([rx, rz, rad]) => ({
+        rx,
+        rz,
+        rad,
+        dist: Math.hypot(rx - player.x, rz - player.z),
+      })).sort((a, b) => b.dist - a.dist);
+      const safePool = ranked.filter((p) => p.dist >= 12);
+      const chosen = (safePool.length >= want ? safePool : ranked).slice(0, want);
+      const eliteShare = Math.max(1, Math.floor(want / 2));
+      chosen.forEach((pt, idx) => {
+        const isElite = idx < eliteShare;
+        const en = createSoldier({
+          id: enemies.length,
+          name: isElite ? `增援重装精英 #${idx + 1}` : '增援侧翼突击兵',
+          x: pt.rx,
+          z: pt.rz,
+          patrolRadius: pt.rad,
+          isElite,
+          isBoss: false,
+          maxHp: isElite ? 275 + stageDef.stage * 38 : 150 + stageDef.stage * 22,
+          shieldLayers: 0,
+        });
+        enemies.push(en);
+        spawnSparks(new THREE.Vector3(pt.rx, 1.5, pt.rz), 0xf43f5e, 24);
+      });
+      if (reinforcementToastTimerRef.current !== null) {
+        window.clearTimeout(reinforcementToastTimerRef.current);
+      }
+      reinforcementToastTimerRef.current = window.setTimeout(() => {
+        reinforcementToastTimerRef.current = null;
+        if (finishedRef.current) return;
+        SFX.radioBeep();
+        showToast(
+          `警报 · 敌军增援空降 (${chosen.length} 名)!`,
+          `${reason} — 侧翼重装小队入场！善用掩体并开医疗/弹药箱反击！`,
+          'danger',
+          3000
+        );
+      }, 1350);
+    };
+    spawnReinforcementsFnRef.current = spawnReinforcements;
+
+    breakBossShieldFnRef.current = (fullLayers: number, chipOnly = false) => {
+      if (!bossEnemy.alive) return;
+      let brokeLayer = false;
+      if (chipOnly) {
+        shieldChipPool += 1;
+        if (shieldChipPool >= 2 && bossEnemy.shieldLayers > 0) {
+          shieldChipPool = 0;
+          bossEnemy.shieldLayers = Math.max(0, bossEnemy.shieldLayers - 1);
+          bossEnemy.stunTimer = Math.max(bossEnemy.stunTimer, 6.5);
+          brokeLayer = true;
+        }
+      } else if (fullLayers > 0) {
+        if (bossEnemy.shieldLayers > 0) brokeLayer = true;
+        bossEnemy.shieldLayers = Math.max(0, bossEnemy.shieldLayers - fullLayers);
+        bossEnemy.stunTimer = Math.max(bossEnemy.stunTimer, 8.5);
+        spawnSparks(new THREE.Vector3(bossEnemy.x, 2.5, bossEnemy.z), 0x38bdf8, 42);
+      }
+      if (bossEnemy.rigHandle) {
+        bossEnemy.rigHandle.setShieldActive(bossEnemy.shieldLayers > 0);
+      } else if (bossEnemy.shieldDome) {
+        bossEnemy.shieldDome.visible = bossEnemy.shieldLayers > 0;
+      }
+      syncBossHud();
+      if (brokeLayer && !reinforcementsTriggeredRef.current) {
+        spawnReinforcements('BOSS 护盾遭击穿');
+      }
+    };
+
     const raycaster = new THREE.Raycaster();
     const tmpMuzzle = new THREE.Vector3();
     const tmpProj = new THREE.Vector3();
+    const tmpAimPoint = new THREE.Vector3();
 
     const collidesWithObstacle = (nx: number, nz: number) => {
       if (nx < -ARENA_HALF + 0.9 || nx > ARENA_HALF - 0.9 || nz < -ARENA_HALF + 0.9 || nz > ARENA_HALF - 0.9) {
@@ -1340,19 +1956,32 @@ export function TacticalRoamArena3D({
       return false;
     };
 
-    // Helper: find locked target under center crosshair (or cone assist) for crystal-clear aiming HUD & firing!
+    // Helper: find locked target under center crosshair (or cone assist) — supports Infantry, Ballistic Shield, Tank Boss & Sky Aircraft!
     const findAimedTarget = (ndcX = 0, ndcY = 0) => {
-      const aliveHitboxes = enemies.filter((e) => e.alive).flatMap((e) => [e.headHitbox, e.bodyHitbox]);
-      raycaster.setFromCamera(new THREE.Vector2(ndcX, ndcY), camera);
+      const aliveHitboxes: THREE.Object3D[] = [];
+      for (const e of enemies) {
+        if (!e.alive) continue;
+        if (e.shieldMesh && e.shieldMesh.visible) aliveHitboxes.push(e.shieldMesh);
+        aliveHitboxes.push(e.headHitbox, e.bodyHitbox);
+      }
+      tmpRayNdc.set(ndcX, ndcY);
+      raycaster.setFromCamera(tmpRayNdc, camera);
       const hits = raycaster.intersectObjects(aliveHitboxes, false);
       if (hits.length > 0) {
-        const en = enemies[hits[0].object.userData.enemyId as number];
+        const hitObj = hits[0].object;
+        const en = enemies[hitObj.userData.enemyId as number];
         if (en && en.alive) {
-          return { enemy: en, point: hits[0].point, isHead: Boolean(hits[0].object.userData.isHead) };
+          const isShieldHit = Boolean(hitObj.userData.isShield);
+          return {
+            enemy: en,
+            point: hits[0].point,
+            isHead: !isShieldHit && Boolean(hitObj.userData.isHead || hitObj.userData.isWeakPoint),
+            isShieldHit,
+          };
         }
       }
 
-      // Generous mobile-friendly reticle cone lock (shows RED-GOLD LOCK before you even shoot!)
+      // Generous mobile-friendly reticle cone lock (supports sky aircraft up to 46m!)
       const isPortrait = camera.aspect < 1.0;
       let bestDist = isPortrait ? (adsRef.current ? 0.17 : 0.24) : adsRef.current ? 0.14 : 0.17;
       let bestEn: Enemy3D | null = null;
@@ -1360,13 +1989,36 @@ export function TacticalRoamArena3D({
       for (const en of enemies) {
         if (!en.alive) continue;
         const distW = Math.hypot(en.x - player.x, en.z - player.z);
-        if (distW > 34) continue;
-        const headY = en.isBoss ? 3.55 : en.isElite ? 2.1 : 1.82;
-        const chestY = en.isBoss ? 2.3 : en.isElite ? 1.4 : 1.25;
+        const maxDist = en.unitKind === 'aircraft' ? 46 : 36;
+        if (distW > maxDist) continue;
+        const headY =
+          en.unitKind === 'aircraft'
+            ? en.y - 0.35
+            : en.unitKind === 'tank'
+              ? 2.25
+              : en.archetypeId === 'scout_drone'
+                ? 2.15
+                : en.isBoss
+                  ? 2.38
+                  : en.isElite
+                    ? 1.98
+                    : 1.72;
+        const chestY =
+          en.unitKind === 'aircraft'
+            ? en.y
+            : en.unitKind === 'tank'
+              ? 1.45
+              : en.archetypeId === 'scout_drone'
+                ? 2.45
+                : en.isBoss
+                  ? 1.58
+                  : en.isElite
+                    ? 1.32
+                    : 1.18;
         tmpProj.set(en.x, headY, en.z).project(camera);
         if (tmpProj.z > -1 && tmpProj.z < 1) {
           const hd = Math.hypot(tmpProj.x - ndcX, tmpProj.y - ndcY);
-          if (hd < bestDist * 0.68) {
+          if (hd < bestDist * 0.72) {
             bestDist = hd;
             bestEn = en;
             bestHead = true;
@@ -1385,27 +2037,240 @@ export function TacticalRoamArena3D({
       }
       if (bestEn) {
         const ty = bestHead
-          ? bestEn.isBoss
-            ? 3.55
-            : 1.85
-          : bestEn.isBoss
-            ? 2.3
-            : 1.28;
-        return { enemy: bestEn, point: new THREE.Vector3(bestEn.x, ty, bestEn.z), isHead: bestHead };
+          ? bestEn.unitKind === 'aircraft'
+            ? bestEn.y - 0.35
+            : bestEn.unitKind === 'tank'
+              ? 2.25
+              : bestEn.archetypeId === 'scout_drone'
+                ? 2.15
+                : bestEn.isBoss
+                  ? 2.38
+                  : 1.74
+          : bestEn.unitKind === 'aircraft'
+            ? bestEn.y
+            : bestEn.unitKind === 'tank'
+              ? 1.45
+              : bestEn.archetypeId === 'scout_drone'
+                ? 2.45
+                : bestEn.isBoss
+                  ? 1.58
+                  : 1.22;
+        tmpAimPoint.set(bestEn.x, ty, bestEn.z);
+        return { enemy: bestEn, point: tmpAimPoint, isHead: bestHead, isShieldHit: false };
       }
       return null;
     };
 
-    // Player Live Fire Function (scales with Weapon Level + Skin + Range Power + Ammo Overdrive!)
+    // Live 3D Tactical Gadget Executor (Frag, Smoke, Recon Arrow, Combat Stim, EMP C4)
+    executeGadget3DFnRef.current = (id: TacticalGadgetId): boolean => {
+      if (pausedRef.current || finishedRef.current) return false;
+      const forwardDir = new THREE.Vector3();
+      camera.getWorldDirection(forwardDir);
+      const powerMul = 1 + (dmgBonusRef.current + stageDmgBoostRef.current) / 100;
+
+      if (id === 'frag_grenade') {
+        const aimed = findAimedTarget(0, 0);
+        const blastPos = aimed
+          ? aimed.point.clone()
+          : new THREE.Vector3(
+              Math.max(-ARENA_HALF + 2, Math.min(ARENA_HALF - 2, player.x + forwardDir.x * 12)),
+              Math.max(0.25, Math.min(9, 1.4 + forwardDir.y * 12)),
+              Math.max(-ARENA_HALF + 2, Math.min(ARENA_HALF - 2, player.z + forwardDir.z * 12))
+            );
+        activeFX.push(createFragExplosionFX(scene, blastPos));
+        SFX.fragExplode();
+        recoilPitch = Math.min(0.14, recoilPitch + 0.06);
+
+        let hitCount = 0;
+        let killCount = 0;
+        let totalDealt = 0;
+        for (const en of enemies) {
+          if (!en.alive) continue;
+          const dist3D = Math.hypot(en.x - blastPos.x, en.y + 1.1 - blastPos.y, en.z - blastPos.z);
+          const dist2D = Math.hypot(en.x - blastPos.x, en.z - blastPos.z);
+          const inBlast = en.unitKind === 'aircraft' ? dist3D <= 13.5 : dist2D <= 11.5;
+          if (!inBlast) continue;
+
+          hitCount += 1;
+          let dmg = Math.round(280 * powerMul);
+          if (en.isBoss && en.shieldLayers > 0) {
+            dmg = Math.round(dmg * 0.35);
+          } else if (en.isBoss && en.stunTimer > 0) {
+            dmg = Math.round(dmg * 1.5);
+          }
+          en.hp = Math.max(0, en.hp - dmg);
+          en.hitFlash = 0.35;
+          if (!en.isBoss) en.stunTimer = Math.max(en.stunTimer, 2.0);
+          totalDealt += dmg;
+          if (en.isBoss) syncBossHud();
+          if (en.hp <= 0) {
+            killCount += 1;
+            handleEnemyDefeated(en, false, '破片手榴弹');
+          }
+        }
+        if (hitCount > 0) {
+          setHitmarker('headshot');
+          hitmarkerTimer = 0.35;
+          flashDmgPopup(`破片高爆 -${totalDealt}!`, 'crit');
+        }
+        showToast(
+          '破片手榴弹引爆!',
+          hitCount > 0
+            ? `命中 ${hitCount} 目标 · 造成 ${totalDealt} 高爆伤害${killCount > 0 ? ` · 击杀 ${killCount}` : ''}`
+            : '高爆破片清空前方掩体区域！',
+          'gold',
+          2000
+        );
+        return true;
+      }
+
+      if (id === 'smoke_grenade') {
+        const horizLen = Math.hypot(forwardDir.x, forwardDir.z) || 1;
+        const sx = Math.max(-ARENA_HALF + 2, Math.min(ARENA_HALF - 2, player.x + (forwardDir.x / horizLen) * 3.5));
+        const sz = Math.max(-ARENA_HALF + 2, Math.min(ARENA_HALF - 2, player.z + (forwardDir.z / horizLen) * 3.5));
+        activeFX.push(createSmokeCloudFX(scene, new THREE.Vector3(sx, 0, sz), 4.8, 8.0));
+        SFX.smokeHiss();
+        smokeSecRef.current = 8;
+        setSmokeSec(8);
+        showToast(
+          '战术烟雾幕墙展开 (8s)!',
+          '烟幕隐身生效：敌军、坦克与战机失去锁定，无法开火，快安全跑去开箱！',
+          'cyan',
+          2400
+        );
+        return true;
+      }
+
+      if (id === 'recon_arrow') {
+        activeFX.push(createReconPulseFX(scene, new THREE.Vector3(player.x, 1.4, player.z), 30));
+        SFX.reconPulse();
+        reconSecRef.current = 12;
+        setReconSec(12);
+        showToast(
+          '猎鹰侦察扫描脉冲 (12s)!',
+          '全图雷达高亮宝箱与敌军 · 击中弱点核心/爆头暴击伤害 +35%！',
+          'cyan',
+          2400
+        );
+        return true;
+      }
+
+      if (id === 'combat_stim') {
+        SFX.stimInject();
+        setHp((cur) => Math.min(100, cur + 55));
+        setArmor((cur) => Math.min(maxArmorRef.current, cur + 40));
+        stimSecRef.current = 8;
+        setStimSec(8);
+        showToast(
+          '激素医疗针注射成功!',
+          '+55 生命 · +40 护甲 · 8 秒疾跑移速 +30%！',
+          'gold',
+          2200
+        );
+        return true;
+      }
+
+      if (id === 'emp_c4') {
+        const target =
+          (bossEnemy.alive ? bossEnemy : null) ||
+          enemies.find((e) => e.alive && e.unitKind === 'aircraft') ||
+          enemies.find((e) => e.alive && e.isElite) ||
+          null;
+        const empPos = target
+          ? new THREE.Vector3(target.x, target.unitKind === 'aircraft' ? target.y : 1.8, target.z)
+          : new THREE.Vector3(
+              Math.max(-ARENA_HALF + 2, Math.min(ARENA_HALF - 2, player.x + forwardDir.x * 10)),
+              1.6,
+              Math.max(-ARENA_HALF + 2, Math.min(ARENA_HALF - 2, player.z + forwardDir.z * 10))
+            );
+        activeFX.push(createEmpC4DetonationFX(scene, empPos));
+        SFX.empDetonate();
+
+        let brokeShield = false;
+        if (bossEnemy.alive) {
+          if (bossEnemy.shieldLayers > 0) brokeShield = true;
+          breakBossShieldFnRef.current?.(1, false);
+          bossEnemy.stunTimer = Math.max(bossEnemy.stunTimer, 5.5);
+          syncBossHud();
+        }
+
+        let stunnedCount = 0;
+        const empDmg = Math.round(240 * powerMul);
+        for (const en of enemies) {
+          if (!en.alive) continue;
+          const dist = Math.hypot(en.x - empPos.x, en.z - empPos.z);
+          if (dist <= 20 || en.isBoss || en.unitKind === 'aircraft') {
+            en.stunTimer = Math.max(en.stunTimer, 5.5);
+            stunnedCount += 1;
+            if (en.unitKind === 'aircraft' || (en.unitKind === 'tank' && en.shieldLayers === 0) || en.isElite) {
+              const dealt = en.isBoss && en.shieldLayers > 0 ? Math.round(empDmg * 0.2) : empDmg;
+              en.hp = Math.max(0, en.hp - dealt);
+              if (en.isBoss) syncBossHud();
+              if (en.hp <= 0) handleEnemyDefeated(en, false, '电磁破甲C4');
+            }
+          }
+        }
+        setHitmarker('headshot');
+        hitmarkerTimer = 0.35;
+        flashDmgPopup(brokeShield ? 'EMP 破盾 + 瘫痪 5.5s!' : 'EMP 电磁瘫痪 5.5s!', 'crit');
+        showToast(
+          brokeShield ? '电磁破甲C4 · BOSS/坦克护盾震碎!' : '电磁破甲C4 引爆!',
+          `强电磁脉冲瘫痪 ${stunnedCount} 个机械/重装目标 5.5 秒并造成破甲重创！`,
+          'gold',
+          2600
+        );
+        return true;
+      }
+
+      return false;
+    };
+
+    // Player Live Fire Function (finite tactical reserve ammo + crate resupply + Boss shield gating!)
     const fireWeapon = (clientX?: number, clientY?: number) => {
       if (pausedRef.current || finishedRef.current) return;
+      const nowMs = performance.now();
+
+      // Enforce finite reserve ammo — cracking supply crates is essential to stay armed!
+      if (ammoRef.current <= 0) {
+        const allCratesOpened = cratesRef.current.every((c) => c.opened);
+        if (allCratesOpened) {
+          // Anti-softlock safety ONLY if 100% of crates on the map are already opened
+          if (nowMs - lastEmergencyAmmoAtRef.current > 3000) {
+            lastEmergencyAmmoAtRef.current = nowMs;
+            addAmmo(12);
+            SFX.craft();
+            showToast('全图宝箱已清 · 总部空投应急弹匣!', '+12 应急弹药，一鼓作气终结敌军！', 'cyan', 2000);
+          }
+          return;
+        }
+        stopAutoFire();
+        if (nowMs - lastDryFireToastRef.current > 1100) {
+          lastDryFireToastRef.current = nowMs;
+          SFX.ammoEmpty();
+          flashDmgPopup('弹药耗尽 · 快开箱补弹!', 'shield');
+          showToast('弹药耗尽！', '快找蓝/紫光柱宝箱答题补弹！', 'danger', 2200);
+        }
+        return;
+      }
+
+      const nextAmmo = Math.max(0, ammoRef.current - 1);
+      ammoRef.current = nextAmmo;
+      setAmmo(nextAmmo);
+      if (nextAmmo === 0 && !cratesRef.current.every((c) => c.opened)) {
+        lastDryFireToastRef.current = nowMs;
+        showToast('最后一发已打空！', '快找蓝/紫光柱宝箱答题补弹！', 'danger', 2200);
+      }
+
       const wp = weaponRef.current;
-      SFX.weaponFire(wp.archetype);
-      recoilZ = Math.min(0.2, recoilZ + 0.085);
-      recoilPitch = Math.min(0.14, recoilPitch + 0.05);
+      const wpVariant = wp.modelVariant || wp.id || wp.archetype;
+      const isDragonShotgun = Boolean(wp.pelletCount && wp.pelletCount > 1);
+      const isK437Blade = wpVariant === 'k437_blade';
+      SFX.weaponFire(wp.soundProfile || wp.modelVariant || wp.archetype);
+      recoilZ = Math.min(0.24, recoilZ + 0.075 * (wp.recoilKick || 1));
+      recoilPitch = Math.min(0.16, recoilPitch + 0.045 * (wp.recoilKick || 1));
       boltSlide = 1.0;
       flashLife = 0.07;
-      muzzleFlashLight.intensity = 16;
+      muzzleFlashLight.intensity = isDragonShotgun ? 22 : 16;
 
       let ndcX = 0;
       let ndcY = 0;
@@ -1425,78 +2290,147 @@ export function TacticalRoamArena3D({
       const tracerHex =
         ammoBoostRef.current > 0
           ? 0x38bdf8
-          : skinRef.current.id !== 'default'
-            ? skinRef.current.tracerHex
-            : parseInt(wp.accentColor.replace('#', ''), 16) || 0xfbbf24;
+          : isDragonShotgun
+            ? 0xf97316
+            : skinRef.current.id !== 'default'
+              ? skinRef.current.tracerHex
+              : parseInt(wp.accentColor.replace('#', ''), 16) || 0xfbbf24;
+
+      const spawnDragonPelletFan = (centerPoint: THREE.Vector3, count: number) => {
+        const dist = Math.max(3, tmpMuzzle.distanceTo(centerPoint));
+        const spread = Math.min(1.65, dist * 0.075);
+        for (let p = 0; p < count; p++) {
+          const ang = (p / count) * Math.PI * 2 + Math.random() * 0.45;
+          const r = p === 0 ? 0 : spread * (0.55 + Math.random() * 0.45);
+          const pelletEnd = new THREE.Vector3(
+            centerPoint.x + Math.cos(ang) * r,
+            Math.max(0.15, centerPoint.y + Math.sin(ang) * r * 0.65),
+            centerPoint.z + Math.sin(ang) * r * 0.35
+          );
+          spawnTracer(tmpMuzzle, pelletEnd, p % 2 === 0 ? 0xf97316 : 0xfde047, p === 0);
+        }
+        spawnSparks(centerPoint, 0xf97316, 22);
+      };
 
       if (target && target.enemy.alive) {
-        const { enemy, point, isHead } = target;
-        spawnTracer(tmpMuzzle, point, isHead ? 0xfde047 : tracerHex, ammoBoostRef.current > 0);
-        spawnSparks(point, isHead ? 0xfde047 : 0xff9248, isHead ? 28 : 16);
+        const { enemy, point, isHead, isShieldHit } = target;
+        if (isDragonShotgun && wp.pelletCount) {
+          spawnDragonPelletFan(point, wp.pelletCount);
+        } else {
+          spawnTracer(
+            tmpMuzzle,
+            point,
+            isShieldHit ? 0x38bdf8 : isHead ? 0xfde047 : tracerHex,
+            ammoBoostRef.current > 0 || isK437Blade
+          );
+        }
 
-        const baseGunDmg = wp.archetype === 'awm' || wp.archetype === 'railgun' ? 88 : wp.archetype === 'scarh' ? 62 : 48;
-        const powerMul = 1 + dmgBonusRef.current / 100;
+        // Ballistic Shield Breacher frontal block: metallic blue/yellow sparks & ricochet!
+        if (isShieldHit) {
+          spawnSparks(point, 0x38bdf8, 14);
+          spawnSparks(point, 0xfde047, 10);
+        } else {
+          spawnSparks(
+            point,
+            isK437Blade ? (isHead ? 0xfef08a : 0xfb7185) : isHead ? 0xfde047 : 0xff9248,
+            isHead ? 28 : isK437Blade ? 22 : 16
+          );
+        }
+
+        const baseGunDmg =
+          wpVariant === 'railgun' || wpVariant === 'wp-railgun'
+            ? 96
+            : wpVariant === 'awm' || wpVariant === 'wp-diamond'
+              ? 92
+              : wpVariant === 'm870_dragon'
+                ? 82
+                : wpVariant === 'k437_blade'
+                  ? 68
+                  : wpVariant === 'scarh' || wpVariant === 'wp-scar'
+                    ? 62
+                    : wpVariant === 'hk416' || wpVariant === 'wp-iron'
+                      ? 52
+                      : wpVariant === 'vector_pulse'
+                        ? 44
+                        : wpVariant === 'mp5' || wpVariant === 'wp-mp5'
+                          ? 42
+                          : 46;
+        const powerMul = 1 + (dmgBonusRef.current + stageDmgBoostRef.current) / 100;
         const overdriveMul = ammoBoostRef.current > 0 ? 1.55 : 1;
-        const headMul = isHead ? 1.9 : 1;
+        // Tank & Aircraft weak-point cores take 2.2x crit; enemy archetypes honor weakpointBonus; Recon adds +35%!
+        const isVehicle = enemy.unitKind === 'tank' || enemy.unitKind === 'aircraft';
+        const baseCritMul = isHead
+          ? isVehicle
+            ? 2.2
+            : Math.max(
+                enemy.weakpointBonus || 1.85,
+                wp.archetype === 'awm' || wp.archetype === 'railgun' || isK437Blade ? 1.95 : 1.85
+              )
+          : 1;
+        const reconCritMul = isHead && reconSecRef.current > 0 ? 1.35 : 1;
 
-        let finalDmg = Math.round(baseGunDmg * powerMul * overdriveMul * headMul);
+        let finalDmg = Math.round(baseGunDmg * powerMul * overdriveMul * baseCritMul * reconCritMul);
         let dmgTone: 'normal' | 'crit' | 'shield' = isHead ? 'crit' : 'normal';
-        let popupLabel = isHead ? `爆头 -${finalDmg}!` : `-${finalDmg}`;
+        let popupLabel = isHead
+          ? isVehicle
+            ? `弱点暴击 -${finalDmg}!`
+            : `爆头 -${finalDmg}!`
+          : isDragonShotgun
+            ? `龙息齐射 -${finalDmg}`
+            : `-${finalDmg}`;
+        let shieldBlocked = false;
 
-        // Boss Shield Mechanics: MUST crack Supply Crates to shatter Boss shields!
-        if (enemy.isBoss && enemy.shieldLayers > 0) {
-          finalDmg = Math.max(8, Math.round(finalDmg * 0.22));
+        if (isShieldHit) {
+          const penRatio = isK437Blade || isDragonShotgun ? 0.35 : 0.14;
+          finalDmg = Math.max(3, Math.round(finalDmg * penRatio));
           dmgTone = 'shield';
-          popupLabel = `护盾减伤 -${finalDmg}（快开破盾箱!）`;
+          shieldBlocked = true;
+          popupLabel = `防爆盾弹开 -${finalDmg}（瞄头部/侧翼或手雷破盾!）`;
+        } else if (enemy.isBoss && enemy.shieldLayers > 0) {
+          // Hard Boss Shield Gating scaled by parent combatDifficulty (K437 Blade +20% bonus shield pen!)
+          const baseChip = diffTuning.bossShieldChipRatio;
+          const shieldChipRatio = isK437Blade
+            ? Math.min(0.6, baseChip * 1.2)
+            : isDragonShotgun
+              ? Math.min(0.55, baseChip * 1.1)
+              : baseChip;
+          finalDmg = Math.max(4, Math.round(finalDmg * shieldChipRatio));
+          dmgTone = 'shield';
+          shieldBlocked = true;
+          popupLabel = isK437Blade
+            ? `剑意破盾 +20% -${finalDmg}（开破盾箱/C4更快!）`
+            : `护盾免疫 -${finalDmg}（开破盾箱或电磁C4!）`;
+          if (nowMs - lastShieldWarnToastRef.current > 2400) {
+            lastShieldWarnToastRef.current = nowMs;
+            showToast('护盾免疫！', '开黄/红光柱破盾箱或引爆电磁C4击穿护盾！', 'gold', 1900);
+          }
         } else if (enemy.isBoss && enemy.stunTimer > 0) {
-          finalDmg = Math.round(finalDmg * 2.2);
+          const stunMul = isK437Blade ? 2.4 : 2.2;
+          finalDmg = Math.round(finalDmg * stunMul);
           dmgTone = 'crit';
-          popupLabel = `破盾虚弱暴击 -${finalDmg}!`;
+          popupLabel = isK437Blade ? `剑意连斩破盾 -${finalDmg}!` : `破盾虚弱暴击 -${finalDmg}!`;
         }
 
         enemy.hp = Math.max(0, enemy.hp - finalDmg);
         enemy.hitFlash = 0.25;
-        setHitmarker(isHead || dmgTone === 'crit' ? 'headshot' : 'hit');
+        setHitmarker(shieldBlocked ? 'hit' : isHead || dmgTone === 'crit' ? 'headshot' : 'hit');
         hitmarkerTimer = 0.28;
         flashDmgPopup(popupLabel, dmgTone);
-        SFX.hit(isHead || dmgTone === 'crit' ? 5 : 2);
+        if (shieldBlocked) SFX.ricochet();
+        else SFX.hit(isHead || dmgTone === 'crit' ? 5 : 2);
         if (enemy.isBoss) syncBossHud();
 
         if (enemy.hp <= 0) {
-          enemy.alive = false;
-          enemy.root.visible = false;
-          enemy.respawnTimer = enemy.isBoss ? 99999 : 16;
-          spawnSparks(new THREE.Vector3(enemy.x, enemy.isBoss ? 2.4 : 1.3, enemy.z), 0xfde047, enemy.isBoss ? 65 : 36);
-          const reward = Math.round(
-            (enemy.isBoss ? 1100 : enemy.isElite ? 280 : isHead ? 210 : 140) * (1 + wp.coinBonusPct / 100)
-          );
-          setKills((k) => k + 1);
-          if (isHead) setHeadshots((hs) => hs + 1);
-          setBagCoins((c) => c + reward);
-          setArmor((a) => Math.min(maxArmorRef.current, a + (enemy.isBoss ? 60 : 15)));
-          setHp((cur) => Math.min(100, cur + (enemy.isBoss ? 40 : 8)));
-          if (enemy.isBoss) {
-            SFX.extractSuccess();
-            syncBossHud();
-            showToast(
-              `BOSS 已击破 · ${stageDef.bossName}!`,
-              `+${reward} 币！快前往绿色 H 直升机撤离点带出战利品！`,
-              'gold',
-              3200
-            );
-          } else {
-            showToast(
-              isHead ? 'HEADSHOT · 一枪爆头!' : enemy.isElite ? '击毙重装精英!' : '击毙巡逻敌军!',
-              `+${reward} 哈夫币 · 护甲 +15`,
-              isHead || enemy.isElite ? 'gold' : 'cyan',
-              1100
-            );
-          }
+          handleEnemyDefeated(enemy, isHead);
         }
       } else {
         raycaster.setFromCamera(new THREE.Vector2(ndcX, ndcY), camera);
-        const farPoint = camera.position.clone().addScaledVector(raycaster.ray.direction, 38);
-        spawnTracer(tmpMuzzle, farPoint, tracerHex);
+        const farPoint = camera.position.clone().addScaledVector(raycaster.ray.direction, isDragonShotgun ? 20 : 42);
+        if (isDragonShotgun && wp.pelletCount) {
+          spawnDragonPelletFan(farPoint, wp.pelletCount);
+        } else {
+          spawnTracer(tmpMuzzle, farPoint, tracerHex);
+        }
       }
     };
 
@@ -1507,7 +2441,8 @@ export function TacticalRoamArena3D({
       const sensX = adsRef.current ? 0.0024 : 0.0052;
       const sensY = adsRef.current ? 0.0018 : 0.0036;
       player.yaw -= dx * sensX;
-      player.pitch = Math.max(-0.42, Math.min(0.45, player.pitch - dy * sensY));
+      // Allow looking up ~50 deg (0.88 rad) so players can aim cleanly at Gunships & Jet Drones overhead!
+      player.pitch = Math.max(-0.42, Math.min(0.88, player.pitch - dy * sensY));
     };
     addLookFnRef.current = addLookDelta;
 
@@ -1555,7 +2490,8 @@ export function TacticalRoamArena3D({
         const rect = dom.getBoundingClientRect();
         const tx = ((e.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
         const ty = -(((e.clientY - rect.top) / Math.max(1, rect.height)) * 2 - 1);
-        raycaster.setFromCamera(new THREE.Vector2(tx, ty), camera);
+        tmpRayNdc.set(tx, ty);
+        raycaster.setFromCamera(tmpRayNdc, camera);
         const crateHits = raycaster.intersectObjects(crateHitboxes, false);
         if (crateHits.length > 0) {
           const cIdx = crateHits[0].object.userData.crateIndex as number;
@@ -1592,16 +2528,21 @@ export function TacticalRoamArena3D({
 
     // ==================== MAIN 60FPS GAMEPLAY LOOP ====================
     let rafId = 0;
+    let disposed = false;
     let lastNow = performance.now();
     let lastAttrSync = 0;
     let lastLockSync = 0;
+    let lastMinimapSync = 0;
+    let cachedMmCanvas: HTMLCanvasElement | null = null;
+    let cachedMmCtx: CanvasRenderingContext2D | null = null;
 
     const animate = (now: number) => {
-      rafId = requestAnimationFrame(animate);
-      if (document.hidden) {
+      if (disposed || document.hidden) {
+        rafId = 0;
         lastNow = now;
         return;
       }
+      rafId = requestAnimationFrame(animate);
       const dt = Math.max(0.001, Math.min(0.05, (now - lastNow) / 1000));
       lastNow = now;
       const t = now * 0.001;
@@ -1635,7 +2576,8 @@ export function TacticalRoamArena3D({
         const mag = Math.hypot(forward, strafe);
         if (mag > 0.06) {
           const norm = mag > 1 ? 1 / mag : 1;
-          const speed = (adsRef.current ? 4.6 : 7.8) * norm;
+          const stimMul = stimSecRef.current > 0 ? 1.3 : 1;
+          const speed = (adsRef.current ? 4.6 : 7.8) * stimMul * norm;
           const sinY = Math.sin(player.yaw);
           const cosY = Math.cos(player.yaw);
           const vx = (-sinY * forward + cosY * strafe) * speed * dt;
@@ -1643,7 +2585,7 @@ export function TacticalRoamArena3D({
 
           if (!collidesWithObstacle(player.x + vx, player.z)) player.x += vx;
           if (!collidesWithObstacle(player.x, player.z + vz)) player.z += vz;
-          walkBob += dt * 11;
+          walkBob += dt * (stimSecRef.current > 0 ? 14 : 11);
         }
       }
 
@@ -1652,7 +2594,27 @@ export function TacticalRoamArena3D({
         host.dataset.playerX = player.x.toFixed(2);
         host.dataset.playerZ = player.z.toFixed(2);
         host.dataset.playerYaw = player.yaw.toFixed(3);
+        host.dataset.ammo = String(ammoRef.current);
+        host.dataset.maxAmmo = String(maxAmmoRef.current);
+        host.dataset.bossShields = String(bossEnemy.shieldLayers);
+        host.dataset.bossDefeated = bossEnemy.alive ? '0' : '1';
+        host.dataset.openedCrates = String(cratesRef.current.filter((c) => c.opened).length);
+        host.dataset.minCrates = String(Math.min(cratesRef.current.length, stageDef.minCratesToExtract || 4));
+        host.dataset.reinforcementsSpawned = reinforcementsTriggeredRef.current ? '1' : '0';
+        host.dataset.hasTank = bossEnemy.unitKind === 'tank' ? '1' : '0';
+        host.dataset.aircraftAlive = String(
+          enemies.filter((e) => e.unitKind === 'aircraft' && e.alive).length
+        );
+        host.dataset.smokeActive = smokeSecRef.current > 0 ? '1' : '0';
+        host.dataset.reconActive = reconSecRef.current > 0 ? '1' : '0';
+        host.dataset.stimActive = stimSecRef.current > 0 ? '1' : '0';
+        host.dataset.mapId = mapId;
+        host.dataset.weatherId = weatherId;
+        host.dataset.difficulty = diffTuning.id;
       }
+
+      // Tick AAA-Mobile Battlefield Environment & Dynamic Weather (rain/snow/sandstorm/aurora/radar — 0 GC!)
+      envHandle.update(dt, t);
 
       // Camera & Clean Transparent ADS Zoom (hides 3D gun metal in ADS so aiming is 100% crystal clear!)
       camera.position.set(player.x, 1.65 + Math.sin(walkBob) * 0.032, player.z);
@@ -1673,19 +2635,20 @@ export function TacticalRoamArena3D({
       recoilPitch *= Math.exp(-12 * dt);
       boltSlide = Math.max(0, boltSlide - dt * 8);
 
-      const hipPos = new THREE.Vector3(
+      tmpHipPos.set(
         isNarrow ? builtWeapon.hipOffset.x * 0.56 : builtWeapon.hipOffset.x * 0.88,
         builtWeapon.hipOffset.y + 0.015,
         builtWeapon.hipOffset.z + 0.04
       );
-      const wpPos = new THREE.Vector3().lerpVectors(hipPos, builtWeapon.adsOffset, adsLerp);
+      tmpWpPos.lerpVectors(tmpHipPos, builtWeapon.adsOffset, adsLerp);
       weaponRig.position.set(
-        wpPos.x + Math.cos(walkBob * 0.5) * 0.008 * (1 - adsLerp),
-        wpPos.y + Math.abs(Math.sin(walkBob)) * 0.01 * (1 - adsLerp),
-        wpPos.z + recoilZ
+        tmpWpPos.x + Math.cos(walkBob * 0.5) * 0.008 * (1 - adsLerp),
+        tmpWpPos.y + Math.abs(Math.sin(walkBob)) * 0.01 * (1 - adsLerp),
+        tmpWpPos.z + recoilZ
       );
       weaponRig.rotation.set(recoilPitch, isNarrow ? 0.06 : 0.03, 0);
       builtWeapon.boltGroup.position.z = boltSlide * 0.075;
+      animateWeaponCosmetics3D(builtWeapon, t, false);
 
       if (flashLife > 0) {
         flashLife = Math.max(0, flashLife - dt);
@@ -1716,6 +2679,7 @@ export function TacticalRoamArena3D({
               locked: true,
               isHead: aimed.isHead,
               name: aimed.enemy.name,
+              roleBadge: aimed.enemy.roleBadge,
               hpPct: Math.max(1, Math.round((aimed.enemy.hp / aimed.enemy.maxHp) * 100)),
               isBoss: aimed.enemy.isBoss,
               shieldLayers: aimed.enemy.shieldLayers,
@@ -1726,6 +2690,7 @@ export function TacticalRoamArena3D({
               locked: false,
               isHead: false,
               name: '',
+              roleBadge: undefined,
               hpPct: 0,
               isBoss: false,
               shieldLayers: 0,
@@ -1735,15 +2700,17 @@ export function TacticalRoamArena3D({
         }
       }
 
-      // Animate Supply Crates & detect nearest locked crate
+      // Animate Supply Crates & detect nearest locked crate (brighter beacons during Recon Scan!)
       let nearestIdx = -1;
       let nearestDist = 5.0;
+      const reconBeaconScale = reconSecRef.current > 0 ? 1.45 + Math.sin(t * 7) * 0.2 : 1;
       for (const c3 of crates3D) {
         const wantLid = c3.opened ? -1.65 : 0;
         c3.openAngle += (wantLid - c3.openAngle) * Math.min(1, dt * 6);
         c3.lidPivot.rotation.x = c3.openAngle;
         if (!c3.opened) {
-          c3.beacon.rotation.y += dt * 1.6;
+          c3.beacon.rotation.y += dt * (reconSecRef.current > 0 ? 3.2 : 1.6);
+          c3.beacon.scale.set(reconBeaconScale, 1, reconBeaconScale);
           const d = Math.hypot(player.x - c3.x, player.z - c3.z);
           if (d < nearestDist) {
             nearestDist = d;
@@ -1763,102 +2730,300 @@ export function TacticalRoamArena3D({
         setAtExtractPad(onPad);
       }
 
-      // Animate Enemies, Elites & Multi-Phase Sector Boss (Harder Tactical Combat!)
+      // Animate Articulated Infantry Archetypes, 3D Tank Boss & Orbiting Aircraft (100% frozen when paused!)
+      const dmgScale = (stageDef.enemyDamageScale || 1) * diffTuning.enemyDmgMul;
+      const smokeHidden = smokeSecRef.current > 0;
+      tmpPlayerWorld.set(player.x, 1.5, player.z);
+
       for (const en of enemies) {
         if (!en.alive) {
-          if (!pausedRef.current && !en.isBoss) {
+          if (!pausedRef.current && !en.isBoss && en.unitKind === 'infantry' && bossEnemy.alive) {
             en.respawnTimer -= dt;
-            if (en.respawnTimer <= 0) {
+            if (en.respawnTimer <= 0 && Math.hypot(en.homeX - player.x, en.homeZ - player.z) >= 8.5) {
               en.alive = true;
               en.hp = en.maxHp;
               en.x = en.homeX;
               en.z = en.homeZ;
               en.root.position.set(en.x, 0, en.z);
               en.root.visible = true;
+              if (en.rigHandle?.laserBeam) en.rigHandle.laserBeam.visible = false;
             }
           }
           continue;
         }
 
-        if (en.shieldDome && en.shieldDome.visible) {
-          en.shieldDome.rotation.y += dt * 1.2;
-          const pulse = 0.2 + Math.sin(t * 5) * 0.08;
-          (en.shieldDome.material as THREE.MeshBasicMaterial).opacity = pulse;
+        if (en.hitFlash > 0) {
+          en.hitFlash = Math.max(0, en.hitFlash - dt * 1.6);
+          en.rigHandle?.setHitFlash(en.hitFlash > 0 ? Math.min(1, en.hitFlash * 4) : 0);
+        }
+        if (en.fireAnimTimer && en.fireAnimTimer > 0) {
+          en.fireAnimTimer = Math.max(0, en.fireAnimTimer - dt);
         }
 
         if (!pausedRef.current && !finishedRef.current) {
-          if (en.stunTimer > 0) {
+          const isStunned = en.stunTimer > 0;
+          if (isStunned) {
             en.stunTimer = Math.max(0, en.stunTimer - dt);
             if (en.isBoss && en.stunTimer === 0) syncBossHud();
-          } else {
-            const distPlayer = Math.hypot(player.x - en.x, player.z - en.z);
-            const engageDist = en.isBoss ? 25 : en.isElite ? 21 : 18.5;
-            if (distPlayer < engageDist) {
-              const faceAng = Math.atan2(player.x - en.x, player.z - en.z);
-              en.root.rotation.y = faceAng;
+          }
 
-              // Elites & Boss actively close distance / strafe to pressure the player!
-              if ((en.isElite || en.isBoss) && distPlayer > 8.5) {
-                const step = en.speed * 0.55 * dt;
-                const nx = en.x + Math.sin(faceAng) * step;
-                const nz = en.z + Math.cos(faceAng) * step;
-                if (!collidesWithObstacle(nx, nz)) {
-                  en.x = nx;
-                  en.z = nz;
-                  en.root.position.set(en.x, 0, en.z);
-                  en.leftLeg.rotation.x = Math.sin(t * 8 + en.id) * 0.45;
-                  en.rightLeg.rotation.x = -Math.sin(t * 8 + en.id) * 0.45;
-                }
-              }
+          // ---------- 3D AIRCRAFT (GUNSHIP / JET DRONE) ORBIT & AERIAL STRAFE ----------
+          if (en.unitKind === 'aircraft' && en.aircraftRig && en.orbitCenter) {
+            animateAircraftRig(
+              en.aircraftRig,
+              dt,
+              t,
+              en.orbitCenter,
+              en.orbitRadius || 13,
+              en.orbitAltitude || 7.2,
+              isStunned
+            );
+            en.x = en.aircraftRig.root.position.x;
+            en.y = en.aircraftRig.root.position.y;
+            en.z = en.aircraftRig.root.position.z;
 
-              en.fireCooldown -= dt;
-              if (en.fireCooldown <= 0) {
-                const stageRateBoost = Math.max(0.65, 1 - stageDef.stage * 0.06);
-                en.fireCooldown = (en.isBoss ? 1.55 : en.isElite ? 1.85 : 2.15) * stageRateBoost + Math.random() * 0.5;
-                const from = new THREE.Vector3(en.x, en.isBoss ? 2.4 : 1.38, en.z);
-                const to = new THREE.Vector3(
-                  player.x + (Math.random() - 0.5) * 0.65,
-                  1.35 + (Math.random() - 0.5) * 0.3,
-                  player.z
-                );
-                spawnTracer(from, to, en.isBoss ? 0xf59e0b : 0xf43f5e, en.isBoss);
+            if (!isStunned && !smokeHidden) {
+              const distPlayer = Math.hypot(player.x - en.x, player.z - en.z);
+              if (distPlayer < 32) {
+                en.fireCooldown -= dt;
+                if (en.fireCooldown <= 0) {
+                  const stageRateBoost = Math.max(0.68, 1 - stageDef.stage * 0.05);
+                  en.fireCooldown =
+                    (en.aircraftVariant === 'jet_drone' ? 2.2 : 1.9) * stageRateBoost + Math.random() * 0.6;
+                  en.aircraftRig.muzzlePoint.getWorldPosition(tmpEnemyMuzzle);
+                  tmpEnemyTo.set(
+                    player.x + (Math.random() - 0.5) * 0.9,
+                    1.35 + (Math.random() - 0.5) * 0.35,
+                    player.z
+                  );
+                  spawnTracer(
+                    tmpEnemyMuzzle,
+                    tmpEnemyTo,
+                    en.aircraftVariant === 'jet_drone' ? 0x38bdf8 : 0xc084fc,
+                    true
+                  );
+                  SFX.aircraftPass();
 
-                // Real incoming damage — encourages using cover & cracking Medkit Crates!
-                const hitChance = en.isBoss ? 0.66 : en.isElite ? 0.58 : 0.48;
-                if (Math.random() < hitChance) {
-                  SFX.damage();
-                  setDamageFlash(true);
-                  damageTimer = 0.28;
-                  const armorDmg = en.isBoss ? 22 : en.isElite ? 16 : 12;
-                  const hpDmg = en.isBoss ? 16 : en.isElite ? 12 : 9;
-                  setArmor((prevA) => {
-                    if (prevA >= armorDmg) return prevA - armorDmg;
-                    const bleed = hpDmg + Math.round((armorDmg - prevA) * 0.45);
-                    setHp((prevHp) => {
-                      const nextHp = Math.max(0, prevHp - bleed);
-                      if (nextHp === 0) {
-                        window.setTimeout(() => medevacTriggerRef.current?.(), 150);
-                      }
-                      return nextHp;
+                  const hitChance = en.aircraftVariant === 'jet_drone' ? 0.58 : 0.62;
+                  if (Math.random() < hitChance) {
+                    SFX.damage();
+                    setDamageFlash(true);
+                    damageTimer = 0.28;
+                    const armorDmg = Math.round(18 * dmgScale);
+                    const hpDmg = Math.round(14 * dmgScale);
+                    setArmor((prevA) => {
+                      if (prevA >= armorDmg) return prevA - armorDmg;
+                      const bleed = hpDmg + Math.round((armorDmg - prevA) * 0.5);
+                      setHp((prevHp) => {
+                        const nextHp = Math.max(0, prevHp - bleed);
+                        if (nextHp === 0) {
+                          window.setTimeout(() => medevacTriggerRef.current?.(), 150);
+                        }
+                        return nextHp;
+                      });
+                      return 0;
                     });
-                    return 0;
-                  });
+                  }
                 }
               }
-            } else {
-              en.patrolAngle += dt * (en.speed / Math.max(2.2, en.patrolRadius));
-              const nx = en.homeX + Math.cos(en.patrolAngle) * en.patrolRadius;
-              const nz = en.homeZ + Math.sin(en.patrolAngle) * en.patrolRadius;
+            }
+          } else if (en.unitKind === 'tank' && en.tankRig) {
+            // ---------- 3D MAIN BATTLE TANK BOSS (TURRET TRACKING + CANNON FIRE) ----------
+            en.tankRecoil = Math.max(0, (en.tankRecoil || 0) - dt * 2.6);
+            if (!isStunned) {
+              const distPlayer = Math.hypot(player.x - en.x, player.z - en.z);
+              // Tank prowls smoothly along the north courtyard patrol arc
+              en.patrolAngle += dt * 0.32;
+              const nx = en.homeX + Math.sin(en.patrolAngle) * en.patrolRadius;
+              const nz = en.homeZ + Math.cos(en.patrolAngle * 0.7) * 2.1;
               if (!collidesWithObstacle(nx, nz)) {
                 const dx = nx - en.x;
                 const dz = nz - en.z;
                 en.x = nx;
                 en.z = nz;
                 en.root.position.set(en.x, 0, en.z);
-                en.root.rotation.y = Math.atan2(dx, dz);
-                en.leftLeg.rotation.x = Math.sin(t * 7 + en.id) * 0.45;
-                en.rightLeg.rotation.x = -Math.sin(t * 7 + en.id) * 0.45;
+                if (Math.hypot(dx, dz) > 0.001) {
+                  const wantHullYaw = Math.atan2(dx, dz);
+                  en.root.rotation.y += (wantHullYaw - en.root.rotation.y) * Math.min(1, dt * 2.2);
+                }
               }
+
+              if (!smokeHidden && distPlayer < 30) {
+                en.fireCooldown -= dt;
+                if (en.fireCooldown <= 0) {
+                  const stageRateBoost = Math.max(0.65, 1 - stageDef.stage * 0.055);
+                  en.fireCooldown = 1.65 * stageRateBoost + Math.random() * 0.45;
+                  en.tankRecoil = 1.0;
+                  en.tankRig.muzzlePoint.getWorldPosition(tmpEnemyMuzzle);
+                  tmpEnemyTo.set(
+                    player.x + (Math.random() - 0.5) * 0.7,
+                    1.35 + (Math.random() - 0.5) * 0.3,
+                    player.z
+                  );
+                  spawnTracer(tmpEnemyMuzzle, tmpEnemyTo, 0xf59e0b, true);
+                  SFX.tankCannon();
+
+                  if (Math.random() < 0.72) {
+                    SFX.damage();
+                    setDamageFlash(true);
+                    damageTimer = 0.32;
+                    const armorDmg = Math.round(30 * dmgScale);
+                    const hpDmg = Math.round(24 * dmgScale);
+                    setArmor((prevA) => {
+                      if (prevA >= armorDmg) return prevA - armorDmg;
+                      const bleed = hpDmg + Math.round((armorDmg - prevA) * 0.5);
+                      setHp((prevHp) => {
+                        const nextHp = Math.max(0, prevHp - bleed);
+                        if (nextHp === 0) {
+                          window.setTimeout(() => medevacTriggerRef.current?.(), 150);
+                        }
+                        return nextHp;
+                      });
+                      return 0;
+                    });
+                  }
+                }
+              }
+            }
+            animateTankRig(
+              en.tankRig,
+              dt,
+              t,
+              smokeHidden ? null : tmpPlayerWorld,
+              isStunned,
+              en.tankRecoil || 0
+            );
+          } else {
+            // ---------- 6 ARTICULATED APEX LEXICON ENEMY ARCHETYPES (enemyModels3D.ts) ----------
+            let animState: EnemyAnimState = 'patrol';
+            let moveSpeed = 0;
+
+            if (isStunned) {
+              animState = 'hit';
+              if (en.rigHandle?.laserBeam) en.rigHandle.laserBeam.visible = false;
+            } else {
+              const distPlayer = Math.hypot(player.x - en.x, player.z - en.z);
+              const engageDist =
+                en.archetypeId === 'sniper_ghost'
+                  ? 29
+                  : en.isBoss
+                    ? 27
+                    : en.isElite
+                      ? 22.5
+                      : 19.5;
+              if (!smokeHidden && distPlayer < engageDist) {
+                const faceAng = Math.atan2(player.x - en.x, player.z - en.z);
+                en.root.rotation.y = faceAng;
+                animState = en.fireAnimTimer && en.fireAnimTimer > 0 ? 'fire' : 'aim';
+
+                // Sniper Ghost laser aiming telegraph activates cleanly 0.9s before firing!
+                if (en.rigHandle?.laserBeam) {
+                  en.rigHandle.laserBeam.visible = en.fireCooldown < 0.95;
+                }
+
+                // Elites, Boss & Shield Breachers actively advance to pressure the player!
+                const shouldAdvance =
+                  (en.isElite || en.isBoss || en.archetypeId === 'shield_breacher') &&
+                  en.archetypeId !== 'sniper_ghost' &&
+                  distPlayer > 7.8;
+                if (shouldAdvance) {
+                  const step = en.speed * 0.62 * dt;
+                  const nx = en.x + Math.sin(faceAng) * step;
+                  const nz = en.z + Math.cos(faceAng) * step;
+                  if (!collidesWithObstacle(nx, nz)) {
+                    en.x = nx;
+                    en.z = nz;
+                    en.root.position.set(en.x, 0, en.z);
+                    moveSpeed = en.speed * 0.62;
+                  }
+                }
+
+                en.fireCooldown -= dt;
+                if (en.fireCooldown <= 0) {
+                  const stageRateBoost = Math.max(0.62, 1 - stageDef.stage * 0.065);
+                  const baseCd =
+                    en.archetypeId === 'sniper_ghost'
+                      ? 2.25
+                      : en.isBoss
+                        ? 1.2
+                        : en.isElite
+                          ? 1.45
+                          : 1.75;
+                  en.fireCooldown = baseCd * stageRateBoost + Math.random() * 0.4;
+                  en.fireAnimTimer = 0.24;
+                  animState = 'fire';
+
+                  const muzzleY =
+                    en.archetypeId === 'scout_drone' ? 2.15 : en.isBoss ? 2.1 : 1.38;
+                  tmpEnemyFrom.set(en.x, muzzleY, en.z);
+                  tmpEnemyTo.set(
+                    player.x + (Math.random() - 0.5) * 0.6,
+                    1.35 + (Math.random() - 0.5) * 0.28,
+                    player.z
+                  );
+                  const enemyTracerColor =
+                    en.archetypeId === 'sniper_ghost'
+                      ? 0x10b981
+                      : en.isBoss
+                        ? 0xf59e0b
+                        : 0xf43f5e;
+                  spawnTracer(
+                    tmpEnemyFrom,
+                    tmpEnemyTo,
+                    enemyTracerColor,
+                    en.isBoss || en.archetypeId === 'sniper_ghost'
+                  );
+
+                  // Real incoming damage scaled by parent combatDifficulty & archetype damageMultiplier!
+                  const hitChance =
+                    en.archetypeId === 'sniper_ghost'
+                      ? 0.68
+                      : en.isBoss
+                        ? 0.74
+                        : en.isElite
+                          ? 0.64
+                          : 0.56;
+                  if (Math.random() < hitChance) {
+                    SFX.damage();
+                    setDamageFlash(true);
+                    damageTimer = 0.28;
+                    const archDmgMul = en.damageMultiplier || 1;
+                    const armorDmg = Math.round((en.isBoss ? 24 : en.isElite ? 19 : 14) * archDmgMul * dmgScale);
+                    const hpDmg = Math.round((en.isBoss ? 18 : en.isElite ? 14 : 11) * archDmgMul * dmgScale);
+                    setArmor((prevA) => {
+                      if (prevA >= armorDmg) return prevA - armorDmg;
+                      const bleed = hpDmg + Math.round((armorDmg - prevA) * 0.5);
+                      setHp((prevHp) => {
+                        const nextHp = Math.max(0, prevHp - bleed);
+                        if (nextHp === 0) {
+                          window.setTimeout(() => medevacTriggerRef.current?.(), 150);
+                        }
+                        return nextHp;
+                      });
+                      return 0;
+                    });
+                  }
+                }
+              } else {
+                if (en.rigHandle?.laserBeam) en.rigHandle.laserBeam.visible = false;
+                en.patrolAngle += dt * (en.speed / Math.max(2.2, en.patrolRadius));
+                const nx = en.homeX + Math.cos(en.patrolAngle) * en.patrolRadius;
+                const nz = en.homeZ + Math.sin(en.patrolAngle) * en.patrolRadius;
+                if (!collidesWithObstacle(nx, nz)) {
+                  const dx = nx - en.x;
+                  const dz = nz - en.z;
+                  en.x = nx;
+                  en.z = nz;
+                  en.root.position.set(en.x, 0, en.z);
+                  en.root.rotation.y = Math.atan2(dx, dz);
+                  moveSpeed = en.speed;
+                }
+              }
+            }
+
+            if (en.rigHandle) {
+              if (en.hitFlash > 0.14 && animState !== 'fire') animState = 'hit';
+              animateEnemy3D(en.rigHandle, dt, t, animState, moveSpeed);
             }
           }
         }
@@ -1866,18 +3031,24 @@ export function TacticalRoamArena3D({
         const hpFrac = Math.max(0.01, en.hp / en.maxHp);
         en.hpBarFill.scale.x = hpFrac;
         en.hpBarFill.position.x = -(1 - hpFrac) * 0.53;
-        en.hpBarFill.parent?.children.forEach((ch) => {
-          if (ch.position.y > 2.2) ch.lookAt(camera.position);
-        });
+        en.hpBarGroup.lookAt(camera.position);
       }
 
-      // Tracers & Sparks
+      // Tick active 3D Tactical Gadget FX handles (pause while quiz modal is open)
+      if (!pausedRef.current && !finishedRef.current) {
+        for (let i = activeFX.length - 1; i >= 0; i--) {
+          if (!activeFX[i].update(dt)) {
+            activeFX.splice(i, 1);
+          }
+        }
+      }
+
+      // Tracers & Sparks (shared tracerUnitGeo & sparkMatCache are disposed on unmount, never per particle!)
       for (let i = tracers.length - 1; i >= 0; i--) {
         const tr = tracers[i];
         tr.life -= dt;
         if (tr.life <= 0) {
           scene.remove(tr.mesh);
-          tr.mesh.geometry.dispose();
           (tr.mesh.material as THREE.Material).dispose();
           tracers.splice(i, 1);
           continue;
@@ -1890,7 +3061,6 @@ export function TacticalRoamArena3D({
         sp.life -= dt;
         if (sp.life <= 0) {
           scene.remove(sp.mesh);
-          (sp.mesh.material as THREE.Material).dispose();
           sparks.splice(i, 1);
           continue;
         }
@@ -1900,91 +3070,215 @@ export function TacticalRoamArena3D({
         sp.mesh.position.z += sp.vz * dt;
       }
 
-      // Live Tactical Minimap Radar
-      const mm = minimapRef.current;
-      if (mm) {
-        const ctx = mm.getContext('2d');
-        if (ctx) {
-          const S = mm.width;
-          const toMap = (v: number) => ((v + ARENA_HALF) / (ARENA_HALF * 2)) * (S - 10) + 5;
-          ctx.clearRect(0, 0, S, S);
-          ctx.fillStyle = 'rgba(8, 13, 22, 0.9)';
-          ctx.fillRect(0, 0, S, S);
-
-          ctx.fillStyle = 'rgba(148, 163, 184, 0.38)';
-          for (const box of obstacles) {
-            const x1 = toMap(box.minX + 0.65);
-            const z1 = toMap(box.minZ + 0.65);
-            const x2 = toMap(box.maxX - 0.65);
-            const z2 = toMap(box.maxZ - 0.65);
-            ctx.fillRect(x1, z1, Math.max(2, x2 - x1), Math.max(2, z2 - z1));
+      // Live Tactical Minimap Radar (throttled to ~13Hz with cached 2D context for 60fps mobile perf!)
+      if (!pausedRef.current && now - lastMinimapSync > 75) {
+        const mm = minimapRef.current;
+        if (mm) {
+          if (mm !== cachedMmCanvas) {
+            cachedMmCanvas = mm;
+            cachedMmCtx = mm.getContext('2d');
           }
+          const ctx = cachedMmCtx;
+          if (ctx) {
+            lastMinimapSync = now;
+            const S = mm.width;
+            const toMap = (v: number) => ((v + ARENA_HALF) / (ARENA_HALF * 2)) * (S - 10) + 5;
+            ctx.clearRect(0, 0, S, S);
+            ctx.fillStyle = reconSecRef.current > 0 ? 'rgba(6, 26, 40, 0.92)' : 'rgba(8, 13, 22, 0.9)';
+            ctx.fillRect(0, 0, S, S);
 
-          // Helipad H
-          const hx = toMap(EXTRACT_POS.x);
-          const hz = toMap(EXTRACT_POS.z);
-          ctx.fillStyle = '#2dd48a';
-          ctx.beginPath();
-          ctx.arc(hx, hz, 5, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.fillStyle = '#071510';
-          ctx.font = 'bold 8px monospace';
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          ctx.fillText('H', hx, hz);
+            ctx.fillStyle = 'rgba(148, 163, 184, 0.38)';
+            for (const box of obstacles) {
+              const x1 = toMap(box.minX + 0.65);
+              const z1 = toMap(box.minZ + 0.65);
+              const x2 = toMap(box.maxX - 0.65);
+              const z2 = toMap(box.maxZ - 0.65);
+              ctx.fillRect(x1, z1, Math.max(2, x2 - x1), Math.max(2, z2 - z1));
+            }
 
-          // Unopened Supply Crates
-          for (const c3 of crates3D) {
-            if (c3.opened) continue;
-            ctx.fillStyle = CRATE_SUPPLY_META[c3.supplyType].cssColor;
-            ctx.fillRect(toMap(c3.x) - 2.5, toMap(c3.z) - 2.5, 5, 5);
-          }
-
-          // Enemies & Boss Skull Dot
-          for (const en of enemies) {
-            if (!en.alive) continue;
-            ctx.fillStyle = en.isBoss ? '#facc15' : en.isElite ? '#fb923c' : '#f43f5e';
+            // Helipad H
+            const hx = toMap(EXTRACT_POS.x);
+            const hz = toMap(EXTRACT_POS.z);
+            ctx.fillStyle = '#2dd48a';
             ctx.beginPath();
-            ctx.arc(toMap(en.x), toMap(en.z), en.isBoss ? 4.8 : 2.6, 0, Math.PI * 2);
+            ctx.arc(hx, hz, 5, 0, Math.PI * 2);
             ctx.fill();
-          }
+            ctx.fillStyle = '#071510';
+            ctx.font = 'bold 8px monospace';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText('H', hx, hz);
 
-          // Player facing arrow
-          const px = toMap(player.x);
-          const pz = toMap(player.z);
-          ctx.save();
-          ctx.translate(px, pz);
-          ctx.rotate(-player.yaw);
-          ctx.fillStyle = '#ffffff';
-          ctx.beginPath();
-          ctx.moveTo(0, -5.5);
-          ctx.lineTo(4, 4.5);
-          ctx.lineTo(-4, 4.5);
-          ctx.closePath();
-          ctx.fill();
-          ctx.restore();
+            // Unopened Supply Crates
+            for (const c3 of crates3D) {
+              if (c3.opened) continue;
+              const cx = toMap(c3.x);
+              const cz = toMap(c3.z);
+              ctx.fillStyle = CRATE_SUPPLY_META[c3.supplyType].cssColor;
+              ctx.fillRect(cx - 2.5, cz - 2.5, 5, 5);
+              if (reconSecRef.current > 0) {
+                ctx.strokeStyle = 'rgba(56, 189, 248, 0.85)';
+                ctx.lineWidth = 1;
+                ctx.beginPath();
+                ctx.arc(cx, cz, 4.5 + Math.sin(t * 8) * 1.2, 0, Math.PI * 2);
+                ctx.stroke();
+              }
+            }
+
+            // Enemies, Main Battle Tank Boss & Sky Aircraft Diamonds
+            for (const en of enemies) {
+              if (!en.alive) continue;
+              const ex = toMap(en.x);
+              const ez = toMap(en.z);
+              if (en.unitKind === 'aircraft') {
+                ctx.fillStyle = en.aircraftVariant === 'jet_drone' ? '#38bdf8' : '#e879f9';
+                ctx.beginPath();
+                ctx.moveTo(ex, ez - 4.4);
+                ctx.lineTo(ex + 4.0, ez);
+                ctx.lineTo(ex, ez + 4.4);
+                ctx.lineTo(ex - 4.0, ez);
+                ctx.closePath();
+                ctx.fill();
+              } else if (en.unitKind === 'tank') {
+                ctx.fillStyle = '#facc15';
+                ctx.fillRect(ex - 4.5, ez - 4.5, 9, 9);
+                ctx.strokeStyle = '#ef4444';
+                ctx.lineWidth = 1.2;
+                ctx.strokeRect(ex - 4.5, ez - 4.5, 9, 9);
+              } else {
+                ctx.fillStyle = en.isBoss ? '#facc15' : en.isElite ? '#fb923c' : '#f43f5e';
+                ctx.beginPath();
+                ctx.arc(ex, ez, en.isBoss ? 4.8 : 2.6, 0, Math.PI * 2);
+                ctx.fill();
+              }
+              if (reconSecRef.current > 0) {
+                ctx.strokeStyle = 'rgba(34, 211, 238, 0.8)';
+                ctx.lineWidth = 1;
+                ctx.beginPath();
+                ctx.arc(ex, ez, en.isBoss ? 6.8 : 4.6, 0, Math.PI * 2);
+                ctx.stroke();
+              }
+            }
+
+            // Player facing arrow (with smoke veil aura when hidden in smoke!)
+            const px = toMap(player.x);
+            const pz = toMap(player.z);
+            if (smokeSecRef.current > 0) {
+              ctx.fillStyle = 'rgba(148, 163, 184, 0.35)';
+              ctx.beginPath();
+              ctx.arc(px, pz, 8, 0, Math.PI * 2);
+              ctx.fill();
+            }
+            ctx.save();
+            ctx.translate(px, pz);
+            ctx.rotate(-player.yaw);
+            ctx.fillStyle = '#ffffff';
+            ctx.beginPath();
+            ctx.moveTo(0, -5.5);
+            ctx.lineTo(4, 4.5);
+            ctx.lineTo(-4, 4.5);
+            ctx.closePath();
+            ctx.fill();
+            ctx.restore();
+          }
         }
       }
 
       renderer.render(scene, camera);
     };
 
-    rafId = requestAnimationFrame(animate);
+    const onVisibilityChange = () => {
+      if (disposed) return;
+      if (document.hidden) {
+        if (rafId) {
+          cancelAnimationFrame(rafId);
+          rafId = 0;
+        }
+      } else if (!rafId) {
+        lastNow = performance.now();
+        rafId = requestAnimationFrame(animate);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+
+    if (!document.hidden) {
+      rafId = requestAnimationFrame(animate);
+    }
 
     return () => {
-      cancelAnimationFrame(rafId);
+      disposed = true;
+      if (rafId) cancelAnimationFrame(rafId);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
       resizeObs.disconnect();
       dom.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);
       window.removeEventListener('pointercancel', onPointerUp);
       dom.removeEventListener('contextmenu', onContextMenu);
+      for (const fx of activeFX) fx.dispose();
+      activeFX.length = 0;
+      for (const tr of tracers) {
+        scene.remove(tr.mesh);
+        (tr.mesh.material as THREE.Material).dispose();
+      }
+      tracers.length = 0;
+      for (const sp of sparks) {
+        scene.remove(sp.mesh);
+      }
+      sparks.length = 0;
+      for (const mat of sparkMatCache.values()) mat.dispose();
+      sparkMatCache.clear();
+      sparkGeo.dispose();
+      tracerUnitGeo.dispose();
+      for (const en of enemies) {
+        scene.remove(en.root);
+        en.rigHandle?.dispose();
+        en.tankRig?.dispose();
+        en.aircraftRig?.dispose();
+      }
+      weaponRig.remove(builtWeapon.root);
+      disposeBuiltWeapon3D(builtWeapon);
+      builtWeaponRef.current = null;
+      envHandle.dispose();
+
+      // Dispose all remaining locally-created meshes (crates & LZ sky beam) while preserving shared module caches
+      const disposedGeos = new Set<THREE.BufferGeometry>();
+      const disposedMats = new Set<THREE.Material>();
+      const disposedTexs = new Set<THREE.Texture>();
+      const safeDisposeMat = (m: THREE.Material) => {
+        if (disposedMats.has(m) || m.userData?.__sharedResource) return;
+        disposedMats.add(m);
+        const std = m as THREE.MeshStandardMaterial;
+        const maps = [std.map, std.bumpMap, std.roughnessMap, std.metalnessMap, std.emissiveMap];
+        for (const tex of maps) {
+          if (tex && !disposedTexs.has(tex) && !tex.userData?.__sharedResource) {
+            disposedTexs.add(tex);
+            tex.dispose();
+          }
+        }
+        m.dispose();
+      };
+      scene.traverse((obj) => {
+        if (obj instanceof THREE.Mesh) {
+          const geo = obj.geometry;
+          if (geo && !disposedGeos.has(geo) && !geo.userData?.__sharedResource) {
+            disposedGeos.add(geo);
+            geo.dispose();
+          }
+          if (Array.isArray(obj.material)) {
+            for (const m of obj.material) safeDisposeMat(m);
+          } else if (obj.material) {
+            safeDisposeMat(obj.material);
+          }
+        }
+      });
+
       envRT.dispose();
       renderer.dispose();
     };
-  }, [stageDef, flashDmgPopup, showToast]);
+  }, [stageDef, mapId, weatherId, diffTuning, addAmmo, flashDmgPopup, showToast, stopAutoFire]);
 
-  // Desktop Keyboard Controls (WASD, F to interact, Space to shoot, 1-4 in quiz modal)
+  // Desktop Keyboard Controls (WASD, F to interact, Space to shoot, G/V/X/C/B for gadgets, 1-4 / Space / Enter in quiz modal)
   useEffect(() => {
     const onDown = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
@@ -1999,6 +3293,12 @@ export function TacticalRoamArena3D({
       keysRef.current[e.code] = true;
 
       if (activeCrateIdx !== null && activeCrate) {
+        if (quizFeedback && (e.code === 'Space' || e.code === 'Enter')) {
+          e.preventDefault();
+          if (quizFeedback.ok) closeCrateModal();
+          else dismissWrongQuizFeedback();
+          return;
+        }
         const opts = activeCrate.task.options;
         if (opts && !quizFeedback && ['1', '2', '3', '4'].includes(e.key)) {
           const idx = Number(e.key) - 1;
@@ -2017,6 +3317,21 @@ export function TacticalRoamArena3D({
         } else if (atExtractPad && canExtract) {
           triggerExtraction(true, false);
         }
+      } else if (e.code === 'KeyG') {
+        e.preventDefault();
+        triggerGadget('frag_grenade');
+      } else if (e.code === 'KeyV') {
+        e.preventDefault();
+        triggerGadget('smoke_grenade');
+      } else if (e.code === 'KeyX') {
+        e.preventDefault();
+        triggerGadget('recon_arrow');
+      } else if (e.code === 'KeyC') {
+        e.preventDefault();
+        triggerGadget('combat_stim');
+      } else if (e.code === 'KeyB') {
+        e.preventDefault();
+        triggerGadget('emp_c4');
       }
     };
     const onUp = (e: KeyboardEvent) => {
@@ -2105,7 +3420,8 @@ export function TacticalRoamArena3D({
             {aimLock.locked && (
               <div className={`roam3d-lock-plaque ${aimLock.isHead ? 'head' : ''}`}>
                 <span>
-                  {aimLock.isHead ? '弱点锁定' : '目标锁定'} · {aimLock.name} ({aimLock.hpPct}%)
+                  {aimLock.isHead ? '弱点锁定' : '目标锁定'} · {aimLock.name}
+                  {aimLock.roleBadge ? ` [${aimLock.roleBadge}]` : ''} ({aimLock.hpPct}%)
                 </span>
                 {aimLock.isBoss && aimLock.shieldLayers > 0 && (
                   <span className="lock-shield-warn">护盾×{aimLock.shieldLayers} · 开破盾箱!</span>
@@ -2116,7 +3432,7 @@ export function TacticalRoamArena3D({
         )}
       </div>
 
-      {/* TOP STACKED HUD: RADAR + HEALTH/ARMOR/OVERDRIVE + BOSS BAR */}
+      {/* TOP STACKED HUD: RADAR + HEALTH/ARMOR/AMMO/CRATES + WAR MACHINES & GADGET BUFFS */}
       <div className="roam3d-top-hud">
         <div className="roam3d-radar-wrap">
           <canvas ref={minimapRef} width={96} height={96} className="roam3d-minimap" />
@@ -2128,19 +3444,52 @@ export function TacticalRoamArena3D({
               <span className="range3d-pill">
                 <Shield size={12} /> {armor}
               </span>
-              <span className="range3d-pill hot">
-                <Package size={12} /> {openedCount}/{crates.length}
+              <span
+                id="roam-ammo-pill"
+                className={`roam3d-ammo-pill ${ammo === 0 ? 'empty' : ammo <= 10 ? 'low' : ''}`}
+              >
+                <Zap size={12} /> 弹药 {ammo}/{ammoCfg.max}
+              </span>
+              <span className={`range3d-pill ${openedCount >= minCratesRequired ? 'emerald' : 'hot'}`}>
+                <Package size={12} /> {openedCount}/{minCratesRequired}
               </span>
               {ammoBoostSec > 0 && (
                 <span className="range3d-pill emerald">
                   <Flame size={12} /> +55% ({ammoBoostSec}s)
                 </span>
               )}
+              {stageDmgBoostPct > 0 && (
+                <span className="range3d-pill hot">
+                  火力+{stageDmgBoostPct}%
+                </span>
+              )}
+              {smokeSec > 0 && (
+                <span className="range3d-pill">
+                  <Cloud size={12} /> 烟幕隐身 {smokeSec}s
+                </span>
+              )}
+              {reconSec > 0 && (
+                <span className="range3d-pill emerald">
+                  <Radar size={12} /> 弱点+35% ({reconSec}s)
+                </span>
+              )}
+              {stimSec > 0 && (
+                <span className="range3d-pill hot">
+                  <Syringe size={12} /> 疾跑 {stimSec}s
+                </span>
+              )}
             </div>
             <div className="roam3d-stat-row">
               <span className="range3d-pill muted">
-                <span className="roam3d-wp-code">{stageDef.shortTitle} · </span>击杀 {kills} · +{bagCoins.toLocaleString()}币
+                <span className="roam3d-wp-code">{stageDef.shortTitle} · {stageTheme.badge} · </span>
+                击杀 {kills} · +{bagCoins.toLocaleString()}币
+                {reinforcementsSpawned ? ' · 增援已至' : ''}
               </span>
+              {aircraftAliveCount > 0 && (
+                <span className="range3d-pill danger">
+                  <Plane size={11} /> 空中战机 ×{aircraftAliveCount}
+                </span>
+              )}
             </div>
           </div>
         </div>
@@ -2153,7 +3502,7 @@ export function TacticalRoamArena3D({
               className="btn btn-emerald btn-sm"
               onClick={() => triggerExtraction(atExtractPad, false)}
             >
-              <PlaneTakeoff size={14} /> {bossHud.defeated ? '胜利撤离' : '提前撤离'}
+              <PlaneTakeoff size={14} /> 胜利撤离
             </button>
           )}
           <button type="button" className="btn btn-secondary btn-sm" onClick={onAbort}>
@@ -2167,13 +3516,13 @@ export function TacticalRoamArena3D({
         <div className={`roam3d-boss-bar ${bossHud.stunned ? 'stunned' : ''}`}>
           <div className="boss-bar-top">
             <span className="boss-bar-name">
-              <Skull size={12} /> {stageDef.bossName}
+              <Skull size={12} /> {stageTheme.hasTank ? `${stageDef.bossName} · 主战坦克` : stageDef.bossName}
             </span>
             <span className="boss-bar-shield">
               {bossHud.stunned
                 ? '⚡ 破盾虚弱！火力全开 2.2×'
                 : bossHud.shieldLayers > 0
-                  ? `🛡 护盾 ${bossHud.shieldLayers}/${bossHud.maxShieldLayers}（找黄/红光柱箱破盾）`
+                  ? `🛡 护盾 ${bossHud.shieldLayers}/${bossHud.maxShieldLayers}（开黄/红破盾箱或电磁C4！）`
                   : '护盾已碎 · 集火击杀！'}
             </span>
           </div>
@@ -2186,7 +3535,7 @@ export function TacticalRoamArena3D({
       {/* AUTO-FADING MOBILE TOUCH GUIDE */}
       {showMobileGuide && activeCrateIdx === null && !callout && (
         <div className="roam3d-mobile-tip">
-          左手摇杆走动 · 右屏滑屏瞄准 · 点开镜更清晰 · 开医疗/破盾箱打败 BOSS！
+          左手走动 · 右屏滑屏瞄准 · 弹药有限！开宝箱补弹破盾 + 点下方战术道具 · 击杀 BOSS 且开够 {minCratesRequired} 箱撤离！
         </div>
       )}
 
@@ -2238,6 +3587,88 @@ export function TacticalRoamArena3D({
         </div>
       )}
 
+      {activeCrateIdx === null && !nearbyCrate && atExtractPad && !canExtract && (
+        <div className="roam3d-interact-bar">
+          <div
+            className="range3d-pill danger"
+            style={{ padding: '8px 14px', fontSize: 12.5, background: 'rgba(13, 19, 29, 0.90)' }}
+          >
+            <Lock size={14} />
+            <span>
+              撤离未解锁：
+              {!bossHud.defeated ? '需先击杀 BOSS' : ''}
+              {!bossHud.defeated && openedCount < minCratesRequired ? ' · ' : ''}
+              {openedCount < minCratesRequired
+                ? `还需破解 ${minCratesRequired - openedCount} 个宝箱 (${openedCount}/${minCratesRequired})`
+                : ''}
+            </span>
+          </div>
+        </div>
+      )}
+
+      {/* APEX LEXICON 5-SLOT TACTICAL GADGET QUICK-BAR (TOUCH + DESKTOP HOTKEYS [G/V/X/C/B]) */}
+      {activeCrateIdx === null && (
+        <div
+          id="roam-gadget-bar"
+          className="roam3d-gadget-bar"
+          onPointerDown={(e) => e.stopPropagation()}
+        >
+          {TACTICAL_GADGETS.map((spec) => {
+            const meta = ROAM_GADGET_KEYS[spec.id];
+            const stock = effectiveGadgetStock[spec.id] || 0;
+            const cd = gadgetCooldowns[spec.id] || 0;
+            const activeSec =
+              spec.id === 'smoke_grenade'
+                ? smokeSec
+                : spec.id === 'recon_arrow'
+                  ? reconSec
+                  : spec.id === 'combat_stim'
+                    ? stimSec
+                    : 0;
+            const statusCls =
+              activeSec > 0
+                ? 'active-fx'
+                : stock <= 0
+                  ? 'empty'
+                  : cd > 0
+                    ? 'cooldown'
+                    : 'ready';
+            const GadgetIcon =
+              spec.id === 'frag_grenade'
+                ? Bomb
+                : spec.id === 'smoke_grenade'
+                  ? Cloud
+                  : spec.id === 'recon_arrow'
+                    ? Radar
+                    : spec.id === 'combat_stim'
+                      ? Syringe
+                      : Zap;
+            return (
+              <button
+                key={spec.id}
+                id={`btn-gadget-${spec.id}`}
+                type="button"
+                className={`roam3d-gadget-btn ${statusCls}`}
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  triggerGadget(spec.id);
+                }}
+                title={`${spec.name} [${meta.key}] · ${spec.effectDesc}`}
+                aria-label={`${spec.name}（剩余 ${stock}）`}
+              >
+                <span className="roam3d-gadget-key">{meta.key}</span>
+                <GadgetIcon size={16} color={stock > 0 || activeSec > 0 ? spec.color : '#64748b'} />
+                <span className="roam3d-gadget-label">{meta.shortLabel}</span>
+                <span className="roam3d-gadget-count">
+                  {activeSec > 0 ? `${activeSec}s` : cd > 0 ? `${cd}s` : stock}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
       {/* DUAL-THUMB TOUCH CONTROLS (GLOWING JOYSTICK + HOLD-TO-FIRE + TRANSPARENT ADS SCOPE) */}
       {activeCrateIdx === null && (
         <>
@@ -2281,19 +3712,23 @@ export function TacticalRoamArena3D({
                 firePointerIdRef.current = e.pointerId;
                 fireLastPosRef.current = { x: e.clientX, y: e.clientY };
                 fireFnRef.current?.();
+                const intervalMs =
+                  ammoBoostRef.current > 0
+                    ? Math.max(130, Math.round(ammoCfg.fireIntervalMs * 0.8))
+                    : ammoCfg.fireIntervalMs;
                 fireHoldTimerRef.current = window.setInterval(() => {
                   fireFnRef.current?.();
-                }, 170);
+                }, intervalMs);
               }}
               aria-label="开火射击（按住可拖动瞄准）"
             >
               <Crosshair size={24} />
-              <span>开火</span>
+              <span>{ammo === 0 ? '补弹' : '开火'}</span>
             </button>
           </div>
 
           <div className="roam3d-desktop-hint">
-            WASD 走动 · 拖动 360° 瞄准 · 右键全息开镜 · 点击/空格开火 · 走近物资箱按 [F] 解锁补血/破盾 · 击杀 BOSS 后去 H 点撤离
+            WASD 走动 · 拖动瞄准 · 右键开镜 · 点击/空格开火 · [G/V/X/C/B] 战术道具 · [F] 开箱补弹破盾 · 击杀 BOSS 且开满 {minCratesRequired} 箱撤离
           </div>
         </>
       )}
@@ -2314,11 +3749,7 @@ export function TacticalRoamArena3D({
               <button
                 type="button"
                 className="hud-icon-btn"
-                onClick={() => {
-                  stopSpeech();
-                  setActiveCrateIdx(null);
-                  setQuizFeedback(null);
-                }}
+                onClick={closeCrateModal}
                 aria-label="暂不开箱"
               >
                 <X size={15} />
@@ -2386,20 +3817,116 @@ export function TacticalRoamArena3D({
                   )}
                 </div>
 
-                {quizFeedback && (
+                {crateHadWrong && !quizFeedback && (
                   <div
-                    className={`range3d-killfeed ${quizFeedback.ok ? 'ok' : 'miss'}`}
-                    style={{ width: '100%', justifyContent: 'center', textAlign: 'center' }}
+                    style={{
+                      fontSize: 12.5,
+                      color: '#fde68a',
+                      background: 'rgba(245, 158, 11, 0.12)',
+                      border: '1px solid rgba(245, 158, 11, 0.38)',
+                      borderRadius: 8,
+                      padding: '6px 10px',
+                      textAlign: 'center',
+                      fontWeight: 600,
+                    }}
                   >
-                    {quizFeedback.ok && <CheckCircle2 size={15} />}
-                    <span>{quizFeedback.msg}</span>
+                    请点选刚才记住的正确选项，即可立即解锁补给箱！（战场已安全暂停）
                   </div>
+                )}
+
+                {quizFeedback && (
+                  quizFeedback.ok ? (
+                    <div
+                      className="range3d-killfeed ok"
+                      style={{ width: '100%', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}
+                    >
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, textAlign: 'left', flex: '1 1 200px' }}>
+                        <CheckCircle2 size={15} style={{ flexShrink: 0 }} />
+                        <span>{quizFeedback.msg}</span>
+                      </span>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        style={{ padding: '4px 10px', fontSize: 12 }}
+                        onClick={closeCrateModal}
+                      >
+                        返回战场 →
+                      </button>
+                    </div>
+                  ) : (
+                    <div
+                      className="range3d-killfeed miss quiz-hold-banner"
+                      style={{
+                        width: '100%',
+                        flexDirection: 'column',
+                        alignItems: 'stretch',
+                        textAlign: 'left',
+                        padding: '10px 12px',
+                        gap: 7,
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6 }}>
+                        <strong style={{ fontSize: 14, color: '#fef3c7' }}>
+                          {quizFeedback.msg}
+                          {quizFeedback.ipa && !quizFeedback.explanation.includes(quizFeedback.ipa) && (
+                            <span style={{ marginLeft: 6, fontFamily: 'var(--font-mono)', fontSize: 12.5, color: '#7dd3fc' }}>
+                              {quizFeedback.ipa}
+                            </span>
+                          )}
+                        </strong>
+                        {(activeCrate.task.audioText ||
+                          (activeCrate.task.kind === 'listening' &&
+                            activeCrate.task.dialogueTurns &&
+                            activeCrate.task.dialogueTurns.length > 0)) && (
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            style={{ padding: '4px 9px', fontSize: 12, color: '#7dd3fc' }}
+                            onClick={() => {
+                              const slowRate = Math.min(0.75, speechRate);
+                              if (
+                                activeCrate.task.kind === 'listening' &&
+                                activeCrate.task.dialogueTurns &&
+                                activeCrate.task.dialogueTurns.length > 0
+                              ) {
+                                speakDialogue(activeCrate.task.dialogueTurns, { rate: slowRate });
+                              } else if (activeCrate.task.audioText) {
+                                speakEnglish(activeCrate.task.audioText, slowRate);
+                              }
+                            }}
+                          >
+                            <Volume2 size={13} /> {activeCrate.task.kind === 'listening' ? '0.75× 慢速重听电台' : '0.75× 慢速重听'}
+                          </button>
+                        )}
+                      </div>
+                      <div style={{ fontSize: 12.8, lineHeight: 1.5, color: '#f8fafc', fontWeight: 500 }}>
+                        解析：{quizFeedback.explanation}
+                      </div>
+                      {quizFeedback.hint && (
+                        <div style={{ fontSize: 12.2, lineHeight: 1.45, color: '#fde68a', fontWeight: 600 }}>
+                          速记提示：{quizFeedback.hint}
+                        </div>
+                      )}
+                      <button
+                        id="btn-roam-quiz-continue"
+                        type="button"
+                        className="btn btn-primary btn-sm quiz-confirm-btn"
+                        style={{ width: '100%', justifyContent: 'center', fontWeight: 800, padding: '8px 12px', marginTop: 2 }}
+                        onClick={dismissWrongQuizFeedback}
+                      >
+                        校准完成 · 锁定下一目标
+                        <span className="roam3d-kbd-prefix" style={{ opacity: 0.85, fontSize: 11.5, marginLeft: 4 }}>
+                          (Space / Enter)
+                        </span>
+                      </button>
+                    </div>
+                  )
                 )}
 
                 <div className="roam3d-quiz-grid">
                   {(activeCrate.task.options || []).map((optText, idx) => {
-                    const isRight = quizFeedback?.ok && idx === activeCrate.task.answerIndex;
-                    const isWrong = quizFeedback && !quizFeedback.ok && quizFeedback.chosenIdx === idx;
+                    const isRight = Boolean(quizFeedback) && idx === activeCrate.task.answerIndex;
+                    const isWrong = Boolean(quizFeedback) && !quizFeedback?.ok && quizFeedback?.chosenIdx === idx;
                     return (
                       <button
                         key={`${activeCrate.id}-opt-${idx}`}
@@ -2426,45 +3953,103 @@ export function TacticalRoamArena3D({
                   <strong style={{ fontSize: 19, color: '#f8fafc', textAlign: 'center' }}>
                     {activeCrate.task.prompt}
                   </strong>
-                  {activeCrate.task.audioText && (
-                    <button
-                      type="button"
-                      className="btn btn-secondary btn-sm"
-                      style={{ fontFamily: 'var(--font-mono)', color: '#7dd3fc' }}
-                      onClick={() => speakEnglish(activeCrate.task.audioText!, speechRate)}
-                    >
-                      <Volume2 size={13} /> 听读音
-                    </button>
-                  )}
+                  {activeCrate.task.audioText &&
+                    (!activeCrate.task.silentBeforeAnswer || Boolean(quizFeedback) || Boolean(repairAttempt)) && (
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        style={{ fontFamily: 'var(--font-mono)', color: '#7dd3fc' }}
+                        onClick={() => speakEnglish(activeCrate.task.audioText!, speechRate)}
+                      >
+                        <Volume2 size={13} /> 听读音
+                      </button>
+                    )}
                   {!repairAttempt && (
                     <button
                       type="button"
                       className="btn btn-secondary btn-sm"
+                      disabled={hintLevel >= 2 || Boolean(quizFeedback)}
                       onClick={() => setHintLevel((v) => Math.min(2, v + 1))}
                     >
-                      <Eye size={13} /> {hintLevel === 0 ? '首尾提示' : '音节提示'}
+                      <Eye size={13} /> {hintLevel === 0 ? '首尾提示' : hintLevel === 1 ? '音节提示' : '已显示全部提示'}
                     </button>
                   )}
                 </div>
 
                 {hintLevel > 0 && !repairAttempt && activeCrate.task.spellTarget && (
-                  <div style={{ fontSize: 12.5, fontFamily: 'var(--font-mono)', color: 'var(--accent-amber)', textAlign: 'center' }}>
-                    {hintLevel === 1
-                      ? `首尾提示：${activeCrate.task.spellTarget[0]} ${'_ '.repeat(Math.max(1, activeCrate.task.spellTarget.length - 2))}${activeCrate.task.spellTarget.slice(-1)} (${activeCrate.task.spellTarget.length}位)`
-                      : `音节结构：${splitSyllables(activeCrate.task.spellTarget).map((c) => `${c[0]}${'·'.repeat(Math.max(0, c.length - 1))}`).join(' - ')}`}
+                  <div
+                    style={{
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 3,
+                      fontSize: 12.5,
+                      fontFamily: 'var(--font-mono)',
+                      color: 'var(--accent-amber)',
+                      textAlign: 'center',
+                      background: 'rgba(245, 158, 11, 0.1)',
+                      border: '1px solid rgba(245, 158, 11, 0.35)',
+                      borderRadius: 8,
+                      padding: '6px 10px',
+                    }}
+                  >
+                    <div>
+                      首尾提示：{activeCrate.task.spellTarget[0]}{' '}
+                      {'_ '.repeat(Math.max(1, activeCrate.task.spellTarget.length - 2))}
+                      {activeCrate.task.spellTarget.slice(-1)} ({activeCrate.task.spellTarget.length}位)
+                    </div>
+                    {hintLevel >= 2 && (
+                      <div>
+                        音节结构：
+                        {splitSyllables(activeCrate.task.spellTarget)
+                          .map((c) => `${c[0]}${'·'.repeat(Math.max(0, c.length - 1))}`)
+                          .join(' - ')}
+                      </div>
+                    )}
                   </div>
                 )}
 
                 {quizFeedback && (
-                  <div className={`range3d-killfeed ${quizFeedback.ok ? 'ok' : 'miss'}`} style={{ width: '100%', justifyContent: 'center' }}>
-                    <CheckCircle2 size={15} /> {quizFeedback.msg}
+                  <div
+                    className={`range3d-killfeed ${quizFeedback.ok ? 'ok' : 'miss'}`}
+                    style={{ width: '100%', justifyContent: 'center' }}
+                  >
+                    {quizFeedback.ok && <CheckCircle2 size={15} />} {quizFeedback.msg}
                   </div>
                 )}
 
                 {repairAttempt && repairDiff && activeCrate.task.spellTarget ? (
                   <div className="range3d-repair-box">
-                    <div style={{ fontSize: 12.5, fontWeight: 700, color: '#fda4af', marginBottom: 6 }}>
-                      密钥偏差！红金对比纠错 → 完整复核一遍即可开启补给箱：
+                    <div
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        flexWrap: 'wrap',
+                        gap: 6,
+                        marginBottom: 6,
+                      }}
+                    >
+                      <div style={{ fontSize: 12.5, fontWeight: 700, color: '#fde68a' }}>
+                        密钥偏差 · 音节校准 → 红金对比完整复核一遍即可开启补给箱：
+                      </div>
+                      {activeCrate.task.audioText && (
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          style={{ padding: '3px 8px', fontSize: 11.5, color: '#7dd3fc' }}
+                          onClick={() => speakEnglish(activeCrate.task.audioText!, Math.min(0.75, speechRate))}
+                        >
+                          <Volume2 size={12} /> 0.75× 慢速重听
+                        </button>
+                      )}
+                    </div>
+                    <div style={{ fontSize: 12.5, color: '#e2e8f0', marginBottom: 8, lineHeight: 1.45 }}>
+                      {activeCrate.task.ipa && (
+                        <span style={{ fontFamily: 'var(--font-mono)', color: '#7dd3fc', marginRight: 6 }}>
+                          {activeCrate.task.ipa}
+                        </span>
+                      )}
+                      {activeCrate.task.explanation}
                     </div>
                     <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 8 }}>
                       <div className="wb-diff-row">
@@ -2484,6 +4069,11 @@ export function TacticalRoamArena3D({
                         ))}
                       </div>
                     </div>
+                    {repairError && (
+                      <div style={{ fontSize: 12, color: '#fde68a', marginBottom: 7, fontWeight: 600 }}>
+                        {repairError}
+                      </div>
+                    )}
                     <form onSubmit={handleRepairCrateSubmit} style={{ display: 'flex', gap: 8 }}>
                       <input
                         ref={repairInputRef}
@@ -2495,7 +4085,10 @@ export function TacticalRoamArena3D({
                         style={{ fontFamily: 'var(--font-mono)', fontSize: 16, fontWeight: 800 }}
                         placeholder={`输入 ${activeCrate.task.spellTarget} 解锁...`}
                         value={repairText}
-                        onChange={(e) => setRepairText(e.target.value)}
+                        onChange={(e) => {
+                          setRepairText(e.target.value);
+                          if (repairError) setRepairError('');
+                        }}
                       />
                       <button type="submit" className="btn btn-emerald">
                         解锁
@@ -2541,7 +4134,7 @@ export function TacticalRoamArena3D({
                           <button
                             key={t.id}
                             type="button"
-                            disabled={t.used}
+                            disabled={t.used || Boolean(quizFeedback)}
                             className="btn btn-secondary btn-sm roam3d-tile-key"
                             style={{ minWidth: 40, minHeight: 40, fontFamily: 'var(--font-mono)', fontSize: 17, fontWeight: 800, opacity: t.used ? 0.28 : 1 }}
                             onClick={() => {
@@ -2555,6 +4148,7 @@ export function TacticalRoamArena3D({
                         ))}
                         <button
                           type="button"
+                          disabled={Boolean(quizFeedback)}
                           className="btn btn-secondary btn-sm"
                           style={{ minHeight: 40, fontWeight: 700 }}
                           onClick={() => {
@@ -2578,6 +4172,7 @@ export function TacticalRoamArena3D({
                         </button>
                         <button
                           type="button"
+                          disabled={Boolean(quizFeedback)}
                           className="btn btn-secondary btn-sm"
                           style={{ minHeight: 40, fontWeight: 700 }}
                           onClick={() => {

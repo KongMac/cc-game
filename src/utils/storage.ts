@@ -29,14 +29,14 @@ export const PRESET_ACCOUNTS: PresetAccount[] = [
     username: 'test',
     passcode: '123456',
     displayName: 'TEST-DEMO（家长/测试演示号）',
-    roleDesc: '预置第 5 天进度 · 荣耀黄金 2★ · 含大红藏品、黑名单追缉与家长学情报表',
+    roleDesc: '预置第 5 天进度 · 耀星黄金 2★ · 含大红藏品、黑名单追缉与家长学情报表',
     isDemo: true,
   },
   {
     username: 'cc',
     passcode: '888888',
     displayName: 'ALPHA-08（正式学习号）',
-    roleDesc: '干净的第 1 天开荒存档 · 零号大坝起航，数据与测试号完全隔离',
+    roleDesc: '干净的第 1 天开荒存档 · 沧澜水坝起航，数据与测试号完全隔离',
     isDemo: false,
   },
 ];
@@ -105,13 +105,13 @@ export function createInitialPlayerState(callsign = 'ALPHA-08'): PlayerState {
     rankIndex: 0,
     rankStars: 1,
     xp: 0,
-    havocCoins: 6800,
+    havocCoins: 600,
     materials: {
-      stone: 14,
-      iron: 8,
-      redstone: 5,
-      lapis: 4,
-      diamond: 1,
+      stone: 6,
+      iron: 3,
+      redstone: 2,
+      lapis: 1,
+      diamond: 0,
       netherite: 0,
     },
     baseGrid: [
@@ -202,7 +202,7 @@ export function createDemoTestState(): PlayerState {
   return {
     ...base,
     callsign: 'TEST-DEMO',
-    rankIndex: 2, // 荣耀黄金
+    rankIndex: 2, // 耀星黄金
     rankStars: 2,
     xp: 1840,
     havocCoins: 28600,
@@ -220,7 +220,7 @@ export function createDemoTestState(): PlayerState {
       { tileIndex: 14, buildingId: 'armor_forge', level: 2 },
       { tileIndex: 15, buildingId: 'redstone_lab', level: 2 },
     ],
-    unlockedGear: ['wp-basic', 'wp-iron', 'ar-basic', 'ar-iron', 'gd-basic'],
+    unlockedGear: ['wp-basic', 'wp-mp5', 'wp-iron', 'ar-basic', 'ar-iron', 'gd-basic'],
     equippedGear: {
       weapon: 'wp-iron',
       armor: 'ar-iron',
@@ -275,9 +275,9 @@ export function createDemoTestState(): PlayerState {
       },
     ],
     mythicStash: {
-      'lt-l1': 1, // 曼德尔词境方砖
+      'lt-l1': 1, // 量子词境方砖
       'lt-l2': 1, // 皇家金箔写作徽章
-      'lt-m1': 1, // 非洲之心·红晶词核
+      'lt-m1': 1, // 赤星之心·红晶词核
     },
     vocabMastery,
     sectorProgress: {
@@ -298,7 +298,7 @@ export function createDemoTestState(): PlayerState {
         options: ['special something', 'something special', 'special anything', 'anything special'],
         createdAt: now - 3600 * 1000,
         defeated: false,
-        rewardCoins: 2200,
+        rewardCoins: 650,
       },
       {
         id: 'demo-bty-2',
@@ -311,7 +311,7 @@ export function createDemoTestState(): PlayerState {
         options: ['could', 'can', 'must', 'should'],
         createdAt: now - 7200 * 1000,
         defeated: false,
-        rewardCoins: 2200,
+        rewardCoins: 650,
       },
       {
         id: 'demo-bty-3',
@@ -323,7 +323,7 @@ export function createDemoTestState(): PlayerState {
         ruleOrTip: '词根 comfort（舒适）+ able → comfortable，副词 comfortably。',
         createdAt: now - 10800 * 1000,
         defeated: false,
-        rewardCoins: 2400,
+        rewardCoins: 750,
       },
     ],
     dimensionStats: {
@@ -414,6 +414,10 @@ export function loadPlayerState(accountId: string): PlayerState {
       ...base,
       ...parsed,
       materials: { ...base.materials, ...(parsed.materials || {}) },
+      unlockedGear:
+        Array.isArray(parsed.unlockedGear) && parsed.unlockedGear.length > 0
+          ? Array.from(new Set(['wp-basic', 'ar-basic', 'gd-basic', ...parsed.unlockedGear]))
+          : base.unlockedGear,
       equippedGear: { ...base.equippedGear, ...(parsed.equippedGear || {}) },
       unlockedSkins:
         Array.isArray(parsed.unlockedSkins) && parsed.unlockedSkins.length > 0
@@ -424,9 +428,20 @@ export function loadPlayerState(accountId: string): PlayerState {
       campaignStages: { ...base.campaignStages, ...(parsed.campaignStages || {}) },
       rangeBestScore: typeof parsed.rangeBestScore === 'number' ? parsed.rangeBestScore : base.rangeBestScore,
       missionHistory: Array.isArray(parsed.missionHistory) ? parsed.missionHistory : base.missionHistory,
+      mythicStash: { ...base.mythicStash, ...(parsed.mythicStash || {}) },
+      vocabMastery: { ...base.vocabMastery, ...(parsed.vocabMastery || {}) },
       sectorProgress: { ...base.sectorProgress, ...(parsed.sectorProgress || {}) },
+      wrongBounties: Array.isArray(parsed.wrongBounties)
+        ? parsed.wrongBounties.map((b) =>
+            b && typeof b.rewardCoins === 'number'
+              ? { ...b, rewardCoins: Math.min(Math.max(0, b.rewardCoins), 800) }
+              : b
+          )
+        : base.wrongBounties,
       dimensionStats: { ...base.dimensionStats, ...(parsed.dimensionStats || {}) },
+      dailyLogs: { ...base.dailyLogs, ...(parsed.dailyLogs || {}) },
       aiSettings: { ...base.aiSettings, ...(parsed.aiSettings || {}) },
+      savedEssays: Array.isArray(parsed.savedEssays) ? parsed.savedEssays : base.savedEssays,
     };
   } catch {
     return isDemo ? createDemoTestState() : createInitialPlayerState(accountId.toUpperCase());
@@ -715,7 +730,7 @@ export function generateParentReportMarkdown(state: PlayerState): string {
   }).slice(0, 25);
 
   const lines: string[] = [
-    `# 《三角洲：词境突围》海淀初二期末学习战报 (${today})`,
+    `# 《苍穹行动 · 战术词域》海淀初二期末学习战报 (${today})`,
     '',
     `- **特战代号**：${state.callsign} | **当前段位**：${rank.name} (${state.rankStars}★)`,
     `- **累计真实专注时长**：${totalMinutes} 分钟`,

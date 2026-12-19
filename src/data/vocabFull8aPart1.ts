@@ -87,7 +87,7 @@ const U1_TO_U4_ROWS: CompactVocabTuple[] = [
   ['u2-39', 'U2', 'freshly', '/ˈfreʃli/', 'adv.', '刚刚；新近', 'The kitchen smelled of freshly baked bread.', '厨房里飘着刚烤好的面包香味。', '构词法：fresh + ly → freshly（常用 freshly made / freshly baked）。'],
   ['u2-40', 'U2', 'smell', '/smel/', 'v./n.', '闻到；发臭；气味', 'The chicken soup smells delicious!', '这锅鸡汤闻起来真香！', '感官系动词（smell + adj.）！过去式 smelt 或 smelled。'],
   ['u2-41', 'U2', 'joy', '/dʒɔɪ/', 'n.', '喜悦；乐趣', 'Sharing dinner with family brings us great joy.', '与家人共进晚餐带给我们莫大的喜悦。', '派生词：enjoy（享受）→ enjoyable（令人愉快的）→ joyful（快乐的）。'],
-  ['u2-42', 'U2', 'block', '/blɒk/', 'n./v.', '大楼；街区；阻挡', 'Our new apartment is two blocks from the park.', '我们的新公寓离公园隔两条街区。', '一词多义：街区 / 大楼 / 木块（Minecraft 里的方块也是 block！）。'],
+  ['u2-42', 'U2', 'block', '/blɒk/', 'n./v.', '大楼；街区；阻挡', 'Our new apartment is two blocks from the park.', '我们的新公寓离公园隔两条街区。', '一词多义：街区 / 大楼 / 木块（积木与体素世界里的方块也是 block！）。'],
   ['u2-43', 'U2', 'cover', '/ˈkʌvə(r)/', 'v./n.', '遮盖；包括；封皮', 'We used bright paper to cover the old desk.', '我们用亮色纸把旧书桌盖了起来。', '高频搭配：be covered with（被……覆盖）；book cover（封面）。'],
   ['u2-44', 'U2', 'poster', '/ˈpəʊstə(r)/', 'n.', '海报', 'He put up a cool space poster on his bedroom wall.', '他在卧室墙上贴了一张很酷的太空海报。', '搭配：put up a poster（张贴海报）。'],
   ['u2-45', 'U2', 'scissors', '/ˈsɪzəz/', 'n.', '剪刀', 'Be careful when you use sharp scissors.', '使用锋利的剪刀时要小心。', '必考常复数名词！一把剪刀：a pair of scissors。'],

@@ -1,43 +1,82 @@
 /* ==========================================================================
-   DELTA LEXICON — Tactical Industrial Dark Ops Design System
-   Palette: Gunmetal Charcoal + Brushed Slate + Signal Amber + Extraction Emerald + Mythic Crimson
-   Zero purple-on-dark, zero grid lines, crisp tactile depth, desktop + iPad touch ready
+   APEX LEXICON — Tactical Industrial Dark Ops Design System (Wave 4 Polish)
+   Palette: Eye-Friendly Deep Tactical Slate-Blue + Signal Amber + Extraction Emerald + Calm Teal + Mythic Crimson
+   Zero grid lines, crisp chamfered tactile depth, WeChat Mini-Program + Desktop + Mobile ready
    ========================================================================== */
 
 :root {
-  --bg-base: #0b0e11;
-  --bg-surface: #13181e;
-  --bg-elevated: #1a212a;
-  --bg-panel-hover: #212a36;
-  --bg-inset: #0e1217;
+  /* === 1. Eye-Friendly Deep Tactical Slate Surfaces === */
+  --bg-base: #0d131d;
+  --bg-inset: #0a1019;
+  --bg-surface: #131b29;
+  --bg-elevated: #1b2638;
+  --bg-panel-hover: #233148;
+  --bg-glass: rgba(13, 19, 29, 0.80);
+  --bg-glass-strong: rgba(15, 22, 34, 0.92);
+  --bg-glass-hud: rgba(11, 17, 27, 0.74);
 
-  --border-hairline: rgba(255, 255, 255, 0.08);
-  --border-strong: rgba(255, 255, 255, 0.16);
+  /* === 2. Structural Borders & Metallic Chamfer Rim === */
+  --border-hairline: rgba(148, 175, 212, 0.12);
+  --border-strong: rgba(148, 175, 212, 0.24);
+  --border-metallic: rgba(226, 238, 255, 0.18);
 
-  --text-primary: #eef2f6;
-  --text-secondary: #9aa7b6;
-  --text-muted: #687687;
+  /* === 3. Zero-Fatigue Text Hierarchy === */
+  --text-primary: #edf3fa;
+  --text-secondary: #9fb0c6;
+  --text-muted: #6f829b;
+  --text-ipa: #7dd3fc;
 
+  /* === 4. Semantic Tactical Accents === */
   --accent-amber: #e5a93c;
-  --accent-amber-dim: rgba(229, 169, 60, 0.15);
+  --accent-amber-bright: #f59e0b;
+  --accent-amber-dim: rgba(229, 169, 60, 0.16);
   --accent-emerald: #2dd48a;
-  --accent-emerald-dim: rgba(45, 212, 138, 0.15);
-  --accent-crimson: #e5484d;
-  --accent-crimson-dim: rgba(229, 72, 77, 0.16);
+  --accent-emerald-dim: rgba(45, 212, 138, 0.16);
+  --accent-teal: #2dd4bf;
+  --accent-teal-dim: rgba(45, 212, 191, 0.15);
+  --accent-crimson: #f43f5e;
+  --accent-crimson-dim: rgba(244, 63, 94, 0.18);
   --accent-cyan: #38bdf8;
-  --accent-cyan-dim: rgba(56, 189, 248, 0.14);
+  --accent-cyan-dim: rgba(56, 189, 248, 0.15);
   --accent-orange: #fb923c;
+  --accent-amethyst: #c084fc;
 
-  --font-hud: 'Chakra Petch', 'Noto Sans SC', sans-serif;
-  --font-mono: 'JetBrains Mono', monospace;
-  --font-body: 'Inter', 'Noto Sans SC', -apple-system, BlinkMacSystemFont, sans-serif;
+  /* === 5. 6-Skill Daily Ring Semantic Colors === */
+  --skill-vocab: #38bdf8;
+  --skill-grammar: #e5a93c;
+  --skill-listening: #2dd48a;
+  --skill-cloze: #fb923c;
+  --skill-reading: #7dd3fc;
+  --skill-writing: #fb7185;
 
-  --radius-sm: 6px;
-  --radius-md: 10px;
-  --radius-lg: 14px;
+  /* === 6. China/WeChat-Resilient Typography Stacks === */
+  --font-hud: 'Chakra Petch', 'DIN Alternate', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', sans-serif;
+  --font-mono: 'JetBrains Mono', 'SF Mono', 'Menlo', 'Consolas', monospace;
+  --font-body: 'Inter', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Noto Sans SC', -apple-system, BlinkMacSystemFont, 'Microsoft YaHei', sans-serif;
+  --font-ipa: 'Charis SIL', 'Lucida Sans Unicode', 'Segoe UI', 'Noto Sans', 'Inter', -apple-system, sans-serif;
 
-  --shadow-card: 0 10px 28px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.05);
-  --shadow-btn: 0 4px 12px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  /* === 7. Elevation, Radii & Chamfer Geometry === */
+  --radius-sm: 7px;
+  --radius-md: 11px;
+  --radius-lg: 15px;
+  --chamfer-sm: 6px;
+  --chamfer-md: 10px;
+
+  --shadow-card: 0 12px 30px rgba(4, 8, 16, 0.46), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  --shadow-drawer: 0 -10px 36px rgba(4, 8, 16, 0.62), inset 0 1px 0 rgba(226, 238, 255, 0.10);
+  --shadow-btn: 0 4px 12px rgba(4, 8, 16, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  --shadow-tactile-amber: 0 3px 0 #9a6712, 0 8px 18px rgba(229, 169, 60, 0.28);
+  --shadow-tactile-emerald: 0 3px 0 #147a4b, 0 8px 18px rgba(45, 212, 138, 0.25);
+
+  /* === 8. WeChat Mini-Program & Mobile Safe-Area Variables === */
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --wx-capsule-top: 0px;
+  --wx-capsule-right: 0px;
+  --wx-capsule-height: 0px;
+  --mobile-nav-height: 58px;
 }
 
 *,
@@ -52,11 +91,11 @@ body {
   padding: 0;
   min-height: 100%;
   background-color: var(--bg-base);
-  /* Subtle brushed dark alloy depth without grid lines */
+  /* Calm dark blue-slate depth without harsh pure black OLED halation */
   background-image:
-    radial-gradient(ellipse 90% 50% at 50% -10%, rgba(229, 169, 60, 0.07), transparent 65%),
-    radial-gradient(ellipse 65% 40% at 95% 15%, rgba(45, 212, 138, 0.05), transparent 60%),
-    linear-gradient(180deg, #0d1116 0%, #090c0f 100%);
+    radial-gradient(ellipse 85% 45% at 50% -12%, rgba(56, 189, 248, 0.08), transparent 65%),
+    radial-gradient(ellipse 65% 40% at 92% 12%, rgba(229, 169, 60, 0.06), transparent 62%),
+    linear-gradient(180deg, #101826 0%, #0c121c 100%);
   color: var(--text-primary);
   font-family: var(--font-body);
   font-size: 15px;
@@ -589,7 +628,7 @@ h1, h2, h3, h4 {
   background: rgba(45, 212, 138, 0.06);
 }
 
-/* ==================== Delta Force Extraction Raid ==================== */
+/* ==================== Tactical Extraction Raid ==================== */
 
 .raid-hud-bar {
   display: flex;
@@ -947,7 +986,7 @@ h1, h2, h3, h4 {
   color: var(--accent-amber);
 }
 
-/* ==================== Minecraft Voxel Tactical Base ==================== */
+/* ==================== Voxel Tactical Base ==================== */
 
 .voxel-grid {
   display: grid;
@@ -2595,9 +2634,10 @@ h1, h2, h3, h4 {
 }
 
 .wpicker-ipa {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  color: #7dd3fc;
+  font-family: var(--font-ipa);
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--text-ipa);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -4230,6 +4270,3870 @@ h1, h2, h3, h4 {
     flex-direction: row;
     gap: 4px;
     padding: 3px 4px;
+  }
+}
+
+/* ==================== Wave 2/3 + Wave 4 Design System, Visual Polish & 60fps Mobile WebView Optimizations ==================== */
+
+/* GPU Compositor-Only Keyframes (transform / opacity ONLY — zero per-frame paint/shadow jank!) */
+@keyframes ammoLowPulse {
+  0%, 100% {
+    opacity: 0.86;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.03);
+  }
+}
+
+@keyframes ammoEmptyFlash {
+  0%, 100% {
+    opacity: 0.78;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.045);
+  }
+}
+
+@keyframes gadgetActivePulse {
+  0%, 100% {
+    opacity: 0.88;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.04);
+  }
+}
+
+@keyframes goldDotPulse {
+  0%, 100% {
+    opacity: 0.55;
+    transform: translateY(-50%) scale(0.88);
+  }
+  50% {
+    opacity: 1;
+    transform: translateY(-50%) scale(1.22);
+  }
+}
+
+@keyframes goldInlineDotPulse {
+  0%, 100% {
+    opacity: 0.55;
+    transform: scale(0.88);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.22);
+  }
+}
+
+@keyframes excaliburSheen {
+  0%, 100% {
+    transform: translateX(-65%);
+  }
+  50% {
+    transform: translateX(65%);
+  }
+}
+
+@keyframes celebratePop {
+  0% {
+    transform: scale(0.94);
+    opacity: 0;
+  }
+  65% {
+    transform: scale(1.025);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+/* 0. Calm Blue-Slate Surface Harmonization, IPA Typography & Chamfer Utilities */
+.top-hud {
+  background: rgba(13, 19, 29, 0.90);
+}
+
+.panel {
+  background: linear-gradient(165deg, rgba(27, 38, 56, 0.92) 0%, rgba(16, 24, 38, 0.96) 100%);
+}
+
+.tactical-chamfer {
+  clip-path: polygon(
+    0 10px, 10px 0,
+    100% 0, 100% calc(100% - 10px),
+    calc(100% - 10px) 100%, 0 100%
+  );
+}
+
+.tactical-chamfer-sm {
+  clip-path: polygon(
+    0 6px, 6px 0,
+    100% 0, 100% calc(100% - 6px),
+    calc(100% - 6px) 100%, 0 100%
+  );
+}
+
+.ipa-badge {
+  font-family: var(--font-ipa);
+  font-size: 14px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  color: var(--text-ipa);
+  background: rgba(56, 189, 248, 0.10);
+  border: 1px solid rgba(56, 189, 248, 0.26);
+  padding: 2px 8px;
+  border-radius: 6px;
+  line-height: 1.35;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.syllable-strip {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  font-family: var(--font-body);
+  font-size: 14.5px;
+  font-weight: 700;
+  color: #fde68a;
+}
+
+.syllable-chunk {
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: rgba(245, 158, 11, 0.16);
+  border: 1px solid rgba(245, 158, 11, 0.38);
+}
+
+.hud-num,
+.hud-stat-chip,
+.range3d-pill,
+.roam3d-ammo-pill {
+  font-variant-numeric: tabular-nums;
+}
+
+/* 1. 7-Tier Tactical Rarity Glows + 「圣光剑影」 Dual-State Iridescence */
+.rarity-card {
+  position: relative;
+  border-left: 3px solid var(--rarity-color, #94a3b8);
+  border-top: 1px solid var(--rarity-border, rgba(148, 175, 212, 0.34));
+  border-right: 1px solid var(--rarity-border, rgba(148, 175, 212, 0.34));
+  border-bottom: 1px solid var(--rarity-border, rgba(148, 175, 212, 0.34));
+  background: var(--rarity-bg, rgba(19, 27, 41, 0.90));
+  box-shadow: var(--rarity-glow, none);
+}
+
+.rarity-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 5px;
+  font-family: var(--font-hud);
+  font-size: 10.5px;
+  font-weight: 800;
+  color: var(--rarity-color, #cbd5e1);
+  background: rgba(10, 16, 25, 0.78);
+  border: 1px solid var(--rarity-border, rgba(148, 175, 212, 0.34));
+  white-space: nowrap;
+}
+
+.rarity-standard {
+  --rarity-color: #94a3b8;
+  --rarity-border: rgba(148, 163, 184, 0.34);
+  --rarity-bg: rgba(19, 27, 41, 0.88);
+  --rarity-glow: none;
+}
+
+.rarity-uncommon {
+  --rarity-color: #34d399;
+  --rarity-border: rgba(52, 211, 153, 0.40);
+  --rarity-bg: linear-gradient(155deg, rgba(16, 58, 48, 0.45), rgba(15, 23, 36, 0.92));
+  --rarity-glow: 0 0 10px rgba(52, 211, 153, 0.20);
+}
+
+.rarity-rare {
+  --rarity-color: #38bdf8;
+  --rarity-border: rgba(56, 189, 248, 0.44);
+  --rarity-bg: linear-gradient(155deg, rgba(14, 50, 78, 0.48), rgba(15, 23, 36, 0.92));
+  --rarity-glow: 0 0 12px rgba(56, 189, 248, 0.25);
+}
+
+.rarity-epic {
+  --rarity-color: #c084fc;
+  --rarity-border: rgba(192, 132, 252, 0.48);
+  --rarity-bg: linear-gradient(155deg, rgba(48, 26, 76, 0.52), rgba(15, 22, 36, 0.94));
+  --rarity-glow: 0 0 14px rgba(192, 132, 252, 0.30);
+}
+
+.rarity-legendary {
+  --rarity-color: #facc15;
+  --rarity-border: rgba(250, 204, 21, 0.54);
+  --rarity-bg: linear-gradient(155deg, rgba(84, 56, 12, 0.50), rgba(16, 22, 34, 0.94));
+  --rarity-glow: 0 0 16px rgba(250, 204, 21, 0.34);
+}
+
+.rarity-mythic {
+  --rarity-color: #fb7185;
+  --rarity-border: rgba(251, 113, 133, 0.58);
+  --rarity-bg: linear-gradient(155deg, rgba(96, 18, 36, 0.54), rgba(17, 20, 30, 0.94));
+  --rarity-glow: 0 0 18px rgba(244, 63, 94, 0.40);
+}
+
+/* Tier 7: 「圣光剑影」典藏 — 辉光圣刃 (#fef08a <-> #7dd3fc) & 绯红魔刃 (#fb7185 <-> #f59e0b) */
+.rarity-collection,
+.rarity-excalibur-angel {
+  --rarity-color: #fef08a;
+  --rarity-border: rgba(254, 240, 138, 0.80);
+  --rarity-bg: linear-gradient(135deg, rgba(250, 204, 21, 0.22) 0%, rgba(125, 211, 252, 0.20) 52%, rgba(19, 27, 41, 0.94) 100%);
+  --rarity-glow: 0 0 22px rgba(250, 204, 21, 0.38), inset 0 1px 0 rgba(254, 249, 195, 0.45);
+  overflow: hidden;
+}
+
+.rarity-excalibur-demon {
+  --rarity-color: #fb7185;
+  --rarity-border: rgba(251, 113, 133, 0.82);
+  --rarity-bg: linear-gradient(135deg, rgba(251, 113, 133, 0.28) 0%, rgba(245, 158, 11, 0.22) 52%, rgba(20, 16, 28, 0.96) 100%);
+  --rarity-glow: 0 0 24px rgba(244, 63, 94, 0.44), 0 0 12px rgba(250, 204, 21, 0.26), inset 0 1px 0 rgba(253, 164, 175, 0.42);
+  overflow: hidden;
+}
+
+.rarity-collection::after,
+.rarity-excalibur-angel::after,
+.rarity-excalibur-demon::after {
+  content: '';
+  position: absolute;
+  inset: -40% -80%;
+  background: linear-gradient(110deg, transparent 36%, rgba(254, 249, 195, 0.22) 50%, transparent 64%);
+  transform: translateX(-65%);
+  animation: excaliburSheen 3.8s ease-in-out infinite;
+  will-change: transform;
+  pointer-events: none;
+}
+
+.rarity-excalibur-demon::after {
+  background: linear-gradient(110deg, transparent 36%, rgba(251, 191, 36, 0.24) 48%, rgba(251, 113, 133, 0.22) 56%, transparent 66%);
+}
+
+/* 2. Dignity-Protecting Wrong-Answer Calibration Hold Bar (Calm Slate + Tactical Amber Left Stripe — Zero Shame Red!) */
+.quiz-hold-banner {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 13px 15px;
+  border-radius: 11px;
+  background: linear-gradient(145deg, rgba(21, 32, 50, 0.96) 0%, rgba(15, 23, 38, 0.98) 100%);
+  border: 1px solid rgba(245, 158, 11, 0.48);
+  box-shadow: inset 4px 0 0 var(--accent-amber-bright), 0 10px 26px rgba(4, 8, 16, 0.45);
+  color: var(--text-primary);
+  font-size: 13.5px;
+  line-height: 1.58;
+  text-align: left;
+  animation: celebratePop 0.2s ease-out;
+}
+
+.quiz-hold-banner strong {
+  color: #fde68a;
+}
+
+.quiz-hold-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-family: var(--font-hud);
+  font-size: 13px;
+  font-weight: 800;
+  color: #fde68a;
+}
+
+.quiz-hold-explain {
+  color: var(--text-primary);
+  font-size: 13.5px;
+  line-height: 1.58;
+}
+
+.quiz-slow-audio-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 38px;
+  padding: 5px 11px;
+  border-radius: 7px;
+  background: rgba(56, 189, 248, 0.16);
+  border: 1px solid rgba(56, 189, 248, 0.44);
+  color: #bae6fd;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background 0.14s ease, border-color 0.14s ease, transform 0.1s ease;
+}
+
+.quiz-slow-audio-btn:hover:not(:disabled) {
+  background: rgba(56, 189, 248, 0.26);
+  border-color: #7dd3fc;
+}
+
+.quiz-slow-audio-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.quiz-confirm-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  width: 100%;
+  min-height: 46px;
+  padding: 10px 18px;
+  border-radius: 9px;
+  border: 1px solid rgba(110, 231, 183, 0.72);
+  background: linear-gradient(135deg, #2dd48a 0%, #e5a93c 100%);
+  color: #09141a;
+  font-family: var(--font-hud);
+  font-size: 14.5px;
+  font-weight: 900;
+  letter-spacing: 0.03em;
+  box-shadow: var(--shadow-tactile-emerald);
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform 0.09s ease, filter 0.14s ease;
+}
+
+.quiz-confirm-btn:hover:not(:disabled) {
+  filter: brightness(1.07);
+}
+
+.quiz-confirm-btn:active:not(:disabled) {
+  transform: translateY(2px);
+}
+
+/* 3. 3D Combat Ammo Pill & Tactical Gadget Quick-Bar */
+.roam3d-ammo-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 7px;
+  background: rgba(11, 17, 27, 0.88);
+  backdrop-filter: blur(8px);
+  border: 1px solid rgba(56, 189, 248, 0.48);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 800;
+  color: #e0f2fe;
+  white-space: nowrap;
+  letter-spacing: 0.03em;
+  transition: border-color 0.16s ease, background 0.16s ease, color 0.16s ease;
+}
+
+.roam3d-ammo-pill.low {
+  border-color: rgba(251, 191, 36, 0.92);
+  background: rgba(120, 53, 15, 0.84);
+  color: #fde68a;
+  box-shadow: 0 0 12px rgba(251, 191, 36, 0.35);
+  animation: ammoLowPulse 1.2s ease-in-out infinite;
+}
+
+.roam3d-ammo-pill.empty {
+  border-color: rgba(244, 63, 94, 0.98);
+  background: rgba(136, 19, 55, 0.92);
+  color: #ffe4e6;
+  box-shadow: 0 0 16px rgba(244, 63, 94, 0.55);
+  animation: ammoEmptyFlash 0.72s ease-in-out infinite;
+}
+
+.roam3d-gadget-bar {
+  position: absolute;
+  left: 50%;
+  bottom: 42px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 4px 6px;
+  border-radius: 11px;
+  background: var(--bg-glass-hud);
+  backdrop-filter: blur(8px);
+  border: 1px solid var(--border-strong);
+  box-shadow: 0 8px 24px rgba(4, 8, 16, 0.52);
+  z-index: 21;
+  pointer-events: auto;
+  contain: layout style;
+}
+
+.roam3d-gadget-btn {
+  position: relative;
+  width: 54px;
+  height: 50px;
+  padding: 4px 3px;
+  border-radius: 8px;
+  background: rgba(19, 27, 41, 0.92);
+  border: 1.5px solid rgba(148, 175, 212, 0.34);
+  color: #e2e8f0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  font-size: 10.5px;
+  font-weight: 800;
+  line-height: 1.1;
+  cursor: pointer;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: transform 0.1s ease, border-color 0.14s ease, background 0.14s ease, opacity 0.14s ease;
+}
+
+.roam3d-gadget-btn:hover:not(:disabled):not(.empty):not(.cooldown) {
+  transform: translateY(-2px);
+  border-color: rgba(248, 250, 252, 0.72);
+  background: rgba(35, 49, 72, 0.96);
+}
+
+.roam3d-gadget-btn:active:not(:disabled):not(.empty):not(.cooldown) {
+  transform: scale(0.93);
+}
+
+.roam3d-gadget-btn.ready {
+  border-color: rgba(45, 212, 138, 0.78);
+  background: linear-gradient(180deg, rgba(16, 44, 42, 0.92) 0%, rgba(13, 24, 34, 0.95) 100%);
+  color: #ecfdf5;
+  box-shadow: 0 0 12px rgba(45, 212, 138, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+
+.roam3d-gadget-btn.active-fx {
+  border-color: #fde047;
+  background: linear-gradient(180deg, rgba(161, 98, 7, 0.86) 0%, rgba(66, 32, 6, 0.96) 100%);
+  color: #fef9c3;
+  box-shadow: 0 0 16px rgba(250, 204, 21, 0.52);
+  animation: gadgetActivePulse 0.95s ease-in-out infinite;
+}
+
+.roam3d-gadget-btn.cooldown {
+  border-color: rgba(56, 189, 248, 0.5);
+  background: rgba(12, 22, 36, 0.84);
+  color: #94a3b8;
+  opacity: 0.72;
+  cursor: wait;
+}
+
+.roam3d-gadget-btn.empty {
+  border-color: rgba(148, 175, 212, 0.20);
+  background: rgba(13, 19, 29, 0.74);
+  color: #6f829b;
+  opacity: 0.52;
+  filter: grayscale(0.75);
+}
+
+.roam3d-gadget-label {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 9.5px;
+  font-weight: 800;
+  line-height: 1.05;
+}
+
+.roam3d-gadget-count {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border-radius: 99px;
+  background: #0f172a;
+  border: 1.5px solid #2dd48a;
+  color: #a7f3d0;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 900;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.65);
+  pointer-events: none;
+}
+
+.roam3d-gadget-btn.empty .roam3d-gadget-count {
+  border-color: rgba(245, 158, 11, 0.72);
+  color: #fde68a;
+  background: rgba(64, 34, 8, 0.92);
+}
+
+.roam3d-gadget-btn.active-fx .roam3d-gadget-count {
+  border-color: #fde047;
+  color: #0d131d;
+  background: #fde047;
+}
+
+.roam3d-gadget-key {
+  position: absolute;
+  top: 2px;
+  left: 3px;
+  padding: 0 3px;
+  border-radius: 3px;
+  background: rgba(10, 16, 25, 0.86);
+  border: 1px solid rgba(148, 175, 212, 0.32);
+  color: #9fb0c6;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 800;
+  line-height: 1.25;
+  pointer-events: none;
+}
+
+/* 4. Uncluttered 3D Lobby Glass Dock, 5-Mode Bar, Eco Strip & 9-Weapon Scroll-Snap Gunsmith Drawer */
+.range3d-lobby-dock {
+  background: rgba(13, 19, 29, 0.76);
+  backdrop-filter: blur(14px);
+  border: 1px solid rgba(148, 175, 212, 0.22);
+  box-shadow: var(--shadow-drawer);
+  padding: 8px 11px 9px;
+  gap: 6px;
+  contain: layout style;
+}
+
+.range3d-mode-bar.five-modes {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.range3d-mode-bar.five-modes .range3d-mode-pill {
+  padding: 6px 5px;
+  gap: 4px;
+  font-size: 12px;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 32-Weapon Horizontal Scroll-Snap Gunsmith Drawer (<=46% desktop / <=46dvh mobile — leaves >=54% 3D weapon showcase!) */
+.range3d-armory-overlay {
+  max-height: 46%;
+  overflow-y: auto;
+  background: rgba(13, 19, 29, 0.84);
+  backdrop-filter: blur(14px);
+  border: 1px solid rgba(229, 169, 60, 0.36);
+  box-shadow: var(--shadow-drawer);
+  contain: layout style;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* P0-B: Prevent flex children from crushing/overlapping inside height-capped scrollable Gunsmith drawer */
+.range3d-armory-overlay > *,
+.range3d-armory-detail,
+.armory-subtabs,
+.armory-skin-strip,
+.armory-skin-row,
+.armory-skin-pill,
+.armory-cat-pills,
+.armory-cat-row,
+.armory-passive-strip,
+.range3d-weapon-strip,
+.range3d-wp-tabs {
+  flex-shrink: 0;
+}
+
+.armory-skin-strip {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 2px 0 3px;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.armory-skin-strip::-webkit-scrollbar {
+  display: none;
+}
+
+.armory-skin-pill {
+  flex: 0 0 auto;
+  min-height: 36px;
+  padding: 5px 10px;
+  white-space: nowrap;
+}
+
+.armory-subtabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 9px;
+  background: var(--bg-inset);
+  border: 1px solid var(--border-hairline);
+}
+
+.armory-subtab-btn {
+  min-height: 36px;
+  padding: 4px 12px;
+  border-radius: 7px;
+  font-family: var(--font-hud);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  touch-action: manipulation;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.armory-subtab-btn:hover {
+  color: var(--text-primary);
+}
+
+.armory-subtab-btn.btn-primary,
+.armory-subtab-btn.active {
+  background: linear-gradient(180deg, #f2be54 0%, #d49424 100%);
+  color: #0b1120 !important;
+  font-weight: 800;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25);
+}
+
+/* Single-Row Scrollable 8-Category Filter Strip for 32-Weapon Tactical Arsenal */
+.armory-cat-pills {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 5px;
+  overflow-x: auto;
+  padding: 1px 0 3px;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+}
+
+.armory-cat-pills::-webkit-scrollbar {
+  display: none;
+}
+
+.armory-cat-pill {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 34px;
+  padding: 3px 9px;
+  border-radius: 99px;
+  background: rgba(15, 22, 34, 0.88);
+  border: 1px solid var(--border-hairline);
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: border-color 0.14s ease, background 0.14s ease, color 0.14s ease;
+}
+
+.armory-cat-pill:hover {
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+
+.armory-cat-pill.active {
+  background: rgba(229, 169, 60, 0.18);
+  border-color: rgba(229, 169, 60, 0.68);
+  color: #fde68a;
+}
+
+.armory-cat-count {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.78;
+}
+
+.armory-passive-strip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 30px;
+  padding: 6px 10px;
+  border-radius: 7px;
+  background: rgba(10, 16, 25, 0.80);
+  border: 1px solid var(--border-hairline);
+  border-left: 3px solid var(--accent-cyan);
+  font-size: 12px;
+  color: var(--text-primary);
+  line-height: 1.35;
+}
+
+.range3d-weapon-strip {
+  display: flex;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scroll-snap-type: x proximity;
+  gap: 8px;
+  padding: 2px 2px 6px;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(148, 175, 212, 0.28) transparent;
+}
+
+.range3d-wp-tab {
+  flex: 0 0 156px;
+  scroll-snap-align: start;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  text-align: left;
+  min-height: 76px;
+  transition: transform 0.12s ease, border-color 0.15s ease, background 0.15s ease;
+}
+
+.wp-innovation-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  background: rgba(148, 175, 212, 0.16);
+  color: #cbd5e1;
+  border: 1px solid rgba(148, 175, 212, 0.34);
+}
+
+.wp-innovation-tag.sonic {
+  background: rgba(56, 189, 248, 0.18);
+  color: #7dd3fc;
+  border-color: rgba(56, 189, 248, 0.44);
+}
+
+.wp-innovation-tag.dragon {
+  background: rgba(251, 146, 60, 0.20);
+  color: #fdba74;
+  border-color: rgba(251, 146, 60, 0.48);
+}
+
+.wp-innovation-tag.blade {
+  background: linear-gradient(135deg, rgba(250, 204, 21, 0.24), rgba(244, 63, 94, 0.24));
+  color: #fef08a;
+  border-color: rgba(254, 240, 138, 0.56);
+}
+
+/* Lobby Eco/K12 Quick Strip (Horizontal Scroll-Snap Row — Zero Crushed Pills on Mobile!) */
+.lobby-eco-strip {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 6px;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scroll-snap-type: x proximity;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  min-width: 0;
+  padding: 1px 0;
+}
+
+.lobby-eco-strip::-webkit-scrollbar {
+  display: none;
+}
+
+.lobby-eco-strip > *,
+.lobby-grade-pill,
+.lobby-fuel-pill,
+.lobby-parent-drop-pill {
+  flex: 0 0 auto;
+  scroll-snap-align: start;
+}
+
+.lobby-grade-pill,
+.lobby-fuel-pill,
+.lobby-parent-drop-pill {
+  position: relative;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 99px;
+  font-size: 11.5px;
+  font-weight: 800;
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: border-color 0.14s ease, background 0.14s ease, transform 0.1s ease;
+}
+
+.lobby-grade-pill:hover,
+.lobby-fuel-pill:hover,
+.lobby-parent-drop-pill:hover {
+  transform: translateY(-1px);
+}
+
+.lobby-grade-pill {
+  background: rgba(14, 34, 54, 0.9);
+  border: 1px solid rgba(56, 189, 248, 0.55);
+  color: #bae6fd;
+}
+
+.lobby-grade-pill:hover {
+  border-color: #7dd3fc;
+  background: rgba(20, 48, 76, 0.95);
+  color: #f0f9ff;
+}
+
+.lobby-fuel-pill {
+  background: rgba(6, 52, 42, 0.88);
+  border: 1px solid rgba(45, 212, 138, 0.55);
+  color: #a7f3d0;
+}
+
+.lobby-fuel-pill:hover {
+  border-color: #34d399;
+  background: rgba(6, 70, 56, 0.94);
+}
+
+.lobby-fuel-pill.warn {
+  background: rgba(102, 58, 14, 0.88);
+  border-color: rgba(251, 191, 36, 0.80);
+  color: #fef08a;
+}
+
+/* De-alarmed Warm Amber Tactical Supply Beacon (Replaces Harsh Red Lockout!) */
+.lobby-fuel-pill.empty {
+  background: rgba(92, 54, 12, 0.90);
+  border-color: rgba(245, 158, 11, 0.88);
+  color: #fef3c7;
+  box-shadow: 0 0 12px rgba(245, 158, 11, 0.30);
+  animation: ammoLowPulse 1.6s ease-in-out infinite;
+}
+
+.lobby-parent-drop-pill {
+  background: rgba(66, 36, 10, 0.86);
+  border: 1px solid rgba(229, 169, 60, 0.58);
+  color: #fde68a;
+}
+
+.lobby-parent-drop-pill:hover {
+  border-color: #fde047;
+  background: rgba(92, 50, 12, 0.92);
+}
+
+.lobby-parent-drop-pill.unclaimed,
+.lobby-parent-drop-pill.has-unclaimed,
+.lobby-parent-drop-pill.ready {
+  padding-right: 19px;
+  border-color: #fde047;
+  box-shadow: 0 0 12px rgba(250, 204, 21, 0.36);
+}
+
+.lobby-parent-drop-pill.unclaimed::after,
+.lobby-parent-drop-pill.has-unclaimed::after,
+.lobby-parent-drop-pill.ready::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  right: 6px;
+  width: 7px;
+  height: 7px;
+  transform: translateY(-50%);
+  border-radius: 50%;
+  background: #fde047;
+  animation: goldDotPulse 1.4s ease-in-out infinite;
+  pointer-events: none;
+}
+
+.lobby-parent-drop-pill:has(.lobby-drop-dot) {
+  padding-right: 10px;
+}
+
+.lobby-parent-drop-pill:has(.lobby-drop-dot)::after {
+  display: none;
+}
+
+.lobby-drop-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #fde047;
+  flex-shrink: 0;
+  animation: goldInlineDotPulse 1.4s ease-in-out infinite;
+}
+
+/* 5. Motivational 6-Dim SVG Progress Ring, Tactile CTA, Eye-Care Card & Child Honor Contract */
+.skill-ring-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 3px 10px 3px 5px;
+  border-radius: 99px;
+  background: var(--bg-glass-strong);
+  border: 1px solid var(--border-strong);
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: border-color 0.16s ease, transform 0.12s ease;
+}
+
+.skill-ring-chip:hover {
+  border-color: var(--accent-amber);
+  transform: translateY(-1px);
+}
+
+.skill-ring-chip.all-done {
+  border-color: rgba(250, 204, 21, 0.78);
+  box-shadow: 0 0 14px rgba(250, 204, 21, 0.26);
+}
+
+.skill-ring-mini {
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+}
+
+.skill-ring-hero {
+  width: 96px;
+  height: 96px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+}
+
+.skill-ring-arc {
+  transition: stroke-dashoffset 0.45s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.25s ease;
+}
+
+.streak-freeze-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 7px;
+  border-radius: 99px;
+  background: rgba(56, 189, 248, 0.16);
+  border: 1px solid rgba(56, 189, 248, 0.42);
+  color: #bae6fd;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.btn-tactile-primary {
+  background: linear-gradient(180deg, #f2be54 0%, #d49424 100%);
+  color: #0d131d;
+  box-shadow: var(--shadow-tactile-amber);
+  transition: transform 0.08s ease, filter 0.14s ease;
+}
+
+.btn-tactile-primary:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+
+.btn-tactile-primary:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 #9a6712, 0 3px 8px rgba(229, 169, 60, 0.22);
+}
+
+/* 20-Minute Gentle Non-Blocking Eye-Care Optical Cooldown Card */
+.eyecare-cooldown-card {
+  position: fixed;
+  left: 50%;
+  bottom: calc(var(--mobile-nav-height) + var(--safe-bottom) + 14px);
+  transform: translateX(-50%);
+  width: min(460px, calc(100% - 24px));
+  z-index: 92;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 13px 15px;
+  border-radius: 14px;
+  background: linear-gradient(145deg, rgba(15, 36, 48, 0.96) 0%, rgba(13, 22, 34, 0.98) 100%);
+  border: 1px solid rgba(45, 212, 191, 0.56);
+  box-shadow: 0 18px 44px rgba(4, 8, 16, 0.65), 0 0 22px rgba(45, 212, 191, 0.18);
+  backdrop-filter: blur(12px);
+  animation: celebratePop 0.25s ease-out;
+}
+
+.eyecare-ring {
+  width: 48px;
+  height: 48px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: rgba(45, 212, 191, 0.14);
+  border: 2px solid rgba(45, 212, 191, 0.62);
+  color: #99f6e4;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.eyecare-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.eyecare-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+/* Child-Facing Gold-Blue Family Honor Contract Card (Zero Price / Payment Wording!) */
+.honor-contract-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 13px 15px;
+  border-radius: var(--radius-md);
+  background: linear-gradient(145deg, rgba(22, 38, 62, 0.94) 0%, rgba(14, 21, 34, 0.97) 100%);
+  border: 1px solid rgba(250, 204, 21, 0.55);
+  box-shadow: inset 3px 0 0 var(--accent-amber), 0 10px 24px rgba(4, 8, 16, 0.42);
+  transition: border-color 0.16s ease, transform 0.12s ease;
+}
+
+.honor-contract-card.ready-claim {
+  border-color: rgba(250, 204, 21, 0.92);
+  background: linear-gradient(145deg, rgba(58, 42, 18, 0.72) 0%, rgba(16, 28, 46, 0.96) 100%);
+  box-shadow: inset 3px 0 0 #fde047, 0 10px 28px rgba(4, 8, 16, 0.48), 0 0 18px rgba(250, 204, 21, 0.24);
+}
+
+.honor-contract-card.claimed {
+  border-color: rgba(45, 212, 138, 0.48);
+  box-shadow: inset 3px 0 0 var(--accent-emerald), 0 8px 20px rgba(4, 8, 16, 0.36);
+  opacity: 0.88;
+}
+
+.honor-origin-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 99px;
+  background: rgba(56, 189, 248, 0.14);
+  border: 1px solid rgba(250, 204, 21, 0.46);
+  color: #fde68a;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+/* 6. Parent Reward Vault, Calm Parent Trust Surface & K12 Curriculum Grid */
+.parent-surface {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.parent-surface .panel {
+  background: linear-gradient(170deg, #151f2e 0%, #101824 100%);
+  border: 1px solid rgba(148, 175, 212, 0.18);
+  padding: 20px;
+}
+
+/* Calm Parent View: Suppress Distracting Neon Flicker/Pulse Animations */
+.parent-surface * {
+  animation: none !important;
+}
+
+.parent-pledge-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 14px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, rgba(16, 72, 54, 0.34), rgba(16, 38, 56, 0.34));
+  border: 1px solid rgba(45, 212, 138, 0.42);
+  color: #d1fae5;
+  font-size: 12.8px;
+  line-height: 1.5;
+}
+
+.parent-praise-script {
+  padding: 11px 14px;
+  border-radius: 10px;
+  background: rgba(45, 212, 191, 0.09);
+  border: 1px solid rgba(45, 212, 191, 0.32);
+  border-left: 3px solid var(--accent-teal);
+  color: #e6fffa;
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.parent-ios-notice {
+  padding: 10px 13px;
+  border-radius: 10px;
+  background: rgba(14, 42, 66, 0.48);
+  border: 1px solid rgba(56, 189, 248, 0.36);
+  border-left: 3px solid var(--accent-cyan);
+  color: #e0f2fe;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.parent-plan-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.parent-plan-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px;
+  border-radius: 12px;
+  background: #121a27;
+  border: 1px solid var(--border-strong);
+  contain: layout style;
+  transition: border-color 0.16s ease, transform 0.14s ease;
+}
+
+.parent-plan-card.recommended {
+  background: linear-gradient(165deg, rgba(64, 46, 16, 0.36) 0%, #131c2b 60%);
+  border: 1.5px solid rgba(229, 169, 60, 0.78);
+  box-shadow: 0 12px 28px rgba(4, 8, 16, 0.42), 0 0 0 1px rgba(229, 169, 60, 0.16);
+}
+
+.parent-wish-voucher-card {
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: rgba(19, 27, 41, 0.85);
+  border: 1px dashed rgba(229, 169, 60, 0.56);
+}
+
+.login-match-preview {
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: linear-gradient(145deg, rgba(18, 30, 48, 0.94) 0%, rgba(12, 20, 32, 0.96) 100%);
+  border: 1px solid rgba(56, 189, 248, 0.34);
+  border-left: 3px solid var(--accent-cyan);
+}
+
+.parent-drop-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  background: linear-gradient(165deg, rgba(24, 34, 50, 0.94) 0%, rgba(14, 20, 30, 0.96) 100%);
+  border: 1px solid rgba(148, 175, 212, 0.26);
+  box-shadow: 0 8px 22px rgba(4, 8, 16, 0.36);
+  contain: layout style;
+  transition: border-color 0.16s ease, transform 0.12s ease;
+}
+
+.parent-drop-card.ready-claim {
+  border-color: rgba(250, 204, 21, 0.88);
+  background: linear-gradient(165deg, rgba(64, 44, 14, 0.58) 0%, rgba(16, 26, 40, 0.96) 100%);
+  box-shadow: 0 10px 28px rgba(4, 8, 16, 0.45), 0 0 18px rgba(250, 204, 21, 0.24);
+}
+
+.parent-drop-card.claimed {
+  border-color: rgba(45, 212, 138, 0.44);
+  background: rgba(12, 30, 28, 0.76);
+  opacity: 0.86;
+}
+
+.parent-drop-badge-optional {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 99px;
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.18), rgba(56, 189, 248, 0.22));
+  border: 1px solid rgba(45, 212, 138, 0.56);
+  color: #7dd3fc;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+
+.k12-grade-grid {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.k12-grade-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-height: 54px;
+  padding: 8px 6px;
+  border-radius: 9px;
+  background: rgba(19, 27, 41, 0.92);
+  border: 1.5px solid rgba(148, 175, 212, 0.24);
+  color: var(--text-primary);
+  font-size: 12.5px;
+  font-weight: 800;
+  text-align: center;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: border-color 0.14s ease, background 0.14s ease, transform 0.1s ease;
+}
+
+.k12-grade-btn:hover:not(:disabled):not(.locked) {
+  border-color: rgba(56, 189, 248, 0.78);
+  background: rgba(27, 42, 64, 0.96);
+  transform: translateY(-1px);
+}
+
+.k12-grade-btn.current {
+  border-color: var(--accent-cyan);
+  background: linear-gradient(165deg, rgba(14, 58, 86, 0.92) 0%, rgba(12, 28, 44, 0.96) 100%);
+  color: #f0f9ff;
+  box-shadow: 0 0 14px rgba(56, 189, 248, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+}
+
+.k12-grade-btn.upgrade {
+  border-color: rgba(45, 212, 138, 0.58);
+  background: rgba(10, 40, 38, 0.88);
+  color: #a7f3d0;
+}
+
+.k12-grade-btn.upgrade:hover:not(:disabled) {
+  border-color: var(--accent-emerald);
+  background: rgba(14, 56, 50, 0.94);
+  box-shadow: 0 0 12px rgba(45, 212, 138, 0.24);
+}
+
+.k12-grade-btn.locked {
+  border-style: dashed;
+  border-color: rgba(111, 130, 155, 0.36);
+  background: rgba(13, 19, 29, 0.68);
+  color: var(--text-muted);
+  opacity: 0.65;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+
+.k12-grade-btn.locked:hover {
+  transform: none;
+  border-color: rgba(111, 130, 155, 0.36);
+  background: rgba(13, 19, 29, 0.68);
+}
+
+/* 7. WeChat Mini-Program Native Capsule Safe-Area Clearance (··· / ○) */
+/* 7. TopHud Responsive Labels, Scrollbar Cleanup, P0-9 Belt-and-Suspenders & WeChat Capsule Safe Area */
+.top-hud {
+  min-height: 54px;
+  height: auto;
+  overflow: visible;
+}
+
+.top-hud-inner {
+  max-width: min(1440px, 100vw);
+  overflow-x: hidden;
+}
+
+.hud-nav {
+  scrollbar-width: none;
+}
+
+.hud-nav::-webkit-scrollbar {
+  display: none;
+}
+
+.hud-nav-label-full,
+.hud-switcher-label-full,
+.hud-coin-full {
+  display: inline;
+}
+
+.hud-nav-label-short,
+.hud-switcher-label-short,
+.hud-coin-short {
+  display: none;
+}
+
+/* Belt-and-suspenders P0-9: never show virtual range D-pad or fire button in Lobby / Gunsmith */
+.range3d-stage-shell[data-phase="map"] .range3d-mobile-joy,
+.range3d-stage-shell[data-phase="map"] .range3d-mobile-fire,
+.range3d-stage-shell[data-phase="armory"] .range3d-mobile-joy,
+.range3d-stage-shell[data-phase="armory"] .range3d-mobile-fire,
+.range3d-stage-shell[data-arsenal="1"] .range3d-mobile-joy,
+.range3d-stage-shell[data-arsenal="1"] .range3d-mobile-fire {
+  display: none !important;
+}
+
+:root[data-platform="wechat_mp"] {
+  --wx-capsule-right: 104px;
+  --wx-capsule-top: max(env(safe-area-inset-top, 0px), 6px);
+  --wx-capsule-height: 32px;
+}
+
+:root[data-wx-nav="native"] {
+  --wx-capsule-right: 0px;
+  --wx-capsule-top: 0px;
+  --wx-capsule-height: 0px;
+}
+
+:root[data-platform="wechat_mp"] .top-hud,
+.top-hud.is-wechat-mp {
+  min-height: 54px;
+  height: auto;
+  padding-top: max(0px, calc(var(--wx-capsule-top) - 4px));
+}
+
+:root[data-platform="wechat_mp"] .top-hud-inner,
+.top-hud.is-wechat-mp .top-hud-inner {
+  padding-right: calc(var(--wx-capsule-right) + 8px);
+  min-height: calc(var(--wx-capsule-height) + 12px);
+}
+
+:root[data-platform="wechat_mp"] .range3d-hud-top {
+  padding-right: calc(var(--wx-capsule-right) + 4px);
+}
+
+:root[data-platform="wechat_mp"] .roam3d-top-hud {
+  top: max(10px, calc(var(--wx-capsule-top) + var(--wx-capsule-height) + 6px));
+  right: 10px;
+}
+
+:root[data-platform="wechat_mp"] .wpicker-backdrop,
+:root[data-platform="wechat_mp"] .roam3d-quiz-backdrop {
+  padding-top: max(16px, calc(var(--wx-capsule-top) + var(--wx-capsule-height) + 8px));
+}
+
+:root[data-platform="wechat_mp"] .login-gate-shell {
+  padding-top: max(18px, calc(var(--wx-capsule-top) + var(--wx-capsule-height) + 8px));
+}
+
+/* 8. Wave 4 Mobile Portrait Ergonomics (>=40px-44px Touch Targets) & 60fps WebView Compositing (<= 768px) */
+@media (max-width: 768px) {
+  /* P0-7: Always emit -webkit-backdrop-filter BEFORE backdrop-filter so LightningCSS preserves backdrop-filter:none! */
+  .range3d-lobby-dock,
+  .range3d-pill,
+  .roam3d-ammo-pill,
+  .roam3d-gadget-bar,
+  .range3d-armory-overlay,
+  .range3d-intel-banner,
+  .range3d-brief-card,
+  .range3d-spell-dock,
+  .range3d-repair-box,
+  .range3d-fire-btn,
+  .range3d-killfeed,
+  .roam3d-quiz-backdrop,
+  .wpicker-backdrop,
+  .eyecare-cooldown-card {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  /* P0-1 + P1-D: Zero-overflow mobile TopHud with 0px avatar overlap on 375px/390px keeping ⚙️ Parent ALWAYS visible */
+  .top-hud-inner {
+    max-width: 100vw;
+    overflow-x: hidden;
+    padding: 4px 6px !important;
+    gap: 3px;
+    flex-wrap: nowrap;
+  }
+
+  .brand-sub {
+    display: none !important;
+  }
+
+  .brand-text-wrap {
+    display: none;
+  }
+
+  .brand-lockup {
+    min-width: 0;
+    flex-shrink: 0;
+    gap: 4px;
+  }
+
+  .brand-emblem {
+    width: 26px;
+    height: 26px;
+  }
+
+  .hud-status-group {
+    flex: 1 1 auto;
+    min-width: 0;
+    justify-content: flex-end;
+    gap: 3px;
+    flex-wrap: nowrap;
+  }
+
+  .hud-stat-chip {
+    padding: 3px 5px;
+    font-size: 10px;
+    gap: 2px;
+  }
+
+  .top-hud .skill-ring-chip,
+  #btn-hud-daily-ring {
+    min-width: 40px !important;
+    min-height: 40px !important;
+    padding: 2px 3px !important;
+    gap: 2px;
+    font-size: 10.5px;
+  }
+
+  .top-hud .universe-switcher-pill {
+    padding: 4px 6px;
+    gap: 2px;
+    font-size: 10.5px;
+    min-width: 0;
+  }
+
+  .hud-switcher-label-full,
+  .hud-coin-full {
+    display: none;
+  }
+
+  .hud-switcher-label-short,
+  .hud-coin-short {
+    display: inline;
+  }
+
+  /* P0-1 WeChat Mini-Program: clean 2-row TopHud (Row 1 left of capsule [x<vw-104], Row 2 full-width at y>=46px!) */
+  :root[data-platform="wechat_mp"] .top-hud-inner,
+  .top-hud.is-wechat-mp .top-hud-inner {
+    flex-wrap: wrap;
+    row-gap: 4px;
+    padding: max(6px, var(--wx-capsule-top)) 8px 5px !important;
+  }
+
+  :root[data-platform="wechat_mp"] .top-hud-brand-row,
+  .top-hud.is-wechat-mp .top-hud-brand-row,
+  :root[data-platform="wechat_mp"] .top-hud-inner > .brand-lockup,
+  .top-hud.is-wechat-mp .top-hud-inner > .brand-lockup {
+    max-width: calc(100% - var(--wx-capsule-right) - 6px);
+    min-height: max(36px, var(--wx-capsule-height));
+    overflow: hidden;
+  }
+
+  :root[data-platform="wechat_mp"] .brand-text-wrap,
+  .top-hud.is-wechat-mp .brand-text-wrap {
+    display: block;
+    min-width: 0;
+    overflow: hidden;
+  }
+
+  :root[data-platform="wechat_mp"] .hud-status-group,
+  .top-hud.is-wechat-mp .hud-status-group {
+    flex: 1 0 100%;
+    width: 100%;
+    justify-content: space-between;
+    padding-right: 0;
+  }
+
+  /* P0-A + P1-D: Stage-shell height fits 100% cleanly above fixed .mobile-bottom-nav (both Web & WeChat 2-row TopHud!) */
+  .range3d-stage-shell,
+  .range3d-stage-shell.combat-tall {
+    height: clamp(340px, calc(100dvh - 122px - env(safe-area-inset-bottom)), 720px);
+  }
+
+  :root[data-platform="wechat_mp"] .range3d-stage-shell,
+  :root[data-platform="wechat_mp"] .range3d-stage-shell.combat-tall {
+    height: clamp(300px, calc(100dvh - 204px - env(safe-area-inset-bottom)), 632px);
+  }
+
+  :root[data-platform="wechat_mp"] .range3d-stage-shell.roam3d-shell {
+    height: 100dvh;
+  }
+
+  /* P0-2 + P0-11 + P1-D: Sleek Compact Lobby Dock (>=55% 3D on 390x844, Launch CTA 100% above bottom nav!) & <=46dvh Mobile Gunsmith */
+  .range3d-lobby-dock {
+    background: rgba(13, 19, 29, 0.86);
+    padding: 4px 7px 5px;
+    gap: 3px;
+  }
+
+  .range3d-stage-focus-row.no-claim {
+    display: none;
+  }
+
+  .range3d-lobby-row {
+    flex-direction: row;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .range3d-unit-select {
+    flex: 1 1 0%;
+    min-width: 0;
+    width: auto;
+    min-height: 40px;
+    padding: 5px 7px;
+    font-size: 13px;
+  }
+
+  .range3d-lobby-actions {
+    width: auto;
+    flex-shrink: 0;
+    display: flex;
+    gap: 4px;
+  }
+
+  .range3d-armory-overlay {
+    max-height: 46dvh !important;
+    overflow-y: auto !important;
+    background: rgba(13, 19, 29, 0.94);
+  }
+
+  .range3d-wp-tab {
+    flex: 0 0 144px;
+    min-height: 70px;
+    padding: 7px 9px;
+  }
+
+  .armory-subtab-btn {
+    min-height: 40px;
+    padding: 5px 10px;
+  }
+
+  .armory-skin-pill {
+    min-height: 40px;
+    padding: 6px 10px;
+  }
+
+  .armory-cat-pill {
+    min-height: 40px;
+    padding: 4px 10px;
+  }
+
+  .mobile-bottom-nav {
+    background: rgba(13, 19, 29, 0.96);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  .mobile-nav-btn {
+    min-height: 48px;
+    padding: 6px 2px;
+    touch-action: manipulation;
+  }
+
+  .mobile-nav-btn.active::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 22%;
+    right: 22%;
+    height: 2.5px;
+    border-radius: 0 0 4px 4px;
+    background: var(--accent-amber);
+  }
+
+  /* P1-6: Comfortable >=40px-44px Mobile Touch Targets */
+  .hud-icon-btn {
+    position: relative;
+    width: 40px;
+    height: 40px;
+    min-width: 40px;
+    min-height: 40px;
+    touch-action: manipulation;
+  }
+
+  .hud-icon-btn::after {
+    content: '';
+    position: absolute;
+    inset: -2px;
+  }
+
+  .range3d-hud-top .btn-sm,
+  #btn-open-records,
+  #btn-toggle-ads,
+  #btn-toggle-arsenal,
+  #btn-claim-stage-reward,
+  .range3d-claim-cta {
+    min-height: 40px !important;
+    min-width: 40px;
+    padding: 6px 10px;
+    touch-action: manipulation;
+  }
+
+  .letter-tile {
+    min-width: 44px;
+    min-height: 44px;
+    height: 44px;
+    font-size: 17px;
+    touch-action: manipulation;
+  }
+
+  .option-btn,
+  .range3d-fire-btn {
+    min-height: 46px;
+    touch-action: manipulation;
+  }
+
+  .tactical-input,
+  .tactical-select,
+  .tactical-textarea {
+    font-size: 16px;
+    min-height: 44px;
+  }
+
+  .range3d-lobby-actions .btn {
+    min-height: 44px;
+    min-width: 44px;
+    touch-action: manipulation;
+  }
+
+  .range3d-mode-pill {
+    min-height: 40px;
+    touch-action: manipulation;
+  }
+
+  .range3d-stage-chip {
+    min-height: 42px;
+    gap: 2px;
+    touch-action: manipulation;
+  }
+
+  .quiz-hold-banner {
+    padding: 11px 12px;
+    gap: 8px;
+    font-size: 13px;
+  }
+
+  .quiz-slow-audio-btn {
+    min-height: 44px;
+    padding: 6px 12px;
+  }
+
+  .quiz-confirm-btn {
+    min-height: 46px;
+    padding: 11px 16px;
+    font-size: 14.5px;
+  }
+
+  .roam3d-ammo-pill {
+    padding: 3px 7px;
+    font-size: 11px;
+  }
+
+  .roam3d-gadget-bar {
+    bottom: calc(124px + env(safe-area-inset-bottom));
+    gap: 4px;
+    padding: 3px 4px;
+    max-width: calc(100% - 12px);
+    background: rgba(11, 17, 27, 0.88);
+  }
+
+  .roam3d-gadget-btn {
+    min-width: 44px;
+    min-height: 44px;
+    width: 44px;
+    height: 44px;
+    padding: 3px 2px;
+    font-size: 9.5px;
+    gap: 1px;
+  }
+
+  .roam3d-gadget-label {
+    font-size: 8.5px;
+  }
+
+  .roam3d-gadget-count {
+    min-width: 16px;
+    height: 16px;
+    font-size: 9px;
+    top: -4px;
+    right: -4px;
+  }
+
+  .roam3d-gadget-key {
+    display: none;
+  }
+
+  .roam3d-interact-bar {
+    bottom: calc(184px + env(safe-area-inset-bottom));
+  }
+
+  .range3d-mode-bar.five-modes {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 3px;
+  }
+
+  .range3d-mode-bar.five-modes .range3d-mode-pill {
+    padding: 5px 2px;
+    gap: 2px;
+    font-size: 10.5px;
+  }
+
+  .range3d-mode-bar.five-modes .range3d-mode-pill svg {
+    width: 11px;
+    height: 11px;
+    flex-shrink: 0;
+  }
+
+  /* P0-2 + P1-6: Horizontal scroll-snap eco strip — ZERO 53px crushed pills! */
+  .lobby-eco-strip {
+    display: flex;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scroll-snap-type: x proximity;
+    scrollbar-width: none;
+    gap: 6px;
+  }
+
+  .lobby-eco-strip > *,
+  .lobby-eco-strip button,
+  .lobby-grade-pill,
+  .lobby-fuel-pill,
+  .lobby-parent-drop-pill {
+    flex: 0 0 auto !important;
+    white-space: nowrap;
+    min-height: 40px !important;
+    padding: 6px 10px;
+    gap: 4px;
+    font-size: 11.5px;
+  }
+
+  .lobby-parent-drop-pill.unclaimed,
+  .lobby-parent-drop-pill.has-unclaimed,
+  .lobby-parent-drop-pill.ready {
+    padding-right: 18px;
+  }
+
+  .lobby-parent-drop-pill:has(.lobby-drop-dot) {
+    padding-right: 10px;
+  }
+
+  .parent-surface .panel {
+    padding: 15px 14px;
+  }
+
+  .parent-plan-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .parent-drop-card,
+  .honor-contract-card {
+    padding: 10px 12px;
+    gap: 7px;
+  }
+
+  .parent-drop-badge-optional {
+    font-size: 10px;
+    padding: 2px 7px;
+  }
+
+  .k12-grade-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .k12-grade-btn {
+    min-height: 48px;
+    padding: 6px 4px;
+    font-size: 11.5px;
+  }
+
+  .eyecare-cooldown-card {
+    flex-wrap: wrap;
+    padding: 11px 12px;
+    gap: 9px;
+  }
+}
+
+/* Short Smartphone Portrait (<= 768px & <= 620px height, e.g. 375x560 — guarantees >=48% unobstructed 3D!) */
+@media (max-width: 768px) and (max-height: 620px) {
+  .range3d-stage-shell,
+  .range3d-stage-shell.combat-tall {
+    height: clamp(360px, calc(100dvh - 104px - env(safe-area-inset-bottom)), 680px);
+  }
+  .range3d-lobby-dock {
+    padding: 4px 6px 5px;
+    gap: 3px;
+  }
+  .range3d-stage-focus-row.no-claim {
+    display: none;
+  }
+  .range3d-stage-chip {
+    min-height: 40px;
+    flex-direction: row;
+    gap: 3px;
+    padding: 4px 2px;
+  }
+  .range3d-lobby-row {
+    flex-direction: row;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 4px;
+  }
+  .range3d-unit-select {
+    flex: 1 1 0%;
+    min-width: 0;
+    width: auto;
+    min-height: 40px;
+    padding: 4px 6px;
+    font-size: 13px;
+  }
+  .range3d-lobby-actions {
+    width: auto;
+    flex-shrink: 0;
+    display: flex;
+    gap: 4px;
+  }
+  .range3d-lobby-actions .btn {
+    min-height: 40px;
+    min-width: 40px;
+    padding: 5px 8px;
+    font-size: 12px;
+  }
+  .roam3d-gadget-bar {
+    bottom: calc(122px + env(safe-area-inset-bottom));
+    gap: 4px;
+    padding: 2px 4px;
+  }
+  .roam3d-gadget-btn {
+    min-width: 44px;
+    min-height: 44px;
+    width: 44px;
+    height: 44px;
+  }
+  .roam3d-interact-bar {
+    bottom: calc(176px + env(safe-area-inset-bottom));
+  }
+}
+
+/* Smartphone Landscape (<= 520px height & <= 960px width, e.g. 844x390) */
+@media (max-height: 520px) and (max-width: 960px) {
+  .range3d-lobby-dock,
+  .range3d-pill,
+  .roam3d-ammo-pill,
+  .roam3d-gadget-bar,
+  .range3d-armory-overlay,
+  .eyecare-cooldown-card {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  .brand-sub {
+    display: none !important;
+  }
+  .hud-nav-label-full {
+    display: none;
+  }
+  .hud-nav-label-short {
+    display: inline;
+  }
+  .hud-nav {
+    scrollbar-width: none;
+  }
+  .hud-nav::-webkit-scrollbar {
+    display: none;
+  }
+  .hud-nav-btn {
+    min-height: 40px;
+    padding: 5px 7px;
+    font-size: 11px;
+  }
+  .hud-icon-btn {
+    width: 40px;
+    height: 40px;
+    min-width: 40px;
+    min-height: 40px;
+  }
+  .range3d-hud-top .btn-sm,
+  #btn-open-records,
+  #btn-toggle-ads,
+  #btn-toggle-arsenal,
+  #btn-claim-stage-reward {
+    min-height: 40px !important;
+    min-width: 40px;
+  }
+  .quiz-confirm-btn {
+    min-height: 44px;
+    padding: 9px 14px;
+    font-size: 13.5px;
+  }
+  .roam3d-ammo-pill {
+    padding: 3px 7px;
+    font-size: 11px;
+  }
+  .roam3d-gadget-bar {
+    bottom: calc(12px + env(safe-area-inset-bottom));
+    gap: 4px;
+    padding: 3px 4px;
+    background: rgba(11, 17, 27, 0.88);
+  }
+  .roam3d-gadget-btn {
+    min-width: 44px;
+    min-height: 44px;
+    width: 44px;
+    height: 44px;
+    padding: 2px;
+    font-size: 9px;
+  }
+  .roam3d-gadget-key {
+    display: none;
+  }
+  .roam3d-interact-bar {
+    bottom: calc(70px + env(safe-area-inset-bottom));
+  }
+  .range3d-lobby-dock {
+    padding: 4px 7px;
+    gap: 3px;
+  }
+  .range3d-mode-bar.five-modes {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 4px;
+  }
+  .range3d-mode-bar.five-modes .range3d-mode-pill {
+    min-height: 40px;
+    padding: 4px 4px;
+    gap: 3px;
+    font-size: 11px;
+  }
+  .range3d-armory-overlay {
+    max-height: 54dvh !important;
+  }
+  .lobby-eco-strip {
+    gap: 5px;
+  }
+  .lobby-eco-strip > *,
+  .lobby-eco-strip button,
+  .lobby-grade-pill,
+  .lobby-fuel-pill,
+  .lobby-parent-drop-pill {
+    flex: 0 0 auto !important;
+    min-height: 40px !important;
+    padding: 4px 9px;
+    font-size: 11px;
+  }
+  .k12-grade-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .k12-grade-btn {
+    min-height: 44px;
+    padding: 5px 4px;
+    font-size: 11px;
+  }
+  .eyecare-cooldown-card {
+    bottom: calc(10px + env(safe-area-inset-bottom));
+    padding: 9px 12px;
+  }
+}
+
+/* Section 8.3: 3D WebGL Stage Repaint Isolation & 100% Mobile/Touch/Landscape 60fps Compositing Guard */
+.range3d-canvas-host,
+.range3d-webgl-mount,
+.range3d-stage,
+.roam3d-stage {
+  contain: layout paint style;
+  touch-action: none;
+}
+
+@media (max-width: 768px), (pointer: coarse), (max-height: 520px) and (max-width: 960px) {
+  .top-hud,
+  .operator-card-mini,
+  .fps-target-hud,
+  .fps-hud-card,
+  .fps-joystick,
+  .fps-modal-backdrop,
+  .mobile-bottom-nav,
+  .range3d-pill,
+  .range3d-hud-bottom-slim,
+  .range3d-intel-banner,
+  .range3d-brief-card,
+  .range3d-spell-dock,
+  .range3d-repair-box,
+  .range3d-killfeed,
+  .range3d-fire-btn,
+  .range3d-armory-overlay,
+  .range3d-lobby-dock,
+  .range3d-streak-callout,
+  .range3d-skill-chip,
+  .range3d-extract-card,
+  .wpicker-backdrop,
+  .roam3d-quiz-backdrop,
+  .roam3d-ammo-pill,
+  .roam3d-gadget-bar,
+  .eyecare-cooldown-card {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  .top-hud {
+    background: rgba(13, 19, 29, 0.94);
+  }
+  .fps-modal-backdrop,
+  .wpicker-backdrop,
+  .roam3d-quiz-backdrop {
+    background: rgba(7, 11, 18, 0.86);
+  }
+  .range3d-extract-card {
+    background: rgba(13, 19, 29, 0.94);
+  }
+  .range3d-lobby-dock,
+  .range3d-armory-overlay {
+    background: rgba(13, 19, 29, 0.90);
+    contain: layout style;
+  }
+  .range3d-hud-top,
+  .roam3d-top-hud,
+  .roam3d-gadget-bar {
+    contain: layout style;
+  }
+}
+
+@media (pointer: coarse) {
+  .roam3d-gadget-key {
+    display: none;
+  }
+  .range3d-mode-pill {
+    min-height: 42px;
+  }
+  .armory-cat-pill {
+    min-height: 40px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rarity-collection::after,
+  .rarity-excalibur-angel::after,
+  .rarity-excalibur-demon::after {
+    animation: none;
+    will-change: auto;
+    display: none;
+  }
+  .roam3d-ammo-pill.low,
+  .roam3d-ammo-pill.empty,
+  .roam3d-gadget-btn.active-fx,
+  .lobby-fuel-pill.empty,
+  .lobby-parent-drop-pill.unclaimed::after,
+  .lobby-parent-drop-pill.has-unclaimed::after,
+  .lobby-parent-drop-pill.ready::after,
+  .lobby-drop-dot,
+  .quiz-hold-banner,
+  .eyecare-cooldown-card {
+    animation: none;
+  }
+}
+
+/* ==========================================================================
+   === STARLIGHT ATELIER (Girls' Universe) ===
+   《星穹手账 · 梦想咖啡与时尚学院》 Scoped Twilight-Plum + Lavender-Rose + Champagne Gold Theme
+   100% Scoped under .starlight-app / [data-universe="starlight"] — Zero Conflict w/ Tactical Universe!
+   ========================================================================== */
+
+@keyframes starlightFloatIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes starlightCoutureSheen {
+  0%, 100% {
+    transform: translateX(-65%);
+  }
+  50% {
+    transform: translateX(65%);
+  }
+}
+
+@keyframes starlightPinSnap {
+  0% {
+    transform: scale(0.84);
+  }
+  65% {
+    transform: scale(1.06);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+/* 1. Scoped Eye-Friendly Twilight-Plum Tokens & Shared Modal Bridge */
+.starlight-app,
+[data-universe="starlight"] {
+  --sl-bg-base: #151126;
+  --sl-bg-inset: #100c1e;
+  --sl-bg-surface: #1e1836;
+  --sl-bg-elevated: #292149;
+  --sl-bg-hover: #342a5c;
+  --sl-glass: rgba(24, 18, 44, 0.76);
+  --sl-glass-strong: rgba(22, 17, 40, 0.90);
+  --sl-glass-mobile: rgba(21, 16, 38, 0.92);
+
+  --sl-border-hairline: rgba(216, 180, 254, 0.14);
+  --sl-border-strong: rgba(244, 180, 212, 0.28);
+  --sl-border-gold: rgba(246, 201, 103, 0.48);
+
+  --sl-text-primary: #faf5ff;
+  --sl-text-secondary: #cbbde0;
+  --sl-text-muted: #9484b2;
+  --sl-text-ipa: #93e2ff;
+
+  --sl-rose: #f472b6;
+  --sl-rose-soft: #f9a8d4;
+  --sl-rose-dim: rgba(244, 114, 182, 0.16);
+  --sl-gold: #f6c967;
+  --sl-gold-dim: rgba(246, 201, 103, 0.17);
+  --sl-lavender: #c4b5fd;
+  --sl-lavender-dim: rgba(196, 181, 253, 0.16);
+  --sl-mint: #5eead4;
+  --sl-mint-dim: rgba(94, 234, 212, 0.15);
+  --sl-honey: #f5b041;
+  --sl-honey-dim: rgba(245, 176, 65, 0.16);
+  --sl-coral: #fb7185;
+
+  --sl-radius-sm: 10px;
+  --sl-radius-md: 14px;
+  --sl-radius-lg: 20px;
+  --sl-radius-pill: 999px;
+  --sl-shadow-card: 0 12px 30px rgba(9, 6, 22, 0.44), inset 0 1px 0 rgba(255, 245, 255, 0.08);
+  --sl-shadow-drawer: 0 -10px 36px rgba(9, 6, 22, 0.58), inset 0 1px 0 rgba(244, 180, 212, 0.16);
+  --sl-shadow-btn-rose: 0 3px 0 #a33872, 0 8px 18px rgba(244, 114, 182, 0.28);
+  --sl-shadow-btn-gold: 0 3px 0 #9f7520, 0 8px 18px rgba(246, 201, 103, 0.26);
+
+  /* Seamless Bridge for Shared Modals (DailyFullPlan / ExamTournament / Curriculum) */
+  --bg-base: var(--sl-bg-base);
+  --bg-inset: var(--sl-bg-inset);
+  --bg-surface: var(--sl-bg-surface);
+  --bg-elevated: var(--sl-bg-elevated);
+  --bg-panel-hover: var(--sl-bg-hover);
+  --border-hairline: var(--sl-border-hairline);
+  --border-strong: var(--sl-border-strong);
+  --text-primary: var(--sl-text-primary);
+  --text-secondary: var(--sl-text-secondary);
+  --text-muted: var(--sl-text-muted);
+  --text-ipa: var(--sl-text-ipa);
+  --accent-amber: var(--sl-gold);
+  --accent-emerald: #34d399;
+  --accent-teal: var(--sl-mint);
+
+  background-color: var(--sl-bg-base);
+  background-image:
+    radial-gradient(ellipse 80% 42% at 20% -8%, rgba(244, 114, 182, 0.11), transparent 62%),
+    radial-gradient(ellipse 70% 44% at 85% 6%, rgba(196, 181, 253, 0.12), transparent 64%),
+    linear-gradient(180deg, #1a1430 0%, #130f22 100%);
+  color: var(--sl-text-primary);
+  min-height: 100dvh;
+}
+
+/* Keep Parent Dashboard Calm & Authoritative Blue-Slate inside BOTH Universes */
+.starlight-app .parent-surface,
+[data-universe="starlight"] .parent-surface {
+  --bg-base: #0d131d;
+  --bg-inset: #0a1019;
+  --bg-surface: #131b29;
+  --bg-elevated: #1b2638;
+  --bg-panel-hover: #233148;
+  --border-hairline: rgba(148, 175, 212, 0.14);
+  --border-strong: rgba(148, 175, 212, 0.24);
+  --text-primary: #edf3fa;
+  --text-secondary: #9fb0c6;
+  --text-muted: #6f829b;
+  --accent-amber: #e5a93c;
+  --accent-teal: #2dd4bf;
+}
+
+/* 4 Age-Band Visual & Typography Scaling (K1-K3 / K4-K6 / K7-K9 / K10-K12) */
+.starlight-app[data-age-band="k1_3"],
+[data-universe="starlight"][data-age-band="k1_3"] {
+  --sl-radius-md: 18px;
+  --sl-radius-lg: 24px;
+  font-size: 16px;
+}
+
+.starlight-app[data-age-band="k4_6"],
+[data-universe="starlight"][data-age-band="k4_6"] {
+  --sl-radius-md: 15px;
+  --sl-radius-lg: 20px;
+  font-size: 15.5px;
+}
+
+.starlight-app[data-age-band="k7_9"],
+[data-universe="starlight"][data-age-band="k7_9"] {
+  --sl-radius-md: 13px;
+  --sl-radius-lg: 18px;
+  font-size: 15px;
+}
+
+.starlight-app[data-age-band="k10_12"],
+[data-universe="starlight"][data-age-band="k10_12"] {
+  --sl-radius-md: 10px;
+  --sl-radius-lg: 14px;
+  font-size: 15px;
+}
+
+/* 2. >=55% Unobstructed 3D Dream Café & Pet Main Viewport */
+.starlight-stage-shell {
+  position: relative;
+  width: 100%;
+  height: 100dvh;
+  max-height: 100dvh;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.starlight-canvas-host,
+.starlight-scene-3d {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 1;
+  contain: layout paint style;
+  touch-action: none;
+}
+
+.starlight-scene-fallback {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 24px;
+  text-align: center;
+  color: var(--sl-text-secondary);
+  background: radial-gradient(circle at 50% 42%, rgba(244, 114, 182, 0.16), rgba(21, 17, 38, 0.96) 70%);
+}
+
+.starlight-top-bar {
+  position: relative;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: max(10px, var(--safe-top)) 14px 8px;
+  background: linear-gradient(180deg, rgba(21, 17, 38, 0.84) 0%, rgba(21, 17, 38, 0) 100%);
+  pointer-events: none;
+  contain: layout style;
+}
+
+.starlight-top-bar > * {
+  pointer-events: auto;
+}
+
+.starlight-top-left,
+.starlight-top-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.starlight-pill-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 38px;
+  padding: 5px 11px;
+  border-radius: var(--sl-radius-pill);
+  background: var(--sl-glass-strong);
+  border: 1px solid var(--sl-border-strong);
+  color: var(--sl-text-primary);
+  font-size: 12.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform 0.12s ease, border-color 0.16s ease, background 0.16s ease;
+}
+
+.starlight-pill-btn:hover {
+  border-color: var(--sl-rose-soft);
+  background: var(--sl-bg-elevated);
+}
+
+.starlight-pill-btn:active {
+  transform: scale(0.96);
+}
+
+.starlight-pet-bubble {
+  position: absolute;
+  left: 14px;
+  bottom: calc(146px + var(--safe-bottom));
+  z-index: 14;
+  max-width: min(310px, calc(100% - 28px));
+  padding: 9px 13px;
+  border-radius: 16px 16px 16px 4px;
+  background: var(--sl-glass-strong);
+  border: 1px solid rgba(249, 168, 212, 0.36);
+  box-shadow: var(--sl-shadow-card);
+  color: var(--sl-text-primary);
+  font-size: 12.8px;
+  line-height: 1.45;
+  backdrop-filter: blur(10px);
+  contain: layout style;
+  animation: starlightFloatIn 0.24s ease-out;
+}
+
+.starlight-pet-bubble-en {
+  font-weight: 700;
+  color: var(--sl-gold);
+}
+
+.starlight-bottom-dock {
+  position: absolute;
+  left: 50%;
+  bottom: calc(10px + var(--safe-bottom));
+  transform: translateX(-50%);
+  width: min(760px, calc(100% - 20px));
+  z-index: 18;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 9px 10px;
+  border-radius: var(--sl-radius-lg);
+  background: var(--sl-glass);
+  backdrop-filter: blur(12px);
+  border: 1px solid var(--sl-border-strong);
+  box-shadow: var(--sl-shadow-card);
+  contain: layout style;
+}
+
+.starlight-dock-actions {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.starlight-dock-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-height: 54px;
+  padding: 7px 4px;
+  border-radius: var(--sl-radius-md);
+  background: linear-gradient(165deg, rgba(44, 34, 78, 0.92) 0%, rgba(26, 20, 48, 0.96) 100%);
+  border: 1px solid rgba(216, 180, 254, 0.22);
+  color: var(--sl-text-primary);
+  font-size: 12px;
+  font-weight: 700;
+  text-align: center;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform 0.1s ease, border-color 0.15s ease, background 0.15s ease;
+}
+
+.starlight-dock-btn:hover {
+  border-color: var(--sl-rose-soft);
+  transform: translateY(-1px);
+}
+
+.starlight-dock-btn:active {
+  transform: scale(0.96) translateY(1px);
+}
+
+.starlight-dock-btn.primary-concert {
+  border-color: rgba(246, 201, 103, 0.56);
+  background: linear-gradient(155deg, rgba(84, 52, 92, 0.85) 0%, rgba(34, 24, 62, 0.96) 100%);
+}
+
+.starlight-dock-status {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 4px 0;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--sl-text-secondary);
+}
+
+/* 3. 7-Tier Couture Rarity Glows + T7 「星穹圣光礼裙」 Dual-State GPU Shimmer */
+.starlight-couture-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 9px;
+}
+
+.starlight-couture-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 11px 12px;
+  border-radius: var(--sl-radius-md);
+  background: var(--sl-tier-bg, rgba(30, 24, 54, 0.92));
+  border: 1.5px solid var(--sl-tier-border, rgba(203, 213, 225, 0.28));
+  border-top: 3px solid var(--sl-tier-color, #cbd5e1);
+  box-shadow: var(--sl-tier-glow, none);
+  color: var(--sl-text-primary);
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform 0.12s ease, border-color 0.16s ease;
+  overflow: hidden;
+  contain: layout style;
+}
+
+.starlight-couture-card:active {
+  transform: scale(0.97);
+}
+
+.starlight-tier-1 {
+  --sl-tier-color: #cbd5e1;
+  --sl-tier-border: rgba(203, 213, 225, 0.30);
+  --sl-tier-bg: rgba(30, 24, 54, 0.90);
+  --sl-tier-glow: none;
+}
+
+.starlight-tier-2 {
+  --sl-tier-color: #6ee7b7;
+  --sl-tier-border: rgba(110, 231, 183, 0.38);
+  --sl-tier-bg: linear-gradient(155deg, rgba(24, 62, 64, 0.48), rgba(26, 20, 48, 0.94));
+  --sl-tier-glow: 0 0 10px rgba(110, 231, 183, 0.18);
+}
+
+.starlight-tier-3 {
+  --sl-tier-color: #7dd3fc;
+  --sl-tier-border: rgba(125, 211, 252, 0.42);
+  --sl-tier-bg: linear-gradient(155deg, rgba(24, 52, 82, 0.50), rgba(26, 20, 48, 0.94));
+  --sl-tier-glow: 0 0 12px rgba(125, 211, 252, 0.22);
+}
+
+.starlight-tier-4 {
+  --sl-tier-color: #c4b5fd;
+  --sl-tier-border: rgba(196, 181, 253, 0.46);
+  --sl-tier-bg: linear-gradient(155deg, rgba(64, 42, 102, 0.54), rgba(26, 20, 48, 0.94));
+  --sl-tier-glow: 0 0 14px rgba(196, 181, 253, 0.28);
+}
+
+.starlight-tier-5 {
+  --sl-tier-color: #fcd34d;
+  --sl-tier-border: rgba(252, 211, 77, 0.52);
+  --sl-tier-bg: linear-gradient(155deg, rgba(92, 64, 28, 0.48), rgba(28, 21, 48, 0.94));
+  --sl-tier-glow: 0 0 16px rgba(252, 211, 77, 0.30);
+}
+
+.starlight-tier-6 {
+  --sl-tier-color: #fb7185;
+  --sl-tier-border: rgba(251, 113, 133, 0.56);
+  --sl-tier-bg: linear-gradient(155deg, rgba(102, 28, 54, 0.54), rgba(28, 19, 44, 0.95));
+  --sl-tier-glow: 0 0 18px rgba(251, 113, 133, 0.36);
+}
+
+.starlight-tier-7,
+.starlight-couture-dawn {
+  --sl-tier-color: #fef08a;
+  --sl-tier-border: rgba(254, 240, 138, 0.82);
+  --sl-tier-bg: linear-gradient(135deg, rgba(254, 240, 138, 0.24) 0%, rgba(249, 168, 212, 0.22) 50%, rgba(147, 197, 253, 0.22) 100%);
+  --sl-tier-glow: 0 0 22px rgba(254, 240, 138, 0.36), inset 0 1px 0 rgba(255, 251, 235, 0.45);
+}
+
+.starlight-couture-rose {
+  --sl-tier-color: #f9a8d4;
+  --sl-tier-border: rgba(249, 168, 212, 0.82);
+  --sl-tier-bg: linear-gradient(135deg, rgba(251, 113, 133, 0.28) 0%, rgba(246, 201, 103, 0.24) 52%, rgba(167, 139, 250, 0.24) 100%);
+  --sl-tier-glow: 0 0 22px rgba(244, 114, 182, 0.40), inset 0 1px 0 rgba(253, 242, 248, 0.42);
+}
+
+.starlight-tier-7::after,
+.starlight-couture-dawn::after,
+.starlight-couture-rose::after {
+  content: '';
+  position: absolute;
+  inset: -45% -85%;
+  background: linear-gradient(112deg, transparent 36%, rgba(255, 250, 235, 0.26) 50%, transparent 64%);
+  transform: translateX(-65%);
+  animation: starlightCoutureSheen 4.0s ease-in-out infinite;
+  will-change: transform;
+  pointer-events: none;
+}
+
+/* 4. Wardrobe Drawer & 6-Slot Ita-Bag Transparent PVC Showcase Window */
+.starlight-drawer {
+  position: fixed;
+  left: 50%;
+  bottom: 0;
+  transform: translateX(-50%);
+  width: min(860px, 100%);
+  max-height: min(62dvh, 560px);
+  z-index: 80;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 16px calc(14px + var(--safe-bottom));
+  border-radius: 22px 22px 0 0;
+  background: var(--sl-glass-strong);
+  backdrop-filter: blur(14px);
+  border-top: 1.5px solid var(--sl-border-strong);
+  box-shadow: var(--sl-shadow-drawer);
+  overflow: hidden;
+  contain: layout style;
+}
+
+.starlight-drawer-handle {
+  width: 40px;
+  height: 4px;
+  margin: 0 auto 2px;
+  border-radius: 99px;
+  background: rgba(216, 180, 254, 0.36);
+  flex-shrink: 0;
+}
+
+.starlight-subtabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+  padding: 4px;
+  border-radius: var(--sl-radius-md);
+  background: var(--sl-bg-inset);
+  border: 1px solid var(--sl-border-hairline);
+  flex-shrink: 0;
+}
+
+.starlight-subtab-btn {
+  min-height: 40px;
+  padding: 6px 8px;
+  border-radius: var(--sl-radius-sm);
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--sl-text-secondary);
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.starlight-subtab-btn.active {
+  background: var(--sl-bg-elevated);
+  color: var(--sl-rose-soft);
+  box-shadow: inset 0 1px 0 rgba(255, 245, 255, 0.12);
+}
+
+.starlight-itabag-frame {
+  position: relative;
+  padding: 12px;
+  border-radius: 18px;
+  background: linear-gradient(155deg, #2e214c 0%, #201638 100%);
+  border: 2px solid rgba(249, 168, 212, 0.46);
+  box-shadow: 0 10px 26px rgba(8, 5, 20, 0.45), inset 0 1px 0 rgba(255, 240, 250, 0.16);
+}
+
+.starlight-itabag-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+  font-size: 12.5px;
+  font-weight: 800;
+  color: var(--sl-rose-soft);
+}
+
+.starlight-itabag-window {
+  position: relative;
+  padding: 12px;
+  border-radius: 14px;
+  background-color: #19132d;
+  background-image: radial-gradient(circle at 2px 2px, rgba(216, 180, 254, 0.12) 1px, transparent 0);
+  background-size: 14px 14px;
+  border: 1.5px dashed rgba(249, 168, 212, 0.42);
+  overflow: hidden;
+}
+
+.starlight-itabag-window::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    126deg,
+    rgba(255, 255, 255, 0.13) 0%,
+    rgba(255, 255, 255, 0.03) 26%,
+    transparent 44%,
+    rgba(249, 168, 212, 0.05) 100%
+  );
+  pointer-events: none;
+}
+
+.starlight-itabag-grid {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.starlight-pin-slot {
+  position: relative;
+  min-height: 78px;
+  padding: 8px 6px;
+  border-radius: 14px;
+  background: rgba(16, 12, 30, 0.56);
+  border: 1px dashed rgba(196, 181, 253, 0.34);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  color: var(--sl-text-muted);
+  font-size: 11px;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform 0.12s ease, border-color 0.15s ease;
+}
+
+.starlight-pin-slot.filled {
+  border-style: solid;
+  border-color: rgba(246, 201, 103, 0.56);
+  background: rgba(38, 29, 68, 0.78);
+  color: var(--sl-text-primary);
+  animation: starlightPinSnap 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.starlight-goods-emblem {
+  width: 40px;
+  height: 40px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 20px;
+  position: relative;
+  flex-shrink: 0;
+}
+
+.starlight-goods-emblem.goods-badge {
+  border-radius: 50%;
+  background: radial-gradient(circle at 30% 25%, rgba(255, 255, 255, 0.35), rgba(244, 114, 182, 0.24) 55%, rgba(30, 24, 54, 0.9) 100%);
+  border: 2px solid rgba(246, 201, 103, 0.78);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.36);
+}
+
+.starlight-goods-emblem.goods-standee {
+  border-radius: 9px 9px 4px 4px;
+  background: linear-gradient(160deg, rgba(196, 181, 253, 0.28), rgba(255, 255, 255, 0.12));
+  border: 1.5px solid rgba(255, 255, 255, 0.52);
+  box-shadow: 0 4px 0 rgba(249, 168, 212, 0.45);
+}
+
+.starlight-goods-emblem.goods-holocard,
+.starlight-goods-emblem.goods-holo_card {
+  width: 34px;
+  height: 44px;
+  border-radius: 7px;
+  background: linear-gradient(135deg, rgba(125, 211, 252, 0.30), rgba(249, 168, 212, 0.28), rgba(254, 240, 138, 0.28));
+  border: 1.5px solid rgba(254, 240, 138, 0.68);
+}
+
+.starlight-goods-emblem.goods-charm {
+  border-radius: 12px;
+  background: linear-gradient(145deg, rgba(94, 234, 212, 0.24), rgba(196, 181, 253, 0.28));
+  border: 1.5px solid rgba(94, 234, 212, 0.62);
+}
+
+/* 5. Gameplay Modals (Café Order, Pet Postcard, NOVA ECHO Stage) & Gentle Honey-Amber Calibration */
+.starlight-play-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 95;
+  background: rgba(12, 9, 26, 0.80);
+  backdrop-filter: blur(8px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: max(14px, var(--safe-top)) 14px max(14px, var(--safe-bottom));
+}
+
+.starlight-play-card {
+  width: min(620px, 100%);
+  max-height: min(90dvh, 780px);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 18px;
+  border-radius: var(--sl-radius-lg);
+  background: linear-gradient(160deg, rgba(32, 24, 58, 0.98) 0%, rgba(20, 15, 38, 0.99) 100%);
+  border: 1.5px solid var(--sl-border-strong);
+  box-shadow: 0 24px 60px rgba(7, 4, 18, 0.72);
+  color: var(--sl-text-primary);
+}
+
+.starlight-order-ticket {
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: linear-gradient(150deg, rgba(46, 35, 76, 0.94), rgba(26, 20, 48, 0.98));
+  border: 1px dashed rgba(246, 201, 103, 0.48);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.starlight-postcard-frame {
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: #1b1532;
+  border: 1px solid rgba(249, 168, 212, 0.34);
+  border-top: 4px solid transparent;
+  background-image:
+    linear-gradient(#1b1532, #1b1532),
+    repeating-linear-gradient(135deg, #f472b6 0 10px, #1b1532 10px 16px, #7dd3fc 16px 26px, #1b1532 26px 32px);
+  background-origin: border-box;
+  background-clip: padding-box, border-box;
+  font-size: 15.5px;
+  line-height: 1.85;
+  color: var(--sl-text-primary);
+}
+
+.starlight-concert-banner {
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, rgba(244, 114, 182, 0.18), rgba(94, 234, 212, 0.14), rgba(30, 24, 54, 0.96));
+  border: 1px solid rgba(246, 201, 103, 0.52);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.starlight-option-btn {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 11px 14px;
+  border-radius: 12px;
+  background: rgba(30, 24, 54, 0.92);
+  border: 1.5px solid rgba(216, 180, 254, 0.24);
+  color: var(--sl-text-primary);
+  font-size: 14.5px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform 0.1s ease, border-color 0.14s ease, background 0.14s ease;
+}
+
+.starlight-option-btn:hover:not(:disabled) {
+  border-color: var(--sl-rose-soft);
+  background: var(--sl-bg-elevated);
+}
+
+.starlight-option-btn.correct {
+  background: rgba(94, 234, 212, 0.16);
+  border-color: var(--sl-mint);
+  color: #ccfbf1;
+}
+
+.starlight-option-btn.calibrate {
+  background: rgba(245, 176, 65, 0.16);
+  border-color: var(--sl-honey);
+  color: #fef3c7;
+}
+
+.starlight-calibration-banner {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 13px 15px;
+  border-radius: 14px;
+  background: linear-gradient(145deg, rgba(38, 28, 66, 0.96) 0%, rgba(25, 19, 46, 0.98) 100%);
+  border: 1px solid rgba(245, 176, 65, 0.50);
+  box-shadow: inset 4px 0 0 var(--sl-honey), 0 10px 26px rgba(9, 6, 22, 0.45);
+  color: var(--sl-text-primary);
+  font-size: 13.5px;
+  line-height: 1.58;
+}
+
+.starlight-calibration-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-weight: 800;
+  color: #fde68a;
+}
+
+.starlight-calibration-confirm {
+  width: 100%;
+  min-height: 46px;
+  padding: 10px 18px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #f472b6 0%, #f6c967 100%);
+  color: #1a1128;
+  font-weight: 900;
+  font-size: 14.5px;
+  box-shadow: var(--sl-shadow-btn-rose);
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform 0.09s ease, filter 0.14s ease;
+}
+
+.starlight-calibration-confirm:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+
+.starlight-calibration-confirm:active:not(:disabled) {
+  transform: translateY(2px);
+}
+
+/* 6. Dual-Universe 1-Tap Switcher Pill & LoginGate Universe Picker Cards */
+.universe-switcher-pill {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 36px;
+  padding: 4px 11px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 800;
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform 0.12s ease, filter 0.15s ease;
+}
+
+.universe-switcher-pill.to-tactical {
+  background: linear-gradient(135deg, rgba(19, 32, 52, 0.94), rgba(32, 46, 70, 0.94));
+  border: 1px solid rgba(229, 169, 60, 0.62);
+  color: #fde68a;
+}
+
+.universe-switcher-pill.to-starlight {
+  background: linear-gradient(135deg, rgba(46, 28, 78, 0.94), rgba(74, 34, 72, 0.94));
+  border: 1px solid rgba(249, 168, 212, 0.65);
+  color: #fbcfe8;
+}
+
+.universe-switcher-pill:hover {
+  filter: brightness(1.08);
+}
+
+.universe-switcher-pill:active {
+  transform: scale(0.95);
+}
+
+.universe-picker-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  width: 100%;
+}
+
+.universe-picker-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 4px;
+  min-height: 78px;
+  padding: 11px 13px;
+  border-radius: 13px;
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform 0.12s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.universe-picker-card.tactical {
+  background: linear-gradient(150deg, rgba(20, 30, 46, 0.94), rgba(13, 19, 29, 0.98));
+  border: 1.5px solid rgba(148, 175, 212, 0.30);
+  color: #edf3fa;
+}
+
+.universe-picker-card.tactical.active {
+  border-color: #e5a93c;
+  box-shadow: 0 0 16px rgba(229, 169, 60, 0.28);
+}
+
+.universe-picker-card.starlight {
+  background: linear-gradient(150deg, rgba(46, 30, 74, 0.94), rgba(24, 17, 44, 0.98));
+  border: 1.5px solid rgba(216, 180, 254, 0.32);
+  color: #faf5ff;
+}
+
+.universe-picker-card.starlight.active {
+  border-color: #f472b6;
+  box-shadow: 0 0 16px rgba(244, 114, 182, 0.30);
+}
+
+/* 7. WeChat Mini-Program Capsule Safe Area for Starlight Atelier */
+:root[data-platform="wechat_mp"] .starlight-top-bar {
+  padding-top: max(8px, var(--wx-capsule-top));
+  padding-right: calc(var(--wx-capsule-right) + 8px);
+}
+
+:root[data-platform="wechat_mp"] .starlight-play-backdrop {
+  padding-top: max(16px, calc(var(--wx-capsule-top) + var(--wx-capsule-height) + 8px));
+}
+
+/* 8. Mobile Touch Ergonomics (>=40px-44px) & 60fps WebGL Zero-Blur Guard (<=768px / coarse / landscape) */
+@media (max-width: 768px), (pointer: coarse), (max-height: 520px) and (max-width: 960px) {
+  /* P0-7: Always emit -webkit-backdrop-filter BEFORE backdrop-filter so LightningCSS preserves backdrop-filter:none! */
+  .starlight-top-bar,
+  .starlight-bottom-dock,
+  .starlight-pet-bubble,
+  .starlight-drawer,
+  .starlight-pill-btn,
+  .starlight-play-backdrop {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  .starlight-bottom-dock,
+  .starlight-pet-bubble,
+  .starlight-drawer {
+    background: var(--sl-glass-mobile);
+    contain: layout style;
+  }
+
+  .starlight-play-backdrop {
+    background: rgba(12, 9, 26, 0.88);
+  }
+}
+
+@media (max-width: 768px) {
+  /* P0-4: Zero-overlap Starlight top bar & zero right-edge clip */
+  .starlight-top-bar {
+    flex-wrap: wrap;
+    row-gap: 5px;
+    padding: max(8px, var(--safe-top)) 10px 6px;
+    gap: 5px;
+    max-width: 100vw;
+    overflow-x: hidden;
+  }
+
+  .starlight-top-left {
+    flex: 1 1 auto;
+    min-width: 0;
+    gap: 5px;
+    overflow: hidden;
+  }
+
+  .starlight-top-right {
+    flex: 0 0 auto;
+    gap: 5px;
+    flex-wrap: nowrap;
+    margin-left: auto;
+  }
+
+  /* P0-4 WeChat Mini-Program: start cleanly below top-right capsule (y>=48px) so all 5 compact pills fit on one sleek row with zero capsule collision! */
+  :root[data-platform="wechat_mp"] .starlight-top-bar {
+    padding-top: max(48px, calc(var(--wx-capsule-top) + var(--wx-capsule-height) + 6px));
+    padding-right: 10px;
+    flex-wrap: wrap;
+    row-gap: 5px;
+  }
+
+  #btn-starlight-scene-chip {
+    min-width: 0;
+    max-width: 58vw;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .starlight-pill-btn,
+  .universe-switcher-pill {
+    min-height: 40px;
+    min-width: 40px;
+    padding: 6px 9px;
+    font-size: 11.5px;
+    flex-shrink: 0;
+  }
+
+  .starlight-pill-btn::after,
+  .universe-switcher-pill::after {
+    content: '';
+    position: absolute;
+    inset: -2px;
+  }
+
+  /* P1-6: Ensure >=40px touch targets on Ita-Bag filters & Starlight audio/IPA buttons */
+  .starlight-drawer button,
+  .starlight-play-card button {
+    min-height: 40px !important;
+    touch-action: manipulation;
+  }
+
+  .starlight-dock-btn {
+    min-height: 52px;
+    font-size: 11px;
+    padding: 6px 3px;
+  }
+
+  .starlight-drawer {
+    max-height: 58dvh;
+    padding: 10px 12px calc(12px + var(--safe-bottom));
+  }
+
+  .starlight-subtab-btn {
+    min-height: 44px;
+    font-size: 12px;
+  }
+
+  .starlight-couture-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .starlight-pin-slot {
+    min-height: 74px;
+  }
+
+  .starlight-option-btn,
+  .starlight-calibration-confirm {
+    min-height: 48px;
+  }
+
+  .starlight-pet-bubble {
+    bottom: calc(138px + var(--safe-bottom));
+    font-size: 12px;
+    padding: 8px 11px;
+  }
+
+  .starlight-play-card {
+    padding: 13px 13px;
+    gap: 10px;
+  }
+}
+
+/* P0-C: On narrow phones (<=410px, e.g. 375px), keep all 5 Starlight top-bar pills cleanly on 1 single row! */
+@media (max-width: 410px) {
+  .starlight-top-bar {
+    padding: max(6px, var(--safe-top)) 6px 5px;
+    gap: 3px;
+  }
+
+  .starlight-top-left,
+  .starlight-top-right {
+    gap: 3px;
+  }
+
+  .starlight-top-bar .starlight-pill-btn,
+  .starlight-top-bar .universe-switcher-pill {
+    padding: 4px 6px;
+    font-size: 11px;
+    gap: 3px;
+    min-width: 40px;
+  }
+}
+
+/* P1-2 + P0-C: On short viewports (375x560 cramped portrait & 844x390 landscape), anchor pet bubble cleanly below row 1 (top:64px) so it NEVER covers the 3D kitty's face or top bar! */
+@media (max-height: 620px) {
+  .starlight-pet-bubble {
+    top: 64px;
+    bottom: auto;
+    left: 12px;
+    max-width: 240px;
+    padding: 7px 10px;
+    font-size: 11.5px;
+  }
+
+  :root[data-platform="wechat_mp"] .starlight-pet-bubble {
+    top: max(98px, calc(var(--wx-capsule-top) + var(--wx-capsule-height) + 58px));
+  }
+}
+
+@media (max-width: 410px) and (max-height: 620px) {
+  .starlight-pet-bubble {
+    top: 100px !important;
+  }
+}
+
+@media (max-height: 520px) and (max-width: 960px) {
+  .starlight-bottom-dock {
+    padding: 6px 8px;
+    gap: 4px;
+  }
+
+  .starlight-dock-btn {
+    flex-direction: row;
+    min-height: 44px;
+    padding: 4px 8px;
+    gap: 5px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .starlight-tier-7::after,
+  .starlight-couture-dawn::after,
+  .starlight-couture-rose::after {
+    animation: none;
+    will-change: auto;
+    display: none;
+  }
+
+  .starlight-pet-bubble,
+  .starlight-pin-slot.filled {
+    animation: none;
+  }
+}
+
+/* ==========================================================================
+   === GLOBAL EDITION — Overseas Native iOS / Android / iPad / Chromebook UI ===
+   Apex Nova Academy (Kid-Safe Sci-Fi) & Starlight Café Global + COPPA/Apple Kids 1.3 Parental Gate
+   Strictly additive under [data-edition="global"] / .global-app / .global-* — Zero Domestic Collisions!
+   ========================================================================== */
+
+:root[data-edition="global"],
+.global-app,
+.global-hub-shell {
+  /* 1. Bulletproof Safe-Area Cascade (Native Bridge -> Capacitor Plugin -> CSS env()) */
+  --g-safe-top: var(--native-safe-top, var(--safe-area-inset-top, env(safe-area-inset-top, 0px)));
+  --g-safe-bottom: var(--native-safe-bottom, var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)));
+  --g-safe-left: var(--native-safe-left, var(--safe-area-inset-left, env(safe-area-inset-left, 0px)));
+  --g-safe-right: var(--native-safe-right, var(--safe-area-inset-right, env(safe-area-inset-right, 0px)));
+
+  /* 2. Calm Eye-Friendly Orbital Slate Surfaces */
+  --g-bg-base: #0c1220;
+  --g-bg-surface: #131c30;
+  --g-bg-elevated: #1b2844;
+  --g-bg-inset: #090e1a;
+  --g-glass: rgba(16, 24, 42, 0.84);
+  --g-glass-mobile: rgba(15, 22, 38, 0.94);
+
+  --g-border-hairline: rgba(148, 179, 224, 0.14);
+  --g-border-strong: rgba(148, 179, 224, 0.28);
+
+  --g-text-primary: #f1f5fc;
+  --g-text-secondary: #a2b4cf;
+  --g-text-muted: #7085a6;
+
+  /* 3. Kid-Safe Sci-Fi & Cozy Accents */
+  --g-prism-cyan: #38bdf8;
+  --g-solar-gold: #fbbf24;
+  --g-nova-mint: #34d399;
+  --g-starlight-rose: #f472b6;
+  --g-prism-violet: #a78bfa;
+  --g-calibrate-amber: #f59e0b;
+
+  /* 4. Native HIG (44pt) & Material 3 (48dp) Ergonomics */
+  --g-touch-min: 48px;
+  --g-radius-sm: 10px;
+  --g-radius-md: 14px;
+  --g-radius-lg: 20px;
+  --g-radius-pill: 999px;
+
+  /* 5. Zero-Blocking Native Multi-Script Typography Stacks */
+  --g-font-sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'SF Pro Display',
+                 'Inter', 'Roboto', 'Segoe UI', system-ui, sans-serif;
+  --g-font-display: -apple-system, BlinkMacSystemFont, 'SF Pro Rounded', 'SF Pro Display',
+                    'Inter', 'Roboto', system-ui, sans-serif;
+  --g-font-math: 'STIX Two Math', 'Cambria Math', 'SF Mono', 'JetBrains Mono',
+                 'Roboto Mono', ui-monospace, monospace;
+  --g-font-ipa: 'Charis SIL', 'Lucida Sans Unicode', 'Segoe UI', 'Noto Sans',
+                -apple-system, sans-serif;
+}
+
+.global-app,
+.global-hub-shell {
+  width: 100%;
+  min-height: 100dvh;
+  background:
+    radial-gradient(ellipse 85% 45% at 50% -10%, rgba(56, 189, 248, 0.12), transparent 62%),
+    radial-gradient(ellipse 65% 40% at 92% 14%, rgba(167, 139, 250, 0.09), transparent 60%),
+    linear-gradient(180deg, #0f172a 0%, #0a101d 100%);
+  color: var(--g-text-primary);
+  font-family: var(--g-font-sans);
+}
+
+/* Locale-Specific Zero-Latency System Font & Line-Break Tuning */
+.global-app[data-locale="en-US"],
+.global-hub-shell[data-locale="en-US"],
+:root[data-edition="global"][data-locale="en-US"] {
+  font-family: var(--g-font-sans);
+  line-height: 1.55;
+}
+
+.global-app[data-locale="ja-JP"],
+.global-hub-shell[data-locale="ja-JP"],
+:root[data-edition="global"][data-locale="ja-JP"] {
+  font-family: 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'Yu Gothic UI',
+               'Noto Sans JP', -apple-system, sans-serif;
+  line-height: 1.65;
+}
+
+.global-app[data-locale="ko-KR"],
+.global-hub-shell[data-locale="ko-KR"],
+:root[data-edition="global"][data-locale="ko-KR"] {
+  font-family: 'Apple SD Gothic Neo', 'Pretendard', 'Malgun Gothic',
+               'Noto Sans KR', -apple-system, sans-serif;
+  line-height: 1.62;
+  word-break: keep-all;
+}
+
+.global-app[data-locale="zh-TW"],
+.global-hub-shell[data-locale="zh-TW"],
+:root[data-edition="global"][data-locale="zh-TW"] {
+  font-family: 'PingFang TC', 'Microsoft JhengHei', 'Noto Sans TC',
+               -apple-system, sans-serif;
+  line-height: 1.62;
+}
+
+/* Global Sticky Top Bar (iOS Dynamic Island + Android Edge-to-Edge Safe!) */
+.global-top-bar {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: max(10px, var(--g-safe-top))
+           max(14px, var(--g-safe-right))
+           10px
+           max(14px, var(--g-safe-left));
+  background: var(--g-glass);
+  backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--g-border-hairline);
+  contain: layout style;
+}
+
+.global-main-shell {
+  width: 100%;
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: 14px max(14px, var(--g-safe-right)) calc(28px + var(--g-safe-bottom)) max(14px, var(--g-safe-left));
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.global-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 44px;
+  padding: 6px 12px;
+  border-radius: var(--g-radius-pill);
+  background: var(--g-bg-surface);
+  border: 1px solid var(--g-border-strong);
+  color: var(--g-text-primary);
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform 0.1s ease, border-color 0.15s ease, background 0.15s ease;
+}
+
+.global-pill-btn:hover {
+  border-color: var(--g-prism-cyan);
+  background: var(--g-bg-elevated);
+}
+
+.global-pill-btn:active {
+  transform: scale(0.97);
+}
+
+/* Dual-World Segmented Switcher (Apex Nova Kid-Safe Sci-Fi <-> Starlight Cozy Café) */
+.global-world-tabs,
+.global-world-switcher {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  padding: 4px;
+  border-radius: var(--g-radius-md);
+  background: var(--g-bg-inset);
+  border: 1px solid var(--g-border-hairline);
+}
+
+.global-world-tab {
+  min-width: 0;
+  min-height: var(--g-touch-min);
+  padding: 8px 12px;
+  border-radius: var(--g-radius-sm);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  font-family: var(--g-font-display);
+  font-size: 13.5px;
+  font-weight: 800;
+  color: var(--g-text-secondary);
+  text-align: center;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform 0.1s ease, background 0.16s ease, color 0.16s ease, border-color 0.16s ease;
+}
+
+.global-world-tab:hover {
+  color: var(--g-text-primary);
+}
+
+.global-world-tab.active-nova {
+  background: linear-gradient(135deg, rgba(14, 58, 96, 0.92), rgba(24, 38, 68, 0.96));
+  border: 1px solid rgba(56, 189, 248, 0.62);
+  color: #e0f2fe;
+}
+
+.global-world-tab.active-starlight {
+  background: linear-gradient(135deg, rgba(72, 32, 86, 0.92), rgba(34, 22, 58, 0.96));
+  border: 1px solid rgba(244, 114, 182, 0.62);
+  color: #fce7f3;
+}
+
+/* Horizontal Scroll-Snap 4-Subject Tabs */
+.global-subject-tabs {
+  display: flex;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scroll-snap-type: x proximity;
+  gap: 7px;
+  padding: 2px 0 4px;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+}
+
+.global-subject-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.global-subject-tab {
+  flex: 0 0 auto;
+  scroll-snap-align: start;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 6px 13px;
+  border-radius: var(--g-radius-pill);
+  background: var(--g-bg-surface);
+  border: 1px solid var(--g-border-hairline);
+  color: var(--g-text-secondary);
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: border-color 0.14s ease, background 0.14s ease, color 0.14s ease;
+}
+
+.global-subject-tab.active {
+  background: var(--g-bg-elevated);
+  border-color: var(--g-prism-cyan);
+  color: #e0f2fe;
+}
+
+/* 16 Kid-Safe Sci-Fi Energy Casters Horizontal Scroll-Snap Strip */
+.global-caster-strip {
+  display: flex;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scroll-snap-type: x proximity;
+  gap: 9px;
+  padding: 2px 2px 6px;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(148, 179, 224, 0.28) transparent;
+}
+
+.global-caster-card {
+  flex: 0 0 176px;
+  scroll-snap-align: start;
+  padding: 10px 12px;
+  border-radius: var(--g-radius-md);
+  background: var(--g-bg-surface);
+  border: 1px solid var(--g-border-strong);
+  border-left: 3px solid var(--g-prism-cyan);
+  color: var(--g-text-primary);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  text-align: left;
+  min-height: 86px;
+  cursor: pointer;
+  touch-action: manipulation;
+  contain: layout style;
+  transition: transform 0.12s ease, border-color 0.15s ease, background 0.15s ease;
+}
+
+.global-caster-card:hover {
+  border-color: rgba(56, 189, 248, 0.65);
+  background: var(--g-bg-elevated);
+}
+
+.global-caster-card.active {
+  background: var(--g-bg-elevated);
+  border-color: var(--g-prism-cyan);
+  box-shadow: 0 0 16px rgba(56, 189, 248, 0.24);
+}
+
+.global-caster-card.locked {
+  opacity: 0.72;
+  border-left-color: var(--g-text-muted);
+}
+
+/* 4-Choice Global Exam Runner & Calm Amber Trajectory Calibration */
+.global-quiz-card {
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+  padding: 16px 18px;
+  border-radius: var(--g-radius-lg);
+  background: linear-gradient(165deg, rgba(22, 33, 56, 0.94) 0%, rgba(15, 23, 42, 0.98) 100%);
+  border: 1px solid var(--g-border-strong);
+  box-shadow: 0 14px 34px rgba(4, 8, 18, 0.44);
+  contain: layout style;
+}
+
+.global-choice-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.global-choice-btn {
+  min-width: 0;
+  min-height: 52px;
+  padding: 12px 14px;
+  border-radius: var(--g-radius-md);
+  background: var(--g-bg-surface);
+  border: 1.5px solid var(--g-border-strong);
+  color: var(--g-text-primary);
+  font-size: 14.5px;
+  font-weight: 600;
+  text-align: left;
+  overflow-wrap: anywhere;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform 0.1s ease, border-color 0.14s ease, background 0.14s ease;
+}
+
+.global-choice-btn:hover:not(:disabled) {
+  border-color: var(--g-prism-cyan);
+  background: var(--g-bg-elevated);
+}
+
+.global-choice-btn:active:not(:disabled) {
+  transform: scale(0.985);
+}
+
+.global-choice-btn.correct {
+  background: rgba(52, 211, 153, 0.16);
+  border-color: var(--g-nova-mint);
+  color: #d1fae5;
+}
+
+.global-choice-btn.calibrate {
+  background: rgba(245, 158, 11, 0.16);
+  border-color: var(--g-calibrate-amber);
+  color: #fef3c7;
+}
+
+.global-calibration-box {
+  padding: 13px 15px;
+  border-radius: var(--g-radius-md);
+  background: linear-gradient(145deg, rgba(22, 33, 56, 0.96), rgba(15, 23, 42, 0.98));
+  border: 1px solid rgba(245, 158, 11, 0.50);
+  border-left: 4px solid var(--g-calibrate-amber);
+  color: var(--g-text-primary);
+  font-size: 13.5px;
+  line-height: 1.58;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.global-math-expr {
+  font-family: var(--g-font-math);
+  font-variant-numeric: tabular-nums lining-nums;
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: #e0f2fe;
+  background: rgba(56, 189, 248, 0.10);
+  border: 1px solid rgba(56, 189, 248, 0.24);
+  padding: 2px 8px;
+  border-radius: 7px;
+}
+
+.global-ipa-text {
+  font-family: var(--g-font-ipa);
+  line-height: 1.7;
+  color: #bae6fd;
+}
+
+.global-kbd-hint {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.08);
+  font-family: var(--g-font-math);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--g-solar-gold);
+}
+
+/* COPPA & Apple Kids 1.3 Parental Gate + Localized Subscription Cards */
+.global-gate-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 96;
+  background: rgba(7, 11, 20, 0.84);
+  backdrop-filter: blur(8px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: max(16px, var(--g-safe-top))
+           max(14px, var(--g-safe-right))
+           max(16px, var(--g-safe-bottom))
+           max(14px, var(--g-safe-left));
+}
+
+.global-gate-card,
+.global-gate-modal {
+  width: min(640px, 100%);
+  max-height: min(90dvh, 800px);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 18px 20px;
+  border-radius: var(--g-radius-lg);
+  background: linear-gradient(170deg, #152036 0%, #0e1627 100%);
+  border: 1px solid var(--g-border-strong);
+  box-shadow: 0 24px 64px rgba(3, 6, 16, 0.72);
+  color: var(--g-text-primary);
+  contain: layout style;
+}
+
+.global-gate-equation {
+  font-family: var(--g-font-math);
+  font-variant-numeric: tabular-nums lining-nums;
+  font-size: 26px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-align: center;
+  color: #f8fafc;
+  padding: 12px 16px;
+  border-radius: var(--g-radius-md);
+  background: var(--g-bg-inset);
+  border: 1px solid var(--g-border-strong);
+}
+
+.global-parent-surface {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.global-parent-surface * {
+  animation: none !important;
+}
+
+.global-privacy-cert {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 11px 14px;
+  border-radius: var(--g-radius-md);
+  background: rgba(16, 76, 58, 0.30);
+  border: 1px solid rgba(52, 211, 153, 0.44);
+  color: #d1fae5;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.global-plan-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.global-plan-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px;
+  border-radius: var(--g-radius-md);
+  background: #121b2e;
+  border: 1px solid var(--g-border-strong);
+  contain: layout style;
+  transition: border-color 0.16s ease, transform 0.14s ease;
+}
+
+.global-plan-card.best-value,
+.global-plan-card.recommended {
+  background: linear-gradient(165deg, rgba(72, 52, 16, 0.36) 0%, #131d32 62%);
+  border: 1.5px solid rgba(251, 191, 36, 0.78);
+  box-shadow: 0 12px 28px rgba(4, 8, 18, 0.42), 0 0 0 1px rgba(251, 191, 36, 0.14);
+}
+
+.global-store-legal {
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--g-text-muted);
+}
+
+/* P1-5 + P2-1 + P2-2: Global Arena Scroll-Snap Strip, Single-Row Weather Group & High-Contrast 90% Mastery Track */
+.global-arena-strip {
+  display: flex;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scroll-snap-type: x proximity;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  gap: 6px;
+  min-width: 0;
+}
+
+.global-arena-strip::-webkit-scrollbar {
+  display: none;
+}
+
+.global-arena-strip > * {
+  flex: 0 0 auto;
+  scroll-snap-align: start;
+  white-space: nowrap;
+}
+
+.global-weather-group,
+.global-weather-strip {
+  display: inline-flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.global-mastery-track {
+  position: relative;
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.25);
+  overflow: visible;
+}
+
+/* P2-3: Modern 44x24px Pill Toggle Switches for Parent Dashboard Exam & Speaking Controls */
+#parent-exam-controls input[type="checkbox"] {
+  appearance: none;
+  -webkit-appearance: none;
+  position: relative;
+  flex-shrink: 0;
+  width: 44px;
+  height: 24px;
+  min-width: 44px;
+  min-height: 24px;
+  margin: 0;
+  border-radius: 999px;
+  background: rgba(100, 116, 139, 0.42);
+  border: 1.5px solid rgba(148, 175, 212, 0.36);
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background 0.18s ease, border-color 0.18s ease;
+}
+
+#parent-exam-controls input[type="checkbox"]::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  background: #f8fafc;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.42);
+  transform: translateX(0);
+  transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+#parent-exam-controls input[type="checkbox"]:checked {
+  background: linear-gradient(135deg, #2dd48a 0%, #10b981 100%);
+  border-color: rgba(110, 231, 183, 0.85);
+}
+
+#parent-exam-controls input[type="checkbox"]:checked::after {
+  transform: translateX(20px);
+}
+
+#parent-exam-controls input[type="checkbox"]:focus-visible {
+  outline: 2px solid var(--accent-cyan);
+  outline-offset: 2px;
+}
+
+/* Mobile, Coarse Pointer & Landscape 60fps Guard + >=40px-48px Touch Targets */
+@media (max-width: 768px), (pointer: coarse), (max-height: 520px) and (max-width: 960px) {
+  /* P0-7: Always emit -webkit-backdrop-filter BEFORE backdrop-filter so LightningCSS preserves backdrop-filter:none! */
+  .global-top-bar,
+  .global-gate-backdrop {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  .global-top-bar {
+    background: var(--g-glass-mobile);
+    contain: layout style;
+  }
+
+  .global-gate-backdrop {
+    background: rgba(7, 11, 20, 0.90);
+  }
+
+  .global-kbd-hint {
+    display: none;
+  }
+
+  .global-pill-btn,
+  .global-world-tab,
+  .global-subject-tab {
+    min-height: 48px;
+  }
+
+  /* P1-6: Ensure >=40px mobile touch targets across Global locale, arena, weather, currency & grade controls */
+  [id^="btn-global-locale-"],
+  [id^="btn-nova-arena-"],
+  [id^="btn-global-arena-"],
+  .global-weather-group button,
+  .global-weather-strip button,
+  [id^="global-currency-"],
+  [id^="global-locale-"],
+  #global-parental-gate-modal button {
+    min-height: 40px !important;
+    min-width: 40px;
+    touch-action: manipulation;
+  }
+
+  #select-global-grade,
+  .global-app input,
+  .global-app select,
+  .global-hub-shell input,
+  .global-hub-shell select,
+  .global-gate-card input,
+  .global-gate-card select {
+    font-size: 16px;
+    min-height: 44px !important;
+  }
+}
+
+@media (max-width: 768px) {
+  /* P0-5: Clean 2-row flex-wrap Global top bar — zero collision between Kid-Safe 9+ and Parent Gate */
+  .global-top-bar {
+    flex-wrap: wrap;
+    row-gap: 6px;
+    max-width: 100vw;
+    overflow-x: hidden;
+    padding: max(8px, var(--g-safe-top))
+             max(10px, var(--g-safe-right))
+             8px
+             max(10px, var(--g-safe-left));
+  }
+
+  .global-top-brand-row {
+    flex: 1 1 140px;
+    min-width: 0;
+    overflow: hidden;
+  }
+
+  .global-top-actions {
+    flex-shrink: 0;
+    gap: 5px;
+  }
+
+  .global-choice-grid,
+  .global-plan-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .global-quiz-card,
+  .global-gate-card,
+  .global-gate-modal {
+    padding: 14px 14px;
+    gap: 11px;
+  }
+
+  .global-caster-card {
+    flex: 0 0 162px;
+  }
+}
+
+@media (max-width: 480px) {
+  .global-brand-sub {
+    display: none !important;
+  }
+}
+
+@media (max-height: 520px) and (max-width: 960px) {
+  .global-top-bar {
+    padding: max(6px, var(--g-safe-top))
+             max(14px, var(--g-safe-right))
+             6px
+             max(14px, var(--g-safe-left));
+  }
+
+  .global-choice-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .global-app *,
+  .global-app *::before,
+  .global-app *::after,
+  .global-hub-shell *,
+  .global-gate-backdrop * {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
   }
 }
 

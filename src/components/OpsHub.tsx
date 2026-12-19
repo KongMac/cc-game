@@ -97,7 +97,7 @@ export function OpsHub({ state, onDeploySector, onNavigate, onOpenSpecialOps }: 
       <section className="hero-ops">
         <img
           src="./assets/tactical-valley.jpg"
-          alt="Delta Lexicon Tactical Extraction Valley"
+          alt="Apex Lexicon Tactical Extraction Valley"
           className="hero-ops-bg"
         />
         <div className="hero-ops-scrim" />
@@ -264,7 +264,7 @@ export function OpsHub({ state, onDeploySector, onNavigate, onOpenSpecialOps }: 
               全战区战术地图（点击任意战区空降摸金）
             </h2>
             <p style={{ fontSize: 13, color: 'var(--text-secondary)', margin: '4px 0 0' }}>
-              难度越高，产出高纯钻石、下界合金与绝密「大红」的概率越高！
+              难度越高，产出高纯钻石、星钛合金与绝密「大红」的概率越高！
             </p>
           </div>
           <button type="button" className="btn btn-secondary btn-sm" onClick={() => onNavigate('bounty')}>

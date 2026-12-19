@@ -54,10 +54,10 @@ export function MathPreview({ onEarnMathReward }: MathPreviewProps) {
           <div>
             <span className="tag tag-cyan">BALLISTIC CALIBRATION · 火炮弹道与坐标解算</span>
             <h1 style={{ fontSize: 24, marginTop: 6, display: 'flex', alignItems: 'center', gap: 8 }}>
-              <Calculator size={22} color="var(--accent-cyan)" /> 弹道解算室 · 精准解算直领哈夫币
+              <Calculator size={22} color="var(--accent-cyan)" /> 弹道解算室 · 精准解算直领星盾币
             </h1>
             <p style={{ color: 'var(--text-secondary)', fontSize: 13.5, margin: '4px 0 0' }}>
-              帮基地火炮解算三角定位、镜像坐标与能量方程——每校准 1 发坐标直接发放 +600 哈夫币，通用方块基地与军械锻造！
+              帮基地火炮解算三角定位、镜像坐标与能量方程——每校准 1 发坐标直接发放 +600 星盾币，通用方块基地与军械锻造！
             </p>
           </div>
           <span className="tag tag-amber">
@@ -104,7 +104,7 @@ export function MathPreview({ onEarnMathReward }: MathPreviewProps) {
           {picked !== null && (
             <div className={`killcam-box ${picked === q.answerIndex ? '' : 'miss'}`}>
               <div style={{ fontWeight: 700 }}>
-                {picked === q.answerIndex ? '弹道精准命中！+600 哈夫币已入库' : '弹道偏移 · 战术计算机已标出公式'}
+                {picked === q.answerIndex ? '弹道精准命中！+600 星盾币已入库' : '弹道偏移 · 战术计算机已标出公式'}
               </div>
               <div className="formula-pill">解算公式：{q.formula}</div>
               <div style={{ fontSize: 13.5, marginTop: 6, color: 'var(--text-secondary)' }}>{q.explanation}</div>
@@ -123,7 +123,7 @@ export function MathPreview({ onEarnMathReward }: MathPreviewProps) {
           <h2 style={{ fontSize: 26, marginTop: 10 }}>火炮弹道校准完毕！</h2>
           <p style={{ color: 'var(--text-secondary)' }}>
             精准命中 <strong>{score} / {MATH_PREVIEW_QUESTIONS.length}</strong> 发坐标，净赚{' '}
-            <strong style={{ color: 'var(--accent-amber)' }}>+{(score * 600).toLocaleString()}</strong> 哈夫币！
+            <strong style={{ color: 'var(--accent-amber)' }}>+{(score * 600).toLocaleString()}</strong> 星盾币！
           </p>
           <div className="panel-inset" style={{ fontSize: 13, color: 'var(--text-secondary)', marginBottom: 16 }}>
             <Sparkles size={14} style={{ verticalAlign: 'middle', marginRight: 5 }} />

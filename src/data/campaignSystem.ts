@@ -6,6 +6,12 @@ import {
   type ListeningNoteBlank,
   type PassageGrammarBlank,
 } from './haidianExam';
+import {
+  DEFAULT_CURRICULUM_SETTINGS,
+  getActiveGrammarForCurriculum,
+  getActiveVocabForCurriculum,
+  type CurriculumSettings,
+} from './k12Curriculum';
 import { READING_PASSAGES } from './reading';
 import { SECTOR_MAP } from './sectors';
 import { VOCAB_LIST } from './vocab';
@@ -192,7 +198,7 @@ export const CRATE_SUPPLY_META: Record<
   medkit: {
     name: '急救医疗箱',
     lockLabel: '破解供氧锁',
-    effectTag: '+45 生命 · +40 护甲',
+    effectTag: '+50 生命 · +50 护甲 · +10 弹药',
     colorHex: 0x2dd48a,
     cssColor: '#2dd48a',
     tagClass: 'tag-emerald',
@@ -201,7 +207,7 @@ export const CRATE_SUPPLY_META: Record<
   ammo: {
     name: '穿甲弹药箱',
     lockLabel: '破解弹药锁',
-    effectTag: '+55% 穿甲过载 18s · +25 护甲',
+    effectTag: '+28 弹药 · +55% 穿甲过载 18s · +25 护甲',
     colorHex: 0x38bdf8,
     cssColor: '#38bdf8',
     tagClass: 'tag-cyan',
@@ -210,7 +216,7 @@ export const CRATE_SUPPLY_META: Record<
   gear: {
     name: '军械补给箱',
     lockLabel: '破解密文锁',
-    effectTag: '装备芯片 · +450 哈夫币',
+    effectTag: '+18 弹药 · 本局火力 +15% · +25 护甲',
     colorHex: 0xa855f7,
     cssColor: '#c084fc',
     tagClass: 'tag-purple',
@@ -219,7 +225,7 @@ export const CRATE_SUPPLY_META: Record<
   shield_breaker: {
     name: '破盾核心箱',
     lockLabel: '破解干扰锁',
-    effectTag: '炸毁 Boss 1层护盾 · 暴露弱点 8s',
+    effectTag: '炸毁 Boss 1层护盾 · 虚弱 8s · +16 弹药',
     colorHex: 0xf59e0b,
     cssColor: '#fbbf24',
     tagClass: 'tag-amber',
@@ -228,7 +234,7 @@ export const CRATE_SUPPLY_META: Record<
   mythic_vault: {
     name: '绝密大红箱',
     lockLabel: '破解主库保险',
-    effectTag: '大红珍宝 · 满甲满血 · 强力破盾',
+    effectTag: '满血满甲满弹 · 火力 +15% · 强力破盾',
     colorHex: 0xf43f5e,
     cssColor: '#fb7185',
     tagClass: 'tag-crimson',
@@ -277,8 +283,14 @@ export interface CampaignStageDef {
   /** Focused single knowledge scope (only S5 Boss combines all unit skills!) */
   knowledgeFocus: string;
   crateCount: number;
+  /** Minimum supply crates required alongside Boss defeat before extraction unlocks */
+  minCratesToExtract: number;
   enemyCount: number;
   eliteCount: number;
+  /** Mid-stage flanker reinforcement wave spawned once Boss shield breaks or halfway through crates */
+  reinforcementCount: number;
+  /** Incoming enemy damage multiplier across Stages 1-5 */
+  enemyDamageScale: number;
   bossName: string;
   bossHp: number;
   bossShieldLayers: number;
@@ -306,10 +318,13 @@ export function getUnitStages(sector: SectorId): CampaignStageDef[] {
       title: '第 1 关 · 先遣侦察',
       knowledgeFocus: `专攻：前半核心词库 (${half} 词高频识别与辨义)`,
       crateCount: 8,
-      enemyCount: 5,
-      eliteCount: 1,
+      minCratesToExtract: 4,
+      enemyCount: 6,
+      eliteCount: 2,
+      reinforcementCount: 2,
+      enemyDamageScale: 1.0,
       bossName: `${sec.unitLabel} · 先遣队长`,
-      bossHp: 850,
+      bossHp: 1400,
       bossShieldLayers: 2,
       rewardSkinId: 'silver',
       rewardWeaponLevel: 2,
@@ -324,11 +339,14 @@ export function getUnitStages(sector: SectorId): CampaignStageDef[] {
       title: '第 2 关 · 纵深突击',
       knowledgeFocus: `专攻：后半核心词库 (${Math.max(1, unitWords.length - half)} 词) + 拼写甄别`,
       crateCount: 8,
-      enemyCount: 6,
+      minCratesToExtract: 5,
+      enemyCount: 7,
       eliteCount: 2,
+      reinforcementCount: 2,
+      enemyDamageScale: 1.12,
       bossName: `${sec.unitLabel} · 重装突击官`,
-      bossHp: 1150,
-      bossShieldLayers: 2,
+      bossHp: 1900,
+      bossShieldLayers: 3,
       rewardSkinId: 'silver',
       rewardWeaponLevel: 3,
       rewardTitle: '武器进阶 Lv.3 + 银色精钢认证',
@@ -342,10 +360,13 @@ export function getUnitStages(sector: SectorId): CampaignStageDef[] {
       title: '第 3 关 · 核心语法防线',
       knowledgeFocus: `专攻单一语法：${sec.grammarTopic}`,
       crateCount: 9,
-      enemyCount: 6,
-      eliteCount: 2,
+      minCratesToExtract: 6,
+      enemyCount: 8,
+      eliteCount: 3,
+      reinforcementCount: 3,
+      enemyDamageScale: 1.24,
       bossName: `${sec.unitLabel} · 电磁机甲官`,
-      bossHp: 1550,
+      bossHp: 2500,
       bossShieldLayers: 3,
       rewardSkinId: 'purple',
       rewardWeaponLevel: 3,
@@ -360,10 +381,13 @@ export function getUnitStages(sector: SectorId): CampaignStageDef[] {
       title: '第 4 关 · 无线电情报拦截',
       knowledgeFocus: `专攻：本单元无线电听力 + 语篇选择 + 情报阅读`,
       crateCount: 9,
-      enemyCount: 7,
-      eliteCount: 2,
-      bossName: `${sec.unitLabel} · 黑鹰通讯官`,
-      bossHp: 1950,
+      minCratesToExtract: 6,
+      enemyCount: 8,
+      eliteCount: 3,
+      reinforcementCount: 3,
+      enemyDamageScale: 1.36,
+      bossName: `${sec.unitLabel} · 苍鹰通讯官`,
+      bossHp: 3100,
       bossShieldLayers: 3,
       rewardSkinId: 'gold',
       rewardWeaponLevel: 4,
@@ -378,10 +402,13 @@ export function getUnitStages(sector: SectorId): CampaignStageDef[] {
       title: '第 5 关 · 战区总 BOSS 决战',
       knowledgeFocus: `综合大考：词汇 + 拼写甄别 + 语法 + 听 + 读全维破盾决战！`,
       crateCount: 10,
-      enemyCount: 7,
-      eliteCount: 3,
+      minCratesToExtract: 7,
+      enemyCount: 9,
+      eliteCount: 4,
+      reinforcementCount: 4,
+      enemyDamageScale: 1.5,
       bossName: `${sec.unitLabel} · 终极霸主机甲`,
-      bossHp: 2800,
+      bossHp: 4200,
       bossShieldLayers: 4,
       rewardSkinId: 'red',
       rewardWeaponLevel: 5,
@@ -1062,24 +1089,61 @@ export function buildNoteBlankChoiceOptions(
   return { options, answerIndex: options.indexOf(answer) };
 }
 
-function pickDistractorWords(target: VocabWord, pool: VocabWord[], count = 3): VocabWord[] {
+function isDefaultPepGrade8Fall(curriculum?: CurriculumSettings): boolean {
+  if (!curriculum) return true;
+  return (
+    curriculum.edition === 'pep' &&
+    curriculum.currentGrade === 8 &&
+    curriculum.currentSemester === 1
+  );
+}
+
+function resolveCurriculumPools(curriculum?: CurriculumSettings) {
+  const cfg = curriculum ?? DEFAULT_CURRICULUM_SETTINGS;
+  const isDefaultG8Pep = isDefaultPepGrade8Fall(cfg);
+  const vocabAll = isDefaultG8Pep ? VOCAB_LIST : getActiveVocabForCurriculum(cfg);
+  const grammarAll = isDefaultG8Pep ? GRAMMAR_QUESTIONS : getActiveGrammarForCurriculum(cfg);
+  return { cfg, vocabAll, grammarAll, isDefaultG8Pep };
+}
+
+function pickDistractorWords(
+  target: VocabWord,
+  pool: VocabWord[],
+  count = 3,
+  fallbackPool: VocabWord[] = VOCAB_LIST
+): VocabWord[] {
   const primary = shuffle(
     pool.filter((w) => w.id !== target.id && w.word.toLowerCase() !== target.word.toLowerCase())
   ).slice(0, count);
   if (primary.length >= count) return primary;
-  const fallback = shuffle(
-    VOCAB_LIST.filter(
+  const secondary = shuffle(
+    fallbackPool.filter(
       (w) =>
         w.id !== target.id &&
         !primary.some((p) => p.id === w.id) &&
         w.word.toLowerCase() !== target.word.toLowerCase()
     )
   ).slice(0, count - primary.length);
-  return [...primary, ...fallback];
+  const combined = [...primary, ...secondary];
+  if (combined.length >= count) return combined;
+  const emergency = shuffle(
+    VOCAB_LIST.filter(
+      (w) =>
+        w.id !== target.id &&
+        !combined.some((p) => p.id === w.id) &&
+        w.word.toLowerCase() !== target.word.toLowerCase()
+    )
+  ).slice(0, count - combined.length);
+  return [...combined, ...emergency];
 }
 
-function makeVocabAudioTask(word: VocabWord, pool: VocabWord[], idx: number): UnifiedTacticalTask {
-  const opts = shuffle([word, ...pickDistractorWords(word, pool, 3)]);
+function makeVocabAudioTask(
+  word: VocabWord,
+  pool: VocabWord[],
+  idx: number,
+  fallbackPool: VocabWord[] = VOCAB_LIST
+): UnifiedTacticalTask {
+  const opts = shuffle([word, ...pickDistractorWords(word, pool, 3, fallbackPool)]);
   return {
     id: `t-va-${word.id}-${idx}`,
     kind: 'vocab_audio',
@@ -1096,8 +1160,13 @@ function makeVocabAudioTask(word: VocabWord, pool: VocabWord[], idx: number): Un
   };
 }
 
-function makeVocabSilentTask(word: VocabWord, pool: VocabWord[], idx: number): UnifiedTacticalTask {
-  const opts = shuffle([word, ...pickDistractorWords(word, pool, 3)]);
+function makeVocabSilentTask(
+  word: VocabWord,
+  pool: VocabWord[],
+  idx: number,
+  fallbackPool: VocabWord[] = VOCAB_LIST
+): UnifiedTacticalTask {
+  const opts = shuffle([word, ...pickDistractorWords(word, pool, 3, fallbackPool)]);
   return {
     id: `t-vs-${word.id}-${idx}`,
     kind: 'vocab_silent',
@@ -1138,10 +1207,14 @@ function escapeRegExp(str: string): string {
   return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-function getGrammarTasksForSector(sector: SectorId): UnifiedTacticalTask[] {
+function getGrammarTasksForSector(
+  sector: SectorId,
+  curriculum?: CurriculumSettings
+): UnifiedTacticalTask[] {
+  const { grammarAll, isDefaultG8Pep } = resolveCurriculumPools(curriculum);
   const tasks: UnifiedTacticalTask[] = [];
-  const unitGrammar = GRAMMAR_QUESTIONS.filter((q) => q.sector === sector);
-  const gPool = unitGrammar.length >= 4 ? unitGrammar : GRAMMAR_QUESTIONS;
+  const unitGrammar = grammarAll.filter((q) => q.sector === sector);
+  const gPool = unitGrammar.length >= 4 ? unitGrammar : grammarAll;
 
   gPool.forEach((g, idx) => {
     tasks.push({
@@ -1158,52 +1231,128 @@ function getGrammarTasksForSector(sector: SectorId): UnifiedTacticalTask[] {
     });
   });
 
-  // Also convert Passage Grammar blanks for this sector into 4-option multiple-choice tactical tasks!
-  const pgMission = PASSAGE_GRAMMAR_MISSIONS.find((m) => m.sector === sector);
-  if (pgMission) {
-    const sentences = pgMission.template.split(/(?<=[.!?])\s+/);
-    pgMission.blanks.forEach((bl, idx) => {
-      const marker = `{{${bl.index}}}`;
-      const matchSent = sentences.find((s) => s.includes(marker)) || pgMission.template.slice(0, 180);
-      let displaySent = matchSent;
-      for (const other of pgMission.blanks) {
-        if (other.index === bl.index) continue;
-        const otherPattern = other.baseWord
-          ? new RegExp(`\\{\\{${other.index}\\}\\}(?:\\s*\\(${escapeRegExp(other.baseWord)}\\))?`, 'g')
-          : new RegExp(`\\{\\{${other.index}\\}\\}`, 'g');
-        displaySent = displaySent.replace(otherPattern, other.displayAnswer);
-      }
-      const targetPattern = bl.baseWord
-        ? new RegExp(`\\{\\{${bl.index}\\}\\}(?:\\s*\\(${escapeRegExp(bl.baseWord)}\\))?`, 'g')
-        : new RegExp(`\\{\\{${bl.index}\\}\\}`, 'g');
-      displaySent = displaySent.replace(
-        targetPattern,
-        bl.baseWord ? `________ (${bl.baseWord})` : '________'
-      );
-      const { options, answerIndex } = buildGrammarBlankChoiceOptions(bl);
-      tasks.push({
-        id: `t-pg-${pgMission.id}-${bl.index}-${idx}`,
-        kind: 'grammar',
-        dimension: 'grammar',
-        codename: '语篇语法选配',
-        prompt: displaySent,
-        subPrompt: bl.baseWord ? `选出 (${bl.baseWord}) 的正确形态` : '选出最匹配的功能词',
-        options,
-        answerIndex,
-        hint: bl.formula,
-        explanation: `正确答案：${bl.displayAnswer} · ${bl.formula}`,
-        silentBeforeAnswer: true,
+  // Also convert Passage Grammar blanks for this sector on default Grade 8 Fall PEP!
+  if (isDefaultG8Pep) {
+    const pgMission = PASSAGE_GRAMMAR_MISSIONS.find((m) => m.sector === sector);
+    if (pgMission) {
+      const sentences = pgMission.template.split(/(?<=[.!?])\s+/);
+      pgMission.blanks.forEach((bl, idx) => {
+        const marker = `{{${bl.index}}}`;
+        const matchSent = sentences.find((s) => s.includes(marker)) || pgMission.template.slice(0, 180);
+        let displaySent = matchSent;
+        for (const other of pgMission.blanks) {
+          if (other.index === bl.index) continue;
+          const otherPattern = other.baseWord
+            ? new RegExp(`\\{\\{${other.index}\\}\\}(?:\\s*\\(${escapeRegExp(other.baseWord)}\\))?`, 'g')
+            : new RegExp(`\\{\\{${other.index}\\}\\}`, 'g');
+          displaySent = displaySent.replace(otherPattern, other.displayAnswer);
+        }
+        const targetPattern = bl.baseWord
+          ? new RegExp(`\\{\\{${bl.index}\\}\\}(?:\\s*\\(${escapeRegExp(bl.baseWord)}\\))?`, 'g')
+          : new RegExp(`\\{\\{${bl.index}\\}\\}`, 'g');
+        displaySent = displaySent.replace(
+          targetPattern,
+          bl.baseWord ? `________ (${bl.baseWord})` : '________'
+        );
+        const { options, answerIndex } = buildGrammarBlankChoiceOptions(bl);
+        tasks.push({
+          id: `t-pg-${pgMission.id}-${bl.index}-${idx}`,
+          kind: 'grammar',
+          dimension: 'grammar',
+          codename: '语篇语法选配',
+          prompt: displaySent,
+          subPrompt: bl.baseWord ? `选出 (${bl.baseWord}) 的正确形态` : '选出最匹配的功能词',
+          options,
+          answerIndex,
+          hint: bl.formula,
+          explanation: `正确答案：${bl.displayAnswer} · ${bl.formula}`,
+          silentBeforeAnswer: true,
+        });
       });
-    });
+    }
   }
 
   return tasks;
 }
 
-function getListeningAndReadingTasksForSector(sector: SectorId): UnifiedTacticalTask[] {
+function getListeningAndReadingTasksForSector(
+  sector: SectorId,
+  curriculum?: CurriculumSettings
+): UnifiedTacticalTask[] {
+  const { vocabAll, grammarAll, isDefaultG8Pep } = resolveCurriculumPools(curriculum);
   const tasks: UnifiedTacticalTask[] = [];
 
-  // 1. Authentic Haidian Listening Choice Questions
+  if (!isDefaultG8Pep) {
+    // Grade-calibrated K12 contextual cloze + audio listening + syntax comprehension
+    const sectorWords = vocabAll.filter((w) => w.sector === sector);
+    const orderedWords = shuffle([
+      ...sectorWords,
+      ...vocabAll.filter((w) => w.sector !== sector),
+    ]);
+
+    orderedWords.slice(0, 5).forEach((w, idx) => {
+      const opts = shuffle([w, ...pickDistractorWords(w, vocabAll, 3, vocabAll)]);
+      const wordRegex = new RegExp(`\\b${escapeRegExp(w.word)}\\b`, 'i');
+      const cleanBlank = w.exampleBlank.includes('___') && !wordRegex.test(w.exampleBlank);
+      tasks.push({
+        id: `t-k12cl-${w.id}-${idx}`,
+        kind: 'cloze',
+        dimension: 'cloze',
+        vocabId: w.id,
+        codename: '语境密文补全',
+        prompt: cleanBlank
+          ? `根据例句与中文线索「${w.zh}」补全空缺：`
+          : `根据提示选择与「${w.zh}」最匹配的词项：`,
+        passageExcerpt: cleanBlank ? `${w.exampleBlank}（${w.exampleZh}）` : `${w.pos} · ${w.exampleZh}`,
+        audioText: w.word,
+        options: opts.map((o) => o.word),
+        answerIndex: opts.findIndex((o) => o.id === w.id),
+        hint: w.tip,
+        explanation: `${w.example}（${w.exampleZh}）· ${w.tip}`,
+        silentBeforeAnswer: true,
+      });
+    });
+
+    orderedWords.slice(5, 9).forEach((w, idx) => {
+      const opts = shuffle([w, ...pickDistractorWords(w, vocabAll, 3, vocabAll)]);
+      tasks.push({
+        id: `t-k12ls-${w.id}-${idx}`,
+        kind: 'vocab_audio',
+        dimension: 'listening',
+        vocabId: w.id,
+        codename: '无线电声纹截获',
+        prompt: w.word,
+        subPrompt: `${w.pos} · 听音辨义`,
+        ipa: w.ipa,
+        audioText: w.word,
+        options: opts.map((o) => o.zh),
+        answerIndex: opts.findIndex((o) => o.id === w.id),
+        explanation: `${w.word} ${w.ipa}（${w.zh}）· ${w.tip}`,
+        silentBeforeAnswer: false,
+      });
+    });
+
+    shuffle(grammarAll)
+      .slice(0, 3)
+      .forEach((g, idx) => {
+        tasks.push({
+          id: `t-k12rd-${g.id}-${idx}`,
+          kind: 'reading',
+          dimension: 'reading',
+          codename: `语篇逻辑研判 · ${g.tag}`,
+          prompt: g.prompt,
+          options: g.options,
+          answerIndex: g.answerIndex,
+          hint: g.formula,
+          explanation: `${g.formula} — ${g.explanation}`,
+          silentBeforeAnswer: true,
+        });
+      });
+
+    return tasks;
+  }
+
+  // 1. Authentic Haidian Listening Choice Questions (Grade 8 Fall PEP)
   const lm = HAIDIAN_LISTENING_MISSIONS.find((m) => m.sector === sector) || HAIDIAN_LISTENING_MISSIONS[0];
   if (lm) {
     lm.choiceQuestions.forEach((q, idx) => {
@@ -1286,10 +1435,12 @@ function getListeningAndReadingTasksForSector(sector: SectorId): UnifiedTactical
 export function buildStageCrateTasks(
   sector: SectorId,
   stage: StageIndex,
-  customWords?: VocabWord[]
+  customWords?: VocabWord[],
+  curriculum?: CurriculumSettings
 ): UnifiedTacticalTask[] {
-  const unitWords = VOCAB_LIST.filter((w) => w.sector === sector);
-  const pool = unitWords.length >= 6 ? unitWords : VOCAB_LIST;
+  const { vocabAll } = resolveCurriculumPools(curriculum);
+  const unitWords = vocabAll.filter((w) => w.sector === sector);
+  const pool = unitWords.length >= 6 ? unitWords : vocabAll;
   const half = Math.ceil(pool.length / 2);
   const groupA = customWords && customWords.length > 0 ? customWords : pool.slice(0, half);
   const groupB = customWords && customWords.length > 0 ? customWords : pool.slice(half);
@@ -1299,7 +1450,9 @@ export function buildStageCrateTasks(
     const picked = shuffle(groupA.length >= 8 ? groupA : pool).slice(0, 8);
     return picked.map((w, i) => {
       if (i === 7) return makeSpellTask(w, i, pool);
-      return i % 2 === 0 ? makeVocabAudioTask(w, pool, i) : makeVocabSilentTask(w, pool, i);
+      return i % 2 === 0
+        ? makeVocabAudioTask(w, pool, i, vocabAll)
+        : makeVocabSilentTask(w, pool, i, vocabAll);
     });
   }
 
@@ -1308,13 +1461,15 @@ export function buildStageCrateTasks(
     const picked = shuffle(groupB.length >= 8 ? groupB : pool).slice(0, 8);
     return picked.map((w, i) => {
       if (i === 2 || i === 5 || i === 7) return makeSpellTask(w, i, pool);
-      return i % 2 === 0 ? makeVocabSilentTask(w, pool, i) : makeVocabAudioTask(w, pool, i);
+      return i % 2 === 0
+        ? makeVocabSilentTask(w, pool, i, vocabAll)
+        : makeVocabAudioTask(w, pool, i, vocabAll);
     });
   }
 
   if (stage === 3) {
     // Stage 3: Strictly focused on THIS unit's core Grammar Rule (9 crates!)
-    const gTasks = shuffle(getGrammarTasksForSector(sector));
+    const gTasks = shuffle(getGrammarTasksForSector(sector, curriculum));
     const out: UnifiedTacticalTask[] = [];
     for (let i = 0; i < 9; i++) {
       out.push(gTasks[i % gTasks.length]);
@@ -1324,7 +1479,7 @@ export function buildStageCrateTasks(
 
   if (stage === 4) {
     // Stage 4: Strictly focused on THIS unit's Listening + Context Cloze + Micro-Reading (9 crates!)
-    const lrTasks = shuffle(getListeningAndReadingTasksForSector(sector));
+    const lrTasks = shuffle(getListeningAndReadingTasksForSector(sector, curriculum));
     const out: UnifiedTacticalTask[] = [];
     for (let i = 0; i < 9; i++) {
       out.push(lrTasks[i % lrTasks.length]);
@@ -1334,24 +1489,28 @@ export function buildStageCrateTasks(
 
   // Stage 5: SECTOR BOSS FINALE — Comprehensive Unit Mastery across 10 crates!
   const pickedWords = shuffle(pool).slice(0, 4);
-  const gTasks = shuffle(getGrammarTasksForSector(sector)).slice(0, 3);
-  const lrTasks = shuffle(getListeningAndReadingTasksForSector(sector)).slice(0, 3);
+  const gTasks = shuffle(getGrammarTasksForSector(sector, curriculum)).slice(0, 3);
+  const lrTasks = shuffle(getListeningAndReadingTasksForSector(sector, curriculum)).slice(0, 3);
   const bossMix: UnifiedTacticalTask[] = [
-    makeVocabAudioTask(pickedWords[0], pool, 0),
-    makeVocabSilentTask(pickedWords[1], pool, 1),
+    makeVocabAudioTask(pickedWords[0], pool, 0, vocabAll),
+    makeVocabSilentTask(pickedWords[1], pool, 1, vocabAll),
     ...gTasks.slice(0, 2),
     ...lrTasks.slice(0, 2),
     makeSpellTask(pickedWords[2], 6, pool),
-    gTasks[2] || makeVocabSilentTask(pickedWords[3], pool, 7),
-    lrTasks[2] || makeVocabAudioTask(pickedWords[3], pool, 8),
+    gTasks[2] || makeVocabSilentTask(pickedWords[3], pool, 7, vocabAll),
+    lrTasks[2] || makeVocabAudioTask(pickedWords[3], pool, 8, vocabAll),
     makeSpellTask(pickedWords[3], 9, pool),
   ];
   return bossMix.slice(0, 10);
 }
 
 /** Build 3-question Mandatory Pre-Stage Review drawn directly from the PREVIOUS stage's topic! */
-export function buildPreStageReviewTasks(sector: SectorId, prevStage: StageIndex): UnifiedTacticalTask[] {
-  const prevPool = buildStageCrateTasks(sector, prevStage);
+export function buildPreStageReviewTasks(
+  sector: SectorId,
+  prevStage: StageIndex,
+  curriculum?: CurriculumSettings
+): UnifiedTacticalTask[] {
+  const prevPool = buildStageCrateTasks(sector, prevStage, undefined, curriculum);
   return shuffle(prevPool).slice(0, 3);
 }
 
@@ -1360,11 +1519,12 @@ export function buildRematchTasks(
   sector: SectorId,
   stage: StageIndex,
   priorTasks?: UnifiedTacticalTask[],
-  missedIds?: string[]
+  missedIds?: string[],
+  curriculum?: CurriculumSettings
 ): UnifiedTacticalTask[] {
   const missedSet = new Set(missedIds || []);
   const missedOnes = (priorTasks || []).filter((t) => missedSet.has(t.id));
-  const freshPool = shuffle(buildStageCrateTasks(sector, stage));
+  const freshPool = shuffle(buildStageCrateTasks(sector, stage, undefined, curriculum));
   const combined: UnifiedTacticalTask[] = [];
   const seenPrompts = new Set<string>();
   for (const t of [...shuffle(missedOnes), ...freshPool]) {
@@ -1378,13 +1538,18 @@ export function buildRematchTasks(
 }
 
 /** Build 3-question Mandatory Rematch Gate for Range / Siege / Tower replays! */
-export function buildRangeRematchTasks(sector: SectorId, practicedWords?: VocabWord[]): UnifiedTacticalTask[] {
-  const unitWords = VOCAB_LIST.filter((w) => w.sector === sector);
-  const pool = unitWords.length >= 6 ? unitWords : VOCAB_LIST;
+export function buildRangeRematchTasks(
+  sector: SectorId,
+  practicedWords?: VocabWord[],
+  curriculum?: CurriculumSettings
+): UnifiedTacticalTask[] {
+  const { vocabAll } = resolveCurriculumPools(curriculum);
+  const unitWords = vocabAll.filter((w) => w.sector === sector);
+  const pool = unitWords.length >= 6 ? unitWords : vocabAll;
   const src = practicedWords && practicedWords.length >= 3 ? shuffle(practicedWords) : shuffle(pool);
   return [
-    makeVocabAudioTask(src[0], pool, 301),
-    makeVocabSilentTask(src[1] || pool[1], pool, 302),
+    makeVocabAudioTask(src[0], pool, 301, vocabAll),
+    makeVocabSilentTask(src[1] || pool[1], pool, 302, vocabAll),
     makeSpellTask(src[2] || pool[2], 303, pool),
   ];
 }
@@ -1393,63 +1558,94 @@ export function buildRangeRematchTasks(sector: SectorId, practicedWords?: VocabW
  * Build Escalating-Difficulty Skill Trial required to CLAIM a specific Skin / Equipment Upgrade!
  * Higher rarity = more questions + harder task types!
  */
-export function buildRewardClaimTrial(sector: SectorId, skinId: WeaponSkinId): UnifiedTacticalTask[] {
-  const unitWords = VOCAB_LIST.filter((w) => w.sector === sector);
-  const pool = unitWords.length >= 6 ? unitWords : VOCAB_LIST;
+export function buildRewardClaimTrial(
+  sector: SectorId,
+  skinId: WeaponSkinId,
+  curriculum?: CurriculumSettings
+): UnifiedTacticalTask[] {
+  const { vocabAll } = resolveCurriculumPools(curriculum);
+  const unitWords = vocabAll.filter((w) => w.sector === sector);
+  const pool = unitWords.length >= 6 ? unitWords : vocabAll;
   const words = shuffle(pool);
 
   if (skinId === 'silver') {
     // Silver: 2 focused vocab checks (1 silent zh->en + 1 audio en->zh)
-    return [makeVocabSilentTask(words[0], pool, 101), makeVocabAudioTask(words[1], pool, 102)];
+    return [
+      makeVocabSilentTask(words[0], pool, 101, vocabAll),
+      makeVocabAudioTask(words[1], pool, 102, vocabAll),
+    ];
   }
   if (skinId === 'purple') {
     // Purple: 3 unit grammar checks
-    return shuffle(getGrammarTasksForSector(sector).filter((t) => t.kind === 'grammar')).slice(0, 3);
+    return shuffle(
+      getGrammarTasksForSector(sector, curriculum).filter((t) => t.kind === 'grammar')
+    ).slice(0, 3);
   }
   if (skinId === 'gold') {
     // Gold: 4 unit listening + cloze + reading checks
-    const lr = shuffle(getListeningAndReadingTasksForSector(sector));
+    const lr = shuffle(getListeningAndReadingTasksForSector(sector, curriculum));
     return lr.slice(0, 4);
   }
   // Red (Mythic 大红): 5 hard comprehensive checks including 2 spelling discriminations + grammar + listening + reading!
-  const g = shuffle(getGrammarTasksForSector(sector))[0];
-  const lr = shuffle(getListeningAndReadingTasksForSector(sector));
+  const g = shuffle(getGrammarTasksForSector(sector, curriculum))[0];
+  const lr = shuffle(getListeningAndReadingTasksForSector(sector, curriculum));
   return [
     makeSpellTask(words[0], 201, pool),
     g,
-    lr[0] || makeVocabSilentTask(words[1], pool, 202),
-    lr[1] || makeVocabAudioTask(words[2], pool, 203),
+    lr[0] || makeVocabSilentTask(words[1], pool, 202, vocabAll),
+    lr[1] || makeVocabAudioTask(words[2], pool, 203, vocabAll),
     makeSpellTask(words[3] || words[1], 204, pool),
   ].filter(Boolean);
 }
 
-/** Assigns tactical supply types to the 8-10 crates so players always have Medkits, Ammo, Gear & Boss Shield Breakers! */
+/** Assigns tactical supply types to the 8-10 crates so players always have Medkits, Ammo, Gear & enough Boss Shield Breakers! */
 export function assignCrateSupplyTypes(count: number, stage: StageIndex): CrateSupplyType[] {
   const basePattern: CrateSupplyType[] =
     stage === 5
       ? [
-          'medkit',
           'ammo',
+          'medkit',
           'shield_breaker',
           'gear',
-          'medkit',
           'shield_breaker',
+          'medkit',
           'ammo',
           'shield_breaker',
-          'medkit',
+          'shield_breaker',
           'mythic_vault',
         ]
-      : [
-          'medkit',
-          'ammo',
-          'gear',
-          'shield_breaker',
-          'medkit',
-          'ammo',
-          'shield_breaker',
-          'mythic_vault',
-          'gear',
-          'medkit',
-        ];
+      : stage === 3 || stage === 4
+        ? [
+            'ammo',
+            'medkit',
+            'shield_breaker',
+            'gear',
+            'ammo',
+            'shield_breaker',
+            'medkit',
+            'shield_breaker',
+            'mythic_vault',
+          ]
+        : stage === 2
+          ? [
+              'ammo',
+              'medkit',
+              'shield_breaker',
+              'gear',
+              'shield_breaker',
+              'medkit',
+              'shield_breaker',
+              'mythic_vault',
+            ]
+          : [
+              'ammo',
+              'medkit',
+              'shield_breaker',
+              'gear',
+              'ammo',
+              'shield_breaker',
+              'medkit',
+              'mythic_vault',
+            ];
   return Array.from({ length: count }, (_, i) => basePattern[i % basePattern.length]);
 }
