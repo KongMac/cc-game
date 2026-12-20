@@ -176,6 +176,67 @@ function buildRevengeQuestions(
   });
 }
 
+const CHILD_SKILL_NAMES: Record<string, string> = {
+  vocab: '词弹精准',
+  grammar: '战术构装',
+  listening: '声呐破译',
+  reading: '情报解译',
+  writing: '战地电报',
+};
+
+const CHILD_PHASE_SUBTITLES: Record<number, string> = {
+  1: '赛季行动：沧澜星区新兵摸底闯关',
+  2: '赛季行动：翠岭溪谷战术构装攻坚',
+  3: '赛季行动：星港基地声呐密文突围',
+  4: '赛季行动：赤沙古城精英锦标挑战',
+  5: '赛季行动：极光科研站巅峰总决战',
+};
+
+function sanitizeChildTournamentText(raw: string): string {
+  return raw
+    .replace(/等价考试[：:]\s*/g, '赛季行动：')
+    .replace(/本区县近\s*3\s*年全真模拟考|近\s*3\s*年全真模拟考|全真模拟考/g, '星域精英锦标挑战')
+    .replace(/期末综合大考\/国际高中模考|期末综合大考|国际高中模考|国际高中/g, '巅峰赛季总决赛')
+    .replace(/单元测试|单元测/g, '星区清缴')
+    .replace(/历史错题清零|错题清零/g, '暗影悬赏清零')
+    .replace(/错题复仇校准赛|错题靶向校准赛|复仇校准/g, '暗影悬赏清零赛')
+    .replace(/历史错题|错题/g, '暗影悬赏')
+    .replace(/核心词汇掌握/g, '核心词弹掌握')
+    .replace(/核心词汇辨义专项/g, '词弹精准专项')
+    .replace(/核心词汇|课标核心词汇/g, '核心词弹')
+    .replace(/语法与句型专项考|语法与句型专项训练|语法与句型|语法专项|语法/g, '战术构装')
+    .replace(/听力与完形专项考|听力与完形|听力理解|听力/g, '声呐破译')
+    .replace(/完形填空|完形/g, '密文补全')
+    .replace(/阅读\/写作专项|阅读理解|阅读/g, '情报解译')
+    .replace(/作文表达|作文|写作/g, '战地电报')
+    .replace(/6维综合专项|六维全科|全科/g, '六维战力')
+    .replace(/期末五大板块|期末五大必考板块|期末/g, '五大核心战力')
+    .replace(/人教版新版\s*PEP(?:[（(][^）)]*[）)])?|外研版新版(?:[（(][^）)]*[）)])?|译林版新版(?:[（(][^）)]*[）)])?/g, '专属星域频道')
+    .replace(/人教版|外研版|译林版|沪教版|北师大版|冀教版|新课标|PEP|教材/gi, '星域频道')
+    .replace(/(?:星域频道|专属星域频道)[^·\s]*(?:[（(][^）)]*[）)])?/g, '专属星域频道')
+    .replace(/海淀真题|海淀卷|过往真题|本地真题|真题|考纲|中考|高考|战考|模考|模拟考|考试/g, '赛季闯关')
+    .replace(/学习与竞赛目标/g, '星区闯关目标')
+    .replace(/学习目标|学习/g, '行动任务')
+    .replace(/复习/g, '弹道复盘')
+    .replace(/预习/g, '前哨侦察')
+    .replace(/突击/g, '极速冲榜')
+    .replace(/答题/g, '解码');
+}
+
+function formatChildRegionTag(raw: string): string {
+  const parts = raw
+    .split(/\s*[·•]\s*/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+  const locationParts = parts.filter(
+    (p) => !/(人教|外研|译林|沪教|北师|冀教|PEP|新课标|教材|新版|真题|考纲|考试)/i.test(p)
+  );
+  if (locationParts.length > 0) {
+    return `${locationParts.join(' · ')} · 专属星域频道`;
+  }
+  return '专属星域频道';
+}
+
 function getGoalProgressPct(goal: TournamentGoalStatus): number {
   if (goal.completed) return 100;
   if (goal.target <= 0) return goal.completed ? 100 : 0;
@@ -184,7 +245,7 @@ function getGoalProgressPct(goal: TournamentGoalStatus): number {
 
 function formatGoalCounter(goal: TournamentGoalStatus): string {
   if (goal.kind === 'wrong_cleared') {
-    return goal.completed ? '已清零 ✓' : `剩余 ${Math.max(1, goal.target - goal.current)} 题`;
+    return goal.completed ? '已清零 ✓' : `待清 ${Math.max(1, goal.target - goal.current)} 项`;
   }
   if (goal.kind === 'combat_tournament') {
     return goal.completed ? '已通关 ✓' : `${goal.current}/${goal.target}`;
@@ -474,27 +535,27 @@ export function ExamTournamentModal({
           <div style={{ minWidth: 0 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
               <span className="tag tag-cyan">
-                <Trophy size={12} /> 战考合一 · 阶段竞赛晋级图
+                <Trophy size={12} /> 赛季闯关 · 战区晋级图
               </span>
               <span className="tag tag-amber" style={{ fontFamily: 'var(--font-mono)' }}>
-                ≥{passBar}分过关
+                战区评级 ≥{passBar}
               </span>
               <span className="tag" style={{ color: '#bae6fd', border: '1px solid rgba(56, 189, 248, 0.35)' }}>
                 难度：{diffTuning.label}
               </span>
               {mixFinalEnabled && (
-                <span className="tag tag-emerald">单元测试已混入期末综合真题</span>
+                <span className="tag tag-emerald">高阶精英任务已开启</span>
               )}
               {regionLabel && (
                 <span className="tag">
-                  <MapPin size={11} /> {regionLabel}
+                  <MapPin size={11} /> {formatChildRegionTag(regionLabel)}
                 </span>
               )}
             </div>
             <h2 style={{ fontSize: 18, color: '#f8fafc', marginTop: 5 }}>
               {view === 'revenge'
-                ? '错题靶向校准赛 · 精准清零'
-                : '一场竞赛对应一场考试 · 达标解锁下一战区'}
+                ? '暗影悬赏清零赛 · 弹道精准校准'
+                : '完成本星区闯关任务 · 解锁下一高阶战区'}
             </h2>
           </div>
 
@@ -504,7 +565,7 @@ export function ExamTournamentModal({
             className="hud-icon-btn"
             style={{ minWidth: 42, minHeight: 42 }}
             onClick={handleModalClose}
-            aria-label="关闭战考晋级图"
+            aria-label="关闭赛季晋级图"
           >
             <X size={16} />
           </button>
@@ -535,21 +596,21 @@ export function ExamTournamentModal({
             </span>
             <span style={{ color: 'var(--text-muted)' }}>·</span>
             <span style={{ color: '#e2e8f0', fontVariantNumeric: 'tabular-nums' }}>
-              单元过关{' '}
+              星区清缴{' '}
               <strong style={{ color: '#38bdf8', fontFamily: 'var(--font-mono)' }}>
                 {passedUnitsCount}/{totalUnitsCount}
               </strong>
             </span>
             <span style={{ color: 'var(--text-muted)' }}>·</span>
             <span style={{ color: '#e2e8f0', fontVariantNumeric: 'tabular-nums' }}>
-              待清错题{' '}
+              待清悬赏{' '}
               <strong
                 style={{
                   color: totalPendingWrong === 0 ? '#2dd48a' : '#f59e0b',
                   fontFamily: 'var(--font-mono)',
                 }}
               >
-                {totalPendingWrong} 题
+                {totalPendingWrong} 项
               </strong>
             </span>
             <span className="tag" style={{ fontFamily: 'var(--font-mono)', fontSize: 10.5 }}>
@@ -561,6 +622,7 @@ export function ExamTournamentModal({
             <button
               type="button"
               className="btn btn-secondary btn-sm"
+              style={{ minHeight: 40 }}
               onClick={() => {
                 SFX.click();
                 clearTimer();
@@ -569,7 +631,7 @@ export function ExamTournamentModal({
                 setView('phases');
               }}
             >
-              <ArrowLeft size={13} /> 返回阶段晋级图
+              <ArrowLeft size={13} /> 返回战区晋级图
             </button>
           ) : (
             <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}>
@@ -611,10 +673,10 @@ export function ExamTournamentModal({
             paddingRight: 2,
           }}
         >
-          {/* ==================== VIEW 1: EXAM MATRIX + 5-PHASE STEPPER ==================== */}
+          {/* ==================== VIEW 1: SECTOR MATRIX + 5-PHASE STEPPER ==================== */}
           {view === 'phases' && (
             <>
-              {/* Compact 100-Point Final-Exam Blueprint: Unit Matrix + 5 Mandatory Exam Sections */}
+              {/* Compact 100-Point Tactical Power Blueprint: 5 Combat Skills + Sector Clearance Matrix */}
               {(unitRecords.length > 0 || examSections.length > 0) && (
                 <div
                   id="exam-blueprint-matrix"
@@ -627,7 +689,7 @@ export function ExamTournamentModal({
                     gap: 11,
                   }}
                 >
-                  {/* 5 Core Final-Exam Sections (Each 20 pts = 100 pts) */}
+                  {/* 5 Core Combat Dimensions (Each 20 pts = 100 Rating) */}
                   {examSections.length > 0 && (
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
                       <div
@@ -640,13 +702,13 @@ export function ExamTournamentModal({
                         }}
                       >
                         <strong style={{ fontSize: 13.5, color: '#f8fafc' }}>
-                          期末全真五大必考板块（每项 20 分 = 100 分，全部过关方可晋级）
+                          五大核心战力维度（每项 20 战力 = 100 评级，全维达标解锁下一战区）
                         </strong>
                         <span
                           className="tag tag-cyan"
                           style={{ fontFamily: 'var(--font-mono)', fontVariantNumeric: 'tabular-nums' }}
                         >
-                          当前卷面：{examPaperTotalScore}/100 分（达标 ≥{passBar}）
+                          当前星区评级：{examPaperTotalScore}/100（晋级线 ≥{passBar}）
                         </span>
                       </div>
 
@@ -662,6 +724,7 @@ export function ExamTournamentModal({
                             0,
                             Math.min(100, Math.round((sec.score / Math.max(1, sec.maxScore)) * 100))
                           );
+                          const childLabel = CHILD_SKILL_NAMES[sec.key] || sanitizeChildTournamentText(sec.label);
                           return (
                             <button
                               key={sec.key}
@@ -697,7 +760,7 @@ export function ExamTournamentModal({
                                   fontSize: 12,
                                 }}
                               >
-                                <strong style={{ color: '#f1f5f9' }}>{sec.label}</strong>
+                                <strong style={{ color: '#f1f5f9' }}>{childLabel}</strong>
                                 <span
                                   style={{
                                     fontSize: 10.5,
@@ -705,7 +768,7 @@ export function ExamTournamentModal({
                                     color: sec.passed ? '#6ee7b7' : '#fde68a',
                                   }}
                                 >
-                                  {sec.passed ? '✅ 过关' : '待过关 →'}
+                                  {sec.passed ? '✅ 达标' : '去提升 →'}
                                 </span>
                               </div>
                               <div className="progress-track" style={{ height: 5 }}>
@@ -725,7 +788,7 @@ export function ExamTournamentModal({
                                 }}
                               >
                                 <span>
-                                  {sec.score}/{sec.maxScore}分
+                                  {sec.score}/{sec.maxScore}
                                 </span>
                                 <span>线 ≥{sec.minPassScore}</span>
                               </div>
@@ -736,7 +799,7 @@ export function ExamTournamentModal({
                     </div>
                   )}
 
-                  {/* Unit Test 100-Point Pass Matrix */}
+                  {/* Sector Clearance 100-Rating Matrix */}
                   {unitRecords.length > 0 && (
                     <div
                       style={{
@@ -757,11 +820,11 @@ export function ExamTournamentModal({
                         }}
                       >
                         <strong style={{ fontSize: 13, color: '#e2e8f0' }}>
-                          单元测试 100 分过关矩阵（已过 {passedUnitsCount}/{totalUnitsCount} 单元 · 需 ≥{passBar} 分）
+                          星区清缴矩阵（已清缴 {passedUnitsCount}/{totalUnitsCount} 星区 · 评级需 ≥{passBar}）
                         </strong>
                         {mixFinalEnabled && (
                           <span style={{ fontSize: 11.5, color: '#6ee7b7' }}>
-                            已开启「单元混测期末综合真题」
+                            已激活「高阶精英混编任务」
                           </span>
                         )}
                       </div>
@@ -816,7 +879,7 @@ export function ExamTournamentModal({
                             >
                               <span>{u.unitId}</span>
                               <span>
-                                {u.passed ? `${u.bestScore}分✅` : u.bestScore > 0 ? `${u.bestScore}分` : '待战'}
+                                {u.passed ? `${u.bestScore}⭐✅` : u.bestScore > 0 ? `${u.bestScore}⭐` : '待出击'}
                               </span>
                             </div>
                             <div
@@ -828,7 +891,7 @@ export function ExamTournamentModal({
                                 textOverflow: 'ellipsis',
                               }}
                             >
-                              {u.unitLabel.replace(/^U\d+\s*·\s*/, '')}
+                              {sanitizeChildTournamentText(u.unitLabel.replace(/^U\d+\s*·\s*/, ''))}
                             </div>
                           </button>
                         ))}
@@ -844,13 +907,14 @@ export function ExamTournamentModal({
                 const weatherSpec = getDeltaWeatherSpec(ev.spec.linkedWeatherId);
                 const isActivePhase = idx === activePhaseIndex;
                 const prevEval = idx > 0 ? evaluations[idx - 1] : undefined;
-                const blockingItems =
+                const blockingItems = (
                   prevEval && prevEval.missingGoalLabels.length > 0
                     ? prevEval.missingGoalLabels
-                    : ev.missingGoalLabels;
-                const examTitleDisplay = ev.spec.examEquivalentTitle.startsWith('等价考试')
-                  ? ev.spec.examEquivalentTitle
-                  : `等价考试：${ev.spec.examEquivalentTitle}`;
+                    : ev.missingGoalLabels
+                ).map(sanitizeChildTournamentText);
+                const phaseMissionTitle =
+                  CHILD_PHASE_SUBTITLES[ev.spec.phaseNumber] ||
+                  sanitizeChildTournamentText(ev.spec.examEquivalentTitle);
                 const skillGoal = ev.goals.find((g) => g.kind === 'skill_focus');
                 const wrongCountForCard = Math.max(ev.pendingWrongCount, totalPendingWrong);
                 const gradeColor = getGradeBadgeColor(ev.examGrade);
@@ -887,9 +951,11 @@ export function ExamTournamentModal({
                               border: '1px solid rgba(245, 158, 11, 0.35)',
                             }}
                           >
-                            <Lock size={11} /> 阶段晋级锁
+                            <Lock size={11} /> 战区晋级锁
                           </span>
-                          <strong style={{ fontSize: 15, color: '#cbd5e1' }}>{ev.spec.title}</strong>
+                          <strong style={{ fontSize: 15, color: '#cbd5e1' }}>
+                            {sanitizeChildTournamentText(ev.spec.title)}
+                          </strong>
                         </div>
                         <span className="tag" style={{ fontSize: 11 }}>
                           {mapSpec.icon} {mapSpec.name} · {weatherSpec.icon} {weatherSpec.name}
@@ -897,9 +963,9 @@ export function ExamTournamentModal({
                       </div>
 
                       <div style={{ fontSize: 12.2, color: 'var(--text-secondary)' }}>
-                        <strong style={{ color: '#e2e8f0' }}>{examTitleDisplay}</strong>
+                        <strong style={{ color: '#e2e8f0' }}>{phaseMissionTitle}</strong>
                         {' · '}
-                        通关奖章：<span style={{ color: '#fde68a' }}>{ev.spec.rewardBadge}</span>
+                        通关勋章：<span style={{ color: '#fde68a' }}>{ev.spec.rewardBadge}</span>
                       </div>
 
                       <div
@@ -915,7 +981,9 @@ export function ExamTournamentModal({
                         }}
                       >
                         <div style={{ fontSize: 12.2, color: '#fde68a', fontWeight: 700 }}>
-                          {ev.lockedReason || `完成第 ${ev.spec.phaseNumber - 1} 阶段全部目标后立即解锁本战区`}
+                          {ev.lockedReason
+                            ? sanitizeChildTournamentText(ev.lockedReason)
+                            : `完成第 ${ev.spec.phaseNumber - 1} 阶段全部行动目标后立即解锁本战区`}
                         </div>
                         {blockingItems.length > 0 && (
                           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
@@ -989,13 +1057,15 @@ export function ExamTournamentModal({
                           </span>
                         </div>
 
-                        <h3 style={{ fontSize: 16.5, color: '#f8fafc' }}>{ev.spec.title}</h3>
+                        <h3 style={{ fontSize: 16.5, color: '#f8fafc' }}>
+                          {sanitizeChildTournamentText(ev.spec.title)}
+                        </h3>
                         <div style={{ fontSize: 12.5, color: '#93c5fd', marginTop: 3, fontWeight: 600 }}>
-                          {examTitleDisplay}（达标线 ≥ {ev.passScoreThreshold} 分）
+                          {phaseMissionTitle}（晋级评级 ≥ {ev.passScoreThreshold}）
                         </div>
                       </div>
 
-                      {/* Equivalent Exam Score Pill */}
+                      {/* Star Sector Rating Pill */}
                       <div
                         style={{
                           padding: '8px 12px',
@@ -1007,7 +1077,7 @@ export function ExamTournamentModal({
                           flexShrink: 0,
                         }}
                       >
-                        <div style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>等价模考成绩</div>
+                        <div style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>星区战力评级</div>
                         <div
                           style={{
                             fontFamily: 'var(--font-mono)',
@@ -1079,7 +1149,7 @@ export function ExamTournamentModal({
                                 ) : (
                                   <Target size={13} color="#f59e0b" />
                                 )}
-                                <span>{goal.label}</span>
+                                <span>{sanitizeChildTournamentText(goal.label)}</span>
                               </span>
                               <span
                                 style={{
@@ -1094,7 +1164,7 @@ export function ExamTournamentModal({
                               </span>
                             </div>
                             <div style={{ fontSize: 11, color: 'var(--text-secondary)', lineHeight: 1.35 }}>
-                              {goal.detail.replace(/错题复仇校准赛|复仇校准/g, '错题靶向校准赛')}
+                              {sanitizeChildTournamentText(goal.detail)}
                             </div>
                             <div className="progress-track" style={{ height: 6 }}>
                               <div
@@ -1123,7 +1193,7 @@ export function ExamTournamentModal({
                         <span>
                           {ev.completed
                             ? `重战第 ${ev.spec.phaseNumber} 阶段刷新高分`
-                            : '出征本阶段竞赛任务（同步完成考试目标）'}
+                            : '出征本阶段闯关任务（同步解锁星区评级）'}
                         </span>
                       </button>
 
@@ -1145,7 +1215,7 @@ export function ExamTournamentModal({
                           }}
                         >
                           <RotateCcw size={14} />
-                          <span>去清零历史错题 ({pendingWrongWords.length} 题)</span>
+                          <span>去清零暗影悬赏 ({pendingWrongWords.length} 项)</span>
                         </button>
                       )}
 
@@ -1160,7 +1230,7 @@ export function ExamTournamentModal({
                           }}
                         >
                           <BookOpen size={14} />
-                          <span>去补齐专项技能</span>
+                          <span>去补齐战力维度</span>
                           <ChevronRight size={13} />
                         </button>
                       )}
@@ -1171,7 +1241,7 @@ export function ExamTournamentModal({
             </>
           )}
 
-          {/* ==================== VIEW 2: WRONG WORD REVENGE 4-CHOICE CALIBRATION ==================== */}
+          {/* ==================== VIEW 2: SHADOW BOUNTY 4-CHOICE CALIBRATION ==================== */}
           {view === 'revenge' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
               {revengeDone ? (
@@ -1190,20 +1260,20 @@ export function ExamTournamentModal({
                     <>
                       <ShieldCheck size={42} color="#2dd48a" />
                       <h3 style={{ fontSize: 19, color: '#6ee7b7' }}>
-                        本轮 {sessionClearedIds.length} 道历史错题全部清零！
+                        本轮 {sessionClearedIds.length} 项暗影悬赏全部清零！
                       </h3>
                       <div style={{ fontSize: 13, color: '#cbd5e1', maxWidth: 460, lineHeight: 1.5 }}>
-                        战考错题账本已实时更新！继续清理剩余错题，或直接返回晋级图出征本阶段竞赛任务！
+                        战区悬赏档案已实时同步！继续清缴剩余目标，或直接返回晋级图出征本阶段闯关任务！
                       </div>
                     </>
                   ) : (
                     <>
                       <Sparkles size={38} color="#f59e0b" />
                       <h3 style={{ fontSize: 18.5, color: '#fde68a' }}>
-                        已清零 {sessionClearedIds.length} 题 · 还有 {stillMissed.length} 题待二次校准
+                        已清零 {sessionClearedIds.length} 项 · 还有 {stillMissed.length} 项待二次校准
                       </h3>
                       <div style={{ fontSize: 13, color: '#cbd5e1', maxWidth: 460, lineHeight: 1.5 }}>
-                        已答对的 {sessionClearedIds.length} 道错题已经消掉啦！立刻再校准剩下的 {stillMissed.length} 题就能彻底拿下「历史错题清零」！
+                        已命中的 {sessionClearedIds.length} 项悬赏已经消掉啦！立刻再校准剩下的 {stillMissed.length} 项就能彻底拿下「暗影悬赏清零」！
                       </div>
                     </>
                   )}
@@ -1213,23 +1283,25 @@ export function ExamTournamentModal({
                       <button
                         type="button"
                         className="btn btn-primary"
+                        style={{ minHeight: 44 }}
                         onClick={() => {
                           SFX.click();
                           startRevengeRound(stillMissed);
                         }}
                       >
-                        <RotateCcw size={15} /> 再校准剩余 {stillMissed.length} 题
+                        <RotateCcw size={15} /> 再校准剩余 {stillMissed.length} 项
                       </button>
                     )}
                     <button
                       type="button"
                       className="btn btn-emerald"
+                      style={{ minHeight: 44 }}
                       onClick={() => {
                         SFX.click();
                         setView('phases');
                       }}
                     >
-                      <ArrowLeft size={15} /> 返回阶段晋级图
+                      <ArrowLeft size={15} /> 返回战区晋级图
                     </button>
                   </div>
                 </div>
@@ -1244,9 +1316,9 @@ export function ExamTournamentModal({
                 >
                   <div className="roam3d-quiz-head" style={{ flexWrap: 'wrap' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                      <span className="tag tag-amber">错题靶向校准赛</span>
+                      <span className="tag tag-amber">暗影悬赏清零赛</span>
                       <span className="tag tag-cyan">
-                        {currentRevengeQ.mode === 'zh2en' ? '看中文选英文（防剧透静音）' : '听音辨义'}
+                        {currentRevengeQ.mode === 'zh2en' ? '密文词弹锁定（静音模式）' : '声呐词弹辨识'}
                       </span>
                     </div>
                     <span
@@ -1258,7 +1330,7 @@ export function ExamTournamentModal({
                         fontVariantNumeric: 'tabular-nums',
                       }}
                     >
-                      第 {revengeIdx + 1}/{revengeQuestions.length} 题 · 已清零 {sessionClearedIds.length} 题
+                      第 {revengeIdx + 1}/{revengeQuestions.length} 关 · 已清零 {sessionClearedIds.length} 项
                     </span>
                   </div>
 
@@ -1284,7 +1356,7 @@ export function ExamTournamentModal({
                         onClick={() => speakEnglish(currentRevengeQ.word, speechRate)}
                       >
                         <Volume2 size={14} />
-                        <span>{currentRevengeQ.phonetic || '播放发音'}</span>
+                        <span>{currentRevengeQ.phonetic || '播放声呐读音'}</span>
                       </button>
                     )}
                   </div>
@@ -1314,7 +1386,7 @@ export function ExamTournamentModal({
                             );
                           }}
                         >
-                          {revengeIdx + 1 >= revengeQuestions.length ? '查看清零战果 →' : '下一题 →'}
+                          {revengeIdx + 1 >= revengeQuestions.length ? '查看清零战果 →' : '下一目标 →'}
                         </button>
                       </div>
                     ) : (() => {
@@ -1387,7 +1459,7 @@ export function ExamTournamentModal({
 
                           {currentRevengeQ.example && (
                             <div style={{ fontSize: 12.5, color: '#cbd5e1', lineHeight: 1.5 }}>
-                              例句：{currentRevengeQ.example}
+                              情报例句：{currentRevengeQ.example}
                             </div>
                           )}
 
@@ -1463,13 +1535,14 @@ export function ExamTournamentModal({
                 </div>
               ) : (
                 <div className="panel-inset" style={{ textAlign: 'center', padding: 20 }}>
-                  <p style={{ color: 'var(--text-secondary)', marginBottom: 10 }}>当前没有待清零的历史错题！</p>
+                  <p style={{ color: 'var(--text-secondary)', marginBottom: 10 }}>当前没有待清零的暗影悬赏！</p>
                   <button
                     type="button"
                     className="btn btn-emerald btn-sm"
+                    style={{ minHeight: 40 }}
                     onClick={() => setView('phases')}
                   >
-                    返回阶段晋级图
+                    返回战区晋级图
                   </button>
                 </div>
               )}

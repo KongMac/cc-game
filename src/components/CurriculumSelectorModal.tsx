@@ -43,10 +43,21 @@ export interface CurriculumSelectorModalProps {
   onClose: () => void;
 }
 
+const STAGE_TIER_LABELS: Record<GradeStage, { short: string; full: string }> = {
+  primary: { short: '初级星区 (Lv.1–6)', full: '初级探索星区 · Lv.1–Lv.6' },
+  junior: { short: '进阶星区 (Lv.7–9)', full: '进阶突破星区 · Lv.7–Lv.9' },
+  senior: { short: '巅峰星区 (Lv.10–12)', full: '巅峰统帅星区 · Lv.10–Lv.12' },
+};
+
+function formatStarSectorTier(grade: number, semester: 1 | 2, compact = false): string {
+  const half = semester === 1 ? '上' : '下';
+  return compact ? `Lv.${grade}${half}` : `Lv.${grade}${half} 星区`;
+}
+
 /**
- * Child-facing K12 Curriculum & Grade Upgrade Modal:
- * - Shows current textbook edition & parent-configured starting floor
- * - Allows upgrading UP to any higher grade/semester ("向上挑战")
+ * Child-facing Star-Sector Rank & Upgrade Modal:
+ * - Pure game language (zero textbook/exam/school labels)
+ * - Allows upgrading UP to any higher sector tier ("⬆ 越级挑战")
  * - Visually locks & blocks ANY downward change (enforced both in UI and in applyChildUpgrade!)
  */
 export function CurriculumSelectorModal({
@@ -62,7 +73,6 @@ export function CurriculumSelectorModal({
   const [lockNotice, setLockNotice] = useState<string>('');
   const [upgradeSuccessMsg, setUpgradeSuccessMsg] = useState<string>('');
 
-  const editionMeta = useMemo(() => getEditionMeta(settings.edition), [settings.edition]);
   const currentRank = gradeSemesterRank(settings.currentGrade, settings.currentSemester);
   const floorRank = gradeSemesterRank(settings.parentFloorGrade, settings.parentFloorSemester);
   const isAtTopGrade = settings.currentGrade === 12 && settings.currentSemester === 2;
@@ -92,10 +102,6 @@ export function CurriculumSelectorModal({
     () => getActiveGrammarForCurriculum(previewSettings),
     [previewSettings]
   );
-  const previewFocus = useMemo(
-    () => getCurriculumFocusSummary(previewSettings),
-    [previewSettings]
-  );
 
   const visibleGroups =
     stageFilter === 'all'
@@ -110,11 +116,11 @@ export function CurriculumSelectorModal({
       const targetRank = gradeSemesterRank(grade, semester);
       if (targetRank === currentRank) {
         setLockNotice(
-          `当前正在挑战「${getGradeLabel(settings.currentGrade, settings.currentSemester)}」——点击任意更高年级/学期即可立即越级挑战（+25% 越级荣誉币）！`
+          `当前正在征战「${formatStarSectorTier(settings.currentGrade, settings.currentSemester)}」——点击任意更高星区即可立即越级挑战（+25% 越级荣誉币）！`
         );
       } else {
         setLockNotice(
-          `荣誉防线：已锁定当前年级起跑线（${getGradeLabel(settings.currentGrade, settings.currentSemester)}），向上越级挑战随时开放（+25% 越级荣誉币）；如需回调起跑线请由家长在「家长端」协助设定。`
+          `荣誉防线：已锁定当前星区起跑线（${formatStarSectorTier(settings.currentGrade, settings.currentSemester)}），向上越级挑战随时开放（+25% 越级荣誉币）；如需回调起跑线请由家长在「家长端」协助设定。`
         );
       }
       return;
@@ -133,14 +139,14 @@ export function CurriculumSelectorModal({
     );
     if (!res.ok) {
       setLockNotice(
-        `荣誉防线：已锁定当前年级起跑线，向上越级挑战随时开放（+25% 越级荣誉币）。`
+        `荣誉防线：已锁定当前星区起跑线，向上越级挑战随时开放（+25% 越级荣誉币）。`
       );
       return;
     }
     onUpdateSettings(res.settings);
     setLockNotice('');
     setUpgradeSuccessMsg(
-      `已升级挑战「${getGradeLabel(res.settings.currentGrade, res.settings.currentSemester)}」（+25% 越级荣誉币）！题库与词库已实时同步。`
+      `已升阶征战「${formatStarSectorTier(res.settings.currentGrade, res.settings.currentSemester)}」（+25% 越级荣誉币）！专属词弹与构装密令已实时同步。`
     );
     setSelectedTarget(null);
   };
@@ -150,7 +156,7 @@ export function CurriculumSelectorModal({
       className="wpicker-backdrop"
       role="dialog"
       aria-modal="true"
-      aria-label="K12 年级与教材挑战中心"
+      aria-label="星域等级与战区选择"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -170,13 +176,10 @@ export function CurriculumSelectorModal({
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
               <GraduationCap size={20} color="#38bdf8" />
               <h3 style={{ fontSize: 17, color: 'var(--text-primary)' }}>
-                K12 全学段英语进度 · 向上挑战
+                星域等级与战区选择 · 向上越级挑战
               </h3>
-              <span
-                className="tag tag-cyan"
-                style={{ fontSize: 11, borderColor: `${editionMeta.accentColor}66` }}
-              >
-                {editionMeta.name}
+              <span className="tag tag-cyan" style={{ fontSize: 11 }}>
+                专属星域频道
               </span>
             </div>
             <div
@@ -190,16 +193,16 @@ export function CurriculumSelectorModal({
               }}
             >
               <span>
-                当前学习：
-                <strong style={{ color: '#e5a93c' }}>
-                  {getGradeLabel(settings.currentGrade, settings.currentSemester)}
+                当前战区：
+                <strong style={{ color: '#e5a93c', fontFamily: 'var(--font-mono)' }}>
+                  {formatStarSectorTier(settings.currentGrade, settings.currentSemester)}
                 </strong>
               </span>
               <span style={{ opacity: 0.45 }}>|</span>
               <span>
                 荣誉起跑线：
-                <strong style={{ color: '#2dd48a' }}>
-                  {getGradeLabel(settings.parentFloorGrade, settings.parentFloorSemester)}
+                <strong style={{ color: '#2dd48a', fontFamily: 'var(--font-mono)' }}>
+                  {formatStarSectorTier(settings.parentFloorGrade, settings.parentFloorSemester)}
                 </strong>
               </span>
               {currentRank > floorRank && (
@@ -216,7 +219,7 @@ export function CurriculumSelectorModal({
             className="btn btn-secondary btn-sm"
             onClick={onClose}
             aria-label="关闭窗口"
-            style={{ padding: '6px 9px' }}
+            style={{ minWidth: 40, minHeight: 40, padding: '6px 9px' }}
           >
             <X size={16} />
           </button>
@@ -241,9 +244,9 @@ export function CurriculumSelectorModal({
             <ShieldCheck size={16} color="#f59e0b" style={{ flexShrink: 0 }} />
             <span>
               <strong style={{ color: '#fde68a' }}>荣誉防线：</strong>
-              已锁定当前年级起跑线，
-              <strong style={{ color: '#2dd48a' }}>向上越级挑战随时开放（+25% 越级荣誉币）</strong>
-              ；如需调整起跑线或切换教材版本，可请家长在「家长端」协助设定。
+              已锁定当前星区起跑线，
+              <strong style={{ color: '#2dd48a' }}>随时向上挑战更高星区（+25% 越级荣誉币）</strong>
+              ；如需调整起跑线，可请家长在「家长端」协助设定。
             </span>
           </div>
         </div>
@@ -257,10 +260,11 @@ export function CurriculumSelectorModal({
             <button
               type="button"
               className={`btn btn-sm ${stageFilter === 'all' ? 'btn-primary' : 'btn-secondary'}`}
+              style={{ minHeight: 40 }}
               onClick={() => setStageFilter('all')}
             >
               <Layers size={13} />
-              全部（1–12年级）
+              全部星区 (Lv.1–12)
             </button>
             {GRADE_STAGE_GROUPS.map((grp) => {
               const isSelected = grp.stage === stageFilter;
@@ -269,16 +273,17 @@ export function CurriculumSelectorModal({
                   key={grp.stage}
                   type="button"
                   className={`btn btn-sm ${isSelected ? 'btn-primary' : 'btn-secondary'}`}
+                  style={{ minHeight: 40 }}
                   onClick={() => setStageFilter(grp.stage)}
                 >
-                  {grp.shortLabel}
+                  {STAGE_TIER_LABELS[grp.stage].short}
                 </button>
               );
             })}
           </div>
           {isAtTopGrade && (
             <span className="tag tag-amber" style={{ fontSize: 11 }}>
-              已达最高学段：高三下册终极冲刺
+              已达巅峰星区：Lv.12下 终极战区
             </span>
           )}
         </div>
@@ -337,7 +342,7 @@ export function CurriculumSelectorModal({
             </div>
           )}
 
-          {/* All 24 Grade × Semester Cards grouped by stage using .k12-grade-grid & .k12-grade-btn */}
+          {/* All 24 Star-Sector Tier Cards grouped by stage using .k12-grade-grid & .k12-grade-btn */}
           {visibleGroups.map((grp) => (
             <div key={grp.stage} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
               <div
@@ -350,7 +355,7 @@ export function CurriculumSelectorModal({
                   color: grp.badgeColor,
                 }}
               >
-                <span>{grp.label}</span>
+                <span>{STAGE_TIER_LABELS[grp.stage].full}</span>
               </div>
               <div className="k12-grade-grid">
                 {grp.grades.flatMap((grade) =>
@@ -388,9 +393,10 @@ export function CurriculumSelectorModal({
                             alignItems: 'center',
                             gap: 4,
                             fontWeight: 700,
+                            fontFamily: 'var(--font-mono)',
                           }}
                         >
-                          <span>{getGradeLabel(grade, sem, true)}</span>
+                          <span>{formatStarSectorTier(grade, sem)}</span>
                           {isCurrent && <Check size={12} color="#38bdf8" />}
                           {isHigher && (
                             <ArrowUpRight size={12} color={isPicked ? '#86efac' : '#2dd48a'} />
@@ -405,7 +411,7 @@ export function CurriculumSelectorModal({
                           }}
                         >
                           {isCurrent
-                            ? '当前学习'
+                            ? '当前战区'
                             : isPicked
                               ? '已选待确认'
                               : isHigher
@@ -420,7 +426,7 @@ export function CurriculumSelectorModal({
             </div>
           ))}
 
-          {/* Live Curriculum Preview Box */}
+          {/* Live Star-Sector Intel Preview Box */}
           <div
             className="panel-inset"
             style={{
@@ -446,21 +452,23 @@ export function CurriculumSelectorModal({
                 <BookOpen size={15} color="#38bdf8" />
                 <strong>
                   {selectedTarget
-                    ? `目标挑战预览：${getGradeLabel(selectedTarget.grade, selectedTarget.semester)}`
-                    : `当前学段内容：${getGradeLabel(settings.currentGrade, settings.currentSemester)}`}
+                    ? `目标星区预览：${formatStarSectorTier(selectedTarget.grade, selectedTarget.semester)}`
+                    : `当前星区情报：${formatStarSectorTier(settings.currentGrade, settings.currentSemester)}`}
                 </strong>
               </div>
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                 <span className="tag tag-emerald" style={{ fontSize: 11 }}>
-                  核心词 {previewVocab.length} 词
+                  词弹库 {previewVocab.length} 枚
                 </span>
                 <span className="tag tag-cyan" style={{ fontSize: 11 }}>
-                  语法考点 {previewGrammar.length} 题
+                  战术构装 {previewGrammar.length} 组
                 </span>
               </div>
             </div>
 
-            <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>{previewFocus}</div>
+            <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+              本星区部署 {previewVocab.length} 枚专属词弹与 {previewGrammar.length} 组构装密令，越级闯关享 +25% 荣誉星盾币加成！
+            </div>
 
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
               {previewVocab.slice(0, 6).map((w) => (
@@ -497,25 +505,26 @@ export function CurriculumSelectorModal({
         >
           <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
             {selectedTarget
-              ? `注意：升级至 ${getGradeLabel(selectedTarget.grade, selectedTarget.semester)} 后，如需调回低年级须请家长在家长端修改。`
-              : '点击上方任意「⬆ 向上挑战」更高年级或学期，可先预览词库再确认升级。'}
+              ? `提示：升阶至 ${formatStarSectorTier(selectedTarget.grade, selectedTarget.semester)} 后，如需回调低星区须请家长在家长端协助。`
+              : '点击上方任意「⬆ 越级挑战」更高星区，可先预览词弹再确认升阶。'}
           </span>
 
           <div style={{ display: 'flex', gap: 8 }}>
-            <button type="button" className="btn btn-secondary btn-sm" onClick={onClose}>
+            <button type="button" className="btn btn-secondary btn-sm" style={{ minHeight: 40 }} onClick={onClose}>
               关闭
             </button>
             <button
               id="btn-k12-confirm-upgrade"
               type="button"
               className="btn btn-emerald btn-sm"
+              style={{ minHeight: 40 }}
               disabled={!selectedTarget}
               onClick={handleConfirmUpgrade}
             >
               <ArrowUpRight size={14} />
               {selectedTarget
-                ? `确认升级至 ${getGradeLabel(selectedTarget.grade, selectedTarget.semester, true)}`
-                : '请选择更高年级/学期'}
+                ? `确认升阶至 ${formatStarSectorTier(selectedTarget.grade, selectedTarget.semester, true)}`
+                : '请选择更高星区'}
             </button>
           </div>
         </div>

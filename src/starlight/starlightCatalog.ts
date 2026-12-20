@@ -157,9 +157,9 @@ export const STARLIGHT_CITIES: StarlightCitySpec[] = [
     wallHex: '#2b2433',
     woodHex: '#6b4736',
     accentHex: '#f5c26b',
-    greetingEn: 'Welcome to our cozy London bookshop café! Shall we read and brew some tea?',
-    greetingZh: '欢迎来到伦敦雨雾书店咖啡馆！今天也边品红茶边读英语吧。',
-    description: '温暖胡桃木书架与高耸拱形玻璃窗，窗外微雾映出钟楼剪影，最适合开启英伦阅读与听力之旅。',
+    greetingEn: 'Welcome to our cozy London bookshop café! Shall we unwind and brew some tea?',
+    greetingZh: '欢迎来到伦敦雨雾书店咖啡馆！今天也边品红茶边收集英伦星语吧。',
+    description: '温暖胡桃木书架与高耸拱形玻璃窗，窗外微雾映出钟楼剪影，最适合开启英伦咖啡漫游之旅。',
   },
   {
     id: 'paris_patisserie',
@@ -174,8 +174,8 @@ export const STARLIGHT_CITIES: StarlightCitySpec[] = [
     wallHex: '#33283d',
     woodHex: '#8d6452',
     accentHex: '#fda4af',
-    greetingEn: 'Bonjour! Fresh pastries and sweet vocabulary are ready on the counter.',
-    greetingZh: '你好呀！柜台刚出炉了松软甜品与今日新词汇，快来点单吧。',
+    greetingEn: 'Bonjour! Fresh pastries and sparkling story cards are ready on the counter.',
+    greetingZh: '你好呀！柜台刚出炉了松软甜品与今日限定星语卡，快来点单吧。',
     description: '奶杏石拱窗与暖玫瑰雕花吧台，眺望塞纳河畔晚霞与镂空铁塔轮廓，满室黄油与莓果香气。',
   },
   {
@@ -191,9 +191,9 @@ export const STARLIGHT_CITIES: StarlightCitySpec[] = [
     wallHex: '#2f2936',
     woodHex: '#7c5338',
     accentHex: '#fbbf24',
-    greetingEn: 'Autumn leaves are dancing outside Oxford Library—ready to earn your 90-point crest?',
-    greetingZh: '牛津书阁窗外的秋叶正轻舞——今天也一起向 90 分学霸徽章迈进吧！',
-    description: '温润蜂蜜色砂岩拱门配学院风长灯，枫叶飘落石阶，是考前稳步冲刺与名校明信片的灵感据点。',
+    greetingEn: 'Autumn leaves are dancing outside the courtyard arches—ready to earn your 90-star crest?',
+    greetingZh: '秋叶正轻舞在复古石拱窗外——今天也一起点亮 90⭐ 星光徽章吧！',
+    description: '温润蜂蜜色砂岩拱门配复古长灯，枫叶飘落石阶，是收集环游明信片与星光徽章的灵感据点。',
   },
   {
     id: 'kyoto_sakura',
@@ -208,9 +208,9 @@ export const STARLIGHT_CITIES: StarlightCitySpec[] = [
     wallHex: '#2d2638',
     woodHex: '#7f5a44',
     accentHex: '#f9a8d4',
-    greetingEn: 'Soft sakura petals are floating by the tea veranda. Let’s brew a calm study rhythm!',
-    greetingZh: '柔和的樱花瓣正掠过原木茶廊，泡一杯轻乳茶，进入温柔专注模式吧！',
-    description: '清雅原木飞檐、暖纸灯笼与垂枝樱树，微风拂过花瓣漫天飞舞，让日常单词与语法打卡格外治愈。',
+    greetingEn: 'Soft sakura petals are floating by the tea veranda. Let’s brew a cozy twilight tea!',
+    greetingZh: '柔和的樱花瓣正掠过原木茶廊，泡一杯轻乳茶，进入温柔慢享模式吧！',
+    description: '清雅原木飞檐、暖纸灯笼与垂枝樱树，微风拂过花瓣漫天飞舞，让每日星穹手账漫游格外治愈。',
   },
   {
     id: 'aurora_glasshouse',
@@ -225,8 +225,8 @@ export const STARLIGHT_CITIES: StarlightCitySpec[] = [
     wallHex: '#1b263d',
     woodHex: '#5a4d5f',
     accentHex: '#7dd3fc',
-    greetingEn: 'Look up! The northern lights glow brightest whenever you master a new English goal.',
-    greetingZh: '快抬头看！每当你攻克一个新的英语目标，极光玻璃穹顶就会更璀璨一分。',
+    greetingEn: 'Look up! The northern lights glow brightest whenever you unlock a new starlight chapter.',
+    greetingZh: '快抬头看！每当你点亮一段全新星穹篇章，极光玻璃穹顶就会更璀璨一分。',
     description: '弧形星穹玻璃花房掩映于松雪之间，青绿与丁香色极光缓缓流动，也是「星音社」巅峰音乐会主会场。',
   },
 ];
@@ -276,7 +276,7 @@ export const STARLIGHT_WEATHERS: StarlightWeatherSpec[] = [
     name: '樱花细雨',
     enName: 'Sakura Blossom Breeze',
     icon: '🌸',
-    description: '浅粉花瓣随清风轻旋飘落，治愈放松的慢节奏学习氛围。',
+    description: '浅粉花瓣随清风轻旋飘落，治愈放松的慢节奏茶歇氛围。',
     skyTopHex: '#282546',
     skyHorizonHex: '#8d6e8c',
     fogHex: '#3a304d',
@@ -526,7 +526,7 @@ export const STARLIGHT_OUTFITS: StarlightOutfitSpec[] = [
     dualGlowHex: ['#fef08a', '#7dd3fc'],
     isTier7Signature: true,
     icon: '🌟',
-    description: '【T7 圣光典藏】象牙金羽与冰蓝星轨交织的高定礼裙，环绕流动星羽特效——唯有通过全部 5 阶 90 分战考认证方可加冕！',
+    description: '【T7 圣光典藏】象牙金羽与冰蓝星轨交织的高定礼裙，环绕流动星羽特效——点亮全部 5 章 90⭐ 星光认证方可加冕！',
     unlockReq: { minWordsMastered: 120, minPhasesPassed: 5, minCafeOrders: 8, starCoinsCost: 12000 },
   },
   {
@@ -680,7 +680,7 @@ export const STARLIGHT_OUTFITS: StarlightOutfitSpec[] = [
     dualGlowHex: ['#fef08a', '#c4b5fd'],
     isTier7Signature: true,
     icon: '👑',
-    description: '【T7 圣光典藏】缀满星轨辉光的纤细星冠，象征全学期 90 分战考通关与自律成长！',
+    description: '【T7 圣光典藏】缀满星轨辉光的纤细星冠，象征全季 90⭐ 星光认证与星穹加冕！',
     unlockReq: { minWordsMastered: 130, minPhasesPassed: 5, minWrongCleared: 15, starCoinsCost: 11000 },
   },
 ];
@@ -728,10 +728,10 @@ export const STARLIGHT_PETS: StarlightPetSpec[] = [
     postcardDestination: '牛津拉德克利夫书阁 (Oxford)',
     postcardTitle: '牛津秋日书阁来信',
     postcardEn:
-      'Dear Partner, I curled up on a warm wooden bench outside the round library in Oxford today. Golden leaves floated past the stone arches while students discussed their favorite English novels. Keep up your daily reading habit—every word opens a new window to the world!',
+      'Dear Partner, I curled up on a warm wooden bench outside the round library in Oxford today. Golden leaves floated past the stone arches while travelers shared their favorite stories. Every new discovery opens a magical window to the world!',
     postcardZh:
-      '亲爱的搭子：今天我蜷在牛津圆形图书馆外的暖木长椅上晒太阳。金色落叶掠过石拱门，大学生们正讨论最爱的英文小说。坚持每日阅读，每一个单词都在为你推开新世界的窗！',
-    postcardVocabHighlight: ['library', 'discussed', 'favorite', 'habit'],
+      '亲爱的搭子：今天我蜷在牛津圆形书阁外的暖木长椅上晒太阳。金色落叶掠过石拱门，旅人们正分享最爱的冒险故事。每一次探索都在为你推开新世界的魔法窗！',
+    postcardVocabHighlight: ['library', 'shared', 'favorite', 'magical'],
   },
   {
     id: 'pet-lop-bunny',
@@ -746,13 +746,13 @@ export const STARLIGHT_PETS: StarlightPetSpec[] = [
     personalityTag: '软萌元气 · 甜品试吃官',
     unlockReq: { minWordsMastered: 10, starCoinsCost: 500 },
     postcardId: 'pc-cambridge-bunny',
-    postcardDestination: '剑桥康河晨雾长桥 (Cambridge)',
+    postcardDestination: '康河晨雾长桥 (River Cam)',
     postcardTitle: '康河柔波与木船明信片',
     postcardEn:
-      'Hello from Cambridge! This morning I watched wooden boats glide gently under the historic bridge while swans swam nearby. A friendly student shared a warm scone with me after finishing her vocabulary list. Remember to review tricky words calmly—you are doing wonderfully!',
+      'Hello from the River Cam! This morning I watched wooden boats glide gently under the historic bridge while swans swam nearby. A friendly baker shared a warm scone with me beside the willow trees. Take each step calmly—you are doing wonderfully!',
     postcardZh:
-      '来自剑桥的问候！今早我看着木船轻柔滑过古桥，天鹅在身旁悠游。一位友善的学姐背完单词表后分了我半块热司康。遇到难词别着急，温柔复盘的你超级棒！',
-    postcardVocabHighlight: ['gently', 'historic', 'friendly', 'review'],
+      '来自康河古桥的问候！今早我看着木船轻柔滑过石桥，天鹅在身旁悠游。一位友善的面包师在柳树旁分了我半块热司康。每一步都从容稳稳推进的你超级棒！',
+    postcardVocabHighlight: ['gently', 'historic', 'friendly', 'calmly'],
   },
   {
     id: 'pet-corgi',
@@ -764,16 +764,16 @@ export const STARLIGHT_PETS: StarlightPetSpec[] = [
     bodyHex: '#fbbf24',
     accentHex: '#fffbeb',
     blushHex: '#fb923c',
-    personalityTag: '乐天奔跑 · 错题清道夫',
+    personalityTag: '乐天奔跑 · 星尘拾光手',
     unlockReq: { minWordsMastered: 18, minCafeOrders: 2, starCoinsCost: 1000 },
     postcardId: 'pc-london-corgi',
     postcardDestination: '伦敦泰晤士河畔旧书市 (London)',
     postcardTitle: '泰晤士河畔雨后晴空',
     postcardEn:
-      'Woof from London! Right after a brief morning shower, a bright rainbow stretched over the river near the weekend book market. I sniffed out a colorful notebook full of useful travel phrases. Practice one short sentence aloud today and feel your confidence grow!',
+      'Woof from London! Right after a brief morning shower, a bright rainbow stretched over the river near the weekend book market. I sniffed out a colorful notebook full of charming travel phrases. Share one cheerful line today and feel your sparkle grow!',
     postcardZh:
-      '伦敦汪汪来信！清晨阵雨刚停，周末旧书市旁的河面上空挂起了彩虹。我嗅到一本装满实用旅行句子的彩绘手账。今天大声读一句地道英语句子，自信立刻拉满！',
-    postcardVocabHighlight: ['brief', 'stretched', 'useful', 'confidence'],
+      '伦敦汪汪来信！清晨阵雨刚停，周末市集旁的河面上空挂起了彩虹。我嗅到一本装满旅行暗号的彩绘手账。今天说出一段轻快星语，元气立刻拉满！',
+    postcardVocabHighlight: ['brief', 'stretched', 'charming', 'sparkle'],
   },
   {
     id: 'pet-shiba',
@@ -793,7 +793,7 @@ export const STARLIGHT_PETS: StarlightPetSpec[] = [
     postcardEn:
       'Greetings from Kyoto! Along the peaceful canal lined with blooming cherry trees, I met travelers greeting each other politely in English. Small daily steps build remarkable skills over time, just like one petal after another creates a whole spring sky.',
     postcardZh:
-      '来自京都的问候！在开满樱花的静谧溪畔小径上，各国旅人们正礼貌地用英语互相问候。每天一小步日积月累也能绽放惊人实力，就像每一片花瓣汇成整片春天。',
+      '来自京都的问候！在开满樱花的静谧溪畔小径上，各国旅人们正礼貌地用英文互相问候。每天一小步日积月累也能绽放惊人光彩，就像每一片花瓣汇成整片春天。',
     postcardVocabHighlight: ['peaceful', 'politely', 'remarkable', 'creates'],
   },
   {
@@ -812,7 +812,7 @@ export const STARLIGHT_PETS: StarlightPetSpec[] = [
     postcardDestination: '巴黎左岸艺术画廊与甜品巷 (Paris)',
     postcardTitle: '塞纳左岸手账速写',
     postcardEn:
-      'Coucou from Paris! Artists sat beside the river sketching golden sunsets while cheerful music drifted from a nearby café. I collected a shiny postcard stamp just for our atelier journal. Keep turning your mistakes into stepping stones!',
+      'Coucou from Paris! Artists sat beside the river sketching golden sunsets while cheerful music drifted from a nearby café. I collected a shiny postcard stamp just for our atelier journal. Keep turning every little detour into a stepping stone!',
     postcardZh:
       '巴黎左岸来信！画师们在河畔速写金色晚霞，不远处的咖啡馆飘来轻快旋律。我特地为我们的手账本收集了一枚闪亮邮戳。继续把每一次小偏差都变成踮脚石吧！',
     postcardVocabHighlight: ['sketching', 'cheerful', 'collected', 'stepping'],
@@ -827,16 +827,16 @@ export const STARLIGHT_PETS: StarlightPetSpec[] = [
     bodyHex: '#f1f5f9',
     accentHex: '#7dd3fc',
     blushHex: '#93c5fd',
-    personalityTag: '睿智博学 · 听力领航员',
+    personalityTag: '睿智博学 · 声波领航员',
     unlockReq: { minWordsMastered: 55, minPhasesPassed: 2, starCoinsCost: 3600 },
     postcardId: 'pc-edinburgh-owl',
     postcardDestination: '爱丁堡星空石桥与古堡书院 (Edinburgh)',
-    postcardTitle: '星夜古堡听力手记',
+    postcardTitle: '星夜古堡声波手记',
     postcardEn:
-      'Hoo-hoo from Edinburgh! High above the lantern-lit stone streets, the night air is crisp and clear. When you listen closely to English dialogues, catch the key verbs and transitions first—just like an owl spotting sparks in the twilight.',
+      'Hoo-hoo from Edinburgh! High above the lantern-lit stone streets, the night air is crisp and clear. When you listen to starlight dialogues, catch the bright action clues first—just like an owl spotting sparks in the twilight.',
     postcardZh:
-      '爱丁堡星夜来信！提灯映照的石板街上空空气清澈透亮。做英语听力时先抓核心动词与转折词，就像雪鸮在暮色中一眼锁定微光一样精准！',
-    postcardVocabHighlight: ['clear', 'dialogues', 'transitions', 'twilight'],
+      '爱丁堡星夜来信！提灯映照的石板街上空空气清澈透亮。倾听星夜对话时先抓住核心线索，就像雪鸮在暮色中一眼锁定微光一样精准！',
+    postcardVocabHighlight: ['clear', 'dialogues', 'clues', 'twilight'],
   },
   {
     id: 'pet-amber-fox',
@@ -848,16 +848,16 @@ export const STARLIGHT_PETS: StarlightPetSpec[] = [
     bodyHex: '#fb923c',
     accentHex: '#fde68a',
     blushHex: '#fda4af',
-    personalityTag: '机敏灵巧 · 阅读推理师',
+    personalityTag: '机敏灵巧 · 密信侦探官',
     unlockReq: { minWordsMastered: 75, minPhasesPassed: 3, starCoinsCost: 5200 },
     postcardId: 'pc-nordic-fox',
-    postcardDestination: '北欧松林极光木屋图书馆 (Lapland)',
-    postcardTitle: '极光松林的阅读秘笈',
+    postcardDestination: '北欧松林极光木屋花房 (Lapland)',
+    postcardTitle: '极光松林的灵感密信',
     postcardEn:
-      'Warm paws from the northern pine forest! Ribbons of emerald aurora danced over our glass roof tonight. Reading long English passages feels effortless when you trace the writer’s main idea paragraph by paragraph. I’m cheering for your next 90-point breakthrough!',
+      'Warm paws from the northern pine forest! Ribbons of emerald aurora danced over our glass roof tonight. Unfolding long travel tales feels effortless when you follow the storyteller’s clue step by step. I’m cheering for your next 90-star breakthrough!',
     postcardZh:
-      '北欧松林的暖爪问候！今晚翠绿极光丝带在玻璃屋顶起舞。读长篇英语短文时逐段梳理作者主线，一切都会迎刃而解。我为你下一次 90 分突破全力打气！',
-    postcardVocabHighlight: ['effortless', 'passages', 'paragraph', 'breakthrough'],
+      '北欧松林的暖爪问候！今晚翠绿极光丝带在玻璃屋顶起舞。沿着旅人的线索一步步展开长篇见闻，一切谜题都会迎刃而解。我为你下一次 90⭐ 星光突破全力打气！',
+    postcardVocabHighlight: ['effortless', 'tales', 'clue', 'breakthrough'],
   },
   {
     id: 'pet-stardust-pony',
@@ -875,9 +875,9 @@ export const STARLIGHT_PETS: StarlightPetSpec[] = [
     postcardDestination: '星穹天文台云端花房 (Starlight Observatory)',
     postcardTitle: '云端星轨的巅峰贺信',
     postcardEn:
-      'Sparkles from the Starlight Observatory! From up above the pastel clouds, every essay you wrote and every word you mastered shines like a real constellation. Stay curious, stay kind, and let your voice echo brightly across every stage ahead!',
+      'Sparkles from the Starlight Observatory! From up above the pastel clouds, every journal note you crafted and every starlit wish you unlocked shines like a real constellation. Stay curious, stay kind, and let your voice echo brightly across every stage ahead!',
     postcardZh:
-      '星穹天文台星尘贺信！从粉彩云海之上俯瞰，你写下的每篇英文表达、攻克的每个单词都已连成真正闪耀的星座。保持好奇与热爱，让你的声音在未来每个舞台明亮回响！',
+      '星穹天文台星尘贺信！从粉彩云海之上俯瞰，你写下的每句手账寄语、点亮的每颗星光都已连成真正闪耀的星座。保持好奇与热爱，让你的歌声在未来每个舞台明亮回响！',
     postcardVocabHighlight: ['constellation', 'curious', 'brightly', 'stage'],
   },
 ];
@@ -1281,7 +1281,7 @@ export const STARLIGHT_GOODS: StarlightGoodsSpec[] = [
     icon: '🎤',
     accentHex: '#6ee7b7',
     secondaryHex: '#c4b5fd',
-    tagline: '双色极光流沙亚克力纪念立牌，见证全册词汇突破！',
+    tagline: '双色极光流沙亚克力纪念立牌，见证全季星语高光收藏！',
     unlockReq: { minPhasesPassed: 5, minWordsMastered: 95, starCoinsCost: 3400 },
   },
 
@@ -1320,7 +1320,7 @@ export const STARLIGHT_GOODS: StarlightGoodsSpec[] = [
     icon: '🎟️',
     accentHex: '#fde047',
     secondaryHex: '#c084fc',
-    tagline: '烫银编号演出票根透卡，专为 90 分应援赛优等生签发。',
+    tagline: '烫银编号演出票根透卡，专为 90⭐ 应援舞台荣耀主理人签发。',
     unlockReq: { minPhasesPassed: 3, minWordsMastered: 55, starCoinsCost: 1800 },
   },
   {
@@ -1332,7 +1332,7 @@ export const STARLIGHT_GOODS: StarlightGoodsSpec[] = [
     icon: '🌹',
     accentHex: '#fda4af',
     secondaryHex: '#f59e0b',
-    tagline: '【T7 典藏谷子】双面烫金浮雕玫瑰透卡，错题清零 + 巅峰通关限定。',
+    tagline: '【T7 典藏谷子】双面烫金浮雕玫瑰透卡，星尘全校准 + 巅峰盛典限定。',
     unlockReq: { minPhasesPassed: 5, minWrongCleared: 18, minWordsMastered: 130, starCoinsCost: 4800 },
   },
 
@@ -1359,7 +1359,7 @@ export const STARLIGHT_GOODS: StarlightGoodsSpec[] = [
     icon: '🐾',
     accentHex: '#fbbf24',
     secondaryHex: '#ffedd5',
-    tagline: '圆滚滚小柯基毛绒豆豆挂件，背词累了捏一捏超解压。',
+    tagline: '圆滚滚小柯基毛绒豆豆挂件，茶歇时捏一捏超解压。',
     unlockReq: { minWordsMastered: 16, minWrongCleared: 2, starCoinsCost: 550 },
   },
   {
@@ -1371,7 +1371,7 @@ export const STARLIGHT_GOODS: StarlightGoodsSpec[] = [
     icon: '🪶',
     accentHex: '#7dd3fc',
     secondaryHex: '#c4b5fd',
-    tagline: '冰蓝羽毛金属镂空挂坠，象征听力与阅读双优守护。',
+    tagline: '冰蓝羽毛金属镂空挂坠，象征声波感知与灵感守护。',
     unlockReq: { minPhasesPassed: 2, minWordsMastered: 42, starCoinsCost: 1400 },
   },
   {
@@ -1421,12 +1421,12 @@ export const STARLIGHT_MUSIC_STAGES: StarlightMusicStageSpec[] = [
     requiredScore: 90,
     icon: '🎵',
     accentHex: '#f5c26b',
-    lyricEn: 'Open every page with a steady beat—every new word makes the melody sweet!',
-    lyricZh: '踩着稳健节拍翻开每一页——每个新单词都让旋律更动听！',
+    lyricEn: 'Open every page with a steady beat—every new spark makes the melody sweet!',
+    lyricZh: '踩着稳健节拍翻开每一页——每道新星光都让旋律更动听！',
     cheerChantEn: 'Step by step, shine with NOVA ECHO!',
     rewardGoodsId: 'goods-badge-london',
     rewardStarCoins: 1800,
-    examAlignmentLabel: '等价第一阶段战考：单元过关摸底测（90分通关）',
+    examAlignmentLabel: '第一篇章 · 星穹初绽舞台（90⭐ 星光认证）',
   },
   {
     id: 'nova-stage-2',
@@ -1439,12 +1439,12 @@ export const STARLIGHT_MUSIC_STAGES: StarlightMusicStageSpec[] = [
     requiredScore: 90,
     icon: '🎹',
     accentHex: '#fda4af',
-    lyricEn: 'Connect the clauses like strings in tune, glowing soft beneath the twilight moon.',
-    lyricZh: '像调准琴弦一样连起句型语法，在暮色月光下轻柔闪耀。',
-    cheerChantEn: 'Clear grammar, clear voice—light up the stage!',
+    lyricEn: 'Connect the phrases like strings in tune, glowing soft beneath the twilight moon.',
+    lyricZh: '像调准琴弦一样连起灵动星语，在暮色月光下轻柔闪耀。',
+    cheerChantEn: 'Clear melody, clear voice—light up the stage!',
     rewardGoodsId: 'goods-standee-paris',
     rewardStarCoins: 2800,
-    examAlignmentLabel: '等价第二阶段战考：语法句型专项 + 双单元过关（90分通关）',
+    examAlignmentLabel: '第二篇章 · 塞纳月光协奏（90⭐ 星光认证）',
   },
   {
     id: 'nova-stage-3',
@@ -1458,11 +1458,11 @@ export const STARLIGHT_MUSIC_STAGES: StarlightMusicStageSpec[] = [
     icon: '🎧',
     accentHex: '#c4b5fd',
     lyricEn: 'Listen to the rhythm in the falling rain—catch every clue and sing it back again!',
-    lyricZh: '倾听花雨里的清亮节奏——抓住每条听力线索自信回应！',
+    lyricZh: '倾听花雨里的清亮节奏——抓住每条声波线索自信回应！',
     cheerChantEn: 'Sharp ears, warm heart—echo across the sky!',
     rewardGoodsId: 'goods-card-concert',
     rewardStarCoins: 4000,
-    examAlignmentLabel: '等价第三阶段战考：听力完形专项 + 半程大考（90分通关）',
+    examAlignmentLabel: '第三篇章 · 樱雨声波电台（90⭐ 星光认证）',
   },
   {
     id: 'nova-stage-4',
@@ -1476,11 +1476,11 @@ export const STARLIGHT_MUSIC_STAGES: StarlightMusicStageSpec[] = [
     icon: '🎻',
     accentHex: '#7dd3fc',
     lyricEn: 'Read between the lines where true stories hide; turn each calm focus into golden pride.',
-    lyricZh: '读懂字里行间藏着的真意；把每一次沉心专注化作闪耀骄傲。',
-    cheerChantEn: 'Focus and grace—reach for 90 and beyond!',
+    lyricZh: '读懂字里行间藏着的秘语；把每一次沉心专注化作闪耀骄傲。',
+    cheerChantEn: 'Focus and grace—reach for 90 stars and beyond!',
     rewardGoodsId: 'goods-standee-oxford',
     rewardStarCoins: 5800,
-    examAlignmentLabel: '等价第四阶段战考：本地区近3年真题全真模考（90分通关）',
+    examAlignmentLabel: '第四篇章 · 复古礼堂交响夜（90⭐ 星光认证）',
   },
   {
     id: 'nova-stage-5',
@@ -1498,7 +1498,7 @@ export const STARLIGHT_MUSIC_STAGES: StarlightMusicStageSpec[] = [
     cheerChantEn: 'NOVA ECHO Finale—We made it to the stars!',
     rewardGoodsId: 'goods-badge-dawn-crest',
     rewardStarCoins: 8800,
-    examAlignmentLabel: '等价第五阶段战考：全册单元清关 + 期末巅峰决赛（90分加冕）',
+    examAlignmentLabel: '终章安可 · 星穹巅峰盛典（90⭐ 荣耀加冕）',
   },
 ];
 

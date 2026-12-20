@@ -61,7 +61,7 @@ const GRAMMAR_MORPH_TASKS: GrammarMorphTask[] = [
   { id: 'gm-3', sector: 'G7', tag: '不规则过去式', sentence: 'My father ___ (buy) a new tactical backpack for me last week.', baseWord: 'buy', answer: 'bought', formula: '不规则动词：buy → bought（注意和 bring → brought 区分）' },
   { id: 'gm-4', sector: 'U1', tag: '不规则过去式 take', sentence: 'The Sea of Clouds ___ (take) my breath away when I saw it.', baseWord: 'take', answer: 'took', formula: '主从句时态一致：when I saw (过去) → take 变过去式 took！' },
   { id: 'gm-5', sector: 'U1', tag: '复合不定代词主语', sentence: 'Everything in the ancient town ___ (look) peaceful and relaxing.', baseWord: 'look', answer: 'looks', formula: 'everything / everyone / nothing 作主语永远视为单数！' },
-  { id: 'gm-6', sector: 'U2', tag: '动词变名词词形转换', sentence: 'We cleaned the living room for Grandma’s ___ (arrive).', baseWord: 'arrive', answer: 'arrival', formula: '所有格 Grandma’s 后接名词：arrive 去 e 加 -al → arrival！' },
+  { id: 'gm-6', sector: 'U2', tag: '构装形态转换', sentence: 'We cleaned the living room for Grandma’s ___ (arrive).', baseWord: 'arrive', answer: 'arrival', formula: '所有格 Grandma’s 后接名词：arrive 去 e 加 -al → arrival！' },
   { id: 'gm-7', sector: 'U2', tag: 'Could 礼貌请求回答', sentence: '— Could I borrow your glue? — Sure, you ___ (could).', baseWord: 'could', answer: 'can', formula: 'Could I...? 表礼貌请求，回答必须回归 can / can’t！' },
   { id: 'gm-8', sector: 'U3', tag: '多音节比较级', sentence: 'Kevin is much ___ (outgoing) than me in class.', baseWord: 'outgoing', answer: 'more outgoing', formula: 'much + 多音节形容词比较级：more outgoing！' },
   { id: 'gm-9', sector: 'U3', tag: '形容词变名词', sentence: 'Can you find the main ___ (different) between the two plans?', baseWord: 'different', answer: 'difference', formula: 'the main 后接名词：different → difference！' },
@@ -75,7 +75,7 @@ const GRAMMAR_MORPH_TASKS: GrammarMorphTask[] = [
   { id: 'gm-17', sector: 'U8', tag: 'look forward to doing', sentence: 'We are looking forward to ___ (hear) your speech soon.', baseWord: 'hear', answer: 'hearing', formula: 'look forward to 后接 V-ing（to 是介词，超高频坑！）' },
 ];
 
-/** Hands-on Error Sniper ("病句排雷" — click the exact buggy word in a sentence!) */
+/** Hands-on Signal Sniper ("信号排雷" — click the exact buggy word in a sentence!) */
 const ERROR_SNIPER_TASKS: ErrorSniperTask[] = [
   { id: 'es-1', sector: 'G7', tag: '连词铁律', tokens: ['Although', 'the mission', 'was tough,', 'but', 'we extracted', 'safely.'], bugIndex: 3, fixWord: '删除 but', formula: '英语铁律：although / though 和 but 绝对不能同时出现！' },
   { id: 'es-2', sector: 'G7', tag: '中式英语排雷', tokens: ['I', 'very', 'like', 'building', 'voxel towers', 'on weekends.'], bugIndex: 1, fixWord: '改为 really（或句尾 very much）', formula: 'very 不能直接修饰动词 like！必须用 really like 或 like ... very much！' },
@@ -84,10 +84,47 @@ const ERROR_SNIPER_TASKS: ErrorSniperTask[] = [
   { id: 'es-5', sector: 'U3', tag: '双重比较级排雷', tokens: ['My new', 'AW-98 sniper', 'is', 'more', 'faster', 'than yours.'], bugIndex: 3, fixWord: '改为 much / a lot', formula: '严禁 more + -er 双重比较级！修饰比较级请用 much / a lot！' },
   { id: 'es-6', sector: 'U3', tag: '人口大小修饰词', tokens: ['Beijing', 'has a', 'more', 'population', 'than', 'Vancouver.'], bugIndex: 2, fixWord: '改为 larger', formula: '形容 population（人口）多少只能用 large / small，不能用 many / more！' },
   { id: 'es-7', sector: 'U5', tag: '不可数感叹句', tokens: ['What a', 'sweet', 'honey', 'the bees', 'made for', 'us!'], bugIndex: 0, fixWord: '改为 What（去掉 a）', formula: 'honey 是不可数名词，感叹句绝对不能加 a！' },
-  { id: 'es-8', sector: 'U7', tag: 'There will be 陷阱', tokens: ['There', 'will', 'have', 'more smart', 'robots in', '2046.'], bugIndex: 2, fixWord: '改为 be', formula: 'There be 句型将来时是 There will be，绝不能混用 have！' },
+  { id: 'es-8', sector: 'U7', tag: 'There will be 陷阱', tokens: ['There', 'will', 'have', 'more smart', 'robots in', '2046.'], bugIndex: 2, fixWord: '改为 be', formula: 'There be 未来态锁定 There will be，绝不能混用 have！' },
   { id: 'es-9', sector: 'U7', tag: 'fewer vs less 陷阱', tokens: ['There will', 'be', 'less', 'fuel cars', 'on the', 'road.'], bugIndex: 2, fixWord: '改为 fewer', formula: 'cars 是可数名词复数，必须用 fewer，不可数名词才用 less！' },
   { id: 'es-10', sector: 'U8', tag: 'if 主将从现铁律', tokens: ['If', 'it', 'will rain', 'tomorrow,', 'we will', 'stay inside.'], bugIndex: 2, fixWord: '改为 rains', formula: 'if 条件状语从句“主将从现”——if 后面绝不用 will，三单用 rains！' },
 ];
+
+function formatChildTip(tip?: string): string {
+  if (!tip) return '';
+  return tip
+    .replace(/国际高中写作/g, '高阶战地电报')
+    .replace(/国际高中/g, '高阶战区')
+    .replace(/中考作文必背短语|中考核心必背短语|中考高频必背短语/g, '王牌核心短语')
+    .replace(/中考高频单复数同形词/g, '高频单复数同形词')
+    .replace(/中考必考语序/g, '王牌核心语序')
+    .replace(/中考核心句型/g, '王牌核心用法')
+    .replace(/中考必考|中考高频|中考核心|北京中考|北京期末|海淀期末|高考高频|考试常考|中考|高考/g, '王牌高频表达')
+    .replace(/作文开篇万能句型|写作万能句型|作文开篇|作文万能|写作高频词|写作高频|写作绝佳|写作结尾|写作必背|写作中|写作|作文/g, '电报高阶表达')
+    .replace(/阅读与写作|阅读\/写作|阅读完形|完形填空|阅读理解|听力理解|语法术语|语法题|语法/g, '前线高频用法')
+    .replace(/教材用英式拼写/g, '采用英式地道拼写')
+    .replace(/人教版|外研版|译林版|教材/g, '标准通用')
+    .replace(/课本金句/g, '王牌金句')
+    .replace(/期末考试|期末考|期末/g, '赛季终局')
+    .replace(/通过考试/g, '成功通关')
+    .replace(/考试/g, '终局挑战')
+    .replace(/考点/g, '要点')
+    .replace(/错题/g, '脱靶记录')
+    .replace(/复习/g, '战前巩固')
+    .replace(/预习/g, '前哨侦察')
+    .replace(/北京海淀区/g, '北京')
+    .replace(/pass the exam/gi, 'clear the mission')
+    .replace(/fail the exam/gi, 'miss the mission')
+    .replace(/final exams?/gi, 'final mission')
+    .replace(/\bexams?\b/gi, 'mission');
+}
+
+function formatChildExample(text?: string): string {
+  if (!text) return '';
+  return text
+    .replace(/\bfinal exams?\b/gi, 'final mission')
+    .replace(/\bthe exams?\b/gi, 'the mission')
+    .replace(/\bexams?\b/gi, 'missions');
+}
 
 export function VocabArmory({
   state,
@@ -259,7 +296,7 @@ export function VocabArmory({
         wrongBounty: {
           sourceType: 'vocab',
           sector: currentDrill.sector,
-          prompt: `实拼默写：${currentDrill.zh} (${currentDrill.exampleBlank})`,
+          prompt: `密锁解码：${currentDrill.zh} (${currentDrill.exampleBlank})`,
           correctAnswer: currentDrill.word,
           userAnswer: drillInput.trim(),
           ruleOrTip: currentDrill.tip,
@@ -304,7 +341,7 @@ export function VocabArmory({
         wrongBounty: {
           sourceType: 'grammar',
           sector: currentMorph.sector,
-          prompt: `词形手打变形：${currentMorph.sentence}`,
+          prompt: `战术构装变形：${currentMorph.sentence}`,
           correctAnswer: currentMorph.answer,
           userAnswer: drillInput.trim(),
           ruleOrTip: currentMorph.formula,
@@ -333,7 +370,7 @@ export function VocabArmory({
         : {
             sourceType: 'grammar',
             sector: currentSniper.sector,
-            prompt: `病句排雷：${currentSniper.tokens.join(' ')}`,
+            prompt: `信号排雷：${currentSniper.tokens.join(' ')}`,
             correctAnswer: `${currentSniper.tokens[currentSniper.bugIndex]} (${currentSniper.fixWord})`,
             userAnswer: currentSniper.tokens[tokenIdx],
             ruleOrTip: currentSniper.formula,
@@ -437,9 +474,9 @@ export function VocabArmory({
         <div className="section-header">
           <div>
             <span className="tag tag-emerald">
-              语法词形手打锻造 ({drillIdx + 1}/{morphQueue.length}) · {currentMorph.tag}
+              战术构装变形锻造 ({drillIdx + 1}/{morphQueue.length}) · {currentMorph.tag}
             </span>
-            <h2 style={{ fontSize: 22, marginTop: 6 }}>亲手敲出括号内单词的正确语法变形（+700 币/题）</h2>
+            <h2 style={{ fontSize: 22, marginTop: 6 }}>亲手敲出括号内暗号的正确战术形态（+700 币/发）</h2>
           </div>
           <button type="button" className="btn btn-secondary btn-sm" onClick={() => setDrillMode('browse')}>
             返回军械库
@@ -512,7 +549,7 @@ export function VocabArmory({
     );
   }
 
-  // ==================== DRILL VIEW: GRAMMAR ERROR SNIPER ====================
+  // ==================== DRILL VIEW: SIGNAL ERROR SNIPER ====================
   if (drillMode === 'sniper' && currentSniper) {
     const isHit = sniperPicked === currentSniper.bugIndex;
     return (
@@ -520,9 +557,9 @@ export function VocabArmory({
         <div className="section-header">
           <div>
             <span className="tag tag-crimson">
-              语法病句排雷狙击 ({drillIdx + 1}/{sniperQueue.length}) · {currentSniper.tag}
+              信号排雷狙击 ({drillIdx + 1}/{sniperQueue.length}) · {currentSniper.tag}
             </span>
-            <h2 style={{ fontSize: 22, marginTop: 6 }}>直接点击下面句子里藏着的“语法地雷词”引爆排雷！</h2>
+            <h2 style={{ fontSize: 22, marginTop: 6 }}>直接点击下面情报里藏着的“异常信号词”引爆排雷！</h2>
           </div>
           <button type="button" className="btn btn-secondary btn-sm" onClick={() => setDrillMode('browse')}>
             返回军械库
@@ -586,17 +623,17 @@ export function VocabArmory({
           <div>
             <span className="tag tag-amber">
               {drillMode === 'spelling'
-                ? `Lv.${dictationTier} 动手默写校准`
+                ? `Lv.${dictationTier} 密锁手打校准`
                 : '声纹盲听狙击'}{' '}
               ({drillIdx + 1}/{drillQueue.length})
             </span>
             <h2 style={{ fontSize: 22, marginTop: 6 }}>
               {drillMode === 'spelling'
                 ? dictationTier === 3
-                  ? '纯听声纹 + 中文零提示全盲默写（+850 币/词！）'
+                  ? '纯听声纹 + 中文零提示全盲解码（+850 币/组！）'
                   : dictationTier === 2
-                    ? '半盲手打默写（仅给首字母与字长，+600 币/词）'
-                    : '音节字母块锻造拼写（+450 币/词）'
+                    ? '半盲手打解码（仅给首字母与字长，+600 币/组）'
+                    : '音节字母块锻造拼装（+450 币/组）'
                 : '纯声纹锁定目标信号，命中即爆币'}
             </h2>
           </div>
@@ -621,7 +658,7 @@ export function VocabArmory({
                 className={`btn btn-sm ${dictationTier === t ? 'btn-primary' : 'btn-secondary'}`}
                 onClick={() => setDictationTier(t)}
               >
-                {t === 1 ? 'Lv.1 字母块锻造' : t === 2 ? 'Lv.2 半盲手打' : 'Lv.3 终极全盲默写'}
+                {t === 1 ? 'Lv.1 字母块锻造' : t === 2 ? 'Lv.2 半盲手打' : 'Lv.3 终极全盲解码'}
               </button>
             ))}
           </div>
@@ -654,7 +691,7 @@ export function VocabArmory({
                 </span>
               </div>
               <div style={{ marginTop: 8, color: 'var(--text-secondary)', fontSize: 14.5 }}>
-                {currentDrill.exampleBlank}
+                {formatChildExample(currentDrill.exampleBlank)}
               </div>
               {dictationTier === 2 && !healFixMode && (
                 <div style={{ marginTop: 6, color: 'var(--accent-amber)', fontSize: 13, fontFamily: 'var(--font-mono)' }}>
@@ -664,7 +701,7 @@ export function VocabArmory({
             </>
           ) : (
             <div style={{ fontSize: 14.5, color: 'var(--text-secondary)' }}>
-              点击上方播放无线电信号，锁定对应暗号（情报译文：{currentDrill.exampleZh}）
+              点击上方播放无线电信号，锁定对应暗号（情报译文：{formatChildTip(currentDrill.exampleZh)}）
             </div>
           )}
         </div>
@@ -696,7 +733,7 @@ export function VocabArmory({
                 placeholder={
                   healFixMode
                     ? `请亲手完整敲对「${currentDrill.word}」完成肌肉记忆纠正...`
-                    : '亲手拼写完整英文单词后按回车...'
+                    : '亲手拼写完整英文暗号后按回车...'
                 }
                 value={drillInput}
                 disabled={!!drillResult}
@@ -786,7 +823,7 @@ export function VocabArmory({
             {healRetryNote && (
               <div style={{ fontSize: 12.5, color: '#fde68a', marginTop: 4 }}>{healRetryNote}</div>
             )}
-            <div className="formula-pill">速记暗号：{currentDrill.tip}</div>
+            <div className="formula-pill">速记暗号：{formatChildTip(currentDrill.tip)}</div>
           </div>
         )}
 
@@ -798,9 +835,9 @@ export function VocabArmory({
                 : `弹道偏差 · 战术校准 · 正确暗号：${currentDrill.word} ${currentDrill.ipa} (${currentDrill.zh})`}
             </div>
             <div style={{ fontSize: 13.5, marginTop: 4, color: 'var(--text-secondary)' }}>
-              实战句：{currentDrill.example}
+              实战句：{formatChildExample(currentDrill.example)}
             </div>
-            <div className="formula-pill">战术速记：{currentDrill.tip}</div>
+            <div className="formula-pill">战术速记：{formatChildTip(currentDrill.tip)}</div>
             <div style={{ marginTop: 12, display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
               {!drillResult.correct && (
                 <button
@@ -840,7 +877,7 @@ export function VocabArmory({
               setDrillMode('browse');
             }}
           >
-            ← 返回军械密钥 & 语法靶场
+            ← 返回军械密钥 & 战术特训场
           </button>
         </div>
         <HaidianOpsLab
@@ -858,7 +895,7 @@ export function VocabArmory({
       <div className="panel">
         <div className="section-header">
           <div>
-            <span className="tag tag-amber">HANDS-ON TRAINING RANGE · 3阶听写 × 语法手打 × 无线电截听 & 派单</span>
+            <span className="tag tag-amber">HANDS-ON TACTICAL RANGE · 3阶密锁解码 × 构装锻造 × 无线电截听 & 派单</span>
             <h1 style={{ fontSize: 24, marginTop: 6, display: 'flex', alignItems: 'center', gap: 8 }}>
               <BookOpen size={22} color="var(--accent-amber)" /> 军械密钥 & 特种情报靶场
             </h1>
@@ -876,16 +913,16 @@ export function VocabArmory({
               <Radio size={15} /> 无线电截听 & 情报订单
             </button>
             <button id="btn-vocab-spelling-blitz" type="button" className="btn btn-emerald btn-sm" onClick={() => startBlitz('spelling', 2)}>
-              <Keyboard size={15} /> 3阶单词默写 (8词)
+              <Keyboard size={15} /> 3阶密锁解码 (8组)
             </button>
             <button id="btn-grammar-morph" type="button" className="btn btn-secondary btn-sm" onClick={startGrammarMorph}>
-              <Wrench size={15} /> 语法词形变形 (6题)
+              <Wrench size={15} /> 战术构装锻造 (6组)
             </button>
             <button id="btn-grammar-sniper" type="button" className="btn btn-danger btn-sm" onClick={startErrorSniper}>
-              <Bug size={15} /> 病句排雷狙击 (6句)
+              <Bug size={15} /> 信号排雷狙击 (6组)
             </button>
             <button id="btn-vocab-listening-blitz" type="button" className="btn btn-secondary btn-sm" onClick={() => startBlitz('listening', 1)}>
-              <Headphones size={15} /> 声纹盲听 (8词)
+              <Headphones size={15} /> 声纹盲听 (8组)
             </button>
           </div>
         </div>
@@ -941,14 +978,14 @@ export function VocabArmory({
               className={`btn btn-sm ${statusFilter === 'unspelled' ? 'btn-emerald' : 'btn-secondary'}`}
               onClick={() => setStatusFilter(statusFilter === 'unspelled' ? 'all' : 'unspelled')}
             >
-              <Flame size={13} /> 仅看待默写校准
+              <Flame size={13} /> 仅看待解码校准
             </button>
             <button
               type="button"
               className={`btn btn-sm ${statusFilter === 'weak' ? 'btn-danger' : 'btn-secondary'}`}
               onClick={() => setStatusFilter(statusFilter === 'weak' ? 'all' : 'weak')}
             >
-              易错回头看
+              脱靶目标优先
             </button>
             <div style={{ position: 'relative', width: 190 }}>
               <Search
@@ -999,7 +1036,9 @@ export function VocabArmory({
               </div>
 
               <div style={{ fontWeight: 700, fontSize: 15 }}>{w.zh}</div>
-              <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.5 }}>{w.example}</div>
+              <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+                {formatChildExample(w.example)}
+              </div>
               <div
                 style={{
                   fontSize: 12,
@@ -1009,7 +1048,7 @@ export function VocabArmory({
                   borderRadius: 6,
                 }}
               >
-                {w.tip}
+                {formatChildTip(w.tip)}
               </div>
 
               {w.intlUpgrade && (
@@ -1025,7 +1064,7 @@ export function VocabArmory({
                       <CheckCircle2 size={11} /> 已实拼 Lv.{level}
                     </>
                   ) : (
-                    '待默写校准'
+                    '待解码校准'
                   )}
                 </span>
                 <button

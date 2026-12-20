@@ -49,26 +49,118 @@ const SPRINT_DAY_PRESETS = [15, 30, 45, 60] as const;
 
 const SKILL_META: Record<
   DailySkillTaskItem['id'],
-  { color: string; badge: string; icon: typeof BookOpen }
+  {
+    color: string;
+    badge: string;
+    label: string;
+    subtitle: string;
+    actionLabel: string;
+    icon: typeof BookOpen;
+  }
 > = {
-  vocab: { color: '#38bdf8', badge: '词汇', icon: BookOpen },
-  grammar: { color: '#e5a93c', badge: '语法', icon: Wrench },
-  listening: { color: '#2dd48a', badge: '听力', icon: Headphones },
-  cloze: { color: '#fb923c', badge: '完形', icon: Puzzle },
-  reading: { color: '#7dd3fc', badge: '阅读', icon: FileText },
-  writing: { color: '#f43f5e', badge: '写作', icon: PenTool },
+  vocab: {
+    color: '#38bdf8',
+    badge: '词弹',
+    label: '词弹补给',
+    subtitle: '进入 3D 靶场或苍穹突围，精准点射目标词弹充能武器库',
+    actionLabel: '前往词弹靶场',
+    icon: BookOpen,
+  },
+  grammar: {
+    color: '#e5a93c',
+    badge: '构装',
+    label: '战术构装',
+    subtitle: '破解星区战术构装密令，强化重装突破与高能爆发伤害',
+    actionLabel: '前往构装特训',
+    icon: Wrench,
+  },
+  listening: {
+    color: '#2dd48a',
+    badge: '声呐',
+    label: '声呐侦听',
+    subtitle: '监听前线英伦/星域语音讯号，一键锁定精准空投坐标',
+    actionLabel: '前往声呐电台',
+    icon: Headphones,
+  },
+  cloze: {
+    color: '#fb923c',
+    badge: '密文',
+    label: '密文补全',
+    subtitle: '根据战地上下文逻辑还原残缺加密情报，连击破盾加分',
+    actionLabel: '前往密文破译',
+    icon: Puzzle,
+  },
+  reading: {
+    color: '#7dd3fc',
+    badge: '解译',
+    label: '情报解译',
+    subtitle: '快速扫描战区档案核心线索，锁定敌方高价值金库动向',
+    actionLabel: '前往情报解译',
+    icon: FileText,
+  },
+  writing: {
+    color: '#f43f5e',
+    badge: '电报',
+    label: '战地电报',
+    subtitle: '拼装地道战地通讯电报，赢取全队士气与高阶星盾币奖励',
+    actionLabel: '前往电报站',
+    icon: PenTool,
+  },
 };
 
-const STAGE_BAND_LABELS: Record<MatchedRegionCurriculum['stageBand'], string> = {
-  primary: '小学阶段（1–6年级）',
-  junior: '初中阶段（7–9年级）',
-  senior: '高中阶段（10–12年级）',
+const STAGE_BAND_GAME_LABELS: Record<MatchedRegionCurriculum['stageBand'], string> = {
+  primary: '初级探索星区',
+  junior: '进阶突破星区',
+  senior: '巅峰统帅星区',
 };
 
 function inferRepresentativeGrade(stageBand: MatchedRegionCurriculum['stageBand']): number {
   if (stageBand === 'primary') return 5;
   if (stageBand === 'senior') return 11;
   return 8;
+}
+
+function formatChildTierTag(gradeLabel: string, stageBand: MatchedRegionCurriculum['stageBand']): string {
+  const cnDigits: Record<string, number> = {
+    一: 1,
+    二: 2,
+    三: 3,
+    四: 4,
+    五: 5,
+    六: 6,
+    七: 7,
+    八: 8,
+    九: 9,
+  };
+  let level = inferRepresentativeGrade(stageBand);
+  if (gradeLabel.includes('高一')) level = 10;
+  else if (gradeLabel.includes('高二')) level = 11;
+  else if (gradeLabel.includes('高三')) level = 12;
+  else {
+    const match = gradeLabel.match(/([一二三四五六七八九])年级/);
+    if (match && cnDigits[match[1]]) level = cnDigits[match[1]];
+  }
+  const half = gradeLabel.includes('下') ? '下' : '上';
+  return `Lv.${level}${half} 星区`;
+}
+
+function sanitizeChildPlanCopy(raw: string): string {
+  return raw
+    .replace(/期末考试\s*\+?\s*国际高中突击|期末\s*\+?\s*国际高中突击|期末考试|期末/g, '赛季巅峰冲榜')
+    .replace(/国际高中/g, '巅峰星区')
+    .replace(/本地真题|过往真题|海淀真题|海淀卷|真题/g, '星域特训情报')
+    .replace(/考前突击冲刺|考前突击|突击/g, '极速冲榜')
+    .replace(/中考|高考|模拟考|考试|考纲|考情/g, '赛季闯关')
+    .replace(/错题黑名单|历史错题|错题/g, '暗影悬赏')
+    .replace(/人教版|外研版|译林版|沪教版|北师大版|冀教版|教材/g, '专属星域频道')
+    .replace(/全科/g, '六维行动')
+    .replace(/语法/g, '战术构装')
+    .replace(/完形填空|完形/g, '密文补全')
+    .replace(/阅读理解|阅读/g, '情报解译')
+    .replace(/听力理解|听力/g, '声呐侦听')
+    .replace(/作文|写作/g, '战地电报')
+    .replace(/复习/g, '弹道复盘')
+    .replace(/预习/g, '前哨侦察');
 }
 
 export function DailyFullPlanModal({
@@ -88,7 +180,7 @@ export function DailyFullPlanModal({
   const [sampleIndex, setSampleIndex] = useState(0);
   const [samplePicked, setSamplePicked] = useState<number | null>(null);
 
-  const displayedGoal = goalDraft ?? profile.sprintGoalLabel;
+  const displayedGoal = goalDraft ?? sanitizeChildPlanCopy(profile.sprintGoalLabel);
   const displayedDays = daysDraft ?? String(profile.sprintDaysLeft);
 
   useEffect(() => {
@@ -121,6 +213,7 @@ export function DailyFullPlanModal({
   const overallPct = Math.round((plan.completedCount / Math.max(1, plan.totalCount)) * 100);
   const firstPendingItem = plan.items.find((item) => !item.done) ?? plan.items[0];
   const isSprint = profile.studyMode === 'sprint';
+  const childTierTag = formatChildTierTag(currentGradeLabel, matchedRegion.stageBand);
 
   const handleSwitchMode = (nextMode: StudyMode) => {
     if (nextMode === profile.studyMode) return;
@@ -147,7 +240,7 @@ export function DailyFullPlanModal({
     const clamped = Number.isFinite(parsed)
       ? Math.max(1, Math.min(180, parsed))
       : profile.sprintDaysLeft;
-    const trimmedGoal = displayedGoal.trim() || '期末 + 国际高中突击';
+    const trimmedGoal = displayedGoal.trim() || '30天赛季巅峰冲榜';
     setDaysDraft(null);
     setGoalDraft(null);
     if (clamped !== profile.sprintDaysLeft || trimmedGoal !== profile.sprintGoalLabel) {
@@ -198,25 +291,26 @@ export function DailyFullPlanModal({
             <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
               <span className={`tag ${isSprint ? 'tag-amber' : 'tag-emerald'}`}>
                 {isSprint ? <Flame size={12} /> : <Compass size={12} />}
-                {isSprint ? '考前突击冲刺司令部' : '每日全科稳步作战表'}
+                {isSprint ? '极速冲榜行动中心' : '今日星域巡航清单'}
               </span>
               <span className="tag tag-cyan" style={{ fontFamily: 'var(--font-mono)' }}>
-                <ShieldCheck size={12} /> 已锁定本地区专属教材与过往真题库
+                <ShieldCheck size={12} /> 专属星域情报已同步
               </span>
             </div>
             <h2 style={{ fontSize: 18, color: '#f8fafc', marginTop: 6 }}>
-              每日六维全科英语计划 · 区域教材与真题精准对齐
+              今日星域行动清单 ({plan.completedCount}/{plan.totalCount})
             </h2>
           </div>
           <button
             id="btn-close-daily-full-plan"
             type="button"
             className="hud-icon-btn"
+            style={{ minWidth: 42, minHeight: 42 }}
             onClick={() => {
               SFX.click();
               onClose();
             }}
-            aria-label="关闭每日全科计划"
+            aria-label="关闭今日星域行动清单"
           >
             <X size={16} />
           </button>
@@ -232,7 +326,7 @@ export function DailyFullPlanModal({
             paddingRight: 2,
           }}
         >
-          {/* 1. Region + Auto-Matched Official Textbook & Local Past-Exam Blueprint Banner */}
+          {/* 1. Star-Sector Coordinates & Live Intel Challenge Banner */}
           <div
             className="panel-inset"
             style={{
@@ -268,7 +362,9 @@ export function DailyFullPlanModal({
                   <MapPin size={15} color="var(--accent-cyan)" />
                   {locationDisplay}
                 </span>
-                <span className="tag tag-amber">{currentGradeLabel}</span>
+                <span className="tag tag-amber" style={{ fontFamily: 'var(--font-mono)' }}>
+                  {childTierTag}
+                </span>
                 <span
                   className="tag"
                   style={{
@@ -276,7 +372,7 @@ export function DailyFullPlanModal({
                     color: 'var(--text-secondary)',
                   }}
                 >
-                  {STAGE_BAND_LABELS[matchedRegion.stageBand]}
+                  {STAGE_BAND_GAME_LABELS[matchedRegion.stageBand]}
                 </span>
               </div>
 
@@ -285,14 +381,14 @@ export function DailyFullPlanModal({
                   id="btn-toggle-local-exam-sample"
                   type="button"
                   className="btn btn-secondary btn-sm"
-                  style={{ fontSize: 12, padding: '5px 10px' }}
+                  style={{ minHeight: 40, fontSize: 12, padding: '6px 11px' }}
                   onClick={() => {
                     SFX.click();
                     setShowSampleExam((prev) => !prev);
                   }}
                 >
                   <Target size={13} />
-                  <span>本地区真题样题 ({sampleQuestions.length}题)</span>
+                  <span>星域特训情报 ({sampleQuestions.length}关)</span>
                   {showSampleExam ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
                 </button>
               )}
@@ -314,10 +410,10 @@ export function DailyFullPlanModal({
                 }}
               >
                 <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginBottom: 2 }}>
-                  自动匹配官方同步教材
+                  当前行动频道
                 </div>
                 <div style={{ fontSize: 13.5, fontWeight: 700, color: '#eef2f6' }}>
-                  {matchedRegion.editionDisplayName}
+                  {childTierTag} · 专属星域频道
                 </div>
               </div>
               <div
@@ -329,36 +425,18 @@ export function DailyFullPlanModal({
                 }}
               >
                 <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginBottom: 2 }}>
-                  专属过往真题库与考纲
+                  星域战备节奏
                 </div>
                 <div style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--accent-amber)' }}>
-                  {matchedRegion.pastExamTag}
+                  {isSprint ? '极速冲榜 · 双倍战力推进' : '常规巡航 · 六维均衡养成'}
                 </div>
                 <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', marginTop: 2 }}>
-                  {matchedRegion.examProfileName}
+                  完成 6 项星域行动即可签收 +1,500 星盾币满勤空投
                 </div>
               </div>
             </div>
 
-            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-              {matchedRegion.examHighlights.map((hl) => (
-                <span
-                  key={hl}
-                  className="tag"
-                  style={{
-                    background: 'rgba(56, 189, 248, 0.1)',
-                    border: '1px solid rgba(56, 189, 248, 0.24)',
-                    color: '#bae6fd',
-                    fontSize: 11.5,
-                    fontWeight: 500,
-                  }}
-                >
-                  {hl}
-                </span>
-              ))}
-            </div>
-
-            {/* Expandable Interactive Local Past-Exam Sample Drawer */}
+            {/* Expandable Interactive Special Intel Challenge Drawer */}
             {showSampleExam && activeSample && (
               <div
                 style={{
@@ -382,23 +460,23 @@ export function DailyFullPlanModal({
                   }}
                 >
                   <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                    <span className="tag tag-amber">{activeSample.skillTag}</span>
+                    <span className="tag tag-amber">特训情报解码</span>
                     <span style={{ fontSize: 12, color: 'var(--text-secondary)', fontWeight: 600 }}>
-                      {activeSample.yearSource}
+                      {locationDisplay} · 专属关卡
                     </span>
                   </div>
                   {sampleQuestions.length > 1 && (
                     <button
                       type="button"
                       className="btn btn-secondary btn-sm"
-                      style={{ fontSize: 11.5, padding: '3px 9px' }}
+                      style={{ minHeight: 38, fontSize: 11.5, padding: '4px 10px' }}
                       onClick={() => {
                         SFX.click();
                         setSampleIndex((i) => (i + 1) % sampleQuestions.length);
                         setSamplePicked(null);
                       }}
                     >
-                      换一道本地真题 ({(sampleIndex % sampleQuestions.length) + 1}/{sampleQuestions.length})
+                      换一道特训情报 ({(sampleIndex % sampleQuestions.length) + 1}/{sampleQuestions.length})
                     </button>
                   )}
                 </div>
@@ -432,8 +510,8 @@ export function DailyFullPlanModal({
                       borderCol = 'rgba(45, 212, 138, 0.8)';
                       bg = 'rgba(16, 185, 129, 0.18)';
                     } else if (showResult && isSelected && !isCorrectOpt) {
-                      borderCol = 'rgba(229, 72, 77, 0.8)';
-                      bg = 'rgba(229, 72, 77, 0.18)';
+                      borderCol = 'rgba(245, 158, 11, 0.8)';
+                      bg = 'rgba(245, 158, 11, 0.16)';
                     }
 
                     return (
@@ -445,12 +523,13 @@ export function DailyFullPlanModal({
                           if (idx === activeSample.answerIndex) {
                             SFX.hit(1);
                           } else {
-                            SFX.damage();
+                            SFX.ricochet();
                           }
                         }}
                         style={{
                           textAlign: 'left',
-                          padding: '7px 10px',
+                          padding: '9px 10px',
+                          minHeight: 42,
                           borderRadius: 7,
                           border: `1px solid ${borderCol}`,
                           background: bg,
@@ -473,12 +552,16 @@ export function DailyFullPlanModal({
                       background:
                         samplePicked === activeSample.answerIndex
                           ? 'rgba(45, 212, 138, 0.12)'
-                          : 'rgba(229, 72, 77, 0.12)',
+                          : 'rgba(21, 32, 50, 0.94)',
                       border: `1px solid ${
                         samplePicked === activeSample.answerIndex
                           ? 'rgba(45, 212, 138, 0.4)'
-                          : 'rgba(229, 72, 77, 0.45)'
+                          : 'rgba(245, 158, 11, 0.48)'
                       }`,
+                      borderLeft:
+                        samplePicked === activeSample.answerIndex
+                          ? undefined
+                          : '3px solid #f59e0b',
                       fontSize: 12.2,
                       lineHeight: 1.5,
                       color: '#eef2f6',
@@ -486,12 +569,12 @@ export function DailyFullPlanModal({
                   >
                     <div>
                       <strong>
-                        {samplePicked === activeSample.answerIndex ? '答对了！' : '注意复盘：'}
+                        {samplePicked === activeSample.answerIndex ? '精准破译！' : '弹道校准：'}
                       </strong>
-                      {activeSample.explanation}
+                      {sanitizeChildPlanCopy(activeSample.explanation)}
                     </div>
                     <div style={{ color: '#fde68a', marginTop: 3 }}>
-                      本地考情要点：{activeSample.examTip}
+                      战术解码要点：{sanitizeChildPlanCopy(activeSample.examTip)}
                     </div>
                   </div>
                 )}
@@ -499,7 +582,7 @@ export function DailyFullPlanModal({
             )}
           </div>
 
-          {/* 2. Daily vs Sprint Mode Switcher + Sprint Config */}
+          {/* 2. Cruise vs Blitz Mode Switcher */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             <div
               style={{
@@ -508,7 +591,7 @@ export function DailyFullPlanModal({
                 gap: 10,
               }}
             >
-              {/* Daily Mode Card */}
+              {/* Cruise Mode Card */}
               <button
                 id="mode-card-daily"
                 type="button"
@@ -540,16 +623,16 @@ export function DailyFullPlanModal({
                       color: !isSprint ? '#2dd48a' : '#eef2f6',
                     }}
                   >
-                    <Compass size={16} /> 日常稳步模式
+                    <Compass size={16} /> 常规巡航模式
                   </span>
                   {!isSprint && <span className="tag tag-emerald">当前生效</span>}
                 </div>
                 <span style={{ fontSize: 12.2, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
-                  每天 25–35 分钟全科均衡推进（词 10 · 语法 5 · 听/完/阅各 3 · 写 1），稳扎稳打养成英语习惯。
+                  每天 25–35 分钟六维均衡巡航（词弹 10 · 构装 5 · 声呐/密文/解译各 3 · 电报 1），稳步攀升星域段位。
                 </span>
               </button>
 
-              {/* Sprint Mode Card */}
+              {/* Blitz Mode Card */}
               <button
                 id="mode-card-sprint"
                 type="button"
@@ -581,17 +664,17 @@ export function DailyFullPlanModal({
                       color: isSprint ? '#e5a93c' : '#eef2f6',
                     }}
                   >
-                    <Flame size={16} /> 考前突击冲刺模式
+                    <Flame size={16} /> 极速冲榜模式
                   </span>
-                  {isSprint && <span className="tag tag-amber">突击冲刺中</span>}
+                  {isSprint && <span className="tag tag-amber">极速冲榜中</span>}
                 </div>
                 <span style={{ fontSize: 12.2, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
-                  针对期末/中考/国际高中考前抢分：六维题量加倍（词 20 · 语法 10 · 听/完/阅各 6 · 写 1）+ 优先跨年级补漏与错题清零！
+                  高能冲段加速：六维任务加倍（词弹 20 · 构装 10 · 声呐/密文/解译各 6 · 电报 1）+ 优先补齐前置能量与清零暗影悬赏！
                 </span>
               </button>
             </div>
 
-            {/* Sprint Countdown & Goal Editor */}
+            {/* Blitz Countdown & Season Goal Editor */}
             {isSprint && (
               <div
                 className="panel-inset"
@@ -617,7 +700,7 @@ export function DailyFullPlanModal({
                   <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
                     <CalendarClock size={15} color="var(--accent-amber)" />
                     <strong style={{ fontSize: 13.5, color: '#fde68a' }}>
-                      突击倒计时与冲刺目标配置
+                      赛季倒计时与冲榜目标
                     </strong>
                     <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
                       {SPRINT_DAY_PRESETS.map((d) => (
@@ -627,7 +710,7 @@ export function DailyFullPlanModal({
                           className={`btn btn-sm ${
                             profile.sprintDaysLeft === d ? 'btn-primary' : 'btn-secondary'
                           }`}
-                          style={{ padding: '3px 8px', fontSize: 11.5 }}
+                          style={{ minHeight: 38, padding: '4px 10px', fontSize: 11.5 }}
                           onClick={() => handleSetSprintDays(d)}
                         >
                           {d}天
@@ -680,7 +763,7 @@ export function DailyFullPlanModal({
                     onKeyDown={(e) => {
                       if (e.key === 'Enter') handleCommitSprintConfig();
                     }}
-                    placeholder="例如：30天期末考试 + 国际高中突击"
+                    placeholder="例如：30天赛季巅峰冲榜"
                     style={{
                       flex: '1 1 220px',
                       minWidth: 0,
@@ -695,17 +778,19 @@ export function DailyFullPlanModal({
                   <button
                     type="button"
                     className="btn btn-secondary btn-sm"
+                    style={{ minHeight: 40 }}
                     onClick={handleCommitSprintConfig}
                   >
-                    保存突击目标
+                    保存赛季目标
                   </button>
                   {pendingBounties > 0 && (
                     <button
                       type="button"
-                      className="btn btn-danger btn-sm"
+                      className="btn btn-primary btn-sm"
+                      style={{ minHeight: 40 }}
                       onClick={() => handleJump('bounty')}
                     >
-                      <Zap size={13} /> 清剿 {pendingBounties} 道黑名单错题
+                      <Zap size={13} /> 清剿 {pendingBounties} 项暗影悬赏
                     </button>
                   )}
                 </div>
@@ -722,14 +807,14 @@ export function DailyFullPlanModal({
                       borderLeft: '3px solid var(--accent-amber)',
                     }}
                   >
-                    {plan.sprintCatchupNote}
+                    {sanitizeChildPlanCopy(plan.sprintCatchupNote)}
                   </div>
                 )}
               </div>
             )}
           </div>
 
-          {/* 3. 6-Skill Full Daily Checklist */}
+          {/* 3. 6-Mission Daily Action Checklist */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
             <div
               style={{
@@ -742,13 +827,13 @@ export function DailyFullPlanModal({
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                 <strong style={{ fontSize: 14.5, color: '#f8fafc' }}>
-                  今日英语六维全科清单（听 · 说 · 读 · 写 · 词 · 语法全覆盖）
+                  今日六维星域任务（词弹 · 构装 · 声呐 · 密文 · 解译 · 电报）
                 </strong>
                 <span
                   className={`tag ${plan.allDone ? 'tag-emerald' : 'tag-amber'}`}
                   style={{ fontFamily: 'var(--font-mono)' }}
                 >
-                  {plan.completedCount} / {plan.totalCount} 项达标 ({overallPct}%)
+                  {plan.completedCount} / {plan.totalCount} 项完成 ({overallPct}%)
                 </span>
               </div>
               <span
@@ -762,7 +847,7 @@ export function DailyFullPlanModal({
                 }}
               >
                 <Clock size={13} color="var(--accent-cyan)" />
-                今日有效专注 {todayActiveMinutes} 分钟
+                今日在线行动 {todayActiveMinutes} 分钟
               </span>
             </div>
 
@@ -839,14 +924,14 @@ export function DailyFullPlanModal({
                                 lineHeight: 1.25,
                               }}
                             >
-                              {item.label}
+                              {meta.label}
                             </div>
                           </div>
                         </div>
 
                         {item.done ? (
                           <span className="tag tag-emerald" style={{ flexShrink: 0 }}>
-                            <CheckCircle2 size={12} /> 已达标
+                            <CheckCircle2 size={12} /> 已完成
                           </span>
                         ) : (
                           <span
@@ -870,7 +955,7 @@ export function DailyFullPlanModal({
                           lineHeight: 1.45,
                         }}
                       >
-                        {item.subtitle}
+                        {meta.subtitle}
                       </div>
                     </div>
 
@@ -911,10 +996,10 @@ export function DailyFullPlanModal({
                         id={`btn-daily-jump-${item.id}`}
                         type="button"
                         className={`btn btn-sm ${item.done ? 'btn-secondary' : 'btn-primary'}`}
-                        style={{ width: '100%', justifyContent: 'center', fontSize: 12.2 }}
+                        style={{ width: '100%', minHeight: 40, justifyContent: 'center', fontSize: 12.2 }}
                         onClick={() => handleJump(item.targetTab)}
                       >
-                        {item.done ? '继续巩固 →' : `立即去练 · ${item.actionLabel} →`}
+                        {item.done ? '继续出击 →' : `出击行动 · ${meta.actionLabel} →`}
                       </button>
                     </div>
                   </div>
@@ -959,13 +1044,13 @@ export function DailyFullPlanModal({
             <div style={{ minWidth: 0 }}>
               <div style={{ fontSize: 13.5, fontWeight: 800, color: '#f8fafc' }}>
                 {plan.rewardClaimedToday
-                  ? '今日六维全科满勤空投已签收！'
+                  ? '今日六维满勤空投已签收！'
                   : plan.allDone
-                    ? '今日六维全科全部达标，空投已就绪！'
-                    : `再完成 ${plan.totalCount - plan.completedCount} 项即可解锁今日全科满勤空投`}
+                    ? '今日六维行动全部完成，空投已就绪！'
+                    : `再完成 ${plan.totalCount - plan.completedCount} 项行动即可解锁今日满勤空投`}
               </div>
               <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-                奖励内容：+1,500 星盾币 + 战术道具补给（保持六维均衡提分）
+                奖励内容：+1,500 星盾币 + 战术道具补给（解锁全部六维战力）
               </div>
             </div>
           </div>
@@ -989,19 +1074,21 @@ export function DailyFullPlanModal({
                   fontWeight: 900,
                   boxShadow: '0 0 24px rgba(250, 204, 21, 0.55)',
                   padding: '10px 16px',
+                  minHeight: 42,
                 }}
                 onClick={handleClaimClick}
               >
-                <Sparkles size={16} /> 领取今日全科满勤空投（+1,500 币 + 战术道具补给）
+                <Sparkles size={16} /> 领取今日满勤空投（+1,500 币 + 战术道具补给）
               </button>
             ) : (
               <button
                 id="btn-jump-next-pending-skill"
                 type="button"
                 className="btn btn-emerald"
+                style={{ minHeight: 42 }}
                 onClick={() => handleJump(firstPendingItem.targetTab)}
               >
-                <Zap size={15} /> 去攻克下一项：{firstPendingItem.actionLabel}
+                <Zap size={15} /> 执行下一项行动：{SKILL_META[firstPendingItem.id].actionLabel}
               </button>
             )}
           </div>

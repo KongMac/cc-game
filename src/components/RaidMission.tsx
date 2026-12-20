@@ -532,7 +532,7 @@ export function RaidMission({
     triggerOutcome(correct, 'cloze', false, undefined, {
       sourceType: 'cloze',
       sector: selectedSector,
-      prompt: `完形填空《${sectorCloze.title}》第 ${currentClozeBlank.index} 空 (线索：${currentClozeBlank.clueText})`,
+      prompt: `密文补全《${sectorCloze.title}》第 ${currentClozeBlank.index} 空 (线索：${currentClozeBlank.clueText})`,
       correctAnswer: currentClozeBlank.options[currentClozeBlank.answerIndex],
       userAnswer: currentClozeBlank.options[optIdx],
       ruleOrTip: currentClozeBlank.explanation,
@@ -570,7 +570,7 @@ export function RaidMission({
     triggerOutcome(correct, 'reading', true, undefined, {
       sourceType: 'reading',
       sector: selectedSector,
-      prompt: `阅读《${sectorReading.title}》：${currentReadingQ.prompt}`,
+      prompt: `情报解译《${sectorReading.title}》：${currentReadingQ.prompt}`,
       correctAnswer: currentReadingQ.options[currentReadingQ.answerIndex],
       userAnswer: currentReadingQ.options[optIdx],
       ruleOrTip: currentReadingQ.explanation,
@@ -793,12 +793,12 @@ export function RaidMission({
             </p>
             <div className="panel-inset" style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 13 }}>
               <div>
-                <strong style={{ color: 'var(--accent-amber)' }}>极速无废操作路线（约 8 分钟打穿一单元）：</strong>
-                词汇热身 → 拼写选择 → 语法哨站 → <strong>完形填空（带雷达线索高亮）</strong> → <strong>阅读理解（点击原文锁定证据句）</strong> → 结算撤离！
+                <strong style={{ color: 'var(--accent-amber)' }}>极速无废操作路线（约 8 分钟打穿星区）：</strong>
+                词弹热身 → 密锁破译 → 构装哨站 → <strong>密文补全（带雷达线索高亮）</strong> → <strong>情报解译（点击原文锁定证据句）</strong> → 结算撤离！
               </div>
               <div>
                 <strong style={{ color: 'var(--accent-emerald)' }}>摸金撤离规则：</strong>
-                连击越高爆率越高！答错的目标自动录入「错题黑名单」，随时 1v1 复仇清零。
+                连击越高爆率越高！脱靶目标自动录入「暗影悬赏榜」，随时 1v1 靶向清零。
               </div>
             </div>
           </div>
@@ -1253,7 +1253,7 @@ export function RaidMission({
                   <div style={{ fontWeight: 700 }}>
                     {spellFeedback.correct
                       ? `武器箱解锁成功！密钥已录入：${spellFeedback.answer}`
-                      : `密钥偏差 · 音节校准 · 正确密码：${spellFeedback.answer} ${currentSpell.ipa}（已收录战术复盘本）`}
+                      : `密钥偏差 · 音节校准 · 正确密码：${spellFeedback.answer} ${currentSpell.ipa}（已收录暗影悬赏榜）`}
                   </div>
                   <div style={{ fontSize: 13.5, marginTop: 4, color: 'var(--text-secondary)' }}>
                     完整例句：{currentSpell.example}

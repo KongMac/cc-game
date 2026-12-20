@@ -411,7 +411,7 @@ export function HaidianOpsLab({
                 setMode('chip');
               }}
             >
-              <Cpu size={14} /> 短文语法选择
+              <Cpu size={14} /> 战场芯片修复
             </button>
             <button
               id="ops-tab-brief"
@@ -961,10 +961,10 @@ export function HaidianOpsLab({
         <div className="panel">
           <div className="section-header" style={{ marginBottom: 12 }}>
             <div>
-              <span className="tag tag-amber">短文语法选择 · 战场芯片电码修复（4 选 1，+2,200 星盾币）</span>
+              <span className="tag tag-amber">战场芯片电码修复 · 4 选 1 密文校准（+2,200 星盾币）</span>
               <h3 style={{ fontSize: 19, marginTop: 6 }}>{chipMission.codename}</h3>
               <div style={{ fontSize: 13, color: 'var(--text-secondary)', marginTop: 2 }}>
-                {chipMission.title} — 点击文中空格或下方 4 选 1 卡片锁定正确词形 / 功能词（冠词·介词·连词）！
+                {chipMission.title} — 点击文中空格或下方 4 选 1 卡片锁定正确信号词，激活全部芯片节点！
               </div>
             </div>
             <div style={{ display: 'flex', gap: 6 }}>

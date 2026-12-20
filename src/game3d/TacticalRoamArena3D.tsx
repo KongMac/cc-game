@@ -800,7 +800,7 @@ export function TacticalRoamArena3D({
         SFX.ammoEmpty();
         showToast(
           `${spec?.name || '该道具'}已耗尽！`,
-          '该道具已耗尽！回大厅点「战术道具补给」做三步学习题补充！',
+          '该道具已耗尽！回大厅点「战术补给舱」完成 3 步前哨任务即可满载补给！',
           'danger',
           2400
         );
@@ -1884,7 +1884,7 @@ export function TacticalRoamArena3D({
         const isElite = idx < eliteShare;
         const en = createSoldier({
           id: enemies.length,
-          name: isElite ? `增援重装精英 #${idx + 1}` : '增援侧翼突击兵',
+          name: isElite ? `增援重装精英 #${idx + 1}` : '增援侧翼先锋兵',
           x: pt.rx,
           z: pt.rz,
           patrolRadius: pt.rad,
@@ -2248,7 +2248,7 @@ export function TacticalRoamArena3D({
           lastDryFireToastRef.current = nowMs;
           SFX.ammoEmpty();
           flashDmgPopup('弹药耗尽 · 快开箱补弹!', 'shield');
-          showToast('弹药耗尽！', '快找蓝/紫光柱宝箱答题补弹！', 'danger', 2200);
+          showToast('弹药耗尽！', '快找蓝/紫光柱宝箱解码补弹！', 'danger', 2200);
         }
         return;
       }
@@ -2258,7 +2258,7 @@ export function TacticalRoamArena3D({
       setAmmo(nextAmmo);
       if (nextAmmo === 0 && !cratesRef.current.every((c) => c.opened)) {
         lastDryFireToastRef.current = nowMs;
-        showToast('最后一发已打空！', '快找蓝/紫光柱宝箱答题补弹！', 'danger', 2200);
+        showToast('最后一发已打空！', '快找蓝/紫光柱宝箱解码补弹！', 'danger', 2200);
       }
 
       const wp = weaponRef.current;

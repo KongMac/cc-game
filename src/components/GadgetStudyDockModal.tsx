@@ -93,10 +93,16 @@ const MODE_LABELS: Record<TacticalGadgetSpec['usableModes'][number], string> = {
 };
 
 const STUDY_STEPS: { kind: StudyStepKind; label: string; shortLabel: string; count: number; color: string }[] = [
-  { kind: 'review', label: '① 复习旧知 (2题)', shortLabel: '① 复习旧知', count: 2, color: '#38bdf8' },
-  { kind: 'preview_next', label: '② 预习下一单元 (2题)', shortLabel: '② 预习下单元', count: 2, color: '#a855f7' },
-  { kind: 'summary', label: '③ 总结复盘 (2题)', shortLabel: '③ 总结复盘', count: 2, color: '#2dd48a' },
+  { kind: 'review', label: '① 弹道复盘 (2关)', shortLabel: '① 弹道复盘', count: 2, color: '#38bdf8' },
+  { kind: 'preview_next', label: '② 前哨侦察 (2关)', shortLabel: '② 前哨侦察', count: 2, color: '#a855f7' },
+  { kind: 'summary', label: '③ 战区解码 (2关)', shortLabel: '③ 战区解码', count: 2, color: '#2dd48a' },
 ];
+
+const STEP_GAME_LABELS: Record<StudyStepKind, string> = {
+  review: '① 弹道复盘',
+  preview_next: '② 前哨侦察',
+  summary: '③ 战区解码',
+};
 
 const REWARD_KIND_LABELS: Record<ParentRewardDrop['rewardKind'], string> = {
   skin: '武器皮肤',
@@ -140,6 +146,14 @@ function sanitizeChildDropCopy(text: string): string {
     .replace(/¥\s*\d+(?:\.\d+)?/g, '特别嘉奖')
     .replace(/\d+\s*元(?:零花钱)?/g, '特别嘉奖')
     .replace(/不强制付费|强制付费|付费/g, '特别嘉奖')
+    .replace(/三步学习闭环|学习闭环/g, '三步战地解码')
+    .replace(/学习任务|学习/g, '战地行动')
+    .replace(/核心词汇/g, '词弹')
+    .replace(/语法/g, '战术构装')
+    .replace(/错题/g, '暗影悬赏')
+    .replace(/复习/g, '弹道复盘')
+    .replace(/预习/g, '前哨侦察')
+    .replace(/考试|期末|中考|高考|真题|考纲|教材/g, '星区闯关')
     .trim();
 }
 
@@ -461,8 +475,8 @@ export function GadgetStudyDockModal({
 
   const fuelDisplayText =
     fuelStatus.level === 'refuel_needed'
-      ? '空投补给就绪 · 破解 6 道战前情报（约 90 秒），满载手雷+扫描箭+满格燃料出击！'
-      : fuelStatus.bannerText;
+      ? '空投补给就绪 · 破解 6 道战地情报（约 90 秒），满载手雷+扫描箭+满格燃料出击！'
+      : sanitizeChildDropCopy(fuelStatus.bannerText);
 
   const renderFuelCard = (compact = false) => (
     <div
@@ -510,7 +524,7 @@ export function GadgetStudyDockModal({
             连续出击 {fuelStatus.sortiesUsed}/{fuelStatus.maxFreeSorties}
           </span>
           <span style={{ color: 'var(--accent-cyan)', fontWeight: 700 }}>
-            学习能量占比 {fuelStatus.studyRatioPct}%
+            战备充能占比 {fuelStatus.studyRatioPct}%
           </span>
         </div>
       </div>
@@ -530,12 +544,13 @@ export function GadgetStudyDockModal({
           <button
             type="button"
             className={`btn btn-sm ${fuelStatus.level === 'refuel_needed' ? 'btn-primary' : 'btn-emerald'}`}
+            style={{ minHeight: 40 }}
             onClick={() => {
               SFX.click();
               startFreshMission(selectedGadgetId, true);
             }}
           >
-            <BookOpen size={13} /> 领满载空投补给（6 题 · 约 90 秒）
+            <BookOpen size={13} /> 领满载空投补给（6 关 · 约 90 秒）
           </button>
         )}
       </div>
@@ -562,20 +577,21 @@ export function GadgetStudyDockModal({
         <div className="wpicker-header">
           <div style={{ minWidth: 0 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-              <span className="tag tag-emerald">苍穹战术补给舱</span>
+              <span className="tag tag-emerald">战术空投补给站</span>
               <span className="tag tag-cyan" style={{ fontFamily: 'var(--font-mono)' }}>
-                {sector} {currentSectorInfo?.unitLabel} → 预习 {nextSector} {nextSectorInfo?.unitLabel}
+                {sector} {currentSectorInfo?.unitLabel} → 侦察 {nextSector} {nextSectorInfo?.unitLabel}
               </span>
             </div>
             <h2 style={{ fontSize: 18, color: '#f8fafc', marginTop: 5 }}>
-              苍穹战术道具库 · 三步学习闭环 · 家长空投箱
+              战术空投补给站 · 三步战地解码 · 家庭战功契约
             </h2>
           </div>
           <button
             type="button"
             className="hud-icon-btn"
+            style={{ minWidth: 42, minHeight: 42 }}
             onClick={handleClose}
-            aria-label="关闭战术道具舱"
+            aria-label="关闭战术空投补给站"
           >
             <X size={16} />
           </button>
@@ -587,6 +603,7 @@ export function GadgetStudyDockModal({
             id="dock-tab-gadgets"
             type="button"
             className={`btn btn-sm ${activeTab === 'gadgets' ? 'btn-emerald' : 'btn-secondary'}`}
+            style={{ minHeight: 40 }}
             onClick={() => handleTabSwitch('gadgets')}
           >
             <Zap size={14} />
@@ -609,10 +626,11 @@ export function GadgetStudyDockModal({
             id="dock-tab-study"
             type="button"
             className={`btn btn-sm ${activeTab === 'study' ? 'btn-primary' : 'btn-secondary'}`}
+            style={{ minHeight: 40 }}
             onClick={() => handleTabSwitch('study')}
           >
             <BookOpen size={14} />
-            <span>三步战备学习闭环</span>
+            <span>三步战地解码补给</span>
             <span
               className="tag"
               style={{
@@ -632,7 +650,7 @@ export function GadgetStudyDockModal({
                       : undefined,
               }}
             >
-              {fuelStatus.level === 'refuel_needed' ? '空投就绪' : '6题补给'}
+              {fuelStatus.level === 'refuel_needed' ? '空投就绪' : '6关补给'}
             </span>
           </button>
 
@@ -839,8 +857,8 @@ export function GadgetStudyDockModal({
                         {isUnlocked ? <Unlock size={14} /> : <Sparkles size={14} />}
                         <span>
                           {isFull
-                            ? '库存已满 · 做 6 题（复习+预习下单元+总结）补充燃料'
-                            : `做 6 题（复习+预习下单元+总结）${isUnlocked ? '补充' : '解锁/补充'} +${gadget.restockPerStudy}`}
+                            ? '库存已满 · 完成 6 关战地解码（复盘+侦察+解码）回满燃料'
+                            : `完成 6 关战地解码（复盘+侦察+解码）${isUnlocked ? '补充' : '解锁/补充'} +${gadget.restockPerStudy}`}
                         </span>
                       </button>
                     </div>
@@ -850,7 +868,7 @@ export function GadgetStudyDockModal({
             </>
           )}
 
-          {/* ==================== TAB 2: 3-STEP STUDY LOOP ==================== */}
+          {/* ==================== TAB 2: 3-STEP TACTICAL DECODE LOOP ==================== */}
           {activeTab === 'study' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 11 }}>
               {fuelStatus.level === 'refuel_needed' && !result && renderFuelCard(true)}
@@ -877,7 +895,7 @@ export function GadgetStudyDockModal({
                     </span>
                   </div>
                   <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
-                    累计完成三步闭环：{eco.studyCyclesCompleted} 次
+                    累计完成战地解码：{eco.studyCyclesCompleted} 次
                   </span>
                 </div>
 
@@ -968,10 +986,10 @@ export function GadgetStudyDockModal({
                       </div>
                       <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
                         {st.kind === 'review'
-                          ? `巩固 ${sector} 单元与错题`
+                          ? `锁定 ${sector} 战区核心词弹`
                           : st.kind === 'preview_next'
-                            ? `提前热身 ${nextSector} 新单元`
-                            : '词法+语法综合闭环'}
+                            ? `前哨侦察 ${nextSector} 新星区`
+                            : '词弹+战术构装综合解码'}
                       </div>
                     </div>
                   );
@@ -995,10 +1013,10 @@ export function GadgetStudyDockModal({
                     <>
                       <Award size={42} color="#facc15" />
                       <h3 style={{ fontSize: 20, color: '#fde047' }}>
-                        三步学习闭环通关！（{result.correctCount} / {result.totalCount}）
+                        三步战地解码通关！（{result.correctCount} / {result.totalCount}）
                       </h3>
                       <div style={{ fontSize: 13.5, color: '#e2e8f0', maxWidth: 520, lineHeight: 1.55 }}>
-                        已完成「① 复习 {sector} → ② 预习 {nextSector} → ③ 总结复盘」！
+                        已完成「① 弹道复盘 {sector} → ② 前哨侦察 {nextSector} → ③ 战区解码」！
                         <br />
                         <strong style={{ color: selectedGadget?.color || '#2dd48a' }}>
                           {selectedGadget?.name} 已解锁/补充 +{selectedGadget?.restockPerStudy ?? 2}
@@ -1021,7 +1039,7 @@ export function GadgetStudyDockModal({
                             startFreshMission(selectedGadgetId, true);
                           }}
                         >
-                          <RotateCcw size={15} /> 再练一轮继续囤货
+                          <RotateCcw size={15} /> 再来一轮继续囤货
                         </button>
                         <button
                           type="button"
@@ -1036,10 +1054,10 @@ export function GadgetStudyDockModal({
                     <>
                       <AlertTriangle size={38} color="#f59e0b" />
                       <h3 style={{ fontSize: 18.5, color: '#fde68a' }}>
-                        本轮已命中 {result.correctCount} / {result.totalCount}（命中 ≥ {passMin} 题解锁补给）
+                        本轮已命中 {result.correctCount} / {result.totalCount}（命中 ≥ {passMin} 关解锁补给）
                       </h3>
                       <div style={{ fontSize: 13, color: '#cbd5e1', maxWidth: 500, lineHeight: 1.5 }}>
-                        已为你整理好 {result.remainingMissed.length} 道偏差情报！逐题完成战术校准，就能立即解锁{' '}
+                        已为你锁定 {result.remainingMissed.length} 道偏差情报！逐个完成弹道校准，就能立即解锁{' '}
                         <strong style={{ color: selectedGadget?.color }}>{selectedGadget?.name}</strong> 并满格燃料出击！
                       </div>
                       <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', justifyContent: 'center', marginTop: 6 }}>
@@ -1053,7 +1071,7 @@ export function GadgetStudyDockModal({
                               startRetryMissed(result.remainingMissed, result.correctCount);
                             }}
                           >
-                            <RotateCcw size={15} /> 战术校准偏差题（{result.remainingMissed.length} 题）
+                            <RotateCcw size={15} /> 战术校准偏差目标（{result.remainingMissed.length} 关）
                           </button>
                         )}
                         <button
@@ -1064,7 +1082,7 @@ export function GadgetStudyDockModal({
                             startFreshMission(selectedGadgetId, true);
                           }}
                         >
-                          重新抽取 6 题挑战
+                          重新抽取 6 关挑战
                         </button>
                       </div>
                     </>
@@ -1097,23 +1115,23 @@ export function GadgetStudyDockModal({
                         }`}
                       >
                         {isRetryPass ? '战术校准 · ' : ''}
-                        {currentQuestion.stepLabel}
+                        {STEP_GAME_LABELS[currentQuestion.step]}
                       </span>
                       <span className="tag" style={{ fontFamily: 'var(--font-mono)' }}>
                         {currentQuestion.sector}
                       </span>
                       <span className="tag tag-amber">
-                        {currentQuestion.dimension === 'vocab' ? '核心词汇' : '语法突破'}
+                        {currentQuestion.dimension === 'vocab' ? '词弹解码' : '战术构装'}
                       </span>
                       {currentQuestion.silentBeforeAnswer && !feedback && (
                         <span className="tag" style={{ fontSize: 10.5 }}>
-                          防剧透静音 · 答题后解锁读音
+                          静音侦察 · 锁定后播放声呐
                         </span>
                       )}
                     </div>
 
                     <span style={{ fontFamily: 'var(--font-mono)', fontSize: 12, color: '#cbd5e1', fontWeight: 700 }}>
-                      第 {idx + 1}/{questions.length} 题 · 已命中 {correctCount}/{originalTotal}（≥{passMin} 过关）
+                      第 {idx + 1}/{questions.length} 关 · 已命中 {correctCount}/{originalTotal}（≥{passMin} 过关）
                     </span>
                   </div>
 
@@ -1129,7 +1147,7 @@ export function GadgetStudyDockModal({
                     }}
                   >
                     {currentQuestion.subPrompt && (
-                      <span className="tag tag-amber">{currentQuestion.subPrompt}</span>
+                      <span className="tag tag-amber">{sanitizeChildDropCopy(currentQuestion.subPrompt)}</span>
                     )}
                     <div
                       style={{
@@ -1148,13 +1166,13 @@ export function GadgetStudyDockModal({
                       <button
                         type="button"
                         className="btn btn-secondary btn-sm"
-                        style={{ fontFamily: 'var(--font-ipa, var(--font-mono))', color: '#7dd3fc' }}
+                        style={{ minHeight: 40, fontFamily: 'var(--font-ipa, var(--font-mono))', color: '#7dd3fc' }}
                         onClick={() =>
                           currentQuestion.audioText && speakEnglish(currentQuestion.audioText, speechRate)
                         }
                       >
                         <Volume2 size={14} />
-                        <span>{currentQuestion.ipa || '播放发音'}</span>
+                        <span>{currentQuestion.ipa || '播放声呐读音'}</span>
                       </button>
                     )}
                   </div>
@@ -1175,22 +1193,22 @@ export function GadgetStudyDockModal({
                             <button
                               type="button"
                               className="btn btn-secondary btn-sm"
-                              style={{ padding: '4px 8px', fontSize: 11.5, color: '#7dd3fc' }}
+                              style={{ minHeight: 38, padding: '4px 8px', fontSize: 11.5, color: '#7dd3fc' }}
                               onClick={() => speakEnglish(feedback.audioText!, speechRate)}
                             >
-                              <Volume2 size={12} /> 发音
+                              <Volume2 size={12} /> 声呐
                             </button>
                           )}
                           <button
                             type="button"
                             className="btn btn-secondary btn-sm"
-                            style={{ padding: '4px 10px', fontSize: 12 }}
+                            style={{ minHeight: 38, padding: '4px 10px', fontSize: 12 }}
                             onClick={() => {
                               SFX.click();
                               proceedToNextQuestion(feedback.nextCorrectCount, feedback.nextMissed);
                             }}
                           >
-                            {idx + 1 >= questions.length ? '查看总结 →' : '下一题 →'}
+                            {idx + 1 >= questions.length ? '查看战果 →' : '下一关 →'}
                           </button>
                         </div>
                       </div>
@@ -1319,13 +1337,14 @@ export function GadgetStudyDockModal({
                 </div>
               ) : (
                 <div className="panel-inset" style={{ textAlign: 'center', padding: 20 }}>
-                  <p style={{ color: 'var(--text-secondary)', marginBottom: 10 }}>题库准备中，点击重新生成本轮 6 题任务。</p>
+                  <p style={{ color: 'var(--text-secondary)', marginBottom: 10 }}>战地情报准备中，点击重新生成本轮 6 关解码行动。</p>
                   <button
                     type="button"
                     className="btn btn-primary btn-sm"
+                    style={{ minHeight: 40 }}
                     onClick={() => startFreshMission(selectedGadgetId, true)}
                   >
-                    生成三步学习任务
+                    启动三步战地解码
                   </button>
                 </div>
               )}
@@ -1349,7 +1368,7 @@ export function GadgetStudyDockModal({
                 }}
               >
                 <span style={{ fontSize: 12.6, color: '#fef3c7', fontWeight: 700, lineHeight: 1.45 }}>
-                  家庭战功契约 · 指挥官特别嘉奖令 — 凭自己的硬核学习战功达成目标，即可亲手解封专属嘉奖空投！
+                  家庭战功契约 · 指挥官特别嘉奖令 — 凭自己的硬核战功达成目标，即可亲手解封专属嘉奖空投！
                 </span>
                 <span className="tag tag-cyan">硬核战功 · 亲手达标解封</span>
               </div>
@@ -1385,6 +1404,7 @@ export function GadgetStudyDockModal({
                       ? (Object.entries(drop.gadgetPack) as [TacticalGadgetId, number][]).filter(([, n]) => n > 0)
                       : [];
                     const cleanDesc = sanitizeChildDropCopy(drop.description);
+                    const cleanCondLabel = sanitizeChildDropCopy(drop.conditionLabel);
 
                     return (
                       <div
@@ -1488,8 +1508,8 @@ export function GadgetStudyDockModal({
                               }}
                             >
                               {isClaimed
-                                ? `荣誉铭文：亲手达成「${drop.conditionLabel}」，已获指挥官特别嘉奖认证`
-                                : `战功铭文：亲手达成「${drop.conditionLabel}」即可凭硬核实力解封此份嘉奖令`}
+                                ? `荣誉铭文：亲手达成「${cleanCondLabel}」，已获指挥官特别嘉奖认证`
+                                : `战功铭文：亲手达成「${cleanCondLabel}」即可凭硬核实力解封此份嘉奖令`}
                             </div>
                           </div>
 
@@ -1520,12 +1540,13 @@ export function GadgetStudyDockModal({
                               <button
                                 type="button"
                                 className="btn btn-secondary btn-sm"
+                                style={{ minHeight: 40 }}
                                 onClick={() => {
                                   SFX.click();
                                   startFreshMission(selectedGadgetId, true);
                                 }}
                               >
-                                去学习冲刺 →
+                                去解码冲刺 →
                               </button>
                             )}
                           </div>
@@ -1544,7 +1565,7 @@ export function GadgetStudyDockModal({
                               flexWrap: 'wrap',
                             }}
                           >
-                            <span style={{ color: 'var(--text-secondary)' }}>{drop.conditionLabel}</span>
+                            <span style={{ color: 'var(--text-secondary)' }}>{cleanCondLabel}</span>
                             <span
                               style={{
                                 fontFamily: 'var(--font-mono)',

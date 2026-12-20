@@ -31,12 +31,12 @@ interface TopHudProps {
 }
 
 const SIX_SKILL_COLORS = [
-  '#38bdf8', // 词汇
-  '#e5a93c', // 语法
-  '#2dd48a', // 听力
-  '#fb923c', // 完形
-  '#7dd3fc', // 阅读
-  '#f43f5e', // 写作
+  '#38bdf8', // 词弹
+  '#e5a93c', // 构装
+  '#2dd48a', // 声呐
+  '#fb923c', // 密文
+  '#7dd3fc', // 情报
+  '#f43f5e', // 电报
 ] as const;
 
 const RING_RADIUS = 13;
@@ -93,10 +93,10 @@ export function TopHud({
     badge?: number;
   }[] = [
     { id: 'vocab', label: '3D 靶场', shortLabel: '靶场', icon: Target },
-    { id: 'ops', label: '听力&语法', shortLabel: '听语', icon: Headphones },
-    { id: 'raid', label: '完形&阅读', shortLabel: '完阅', icon: Crosshair },
-    { id: 'writing', label: '作文电报', shortLabel: '作文', icon: PenTool },
-    { id: 'bounty', label: '错题&战绩', shortLabel: '战绩', icon: ShieldAlert, badge: pendingBounties },
+    { id: 'ops', label: '声呐破译', shortLabel: '声呐', icon: Headphones },
+    { id: 'raid', label: '密文突围', shortLabel: '破译', icon: Crosshair },
+    { id: 'writing', label: '战地电报', shortLabel: '电报', icon: PenTool },
+    { id: 'bounty', label: '悬赏档案', shortLabel: '档案', icon: ShieldAlert, badge: pendingBounties },
   ];
 
   const compactCoins =
@@ -170,7 +170,7 @@ export function TopHud({
                 type="button"
                 className="universe-switcher-pill to-starlight"
                 onClick={onSwitchToStarlight}
-                title="一键切换到女生治愈宇宙：星穹手账 · 梦想咖啡与时尚学院（学习进度完全共享）"
+                title="一键切换到女生治愈宇宙：星穹手账 · 梦想咖啡与时尚学院（赛季进度完全共享）"
                 aria-label="切换至星穹手账"
               >
                 <Sparkles size={13} />
@@ -184,8 +184,8 @@ export function TopHud({
               type="button"
               className={`skill-ring-chip ${resolvedDimCount >= 6 ? 'all-done' : ''}`}
               onClick={() => (onOpenDailyPlan ? onOpenDailyPlan() : onSelectTab('vocab'))}
-              title={`今日 6 维英语进度：${resolvedDimCount}/6（词汇·语法·听力·完形·阅读·写作）`}
-              aria-label={`今日 6 维学习进度 ${resolvedDimCount}/6`}
+              title={`今日星域行动进度：${resolvedDimCount}/6（词弹·构装·声呐·密文·情报·电报）`}
+              aria-label={`今日星域行动进度 ${resolvedDimCount}/6`}
               style={{ padding: '2px 4px', minHeight: 36 }}
             >
               <span className="skill-ring-mini" aria-hidden="true">

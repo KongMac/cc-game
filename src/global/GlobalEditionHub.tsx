@@ -23,6 +23,7 @@ import { loadGlobalBillingState } from './globalBillingCatalog';
 import type { GlobalBillingState } from './globalBillingCatalog';
 import {
   GLOBAL_SUBJECT_LIST,
+  getChildMissionSkillTag,
   getGlobalCurriculumPack,
   getGlobalQuizTasks,
 } from './globalCurriculumPacks';
@@ -98,13 +99,23 @@ const GLOBAL_PROGRESS_PREFIX = 'apex_global_progress_v1_';
 
 const STARLIGHT_PET_DEST_EN: Record<string, string> = {
   'pet-ragdoll': 'Radcliffe Camera · Oxford',
-  'pet-lop-bunny': 'River Cam Bridge · Cambridge',
+  'pet-lop-bunny': 'River Cam Bridge · UK',
   'pet-corgi': 'Thames Book Market · London',
   'pet-shiba': 'Philosopher’s Path · Kyoto',
   'pet-calico': 'Left Bank Gallery · Paris',
   'pet-snowy-owl': 'Royal Mile Bridge · Edinburgh',
   'pet-amber-fox': 'Aurora Pine Cabin · Lapland',
   'pet-stardust-pony': 'Starlight Observatory',
+};
+
+const SUBJECT_QUEST_I18N_KEY: Record<
+  GlobalSubjectId,
+  'questStarComms' | 'questQuantumLogic' | 'questGalacticLore' | 'questWorldVoyages'
+> = {
+  cambridge_esl: 'questStarComms',
+  common_core_math: 'questQuantumLogic',
+  us_ela: 'questGalacticLore',
+  mandarin_spanish: 'questWorldVoyages',
 };
 
 function createDefaultProgress(): GlobalProgressState {
@@ -1386,14 +1397,18 @@ export function GlobalEditionHub({
                             {caster.icon} {caster.code}
                           </span>
                           <span style={{ fontSize: 10.5, fontWeight: 700, color: status.unlocked ? '#34d399' : '#fbbf24' }}>
-                            {equipped ? 'EQUIPPED' : status.unlocked ? rarity.label : '🔒 Study Unlock'}
+                            {equipped ? 'EQUIPPED' : status.unlocked ? rarity.label : '🔒 Quest Unlock'}
                           </span>
                         </div>
                         <div style={{ fontSize: 12.5, fontWeight: 800, color: '#f8fafc', lineHeight: 1.25 }}>
                           {caster.name}
                         </div>
                         <div style={{ fontSize: 11, color: '#94a3b8', lineHeight: 1.3 }}>
-                          {status.unlocked ? caster.passiveTitle : status.missingText || caster.unlockLabel}
+                          {status.unlocked
+                            ? caster.passiveTitle
+                            : (status.missingText || caster.unlockLabel)
+                                .replace(/mastery/gi, 'rank')
+                                .replace(/solved/gi, 'cleared')}
                         </div>
                       </button>
                     );
@@ -1589,7 +1604,7 @@ export function GlobalEditionHub({
                       cursor: 'pointer',
                     }}
                   >
-                    {pack.icon} {pack.shortTitle}
+                    {pack.icon} {tGlobal(prefs.locale, SUBJECT_QUEST_I18N_KEY[pack.id])}
                   </button>
                 );
               })}
@@ -1597,7 +1612,7 @@ export function GlobalEditionHub({
 
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               <label style={{ fontSize: 12, color: '#94a3b8', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                <span>Grade</span>
+                <span>{tGlobal(prefs.locale, 'rankLevelLabel')}</span>
                 <select
                   id="select-global-grade"
                   value={prefs.gradeLevel}
@@ -1615,7 +1630,7 @@ export function GlobalEditionHub({
                 >
                   {Array.from({ length: 12 }, (_, idx) => idx + 1).map((g) => (
                     <option key={g} value={g}>
-                      G{g}
+                      Lv.{g}
                     </option>
                   ))}
                 </select>
@@ -1623,13 +1638,13 @@ export function GlobalEditionHub({
             </div>
           </div>
 
-          {/* 90-Point Exam Mastery Progress Bar (high-contrast track!) */}
+          {/* 90% Sector Rank Progress Bar (high-contrast track!) */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 12 }}>
               <span style={{ fontWeight: 800, color: '#e2e8f0', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                 <Trophy size={14} color="#fbbf24" />
                 <span>
-                  {activePack.title} · {tGlobal(prefs.locale, 'examPassThresholdLabel')}
+                  {tGlobal(prefs.locale, SUBJECT_QUEST_I18N_KEY[activePack.id])} · {tGlobal(prefs.locale, 'examPassThresholdLabel')}
                 </span>
               </span>
               <span style={{ fontWeight: 800, color: liveScorePct >= 90 ? '#34d399' : '#fbbf24' }}>
@@ -1673,7 +1688,7 @@ export function GlobalEditionHub({
             </div>
           </div>
 
-          {/* Live Question OR Round Summary */}
+          {/* Live Stage OR Round Summary */}
           {roundFinished ? (
             <div
               id="global-round-summary"
@@ -1702,7 +1717,7 @@ export function GlobalEditionHub({
                   : `${finalRoundPct}% · ${tGlobal(prefs.locale, 'examPassThresholdLabel')}`}
               </div>
               <div style={{ fontSize: 13.5, color: '#cbd5e1' }}>
-                {roundCorrect} / {quizTasks.length} · {activePack.title} (G{prefs.gradeLevel})
+                {roundCorrect} / {quizTasks.length} · {tGlobal(prefs.locale, SUBJECT_QUEST_I18N_KEY[activePack.id])} (Lv.{prefs.gradeLevel})
               </div>
               <button
                 id="btn-global-new-round"
@@ -1729,7 +1744,7 @@ export function GlobalEditionHub({
             </div>
           ) : currentItem ? (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-              {/* Question Header Metadata + Listen Buttons */}
+              {/* Stage Header Metadata + Listen Buttons (pure stealth-game tags!) */}
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
                   <span
@@ -1743,7 +1758,7 @@ export function GlobalEditionHub({
                       fontWeight: 800,
                     }}
                   >
-                    Q{questionIdx + 1}/{quizTasks.length} · {currentItem.examStandard}
+                    Stage {questionIdx + 1}/{quizTasks.length} · {activePack.questBadge}
                   </span>
                   <span
                     style={{
@@ -1755,7 +1770,7 @@ export function GlobalEditionHub({
                       fontWeight: 700,
                     }}
                   >
-                    {currentItem.skillTag}
+                    {getChildMissionSkillTag(currentItem)}
                   </span>
                   {combo >= 2 && (
                     <span

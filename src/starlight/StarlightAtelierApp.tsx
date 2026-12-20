@@ -158,23 +158,8 @@ function readMediaMatch(query: string): boolean {
 }
 
 function compactGradeLabel(grade: number, semester: 1 | 2): string {
-  const names: Record<number, string> = {
-    1: '一',
-    2: '二',
-    3: '三',
-    4: '四',
-    5: '五',
-    6: '六',
-    7: '七',
-    8: '八',
-    9: '九',
-    10: '高一',
-    11: '高二',
-    12: '高三',
-  };
-  const base = names[grade] ?? `${grade}年级`;
   const sem = semester === 1 ? '上' : '下';
-  return grade <= 9 ? `${base}${sem}` : `${base}${sem}`;
+  return `Lv.${grade}${sem}`;
 }
 
 export function StarlightAtelierApp({
@@ -512,7 +497,7 @@ export function StarlightAtelierApp({
         updateTournamentState(updated);
         onWrongWordsCleared?.(wordIds);
         setCelebrateTick((prev) => prev + 1);
-        showToast(`错题温柔校准完成，已清零 ${wordIds.length} 词 ✨`);
+        showToast(`遗落星尘校准完成，已点亮 ${wordIds.length} 颗星语 ✨`);
       }
     },
     [onWrongWordsCleared, safeAccountId, showToast, updateTournamentState]
@@ -590,12 +575,12 @@ export function StarlightAtelierApp({
           : undefined;
         showToast(
           awardedGoods
-            ? `🎵 舞台 ${result.scorePct} 分认证通过！解锁原创谷子「${awardedGoods.name}」✨`
-            : `🎵 舞台 ${result.scorePct} 分认证通过！+${concertOutcome.coinsEarned} ${STARLIGHT_BRAND.currencyName}`
+            ? `🎵 舞台 ${result.scorePct}⭐ 星光认证通过！解锁原创谷子「${awardedGoods.name}」✨`
+            : `🎵 舞台 ${result.scorePct}⭐ 星光认证通过！+${concertOutcome.coinsEarned} ${STARLIGHT_BRAND.currencyName}`
         );
       } else {
         showToast(
-          `🎵 本场得分 ${result.scorePct} 分（目标 ${passThreshold} 分），再练一轮稳稳晋级！`
+          `🎵 本场星光评分 ${result.scorePct}⭐（目标 ${passThreshold}⭐），再演一轮稳稳晋级！`
         );
       }
     },
@@ -737,7 +722,7 @@ export function StarlightAtelierApp({
                 STARLIGHT_SFX.softTap();
                 setCurriculumOpen(true);
               }}
-              title={`${STARLIGHT_BRAND.titleZh} · 切换学段与教材`}
+              title={`${STARLIGHT_BRAND.titleZh} · 切换星域等级与场景`}
               style={{
                 position: 'relative',
                 flexShrink: 0,
@@ -759,8 +744,8 @@ export function StarlightAtelierApp({
                 STARLIGHT_SFX.softTap();
                 setDailyPlanOpen(true);
               }}
-              title={`今日 6 维全科计划：已完成 ${dailyDimCount}/6 项，连续打卡 ${streakDays} 天`}
-              aria-label={`每日 6 维进度 ${dailyDimCount}/6`}
+              title={`今日星穹行动：已完成 ${dailyDimCount}/6 项，连续点亮 ${streakDays} 天`}
+              aria-label={`今日星穹行动进度 ${dailyDimCount}/6`}
               style={{
                 position: 'relative',
                 flexShrink: 0,
@@ -829,7 +814,7 @@ export function StarlightAtelierApp({
                 STARLIGHT_SFX.softTap();
                 setTournamentOpen(true);
               }}
-              title={`战考 ${passBar} 分阶段赛与错题清零`}
+              title={`星途 ${passBar}⭐ 进阶篇章与遗落星尘校准`}
               style={{
                 position: 'relative',
                 flexShrink: 0,
@@ -840,7 +825,7 @@ export function StarlightAtelierApp({
               }}
             >
               <Trophy size={isCompactWidth ? 13 : 14} color="#f6c967" />
-              <span>战考</span>
+              <span>星途</span>
               {pendingWrongWords.length > 0 && (
                 <span
                   style={{
@@ -1121,7 +1106,7 @@ export function StarlightAtelierApp({
                   }}
                   title={dailyLoop.cheerSummary}
                 >
-                  {isNarrowMobile ? '6维计划' : '每日 6 维计划'}
+                  {isNarrowMobile ? '今日行动' : '今日星穹行动'}
                 </button>
               </div>
             </div>
@@ -1219,7 +1204,7 @@ export function StarlightAtelierApp({
               onClaimDailyFullReward?.();
               setCelebrateTick((prev) => prev + 1);
               STARLIGHT_SFX.coutureSparkle();
-              showToast('🎉 今日 6 维全科满勤奖励已领取！');
+              showToast('🎉 今日星穹全满勤奖励已领取！');
             }}
             onClose={() => setDailyPlanOpen(false)}
           />

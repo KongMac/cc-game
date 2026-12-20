@@ -846,7 +846,7 @@ export function WordBreakthrough({
       setShowWordPicker(false);
       setActiveTrial({
         mode: 'rematch',
-        title: `再战补给考核 · ${stageDef.shortTitle}`,
+        title: `再战补给试炼 · ${stageDef.shortTitle}`,
         subtitle: `必须答对全部 3 道核心题才可重新空降「${stageDef.title}」`,
         accentColor: '#f59e0b',
         tasks,
@@ -883,7 +883,7 @@ export function WordBreakthrough({
         setShowWordPicker(false);
         showCallout(
           '战备燃料需要充能!',
-          '完成 6 题三步战备学习即可满燃料 + 领手榴弹补给！',
+          '完成 6 轮三步战备充能即可满燃料 + 领手榴弹补给！',
           'gold',
           2600
         );
@@ -961,7 +961,7 @@ export function WordBreakthrough({
       SFX.click();
       setActiveTrial({
         mode: 'claim',
-        title: `进阶考核 · 领取「${opts.rewardTitle || skin.name}」`,
+        title: `进阶试炼 · 领取「${opts.rewardTitle || skin.name}」`,
         subtitle: `${skin.tierLabel}（伤害 +${skin.damageBonusPct}% / 护甲 +${skin.armorBonus}）· ${skin.trialDesc}`,
         accentColor: skin.color,
         tasks,
@@ -1420,7 +1420,7 @@ export function WordBreakthrough({
       const stock = eco.gadgetStock[id] || 0;
       if (stock <= 0) {
         SFX.ammoEmpty();
-        showCallout('战术道具已耗尽!', '回大厅点「道具/补给」做 6 题三步学习即可补充！', 'danger', 2200);
+        showCallout('战术道具已耗尽!', '回大厅点「道具/补给」完成 6 轮三步充能即可补充！', 'danger', 2200);
         return;
       }
 
@@ -2616,12 +2616,12 @@ export function WordBreakthrough({
                     SFX.click();
                     setShowK12Modal(true);
                   }}
-                  title="查看教材版本与向上挑战高年级（调低需家长端）"
+                  title="查看星域等级与向上挑战更高星区（调低需指挥官终端）"
                 >
                   <GraduationCap size={12} />
                   <span>
-                    {getGradeLabel(curriculum.currentGrade, curriculum.currentSemester, true)} ·{' '}
-                    {matchedRegion.editionDisplayName.slice(0, 4)}
+                    Lv.{curriculum.currentGrade}
+                    {curriculum.currentSemester === 1 ? '上' : '下'} · 星区
                   </span>
                 </button>
 
@@ -2633,14 +2633,12 @@ export function WordBreakthrough({
                     SFX.click();
                     setShowDailyPlanModal(true);
                   }}
-                  title={`${matchedRegion.cityName}${matchedRegion.districtName} · 今日全科 6 维进度`}
+                  title="今日 6 项星域行动进度"
                 >
                   <CalendarClock size={12} />
                   <span>
-                    {regionProfile.studyMode === 'sprint'
-                      ? `突击${regionProfile.sprintDaysLeft}天`
-                      : '日常'}{' '}
-                    · 全科 {dailyPlan.completedCount}/6
+                    {regionProfile.studyMode === 'sprint' ? '极速冲榜' : '常规巡航'} · 今日行动{' '}
+                    {dailyPlan.completedCount}/6
                   </span>
                 </button>
 
@@ -2664,7 +2662,7 @@ export function WordBreakthrough({
                   <span>
                     道具×{totalGadgetCount} ·{' '}
                     {fuelStatus.level === 'refuel_needed'
-                      ? '需学习充能'
+                      ? '需战备充能'
                       : fuelStatus.level === 'warning'
                         ? '燃料偏低'
                         : '补给/燃料'}
@@ -2681,7 +2679,7 @@ export function WordBreakthrough({
                     SFX.click();
                     setGadgetDockTab('parent_drops');
                   }}
-                  title="查看家长投放的专属空投奖励进度"
+                  title="查看指挥官投放的专属空投奖励进度"
                 >
                   {readyParentDropCount > 0 && <span className="lobby-drop-dot" />}
                   <Gift size={12} />
@@ -2703,11 +2701,11 @@ export function WordBreakthrough({
                     SFX.click();
                     setShowTournamentModal(true);
                   }}
-                  title="查看战考合一 5 阶段竞赛晋级图、90 分过关矩阵与错题清零复仇赛"
+                  title="查看赛季 5 阶段闯关晋级图、星区评级矩阵与暗影悬赏清零赛"
                 >
                   <Trophy size={12} />
                   <span>
-                    战考晋级 {tournamentEvals.filter((e) => e.completed).length}/5
+                    赛季闯关 {tournamentEvals.filter((e) => e.completed).length}/5
                   </span>
                 </button>
 
@@ -2864,7 +2862,7 @@ export function WordBreakthrough({
                           })
                         }
                       >
-                        <Gift size={13} /> 考核领「{getSkinSpec(claimableStage.rewardSkinId).tierLabel.slice(0, 2)}」奖
+                        <Gift size={13} /> 试炼领「{getSkinSpec(claimableStage.rewardSkinId).tierLabel.slice(0, 2)}」奖
                       </button>
                     )}
                   </div>
@@ -3078,7 +3076,7 @@ export function WordBreakthrough({
                           })
                         }
                       >
-                        <Award size={13} /> 考核领此皮肤 ({previewSkinSpec.trialCount}题)
+                        <Award size={13} /> 试炼领此皮肤 ({previewSkinSpec.trialCount}题)
                       </button>
                     ) : (
                       <button
@@ -3209,7 +3207,7 @@ export function WordBreakthrough({
                             : owned
                               ? `+${skin.damageBonusPct}%`
                               : skinGate.canAttempt
-                                ? `${skin.trialCount}题考核`
+                                ? `${skin.trialCount}题试炼`
                                 : `第${skinGate.requiredStage}关解锁`}
                         </span>
                       </button>
@@ -4145,7 +4143,7 @@ export function WordBreakthrough({
           <>
             <div className="range3d-intel-banner">
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, justifyContent: 'center', flexWrap: 'wrap' }}>
-                <span className="tag tag-cyan">50M 狙击语境选择 ({contextIdx + 1}/{squadWords.length})</span>
+                <span className="tag tag-cyan">50M 狙击情报锁定 ({contextIdx + 1}/{squadWords.length})</span>
                 {contextFeedback && (
                   <button
                     type="button"
@@ -4199,7 +4197,7 @@ export function WordBreakthrough({
                         ({contextFeedback.correctWord.pos} {contextFeedback.correctWord.zh})
                         {contextFeedback.correctWord.tip ? (
                           <div style={{ fontSize: 12, color: '#fde68a', marginTop: 3, fontWeight: 500 }}>
-                            语境解析：{contextFeedback.correctWord.tip}
+                            情报解码：{contextFeedback.correctWord.tip}
                           </div>
                         ) : null}
                       </div>
@@ -4506,7 +4504,7 @@ export function WordBreakthrough({
                             })
                           }
                         >
-                          <Gift size={15} /> 进阶考核领取「{activeRoamStageDef.rewardTitle}」
+                          <Gift size={15} /> 进阶试炼领取「{activeRoamStageDef.rewardTitle}」
                         </button>
                       )}
                     {lastRoamResult.stageCleared && activeRoamStageDef.stage < 5 ? (
@@ -4580,7 +4578,7 @@ export function WordBreakthrough({
                           SFX.click();
                           setActiveTrial({
                             mode: 'rematch',
-                            title: `再战考核 · ${activeGameMeta.label}`,
+                            title: `再战试炼 · ${activeGameMeta.label}`,
                             subtitle: '再战必须答完并通过全部 3 道核心题才可重新开火！',
                             accentColor: '#f59e0b',
                             tasks: rematchTasks,
@@ -4658,7 +4656,7 @@ export function WordBreakthrough({
                         onSelectSector?.(sec.id);
                       }}
                     >
-                      <span>{sec.id === 'G7' ? '初一地基' : sec.id}</span>
+                      <span>{sec.id === 'G7' ? '新兵前哨' : sec.id}</span>
                       <span style={{ opacity: 0.75, fontFamily: 'var(--font-mono)', fontSize: 11 }}>
                         {done}/{list.length}
                       </span>
@@ -4954,7 +4952,7 @@ export function WordBreakthrough({
                               });
                             }}
                           >
-                            考核领奖
+                            试炼领奖
                           </button>
                         ) : rec?.rewardClaimed ? (
                           <span className="tag" style={{ color: skin.color, background: skin.bg }}>
@@ -5077,7 +5075,7 @@ export function WordBreakthrough({
                   战区地图与动态天气配置 · {curMapSpec.icon} {curMapSpec.name} ({curWeatherSpec.icon} {curWeatherSpec.name})
                 </strong>
                 <div style={{ fontSize: 12, color: '#94a3b8', marginTop: 2 }}>
-                  切换 5 张苍穹经典战区与 5 种动态光影天气 · 当前家长设定战斗难度：
+                  切换 5 张苍穹经典战区与 5 种动态光影天气 · 当前战区战术难度：
                   {combatDifficulty === 'relaxed'
                     ? '轻松护航'
                     : combatDifficulty === 'standard'

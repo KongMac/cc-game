@@ -153,7 +153,7 @@ export function BountyBoard({ state, onDefeatBounty, onFinishPromoExam }: Bounty
     return (
       <div className="panel" style={{ maxWidth: 740, margin: '0 auto' }}>
         <div className="section-header">
-          <span className="tag tag-crimson">黑名单追缉行动 · 赏金 +{targetBounty.rewardCoins.toLocaleString()} 币</span>
+          <span className="tag tag-crimson">暗影悬赏追缉行动 · 赏金 +{targetBounty.rewardCoins.toLocaleString()} 币</span>
           <button
             type="button"
             className="btn btn-secondary btn-sm"
@@ -405,7 +405,7 @@ export function BountyBoard({ state, onDefeatBounty, onFinishPromoExam }: Bounty
         <div className="section-header">
           <div>
             <h2 style={{ fontSize: 20, display: 'flex', alignItems: 'center', gap: 8 }}>
-              <ShieldAlert size={20} color="var(--accent-crimson)" /> 黑名单追缉令 ({activeBounties.length})
+              <ShieldAlert size={20} color="var(--accent-crimson)" /> 暗影悬赏追缉令 ({activeBounties.length})
             </h2>
             <p style={{ fontSize: 13, color: 'var(--text-secondary)', margin: '4px 0 0' }}>
               之前在行动中逃脱的棘手目标都在这里——单挑拿下即可夺回双倍星盾币！
@@ -419,7 +419,7 @@ export function BountyBoard({ state, onDefeatBounty, onFinishPromoExam }: Bounty
         {activeBounties.length === 0 ? (
           <div className="panel-inset" style={{ textAlign: 'center', padding: '32px 16px' }}>
             <CheckCircle2 size={36} color="var(--accent-emerald)" />
-            <div style={{ fontWeight: 700, fontSize: 16, marginTop: 8 }}>当前黑名单已全部清空！</div>
+            <div style={{ fontWeight: 700, fontSize: 16, marginTop: 8 }}>当前暗影悬赏已全部清空！</div>
             <div style={{ fontSize: 13, color: 'var(--text-secondary)', marginTop: 4 }}>
               去「撤离行动」挑战更高难度的橙区/红区地图，或者直接打一把排位冲刺下一段位！
             </div>

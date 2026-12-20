@@ -41,6 +41,9 @@ export interface GlobalCurriculumPack {
   id: GlobalSubjectId;
   title: string;
   shortTitle: string;
+  questTitle: string;
+  questShortTitle: string;
+  questBadge: string;
   subtitle: string;
   icon: string;
   accentHex: string;
@@ -164,7 +167,7 @@ const CAMBRIDGE_ESL_ITEMS: GlobalQuizItem[] = [
     options: ['do', 'make', 'take', 'give'],
     answerIndex: 1,
     explanation: '"Make a decision" is a fixed English collocation; "do" is used with tasks like "do homework" or "do chores".',
-    studyTip: 'Cambridge KET tests high-frequency verb-noun pairs: make a decision / make a mistake / do homework.',
+    studyTip: 'Signal Pair Tip: lock in high-frequency action pairs — make a decision / make a mistake / do chores.',
     audioText: 'Students should make a careful decision about their weekly schedule.',
     audioLang: 'en-US',
   },
@@ -238,7 +241,7 @@ const CAMBRIDGE_ESL_ITEMS: GlobalQuizItem[] = [
     ],
     answerIndex: 1,
     explanation: 'The announcement states practice is moved (not canceled) to Gym B at 4:00 p.m. and asks students to wear indoor sneakers.',
-    studyTip: 'TOEFL Junior announcements always test 3 key details: what changed, new location/time, and required item.',
+    studyTip: 'Comms Relay Tip: catch 3 key broadcast details — what changed, new location/time, and required gear.',
     audioText: 'Due to wet grass on the north field, today’s soccer practice will move to Gym B at four p.m. Please bring indoor sneakers instead of cleats.',
     audioLang: 'en-US',
   },
@@ -354,7 +357,7 @@ const CAMBRIDGE_ESL_ITEMS: GlobalQuizItem[] = [
     ],
     answerIndex: 1,
     explanation: '"Rather than redesigning the whole frame, she adjusted the rotor software—and stability tripled" shows efficient software problem-solving.',
-    studyTip: 'Watch for contrast markers like "Rather than A, she did B" — exams love testing that exact pivot.',
+    studyTip: 'Watch for contrast pivots like "Rather than A, she did B" — that turn reveals the true intel!',
   },
   {
     id: 'esl-17',
@@ -602,11 +605,11 @@ const COMMON_CORE_MATH_ITEMS: GlobalQuizItem[] = [
     gradeMin: 6,
     gradeMax: 11,
     skillTag: 'Weighted Mean',
-    prompt: 'Noah has an average score of 85 across his first 4 math quizzes. What score does he need on his 5th quiz to raise his 5-quiz average to 88?',
+    prompt: 'Noah has an average score of 85 across his first 4 arena rounds. What score does he need on his 5th round to raise his 5-round average to 88?',
     options: ['91', '95', '98', '100'],
     answerIndex: 3,
-    explanation: 'Current sum = 4 × 85 = 340. Target sum for 5 quizzes = 5 × 88 = 440. Needed score = 440 - 340 = 100.',
-    studyTip: 'AMC 8 Golden Trick: convert every "average" problem into TOTAL SUMS immediately (Sum = Mean × Count)!',
+    explanation: 'Current sum = 4 × 85 = 340. Target sum for 5 rounds = 5 × 88 = 440. Needed score = 440 - 340 = 100.',
+    studyTip: 'Quantum Logic Trick: convert every "average" puzzle into TOTAL SUMS immediately (Sum = Mean × Count)!',
   },
   {
     id: 'math-18',
@@ -730,7 +733,7 @@ const US_ELA_ITEMS: GlobalQuizItem[] = [
     options: ['Careless', 'Thorough', 'Hasty', 'Ordinary'],
     answerIndex: 1,
     explanation: 'Inspecting every tiny gear carefully proves "meticulous" means extremely careful and thorough with details.',
-    studyTip: 'In SSAT/SAT vocabulary-in-context, replace the target word with each option and check which preserves exact tone.',
+    studyTip: 'Lore Decoder Tip: swap the target word with each option and check which matches the exact mood.',
   },
   {
     id: 'ela-08',
@@ -797,7 +800,7 @@ const US_ELA_ITEMS: GlobalQuizItem[] = [
     options: ['Lasting for a very brief time', 'Dangerous to local wildlife', 'Impossible to photograph', 'Repeating every century'],
     answerIndex: 0,
     explanation: 'From Greek "ephemeros" (lasting only a day), "ephemeral" describes things that are fleeting or short-lived.',
-    studyTip: 'Classic SAT favorite: ephemeral = short-lived / transient (antonym: enduring / permanent).',
+    studyTip: 'Rare Lore Rune: ephemeral = short-lived / fleeting (opposite: enduring / permanent).',
   },
   {
     id: 'ela-12',
@@ -846,7 +849,7 @@ const US_ELA_ITEMS: GlobalQuizItem[] = [
     ],
     answerIndex: 1,
     explanation: '"If it rains" expresses the exact condition cleanly in three words, removing wordy filler ("in the event that", "happens to become").',
-    studyTip: 'On US ELA & SAT Writing, the clearest, shortest grammatically complete option almost always wins!',
+    studyTip: 'Crystal Signal Tip: the clearest, shortest complete sentence almost always unlocks the gate!',
   },
 ];
 
@@ -1088,8 +1091,11 @@ export const GLOBAL_CURRICULUM_PACKS: Record<GlobalSubjectId, GlobalCurriculumPa
     id: 'cambridge_esl',
     title: 'Cambridge KET / PET / FCE & TOEFL Junior',
     shortTitle: 'Cambridge & TOEFL',
+    questTitle: 'Star Comms Quest',
+    questShortTitle: 'Star Comms',
+    questBadge: 'Signal Relay',
     subtitle: 'Collocations, phrasal verbs, academic reading inference & listening cues',
-    icon: '🇬🇧',
+    icon: '🛰️',
     accentHex: '#38bdf8',
     targetExams: ['Cambridge KET (A2)', 'Cambridge PET (B1)', 'Cambridge FCE (B2)', 'TOEFL Junior', 'EIKEN'],
     recommendedMarkets: ['intl_esl', 'jp_kr_esl', 'sea_tw_esl'],
@@ -1100,8 +1106,11 @@ export const GLOBAL_CURRICULUM_PACKS: Record<GlobalSubjectId, GlobalCurriculumPa
     id: 'common_core_math',
     title: 'US Common Core Math & AMC 8',
     shortTitle: 'Common Core Math',
+    questTitle: 'Quantum Logic Arena',
+    questShortTitle: 'Quantum Logic',
+    questBadge: 'Core Solver',
     subtitle: 'Fractions, ratios, linear equations, geometry, probability & contest logic',
-    icon: '📐',
+    icon: '⚡',
     accentHex: '#2dd48a',
     targetExams: ['Common Core G1–G8', 'AMC 8', 'PSLE Math', 'ISEE Quantitative'],
     recommendedMarkets: ['us_uk_native', 'sea_tw_esl', 'intl_esl'],
@@ -1112,8 +1121,11 @@ export const GLOBAL_CURRICULUM_PACKS: Record<GlobalSubjectId, GlobalCurriculumPa
     id: 'us_ela',
     title: 'US ELA · SSAT · SAT Academic Vocab',
     shortTitle: 'ELA & SSAT/SAT',
+    questTitle: 'Galactic Lore Codex',
+    questShortTitle: 'Galactic Lore',
+    questBadge: 'Rune Cipher',
     subtitle: 'Greek & Latin roots, context clues, figurative language & reading inference',
-    icon: '📚',
+    icon: '🔮',
     accentHex: '#f59e0b',
     targetExams: ['Common Core ELA', 'SSAT Verbal', 'SAT Academic Roots', 'AP Foundations'],
     recommendedMarkets: ['us_uk_native', 'intl_esl', 'sea_tw_esl'],
@@ -1124,8 +1136,11 @@ export const GLOBAL_CURRICULUM_PACKS: Record<GlobalSubjectId, GlobalCurriculumPa
     id: 'mandarin_spanish',
     title: 'Mandarin (Pinyin + Tones) & Spanish',
     shortTitle: 'Mandarin & Spanish',
+    questTitle: 'World Voyages Guild',
+    questShortTitle: 'World Voyages',
+    questBadge: 'Travel Beacon',
     subtitle: 'Practical world-language dialogues, Pinyin tones, measure words & Spanish grammar',
-    icon: '🌎',
+    icon: '🧭',
     accentHex: '#f472b6',
     targetExams: ['ACTFL Novice–Intermediate', 'HSK 1–2', 'Spanish I–II', 'DELE A1'],
     recommendedMarkets: ['us_uk_native', 'intl_esl'],
@@ -1140,6 +1155,40 @@ export const GLOBAL_SUBJECT_LIST: GlobalCurriculumPack[] = [
   GLOBAL_CURRICULUM_PACKS.us_ela,
   GLOBAL_CURRICULUM_PACKS.mandarin_spanish,
 ];
+
+/**
+ * Returns a pure game-adventure skill tag for child-facing mission cards
+ * (hides clinical school/exam terminology while preserving real skillTag for Parent analytics).
+ */
+export function getChildMissionSkillTag(item: GlobalQuizItem): string {
+  const raw = item.skillTag.toLowerCase();
+  if (raw.includes('listening')) return 'Sonar Decode';
+  if (raw.includes('reading') || raw.includes('inference') || raw.includes('author') || raw.includes('tone')) {
+    return 'Intel Decode';
+  }
+  if (raw.includes('root') || raw.includes('figurative') || raw.includes('context')) {
+    return 'Ancient Rune';
+  }
+  if (raw.includes('grammar') || raw.includes('clause') || raw.includes('passive') || raw.includes('tense') || raw.includes('perfect') || raw.includes('conditional') || raw.includes('modal') || raw.includes('inversion') || raw.includes('gerund')) {
+    return 'Signal Lock';
+  }
+  if (raw.includes('phrasal') || raw.includes('collocation') || raw.includes('preposition') || raw.includes('quantifier') || raw.includes('linking') || raw.includes('concision')) {
+    return 'Comms Boost';
+  }
+  if (raw.includes('mandarin') || raw.includes('pinyin') || raw.includes('spanish') || raw.includes('dialogue') || raw.includes('greeting') || raw.includes('café') || raw.includes('cafe') || raw.includes('farewell')) {
+    return 'Voyage Code';
+  }
+  if (item.subjectId === 'common_core_math') {
+    return 'Quantum Core';
+  }
+  if (item.subjectId === 'us_ela') {
+    return 'Lore Cipher';
+  }
+  if (item.subjectId === 'mandarin_spanish') {
+    return 'Travel Signal';
+  }
+  return 'Star Signal';
+}
 
 export function getGlobalMarketSpec(marketId?: string): GlobalMarketSpec {
   if (marketId && marketId in GLOBAL_MARKET_METADATA) {
@@ -1163,7 +1212,7 @@ function gradeDistance(item: GlobalQuizItem, gradeLevel: number): number {
 }
 
 /**
- * Returns grade-matched 4-choice global exam tasks for the selected subject track.
+ * Returns grade-matched 4-choice global quest tasks for the selected track.
  * Prioritizes items whose [gradeMin, gradeMax] bracket includes `gradeLevel`,
  * then fills smoothly from the nearest grade bands with zero duplicates.
  */

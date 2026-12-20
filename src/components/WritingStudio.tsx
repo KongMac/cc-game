@@ -174,7 +174,7 @@ export function WritingStudio({ state, initialSector, onSaveEssay }: WritingStud
           <div>
             <span className="tag tag-amber">ENCRYPTED DISPATCH STUDIO · 发送 S 级战报赢钻石与金箔徽章</span>
             <h1 style={{ fontSize: 24, marginTop: 6, display: 'flex', alignItems: 'center', gap: 8 }}>
-              <PenTool size={22} color="var(--accent-amber)" /> 加密电报室 · {mission.title}
+              <PenTool size={22} color="var(--accent-amber)" /> 战地电报站 · {mission.title}
             </h1>
           </div>
 
@@ -222,7 +222,7 @@ export function WritingStudio({ state, initialSector, onSaveEssay }: WritingStud
         <div className="panel">
           <div className="section-header">
             <span className="tag tag-cyan">
-              热身组装 · 拼出 3 条王牌句型 ({puzzleIdx + 1}/{mission.puzzles.length})
+              热身组装 · 拼出 3 条王牌暗号 ({puzzleIdx + 1}/{mission.puzzles.length})
             </span>
             <span style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>
               像搭方块一样按顺序点击下方英文语块！
@@ -502,7 +502,7 @@ export function WritingStudio({ state, initialSector, onSaveEssay }: WritingStud
                   </div>
                 ) : (
                   <div className="killcam-box" style={{ marginTop: 0, marginBottom: 12, padding: '9px 12px' }}>
-                    信号清晰无干扰，没有常见语法毛刺，稳！
+                    信号清晰无干扰，没有常见编码毛刺，稳！
                   </div>
                 )}
 
@@ -517,9 +517,9 @@ export function WritingStudio({ state, initialSector, onSaveEssay }: WritingStud
               </div>
             ) : (
               <div className="panel">
-                <h3 style={{ fontSize: 16, marginBottom: 10 }}>王牌皮肤替换 · 词汇升级对照</h3>
+                <h3 style={{ fontSize: 16, marginBottom: 10 }}>王牌皮肤替换 · 词弹升级对照</h3>
                 <p style={{ fontSize: 13, color: 'var(--text-secondary)', margin: '0 0 12px' }}>
-                  把普通白装词汇升级为右侧“传说级表达”，战报评级立涨一档：
+                  把普通白装词组升级为右侧“传说级表达”，战报评级立涨一档：
                 </p>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                   {mission.intlUpgrades.map((u) => (

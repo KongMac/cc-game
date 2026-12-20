@@ -328,7 +328,7 @@ export function VoxelBase({ state, onBuildOrUpgrade, onCraftOrEquipGear }: Voxel
             <div className="panel-inset" style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', fontSize: 12.5 }}>
               <span style={{ color: 'var(--text-secondary)' }}>
                 <strong style={{ color: 'var(--accent-amber)' }}>干员军械资格进度：</strong>
-                高阶主枪需同时达成学习里程碑 + 打造材料 + 星盾币
+                高阶主枪需同时达成战功里程碑 + 打造材料 + 星盾币
               </span>
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                 <span className="tag tag-cyan">已掌握 {progStats.wordsMastered} 词</span>
@@ -457,7 +457,7 @@ export function VoxelBase({ state, onBuildOrUpgrade, onCraftOrEquipGear }: Voxel
             />
             <h2 style={{ fontSize: 22, color: '#f43f5e' }}>绝密大红藏品室</h2>
             <p style={{ color: 'var(--text-secondary)', fontSize: 13.5, margin: '6px 0 14px' }}>
-              只有高连击撤离、通关阅读 Boss 或拿到写作一档高分，才有机会爆出绝密金色/红色大红！
+              只有高连击撤离、击败情报领主或发出 S 级战地电报，才有机会爆出绝密金色/红色大红！
             </p>
             <div className="panel-inset" style={{ display: 'flex', justifyContent: 'space-around' }}>
               <div>

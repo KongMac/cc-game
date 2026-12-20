@@ -172,7 +172,7 @@ export function TacticalTrialModal({
           id: `trial-${s.id}`,
           kind: 'grammar',
           dimension: 'grammar',
-          codename: `考纲句型 · ${s.examTag}`,
+          codename: `战术暗号 · ${s.examTag}`,
           examBadge: s.examTag,
           subPrompt: s.examTag,
           prompt: s.prompt,
@@ -388,13 +388,13 @@ export function TacticalTrialModal({
       rec.maxAlternatives = 2;
       recognitionRef.current = rec;
       setIsListeningMic(true);
-      setSpokenStatusNote('正在聆听英文呼号... 请清晰朗读上方句子');
+      setSpokenStatusNote('正在聆听英文呼号... 请清晰读出上方暗号');
 
       rec.onresult = (ev) => {
         const transcript = ev.results?.[0]?.[0]?.transcript?.trim() || '';
         stopMicRecognition();
         if (!transcript) {
-          setSpokenStatusNote('未捕捉到清晰语音，可重试或点击「静音 4 选 1」直接作答');
+          setSpokenStatusNote('未捕捉到清晰语音，可重试或点击「静音 4 选 1」直接解码');
           return;
         }
         setSpokenTranscript(transcript);
@@ -419,7 +419,7 @@ export function TacticalTrialModal({
             correctAnswerText: item.targetSentence,
             hint: item.phoneticTips,
             explanation: `识别到「${transcript}」（匹配度 ${match.scorePct}%）。${match.feedback}`,
-            msg: `弹道偏差 · 口语校准 · 标准呼号：${item.targetSentence}`,
+            msg: `弹道偏差 · 呼号校准 · 标准呼号：${item.targetSentence}`,
             nextHits,
           });
         }
@@ -433,7 +433,7 @@ export function TacticalTrialModal({
             : {
                 sourceType: 'listening',
                 sector,
-                prompt: `口语跟读：${item.chineseCue}`,
+                prompt: `语音呼号：${item.chineseCue}`,
                 correctAnswer: item.targetSentence,
                 userAnswer: transcript,
                 ruleOrTip: item.phoneticTips,
@@ -452,7 +452,7 @@ export function TacticalTrialModal({
         const code = ev?.error || 'unknown';
         setSpokenStatusNote(
           code === 'not-allowed' || code === 'service-not-allowed'
-            ? '未开启麦克风权限，已自动切换静音 4 选 1 模式，畅快作答不卡关！'
+            ? '未开启麦克风权限，已自动切换静音 4 选 1 模式，畅快闯关不卡关！'
             : '麦克风信号较弱或环境嘈杂，已为您切换静音 4 选 1 模式！'
         );
         setSpeakingFallbackMode(true);
@@ -623,7 +623,7 @@ export function TacticalTrialModal({
               proceedToNextStep(feedback.nextHits);
             }}
           >
-            {isLastTask ? '查看结果 →' : '下一题 →'}
+            {isLastTask ? '查看结果 →' : '下一关 →'}
           </button>
         </div>
       );
@@ -662,11 +662,11 @@ export function TacticalTrialModal({
           )}
         </div>
         <div style={{ fontSize: 12.8, lineHeight: 1.5, color: '#f8fafc', fontWeight: 500 }}>
-          解析：{feedback.explanation}
+          情报解码：{feedback.explanation}
         </div>
         {feedback.hint && (
           <div style={{ fontSize: 12.2, lineHeight: 1.45, color: '#fde68a', fontWeight: 600 }}>
-            速记提示：{feedback.hint}
+            暗号提示：{feedback.hint}
           </div>
         )}
         <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 2 }}>
@@ -680,7 +680,7 @@ export function TacticalTrialModal({
               proceedToNextStep(feedback.nextHits);
             }}
           >
-            {isLastTask ? '校准完成 · 查看考核结果' : '校准完成 · 锁定下一目标'}
+            {isLastTask ? '校准完成 · 查看行动结果' : '校准完成 · 锁定下一目标'}
             <span className="roam3d-kbd-prefix" style={{ opacity: 0.85, fontSize: 11.5, marginLeft: 4 }}>
               (Space / Enter)
             </span>
@@ -702,10 +702,10 @@ export function TacticalTrialModal({
             <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
               <span className="tag" style={{ background: `${accentColor}26`, color: accentColor }}>
                 {mode === 'review'
-                  ? '战前复盘 · 复习前一关'
+                  ? '战前热身 · 巩固前哨情报'
                   : mode === 'rematch'
-                    ? '再战考核 · 必须答完 3 题'
-                    : '高阶装备考核'}
+                    ? '紧急增援 · 连破 3 道暗号'
+                    : '高阶装备解封行动'}
               </span>
               <strong style={{ fontSize: 15.5, color: '#f8fafc' }}>{title}</strong>
             </div>
@@ -715,7 +715,7 @@ export function TacticalTrialModal({
             type="button"
             className="hud-icon-btn"
             onClick={handleClose}
-            aria-label="关闭考核弹窗"
+            aria-label="关闭任务弹窗"
           >
             <X size={15} />
           </button>
@@ -738,10 +738,10 @@ export function TacticalTrialModal({
                 <Award size={36} color={accentColor} />
                 <strong style={{ fontSize: 19, color: '#fde047' }}>
                   {mode === 'review'
-                    ? `战前复盘通过（${finished.hits}/${effectiveTasks.length}）· 满血满甲出击！`
+                    ? `战前热身通过（${finished.hits}/${effectiveTasks.length}）· 满血满甲出击！`
                     : mode === 'rematch'
-                      ? `再战 3 题考核全通（${finished.hits}/${effectiveTasks.length}）· 弹药满仓重返战场！`
-                      : `考核认证通过（${finished.hits}/${effectiveTasks.length}）· 装备/皮肤已解锁！`}
+                      ? `紧急增援 3 连破译全通（${finished.hits}/${effectiveTasks.length}）· 弹药满仓重返战场！`
+                      : `装备解封认证通过（${finished.hits}/${effectiveTasks.length}）· 装备/皮肤已就位！`}
                 </strong>
                 <button
                   id="btn-trial-confirm-pass"
@@ -772,8 +772,8 @@ export function TacticalTrialModal({
                 </strong>
                 <div style={{ fontSize: 12.5, color: '#cbd5e1' }}>
                   {mode === 'rematch'
-                    ? '再战前必须全通这 3 道题才能继续出击！错题已自动收录战术复盘本，再来一次立刻过！'
-                    : '越顶级的装备考验越严格！错题已收录战术复盘本，校准一下再挑战一次！'}
+                    ? '重返战场前需连破这 3 道暗号！遗漏目标已自动收录「暗影悬赏榜」，再来一局立刻过！'
+                    : '越顶级的装备解封行动越硬核！遗漏目标已收录「暗影悬赏榜」，校准一下再冲一次！'}
                 </div>
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
                   <button
@@ -785,7 +785,7 @@ export function TacticalTrialModal({
                       resetForTaskIndex(0);
                     }}
                   >
-                    重新考核
+                    再次挑战
                   </button>
                   <button type="button" className="btn btn-secondary btn-sm" onClick={handleClose}>
                     返回整备
@@ -805,7 +805,7 @@ export function TacticalTrialModal({
               <>
                 <div className="roam3d-quiz-prompt" style={{ gap: 8 }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', justifyContent: 'center' }}>
-                    <span className="tag tag-cyan">语音呼号 · 口语跟读解码</span>
+                    <span className="tag tag-cyan">语音呼号 · 声呐加密解码</span>
                     <span className="tag tag-amber">{task.speakingItem.examTag}</span>
                   </div>
                   <strong style={{ fontSize: 17, color: '#f8fafc', textAlign: 'center', lineHeight: 1.45 }}>
@@ -815,7 +815,7 @@ export function TacticalTrialModal({
                     中文语境：{task.speakingItem.chineseCue}
                   </div>
                   <div style={{ fontSize: 12, color: '#fde68a', textAlign: 'center' }}>
-                    发音要点：{task.speakingItem.phoneticTips}
+                    声呐提示：{task.speakingItem.phoneticTips}
                   </div>
                   <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
                     <button
@@ -826,7 +826,7 @@ export function TacticalTrialModal({
                         speakEnglish(task.speakingItem!.targetSentence, Math.min(0.75, speechRate))
                       }
                     >
-                      <Volume2 size={14} /> 0.75× 慢速听读
+                      <Volume2 size={14} /> 0.75× 慢速听音
                     </button>
                     <button
                       type="button"
@@ -851,7 +851,7 @@ export function TacticalTrialModal({
                       onClick={startSpeakingMic}
                     >
                       <Mic size={16} />
-                      <span>{isListeningMic ? '正在聆听英文呼号...（点击结束）' : '🎤 按住/点击开始口语呼号'}</span>
+                      <span>{isListeningMic ? '正在聆听英文呼号...（点击结束）' : '🎤 按住/点击发送语音呼号'}</span>
                     </button>
                     {spokenStatusNote && (
                       <div style={{ fontSize: 12, color: '#7dd3fc', textAlign: 'center' }}>{spokenStatusNote}</div>
@@ -900,7 +900,7 @@ export function TacticalTrialModal({
                             setSpokenStatusNote('');
                           }}
                         >
-                          <Mic size={12} /> 切回口语跟读
+                          <Mic size={12} /> 切回语音呼号
                         </button>
                       )}
                     </div>
@@ -958,7 +958,7 @@ export function TacticalTrialModal({
                   ) : (
                     <div style={{ textAlign: 'center', display: 'flex', flexDirection: 'column', gap: 6, alignItems: 'center' }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', justifyContent: 'center' }}>
-                        {task.examBadge && <span className="tag tag-cyan">考纲实战</span>}
+                        {task.examBadge && <span className="tag tag-cyan">实战暗号</span>}
                         {task.subPrompt && <span className="tag tag-amber">{task.subPrompt}</span>}
                       </div>
                       <strong style={{ fontSize: task.kind === 'vocab_silent' ? 20 : 15.5, color: '#f8fafc', whiteSpace: 'pre-line' }}>

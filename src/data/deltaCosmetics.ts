@@ -249,7 +249,7 @@ export const DELTA_SKINS: DeltaSkinSpec[] = [
       minStagesCleared: 3,
       minStudyCycles: 2,
       allowParentAirdrop: true,
-      label: '掌握 ≥36 词 · 通关 ≥3 关 · 完成 2 轮三步学习',
+      label: '掌握 ≥36 词 · 通关 ≥3 关 · 完成 2 轮三步补给',
     },
   },
   {
@@ -302,7 +302,7 @@ export const DELTA_SKINS: DeltaSkinSpec[] = [
       minBossDefeated: 2,
       minStudyCycles: 3,
       allowParentAirdrop: true,
-      label: '掌握 ≥68 词 · 通关 ≥5 关 · 完成 3 轮三步学习',
+      label: '掌握 ≥68 词 · 通关 ≥5 关 · 完成 3 轮三步补给',
     },
   },
   {
@@ -355,7 +355,7 @@ export const DELTA_SKINS: DeltaSkinSpec[] = [
       minBossDefeated: 4,
       minStudyCycles: 4,
       allowParentAirdrop: true,
-      label: '掌握 ≥100 词 · 击破 BOSS ≥4 次 · 完成 4 轮三步学习（或家长空投）',
+      label: '掌握 ≥100 词 · 击破 BOSS ≥4 次 · 完成 4 轮三步补给（或家长空投）',
     },
   },
   {
@@ -382,7 +382,7 @@ export const DELTA_SKINS: DeltaSkinSpec[] = [
       minBossDefeated: 5,
       minStudyCycles: 5,
       allowParentAirdrop: true,
-      label: '掌握 ≥120 词 · 击破 BOSS ≥5 次 · 完成 5 轮三步学习（或家长空投）',
+      label: '掌握 ≥120 词 · 击破 BOSS ≥5 次 · 完成 5 轮三步补给（或家长空投）',
     },
   },
 ];
@@ -433,8 +433,8 @@ export const WEAPON_CHARMS: WeaponCharmSpec[] = [
   {
     kind: 'charm',
     id: 'scholar_star',
-    name: '精良挂饰 · 全科星徽',
-    subtitle: '蔚蓝星芒学霸纪念徽章，闪耀全科战备荣誉',
+    name: '精良挂饰 · 星域星徽',
+    subtitle: '蔚蓝星芒精英纪念徽章，闪耀星域战备荣誉',
     rarity: 'rare',
     icon: '⭐',
     primaryHex: 0x38bdf8,
@@ -444,7 +444,7 @@ export const WEAPON_CHARMS: WeaponCharmSpec[] = [
       minMasteredWords: 12,
       minStudyCycles: 1,
       allowParentAirdrop: true,
-      label: '掌握 ≥12 词 · 完成 1 轮三步学习',
+      label: '掌握 ≥12 词 · 完成 1 轮三步补给',
     },
   },
   {
@@ -479,7 +479,7 @@ export const WEAPON_CHARMS: WeaponCharmSpec[] = [
       minStagesCleared: 3,
       minStudyCycles: 2,
       allowParentAirdrop: true,
-      label: '掌握 ≥45 词 · 通关 ≥3 关 · 完成 2 轮三步学习',
+      label: '掌握 ≥45 词 · 通关 ≥3 关 · 完成 2 轮三步补给',
     },
   },
   {
@@ -497,7 +497,7 @@ export const WEAPON_CHARMS: WeaponCharmSpec[] = [
       minBossDefeated: 3,
       minStudyCycles: 3,
       allowParentAirdrop: true,
-      label: '掌握 ≥70 词 · 击破 BOSS ≥3 次 · 完成 3 轮三步学习',
+      label: '掌握 ≥70 词 · 击破 BOSS ≥3 次 · 完成 3 轮三步补给',
     },
   },
   {
@@ -515,7 +515,7 @@ export const WEAPON_CHARMS: WeaponCharmSpec[] = [
       minBossDefeated: 4,
       minStudyCycles: 4,
       allowParentAirdrop: true,
-      label: '掌握 ≥90 词 · 击破 BOSS ≥4 次 · 完成 4 轮三步学习（或家长空投）',
+      label: '掌握 ≥90 词 · 击破 BOSS ≥4 次 · 完成 4 轮三步补给（或家长空投）',
     },
   },
   {
@@ -533,7 +533,7 @@ export const WEAPON_CHARMS: WeaponCharmSpec[] = [
       minBossDefeated: 5,
       minStudyCycles: 5,
       allowParentAirdrop: true,
-      label: '掌握 ≥110 词 · 击破 BOSS ≥5 次 · 完成 5 轮三步学习（或家长空投）',
+      label: '掌握 ≥110 词 · 击破 BOSS ≥5 次 · 完成 5 轮三步补给（或家长空投）',
     },
   },
 ];
@@ -613,7 +613,7 @@ export const WEAPON_SPRAYS: WeaponSpraySpec[] = [
       minMasteredWords: 35,
       minStudyCycles: 2,
       allowParentAirdrop: true,
-      label: '掌握 ≥35 词 · 完成 2 轮三步学习',
+      label: '掌握 ≥35 词 · 完成 2 轮三步补给',
     },
   },
   {
@@ -628,7 +628,7 @@ export const WEAPON_SPRAYS: WeaponSpraySpec[] = [
       minBossDefeated: 2,
       minStudyCycles: 3,
       allowParentAirdrop: true,
-      label: '掌握 ≥55 词 · 击破 BOSS ≥2 次 · 完成 3 轮三步学习',
+      label: '掌握 ≥55 词 · 击破 BOSS ≥2 次 · 完成 3 轮三步补给',
     },
   },
   {
@@ -643,7 +643,7 @@ export const WEAPON_SPRAYS: WeaponSpraySpec[] = [
       minBossDefeated: 4,
       minStudyCycles: 4,
       allowParentAirdrop: true,
-      label: '掌握 ≥80 词 · 击破 BOSS ≥4 次 · 完成 4 轮三步学习',
+      label: '掌握 ≥80 词 · 击破 BOSS ≥4 次 · 完成 4 轮三步补给',
     },
   },
   {
@@ -658,7 +658,7 @@ export const WEAPON_SPRAYS: WeaponSpraySpec[] = [
       minBossDefeated: 5,
       minStudyCycles: 5,
       allowParentAirdrop: true,
-      label: '掌握 ≥100 词 · 击破 BOSS ≥5 次 · 完成 5 轮三步学习（或家长空投）',
+      label: '掌握 ≥100 词 · 击破 BOSS ≥5 次 · 完成 5 轮三步补给（或家长空投）',
     },
   },
 ];
@@ -698,7 +698,7 @@ export const DELTA_MISSION_MODES: Record<DeltaMissionModeKey, DeltaMissionModeSp
     label: '全域空防',
     shortLabel: '全域空防',
     enCode: 'SKYLINE WARFARE',
-    subtitle: '陆空战机无人机协同围城 · 高节奏听力词义狙击',
+    subtitle: '陆空战机无人机协同围城 · 高节奏声呐词弹狙击',
     badge: '陆空协同',
     accentColor: '#38bdf8',
   },
@@ -940,7 +940,7 @@ export function evaluateCosmeticUnlock(
   }
   if (rule.minStudyCycles && rule.minStudyCycles > 0) {
     checks.push({
-      label: '三步学习闭环',
+      label: '三步补给闭环',
       current: studyCycles,
       target: rule.minStudyCycles,
       met: studyCycles >= rule.minStudyCycles,

@@ -24,7 +24,6 @@ import {
 import {
   getActiveGrammarForCurriculum,
   getActiveVocabForCurriculum,
-  getGradeLabel,
   type CurriculumSettings,
 } from '../data/k12Curriculum';
 import {
@@ -276,16 +275,30 @@ function buildPostcardClozeQuestion(
   return {
     id: `sl-pc-cloze-${seed}`,
     kind: 'choice',
-    badge: '明信片完形语境',
+    badge: '明信片灵感填空',
     dimension: 'cloze',
     prompt: blanked,
-    subPrompt: '结合萌宠来信上下文，选出最贴合的英文关键词',
+    subPrompt: '结合萌宠来信线索，选出最贴合的英文星语',
     audioText: targetWord,
     silentBeforeAnswer: true,
     options,
     answerIndex,
-    explanation: `原句关键词为 "${targetWord}"，结合上下文语境即可精准锁定。`,
+    explanation: `原句关键词为 "${targetWord}"，结合上下文线索即可稳稳锁定。`,
   };
+}
+
+function sanitizeGameSubPrompt(raw?: string): string {
+  if (!raw) return '星语灵感搭配';
+  return raw
+    .replace(/海淀真题|海淀卷|中考真题|高考真题|真题/g, '高阶星语线索')
+    .replace(/单元测试|单元测|模拟考|期末|考试|考纲|中考|高考|战考/g, '星途挑战')
+    .replace(/完形填空|完形/g, '灵感填空')
+    .replace(/阅读理解|阅读/g, '明信片解谜')
+    .replace(/听力理解|听力/g, '声波倾听')
+    .replace(/书面表达|作文|写作/g, '手账寄语')
+    .replace(/语法/g, '星语搭配')
+    .replace(/错题/g, '遗落星尘')
+    .replace(/词汇|单词/g, '星语');
 }
 
 function buildMissionQuestions(params: {
@@ -320,11 +333,11 @@ function buildMissionQuestions(params: {
       badge,
       dimension: 'grammar',
       prompt: g.prompt,
-      subPrompt: g.tag,
+      subPrompt: sanitizeGameSubPrompt(g.tag),
       silentBeforeAnswer: true,
       options: g.options.slice(0, 4),
       answerIndex: g.answerIndex,
-      explanation: `${g.explanation}${g.formula ? `（公式：${g.formula}）` : ''}`,
+      explanation: `${g.explanation}${g.formula ? `（小贴士：${g.formula}）` : ''}`,
     };
   };
 
@@ -333,10 +346,10 @@ function buildMissionQuestions(params: {
     return {
       id: `sl-s-${s.id}-${nonce}-${sIdx}`,
       kind: 'choice',
-      badge: `${badge} · ${s.examTag}`,
+      badge,
       dimension: dim,
       prompt: s.sentenceTemplate,
-      subPrompt: s.prompt,
+      subPrompt: sanitizeGameSubPrompt(s.prompt),
       audioText: s.speakText,
       silentBeforeAnswer: true,
       options: [...s.options],
@@ -352,7 +365,7 @@ function buildMissionQuestions(params: {
     questions.push({
       id: `sl-tea-${featuredYouthTea.id}-${nonce}`,
       kind: 'choice',
-      badge: '国际茶饮点单听力',
+      badge: '国际茶饮声波点单',
       dimension: 'listening',
       prompt: featuredYouthTea.quizPromptZh,
       subPrompt: `客人口令：${featuredYouthTea.orderPhraseEn}`,
@@ -364,28 +377,28 @@ function buildMissionQuestions(params: {
     });
     // Q2: K1-K12 Vocab en->zh
     questions.push(
-      makeVocabChoiceQuestion(shuffledVocab[0], vocabPool, 'en2zh', '点单词汇听辨', `${nonce}-1`)
+      makeVocabChoiceQuestion(shuffledVocab[0], vocabPool, 'en2zh', '茶吧星语听辨', `${nonce}-1`)
     );
     // Q3: K1-K12 Vocab zh->en (strict anti-spoiler silent)
     questions.push(
-      makeVocabChoiceQuestion(shuffledVocab[1], vocabPool, 'zh2en', '核心词防剧透匹配', `${nonce}-2`)
+      makeVocabChoiceQuestion(shuffledVocab[1], vocabPool, 'zh2en', '特调星语盲盒匹配', `${nonce}-2`)
     );
-    // Q4: Exam sentence or grammar
+    // Q4: Café dialogue sentence or pairing
     questions.push(
       examConfig.includeSentencesInGame && sentenceTasks.length > 0
-        ? pickSentenceQ(0, '点单实战句型', 'grammar')
-        : pickGrammarQ(0, '同步单元语法')
+        ? pickSentenceQ(0, '点单情景暗号', 'grammar')
+        : pickGrammarQ(0, '茶吧星语搭配')
     );
-    // Q5: Curriculum grammar
-    questions.push(pickGrammarQ(1, '单元高分语法校验'));
+    // Q5: Dessert counter pairing
+    questions.push(pickGrammarQ(1, '甜品台灵感搭配'));
   } else if (mode === 'pet_postcard') {
-    // Q1: Reading comprehension on pet's travel postcard destination/theme
+    // Q1: Postcard landmark mystery on pet's travel postcard destination/theme
     const otherDestinations = ['极地雪松站 (Arctic)', '热带珊瑚湾 (Coral Bay)', '沙漠星象台 (Desert)'];
     const destOptions = seededShuffle([pet.postcardDestination, ...otherDestinations], `dest-${pet.id}-${nonce}`);
     questions.push({
       id: `sl-pc-read-${pet.id}-${nonce}`,
       kind: 'choice',
-      badge: '名校明信片阅读理解',
+      badge: '环游明信片解谜',
       dimension: 'reading',
       prompt: `根据 ${pet.name} 寄回的英文明信片，它此刻正在哪座灵感地标打卡？`,
       subPrompt: `明信片标题：${pet.postcardTitle}`,
@@ -399,20 +412,20 @@ function buildMissionQuestions(params: {
     questions.push(
       buildPostcardClozeQuestion(pet.postcardEn, pet.postcardVocabHighlight, vocabPool, `${nonce}`)
     );
-    // Q3: Active curriculum grammar
-    questions.push(pickGrammarQ(0, '阅读语法精准聚焦'));
-    // Q4: Writing/sentence structure upgrade
+    // Q3: Active curriculum pairing
+    questions.push(pickGrammarQ(0, '明信片星语搭配'));
+    // Q4: Atelier note phrasing upgrade
     questions.push(
       sentenceTasks.length > 0
-        ? pickSentenceQ(1, '书面表达高分句型', 'writing')
-        : pickGrammarQ(1, '高分句式巩固')
+        ? pickSentenceQ(1, '手账寄语灵感', 'writing')
+        : pickGrammarQ(1, '手账寄语搭配')
     );
     // Q5: Active curriculum vocab zh->en silent
     questions.push(
-      makeVocabChoiceQuestion(shuffledVocab[2] || shuffledVocab[0], vocabPool, 'zh2en', '明信片核心词默辨', `${nonce}-pc`)
+      makeVocabChoiceQuestion(shuffledVocab[2] || shuffledVocab[0], vocabPool, 'zh2en', '明信片秘密星语', `${nonce}-pc`)
     );
   } else {
-    // nova_concert — mapped 1:1 to 90-point Exam Tournament Phase!
+    // nova_concert — mapped 1:1 to 90-star Tour Phase!
     const musicPrompts = getMusicStagesForGrade(grade);
     const stageIdx = Math.max(0, Math.min(musicPrompts.length - 1, activePhaseNumber - 1));
     const musicPrompt = musicPrompts[stageIdx] || musicPrompts[0];
@@ -431,17 +444,17 @@ function buildMissionQuestions(params: {
       answerIndex: musicPrompt.answerIndex,
       explanation: `${musicPrompt.explanation} · ${musicPrompt.positiveValueNote}`,
     });
-    // Q2: Active K1-K12 Grammar
-    questions.push(pickGrammarQ(0, '战考核心语法关'));
-    // Q3: Exam Sentence / Writing
+    // Q2: Active K1-K12 phrasing
+    questions.push(pickGrammarQ(0, '星音舞台星语搭配'));
+    // Q3: Stage lyric phrasing
     questions.push(
       examConfig.includeSentencesInGame && sentenceTasks.length > 0
-        ? pickSentenceQ(0, '战考核心句型关', 'writing')
-        : pickGrammarQ(1, '战考综合语境关')
+        ? pickSentenceQ(0, '星音舞台手账寄语', 'writing')
+        : pickGrammarQ(1, '星音舞台灵感连击')
     );
     // Q4: Active K1-K12 Vocab zh->en silent
     questions.push(
-      makeVocabChoiceQuestion(shuffledVocab[3] || shuffledVocab[0], vocabPool, 'zh2en', '战考核心词汇关', `${nonce}-nv`)
+      makeVocabChoiceQuestion(shuffledVocab[3] || shuffledVocab[0], vocabPool, 'zh2en', '星音舞台秘密星语', `${nonce}-nv`)
     );
     // Q5: Optional Parent-Toggled Speaking (strict guardrail: max 1–2 per mission, 1-tap silent 4-choice fallback!)
     const speakingTasks = examConfig.includeSpeakingOptional
@@ -452,7 +465,7 @@ function buildMissionQuestions(params: {
       questions.push({
         id: `sl-nova-speak-${sp.id}-${nonce}`,
         kind: 'speaking',
-        badge: `星音社麦克风应援 · ${sp.examTag}`,
+        badge: '星音社麦克风应援',
         dimension: 'listening',
         prompt: sp.targetSentence,
         subPrompt: sp.chineseCue,
@@ -461,12 +474,12 @@ function buildMissionQuestions(params: {
         silentBeforeAnswer: false,
         options: [...sp.fallbackOptions],
         answerIndex: sp.fallbackAnswerIndex,
-        explanation: `标准跟读句：${sp.targetSentence}（${sp.phoneticTips}）`,
+        explanation: `舞台应援台词：${sp.targetSentence}（${sp.phoneticTips}）`,
         speakingItem: sp,
       });
     } else {
       questions.push(
-        makeVocabChoiceQuestion(shuffledVocab[4] || shuffledVocab[1], vocabPool, 'en2zh', '终场全科收官题', `${nonce}-nv5`)
+        makeVocabChoiceQuestion(shuffledVocab[4] || shuffledVocab[1], vocabPool, 'en2zh', '终场安可星光曲', `${nonce}-nv5`)
       );
     }
   }
@@ -919,17 +932,18 @@ function StarlightPlaySession({
   ]);
 
   const comboBanner = combo > 0 ? pickComboEncouragement(grade, combo, 'starlight') : null;
+  const levelTag = `Lv.${curriculum.currentGrade}${curriculum.currentSemester === 1 ? '上' : '下'}`;
   const modeMeta =
     mode === 'cafe_order'
       ? {
           title: '国际茶饮甜品点单台',
           accent: '#f472b6',
           icon: <Coffee size={15} color="#f472b6" />,
-          subtitle: `${activeCity.icon} ${activeCity.name} · ${getGradeLabel(curriculum.currentGrade, curriculum.currentSemester)}`,
+          subtitle: `${activeCity.icon} ${activeCity.name} · ${levelTag} 梦幻茶吧`,
         }
       : mode === 'pet_postcard'
         ? {
-            title: '萌宠名校旅行明信片',
+            title: '萌宠环游旅行明信片',
             accent: '#7dd3fc',
             icon: <Mail size={15} color="#7dd3fc" />,
             subtitle: `${activePet.icon} ${activePet.name} 寄自 ${activePet.postcardDestination}`,
@@ -938,7 +952,7 @@ function StarlightPlaySession({
             title: `${STARLIGHT_BRAND.bandNameZh}流行音乐应援舞台`,
             accent: '#f6c967',
             icon: <Music size={15} color="#f6c967" />,
-            subtitle: `${concertStage.title} · 关联战考第 ${concertStage.phaseNumber} 阶段（≥${examConfig.passScoreThreshold}分过关）`,
+            subtitle: `${concertStage.title} · 星途第 ${concertStage.phaseNumber} 篇章（≥${examConfig.passScoreThreshold}⭐ 点亮）`,
           };
 
   const showSpeakingMic =
@@ -978,11 +992,11 @@ function StarlightPlaySession({
                 {modeMeta.icon} {STARLIGHT_BRAND.shortTitleZh}
               </span>
               <span className="tag" style={{ color: '#e9d5ff' }}>
-                {ageBadgeLabel} · {getGradeLabel(curriculum.currentGrade, curriculum.currentSemester)}
+                {ageBadgeLabel} · {levelTag}
               </span>
               {mode === 'nova_concert' && (
                 <span className="tag tag-amber" style={{ fontFamily: 'var(--font-mono)' }}>
-                  <Trophy size={11} /> 战考认证 ≥{examConfig.passScoreThreshold}分
+                  <Trophy size={11} /> 星光认证 ≥{examConfig.passScoreThreshold}⭐
                 </span>
               )}
             </div>
@@ -996,7 +1010,7 @@ function StarlightPlaySession({
             className="hud-icon-btn"
             style={{ minWidth: 42, minHeight: 42 }}
             onClick={handleCloseModal}
-            aria-label="关闭学习任务"
+            aria-label="关闭星穹玩法窗口"
           >
             <X size={16} />
           </button>
@@ -1020,7 +1034,7 @@ function StarlightPlaySession({
         >
           <span style={{ color: '#e9d5ff', fontFamily: 'var(--font-mono)', fontVariantNumeric: 'tabular-nums' }}>
             {isRetryPass ? '温柔校准 · ' : ''}
-            进度 {Math.min(idx + 1, Math.max(1, questions.length))}/{questions.length} · 已掌握{' '}
+            进度 {Math.min(idx + 1, Math.max(1, questions.length))}/{questions.length} · 已点亮{' '}
             <strong style={{ color: '#5eead4' }}>{correctCount}/{originalTotal}</strong>
           </span>
 
@@ -1149,7 +1163,7 @@ function StarlightPlaySession({
                     style={{ minHeight: 40, color: '#7dd3fc' }}
                     onClick={() => speakEnglish(activePet.postcardEn, effectiveSpeechRate)}
                   >
-                    <Volume2 size={13} /> 朗读明信片
+                    <Volume2 size={13} /> 听明信片来信
                   </button>
                   <button
                     type="button"
@@ -1224,7 +1238,7 @@ function StarlightPlaySession({
                     {mode === 'cafe_order'
                       ? `特调出杯成功！${featuredTea.icon} ${featuredTea.name}`
                       : mode === 'pet_postcard'
-                        ? `名校明信片已火漆盖章收藏！`
+                        ? `环游明信片已火漆盖章收藏！`
                         : `星音社应援舞台璀璨通关！`}
                   </h3>
                   <div
@@ -1236,14 +1250,14 @@ function StarlightPlaySession({
                       fontVariantNumeric: 'tabular-nums',
                     }}
                   >
-                    本轮得分：{summary.scorePct} 分（{summary.correctCount}/{summary.totalCount}） · +{summary.starCoinsEarned} {STARLIGHT_BRAND.currencyName}
+                    本轮星光评分：{summary.scorePct}⭐（{summary.correctCount}/{summary.totalCount}） · +{summary.starCoinsEarned} {STARLIGHT_BRAND.currencyName}
                   </div>
                   <div style={{ fontSize: 13, color: '#e9d5ff', maxWidth: 480, lineHeight: 1.55 }}>
                     {mode === 'cafe_order'
-                      ? `客人对你的英语点单赞不绝口！3D 咖啡馆吧台已为你换上「${featuredTea.name}」限定杯色。`
+                      ? `客人对你的英文点单赞不绝口！3D 咖啡馆吧台已为你换上「${featuredTea.name}」限定杯色。`
                       : mode === 'pet_postcard'
-                        ? `${activePet.name} 开心得原地转圈！已解锁「${activePet.postcardTitle}」并同步提升阅读与语法战力。`
-                        : `已同步认证第 ${concertStage.phaseNumber} 阶段战考成绩，并收入「${rewardGoods?.name || '星音社限定谷子'}」进痛包展示柜！`}
+                        ? `${activePet.name} 开心得原地转圈！已解锁「${activePet.postcardTitle}」，手账灵感与星语默契同步提升！`
+                        : `已点亮星途第 ${concertStage.phaseNumber} 篇章星光认证，并收入「${rewardGoods?.name || '星音社限定谷子'}」进痛包展示柜！`}
                   </div>
                   {mode === 'pet_postcard' && (
                     <span className="tag" style={{ background: 'rgba(244, 114, 182, 0.2)', color: '#fbcfe8' }}>
@@ -1278,10 +1292,10 @@ function StarlightPlaySession({
                 <>
                   <Sparkles size={40} color="#f5b041" />
                   <h3 style={{ fontSize: 18.5, color: '#fde68a' }}>
-                    本轮已拿下 {summary.scorePct} 分（{summary.correctCount}/{summary.totalCount} · 需 ≥ {passThresholdPct} 分通关）
+                    本轮已点亮 {summary.scorePct}⭐（{summary.correctCount}/{summary.totalCount} · 需 ≥ {passThresholdPct}⭐ 过关）
                   </h3>
                   <div style={{ fontSize: 13, color: '#e9d5ff', maxWidth: 480, lineHeight: 1.55 }}>
-                    离完美通关只差一点点星光！温柔校准刚刚这 {summary.remainingMissed.length} 道题，就能立刻满星拿奖励并认证战考成绩！
+                    离满分星光只差最后几步！温柔校准刚刚这 {summary.remainingMissed.length} 张星语卡，就能立刻满星拿奖励并点亮星光认证！
                   </div>
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, justifyContent: 'center', marginTop: 6 }}>
                     {summary.remainingMissed.length > 0 && (
@@ -1295,7 +1309,7 @@ function StarlightPlaySession({
                           startRetryMissed(summary.remainingMissed, summary.correctCount);
                         }}
                       >
-                        <RotateCcw size={15} /> 温柔校准这 {summary.remainingMissed.length} 题冲刺 {passThresholdPct} 分
+                        <RotateCcw size={15} /> 温柔校准这 {summary.remainingMissed.length} 关冲刺 {passThresholdPct}⭐
                       </button>
                     )}
                     <button

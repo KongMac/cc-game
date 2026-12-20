@@ -148,7 +148,7 @@ export const TACTICAL_GADGETS: TacticalGadgetSpec[] = [
     restockPerStudy: 2,
     cooldownSec: 8,
     usableModes: [...ALL_MODES],
-    unlockRequirementLabel: '初始配发 · 完成三步学习补给 +2',
+    unlockRequirementLabel: '初始配发 · 完成三步补给行动 +2',
     minMasteredWords: 0,
     minStudyCycles: 0,
   },
@@ -164,7 +164,7 @@ export const TACTICAL_GADGETS: TacticalGadgetSpec[] = [
     restockPerStudy: 2,
     cooldownSec: 12,
     usableModes: [...ALL_MODES],
-    unlockRequirementLabel: '掌握 6 词 + 完成 1 次三步学习解锁',
+    unlockRequirementLabel: '破译 6 枚词弹 + 完成 1 次三步补给解锁',
     minMasteredWords: 6,
     minStudyCycles: 1,
   },
@@ -180,7 +180,7 @@ export const TACTICAL_GADGETS: TacticalGadgetSpec[] = [
     restockPerStudy: 2,
     cooldownSec: 14,
     usableModes: [...ALL_MODES],
-    unlockRequirementLabel: '掌握 10 词 + 完成 1 次三步学习解锁',
+    unlockRequirementLabel: '破译 10 枚词弹 + 完成 1 次三步补给解锁',
     minMasteredWords: 10,
     minStudyCycles: 1,
   },
@@ -196,7 +196,7 @@ export const TACTICAL_GADGETS: TacticalGadgetSpec[] = [
     restockPerStudy: 2,
     cooldownSec: 15,
     usableModes: [...ALL_MODES],
-    unlockRequirementLabel: '掌握 16 词 + 完成 2 次三步学习解锁',
+    unlockRequirementLabel: '破译 16 枚词弹 + 完成 2 次三步补给解锁',
     minMasteredWords: 16,
     minStudyCycles: 2,
   },
@@ -212,7 +212,7 @@ export const TACTICAL_GADGETS: TacticalGadgetSpec[] = [
     restockPerStudy: 2,
     cooldownSec: 18,
     usableModes: [...ALL_MODES],
-    unlockRequirementLabel: '掌握 24 词 + 完成 3 次三步学习解锁',
+    unlockRequirementLabel: '破译 24 枚词弹 + 完成 3 次三步补给解锁',
     minMasteredWords: 24,
     minStudyCycles: 3,
   },
@@ -291,7 +291,7 @@ export const PRESET_PARENT_DROPS: ParentRewardDrop[] = [
   {
     id: 'preset-free-tactical-pack',
     title: '苍穹战术道具入门空投',
-    description: '完成 1 次「复习+预习下单元+总结」三步学习闭环，立刻免费领取手榴弹、烟雾弹与扫描箭补给！',
+    description: '完成 1 次「弹道复盘+前哨侦察+战区解码」三步补给行动，立刻领取手榴弹、烟雾弹与扫描箭补给！',
     rewardKind: 'gadget_pack',
     gadgetPack: {
       frag_grenade: 2,
@@ -302,14 +302,14 @@ export const PRESET_PARENT_DROPS: ParentRewardDrop[] = [
     isOptionalPaid: false,
     conditionKind: 'study_cycles',
     conditionTarget: 1,
-    conditionLabel: '完成 1 次三步战备学习闭环',
+    conditionLabel: '完成 1 次三步战术补给行动',
     createdAt: 1735689600000,
     enabled: true,
   },
   {
     id: 'preset-free-silver-skin',
-    title: '极地精钢 · 家长嘉奖皮肤空投',
-    description: '扎实掌握 20 个新课标核心单词，即可免费领取精良级「极地精钢·银」武器皮肤与电磁破甲C4！',
+    title: '极地精钢 · 指挥官嘉奖皮肤空投',
+    description: '累计破译 20 枚核心词弹密钥，即可领取精良级「极地精钢·银」武器皮肤与电磁破甲C4！',
     rewardKind: 'skin',
     skinId: 'silver',
     gadgetPack: {
@@ -320,14 +320,14 @@ export const PRESET_PARENT_DROPS: ParentRewardDrop[] = [
     isOptionalPaid: false,
     conditionKind: 'words_mastered',
     conditionTarget: 20,
-    conditionLabel: '累计掌握 20 个核心单词',
+    conditionLabel: '累计破译 20 枚核心词弹',
     createdAt: 1735689660000,
     enabled: true,
   },
   {
     id: 'preset-free-purple-stage-drop',
     title: '暗影电磁 · 战区突破奖励箱',
-    description: '顺利通关 3 个战区关卡，免费空投史诗级「暗影电磁·紫」涂装与 2 枚电磁破甲C4，正面迎战武直与坦克！',
+    description: '顺利通关 3 个战区关卡，空投史诗级「暗影电磁·紫」涂装与 2 枚电磁破甲C4，正面迎战武直与坦克！',
     rewardKind: 'skin',
     skinId: 'purple',
     gadgetPack: {
@@ -344,8 +344,8 @@ export const PRESET_PARENT_DROPS: ParentRewardDrop[] = [
   },
   {
     id: 'preset-opt-gold-skin-fund',
-    title: '皇家暗金传说皮肤 + 周末零花钱激励',
-    description: '完成 5 次三步学习闭环（坚持复习+预习+总结），解锁皇家暗金涂装，并达成家长自愿设定的周末奖励。',
+    title: '皇家暗金传说皮肤 · 指挥官心愿嘉奖令',
+    description: '完成 5 次三步补给行动（弹道复盘+前哨侦察+战区解码），解锁皇家暗金涂装与指挥官特别嘉奖！',
     rewardKind: 'skin',
     skinId: 'gold',
     customSkinHex: '#facc15',
@@ -359,14 +359,14 @@ export const PRESET_PARENT_DROPS: ParentRewardDrop[] = [
     optionalPriceNote: '可选家长激励：10元零花钱或周末皮肤心愿基金（由家长自愿设定，不强制付费）',
     conditionKind: 'study_cycles',
     conditionTarget: 5,
-    conditionLabel: '完成 5 次三步战备学习闭环',
+    conditionLabel: '完成 5 次三步战术补给行动',
     createdAt: 1735689780000,
     enabled: true,
   },
   {
     id: 'preset-opt-accuracy-wish',
-    title: '神枪学霸 · 85% 正确率心愿奖励券',
-    description: '综合答题正确率稳定保持在 85% 以上，解锁「龙焰绝密·红」涂装与家长自定现实心愿奖励！',
+    title: '神枪王牌 · 85% 精准度心愿嘉奖令',
+    description: '实战破译精准率稳定保持在 85% 以上，解锁「龙焰绝密·红」涂装与指挥官特别心愿嘉奖！',
     rewardKind: 'custom_perk',
     skinId: 'red',
     customSkinHex: '#fb7185',
@@ -747,10 +747,10 @@ function makeZhToEnQuestion(
   const prompt = useContextBlank && hasCleanBlank ? word.exampleBlank : word.zh;
   const subPrompt =
     useContextBlank && hasCleanBlank
-      ? `${subTag} · 根据语境与释义「${word.zh}」（${word.pos}）补全单词`
+      ? `${subTag} · 结合战区语境与释义「${word.zh}」（${word.pos}）补全密文`
       : hasCleanBlank
-        ? `${subTag} · ${word.pos} · 语境提示：${word.exampleBlank}`
-        : `${subTag} · ${word.pos} · 选出对应的英文单词`;
+        ? `${subTag} · ${word.pos} · 语境线索：${word.exampleBlank}`
+        : `${subTag} · ${word.pos} · 锁定对应的英文密钥`;
 
   return {
     id: `eco-${step}-${idSuffix}-${word.id}`,
@@ -765,7 +765,7 @@ function makeZhToEnQuestion(
     silentBeforeAnswer: true,
     options,
     answerIndex,
-    explanation: `${word.word} ${word.ipa}（${word.pos} ${word.zh}）｜完整例句：${word.example}｜考点：${word.tip}`,
+    explanation: `${word.word} ${word.ipa}（${word.pos} ${word.zh}）｜完整例句：${word.example}｜线索：${word.tip}`,
   };
 }
 
@@ -792,11 +792,11 @@ function makeGrammarStudyQuestion(
     sector: gq.sector,
     dimension: 'grammar',
     prompt: gq.prompt,
-    subPrompt: `${subTag} · 语法考点：${gq.tag}`,
+    subPrompt: `${subTag} · 构装密钥：${gq.tag}`,
     silentBeforeAnswer: true,
     options,
     answerIndex,
-    explanation: `公式口诀：${gq.formula}｜解析：${gq.explanation}`,
+    explanation: `构装口诀：${gq.formula}｜解析：${gq.explanation}`,
   };
 }
 
@@ -822,9 +822,9 @@ function tryBuildBountyReviewQuestion(
         return makeGrammarStudyQuestion(
           matchedGrammar,
           'review',
-          '① 复习旧知',
+          '① 弹道复盘',
           'bounty-gr',
-          '错题悬赏复盘'
+          '暗影悬赏复盘'
         );
       }
     }
@@ -843,10 +843,10 @@ function tryBuildBountyReviewQuestion(
         return makeZhToEnQuestion(
           matchedWord,
           'review',
-          '① 复习旧知',
+          '① 弹道复盘',
           'bounty-voc',
           secPool,
-          '错题悬赏清障',
+          '暗影悬赏清障',
           false
         );
       }
@@ -862,17 +862,17 @@ function tryBuildBountyReviewQuestion(
         return {
           id: `eco-review-bounty-${bounty.id}`,
           step: 'review',
-          stepLabel: '① 复习旧知',
+          stepLabel: '① 弹道复盘',
           sector: bounty.sector,
           dimension: bounty.sourceType === 'grammar' ? 'grammar' : 'vocab',
           prompt: bounty.prompt,
-          subPrompt: '错题悬赏复盘 · 消灭历史失分点',
+          subPrompt: '暗影悬赏复盘 · 靶向清障',
           silentBeforeAnswer: true,
           options,
           answerIndex,
           explanation: bounty.ruleOrTip
-            ? `正确答案：${correct}｜复盘要点：${bounty.ruleOrTip}`
-            : `正确答案：${correct}，请重点记住本题结构与词义！`,
+            ? `标准密钥：${correct}｜校准要点：${bounty.ruleOrTip}`
+            : `标准密钥：${correct}，记住这个暗号下次秒破！`,
         };
       }
     }
@@ -882,10 +882,10 @@ function tryBuildBountyReviewQuestion(
 }
 
 /**
- * Builds a tight 6-question 3-step Delta Study Mission:
- * - Step 1 (2× review): Current sector weak words / active wrongBounties (1× zh->en or bounty silent + 1× en->zh audio)
- * - Step 2 (2× preview_next): Next unit core words (1× en->zh audio intro + 1× zh->en silent recall)
- * - Step 3 (2× summary): Integrated wrap-up (1× unit grammar silent + 1× contextual sentence-blank vocab silent)
+ * Builds a tight 6-question 3-step Tactical Supply Mission:
+ * - Step 1 (2× review / 弹道复盘): Current sector weak words / active bounties
+ * - Step 2 (2× preview_next / 前哨侦察): Next sector preview words
+ * - Step 3 (2× summary / 战区解码): Integrated wrap-up (grammar + contextual vocab)
  */
 export function buildThreeStepStudyMission(
   currentSector: SectorId,
@@ -927,8 +927,8 @@ export function buildThreeStepStudyMission(
   const rankedReviewWords = rankVocabForReview(safeCurrentWords, state);
   const rankedPreviewWords = rankVocabForPreview(safeNextWords, state);
 
-  // ==================== STEP 1: ① 复习旧知 (2 questions) ====================
-  const reviewTag = `复习 ${currentSector} · ${currentSecInfo?.unitLabel || currentSector}`;
+  // ==================== STEP 1: ① 弹道复盘 (2 questions) ====================
+  const reviewTag = `弹道复盘 ${currentSector} · ${currentSecInfo?.unitLabel || currentSector}`;
   const reviewQ1 =
     tryBuildBountyReviewQuestion(
       state.wrongBounties || [],
@@ -939,7 +939,7 @@ export function buildThreeStepStudyMission(
     makeZhToEnQuestion(
       pickUnused(rankedReviewWords, safeCurrentWords),
       'review',
-      '① 复习旧知',
+      '① 弹道复盘',
       '1',
       safeCurrentWords,
       reviewTag,
@@ -950,19 +950,19 @@ export function buildThreeStepStudyMission(
   const reviewQ2 = makeEnToZhQuestion(
     reviewWord2,
     'review',
-    '① 复习旧知',
+    '① 弹道复盘',
     '2',
     safeCurrentWords,
     reviewTag
   );
 
-  // ==================== STEP 2: ② 预习下一单元 (2 questions) ====================
-  const previewTag = `预习 ${nextSector} · ${nextSecInfo?.unitLabel || nextSector}`;
+  // ==================== STEP 2: ② 前哨侦察 (2 questions) ====================
+  const previewTag = `前哨侦察 ${nextSector} · ${nextSecInfo?.unitLabel || nextSector}`;
   const previewWord1 = pickUnused(rankedPreviewWords, safeNextWords);
   const previewQ1 = makeEnToZhQuestion(
     previewWord1,
     'preview_next',
-    '② 预习下一单元',
+    '② 前哨侦察',
     '1',
     safeNextWords,
     previewTag
@@ -972,14 +972,14 @@ export function buildThreeStepStudyMission(
   const previewQ2 = makeZhToEnQuestion(
     previewWord2,
     'preview_next',
-    '② 预习下一单元',
+    '② 前哨侦察',
     '2',
     safeNextWords,
     previewTag,
     false
   );
 
-  // ==================== STEP 3: ③ 总结复盘 (2 questions: grammar + contextual vocab) ====================
+  // ==================== STEP 3: ③ 战区解码 (2 questions: grammar + contextual vocab) ====================
   const currentGrammarPool = GRAMMAR_QUESTIONS.filter(
     (g) => g.sector === currentSector && !usedGrammarIds.has(g.id)
   );
@@ -998,9 +998,9 @@ export function buildThreeStepStudyMission(
   const summaryQ1 = makeGrammarStudyQuestion(
     chosenGrammar,
     'summary',
-    '③ 总结复盘',
+    '③ 战区解码',
     '1',
-    `单元核心语法复盘（${chosenGrammar.sector}）`
+    `战区战术构装破译（${chosenGrammar.sector}）`
   );
 
   const summaryWordPool = [...rankedReviewWords, ...rankedPreviewWords];
@@ -1008,13 +1008,13 @@ export function buildThreeStepStudyMission(
   const summaryPoolForDistractors =
     summaryWord.sector === nextSector ? safeNextWords : safeCurrentWords;
   const summarySubTag = gadgetSpec
-    ? `终局总结 · 补给「${gadgetSpec.name}」`
-    : `终局总结 · ${summaryWord.sector} 语境实战`;
+    ? `终局解码 · 补给「${gadgetSpec.name}」`
+    : `终局解码 · ${summaryWord.sector} 战区实战`;
 
   const summaryQ2 = makeZhToEnQuestion(
     summaryWord,
     'summary',
-    '③ 总结复盘',
+    '③ 战区解码',
     '2',
     summaryPoolForDistractors,
     summarySubTag,
@@ -1069,7 +1069,7 @@ export function computeCombatFuelStatus(
     bannerText:
       sortiesUsed === 0
         ? `战备燃料满格（0/${MAX_FREE_SORTIES}）· 随时可空降作战；破解 6 道战前情报（约 90 秒）还可解锁/补给战术道具。`
-        : `战备燃料充足（已出击 ${sortiesUsed}/${MAX_FREE_SORTIES} 场）· 学战节奏良好，随时可领 6 题战前补给扩充战术道具。`,
+        : `战备燃料充足（已出击 ${sortiesUsed}/${MAX_FREE_SORTIES} 场）· 行动节奏良好，随时可领 6 道战前补给扩充战术道具。`,
   };
 }
 

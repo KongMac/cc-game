@@ -393,8 +393,8 @@ export function App() {
       }
       showToast(
         nextUniverse === 'starlight'
-          ? '已切换至《星穹手账 · 梦想咖啡与时尚学院》，全部词汇与战考进度实时共享！'
-          : '已切换至《苍穹行动 · 战术词域》，全部词汇与战考进度实时共享！'
+          ? '已切换至《星穹手账 · 梦想咖啡与时尚学院》，全部词弹与赛季闯关进度实时共享！'
+          : '已切换至《苍穹行动 · 战术词域》，全部词弹与赛季闯关进度实时共享！'
       );
     },
     [accountId, showToast]
@@ -1042,7 +1042,7 @@ export function App() {
       res.medevacFailed
         ? `医疗紧急撤离！本局破解 ${res.cratesOpened} 箱 · +${creditedCoins.toLocaleString()} 星盾币`
         : res.bossDefeated
-          ? `击杀战区 BOSS！入账 +${creditedCoins.toLocaleString()} 星盾币${earnedNetherite ? ' + 星钛合金 ×1' : ''}，战考阶段进度已同步！`
+          ? `击杀战区 BOSS！入账 +${creditedCoins.toLocaleString()} 星盾币${earnedNetherite ? ' + 星钛合金 ×1' : ''}，赛季闯关进度已同步！`
           : `安全撤离！破解 ${res.cratesOpened}/${res.totalCrates} 箱 · +${creditedCoins.toLocaleString()} 星盾币`
     );
   };
@@ -1072,7 +1072,7 @@ export function App() {
         };
       });
       SFX.extractSuccess();
-      showToast(`历史错题校准完成！已清零 ${wordIds.length} 道错题并同步至战考晋级目标！`);
+      showToast(`暗影悬赏校准完成！已清零 ${wordIds.length} 个悬赏目标并同步至赛季闯关！`);
     },
     [accountId, showToast]
   );
@@ -1351,7 +1351,7 @@ export function App() {
   const handleClaimDailyFullReward = useCallback(() => {
     const today = getTodayKey();
     if (regionProfile.dailyFullRewardClaimedDate === today) {
-      showToast('今日全科满勤空投已领取，明天继续保持！');
+      showToast('今日 6 项行动满勤空投已领取，明天继续冲榜！');
       return;
     }
 
@@ -1383,7 +1383,7 @@ export function App() {
     });
 
     SFX.parentAirdrop();
-    showToast('今日全科 6 项满勤达成！空投 +1,500 星盾币 + 全战术道具补给 +1 + 燃料加满！');
+    showToast('今日 6 项行动满勤达成！空投 +1,500 星盾币 + 全战术道具补给 +1 + 燃料加满！');
   }, [regionProfile.dailyFullRewardClaimedDate, showToast]);
 
   const handleRecordSortie = useCallback(() => {
@@ -1681,7 +1681,7 @@ export function App() {
                 className={`btn btn-sm ${opsSubView === 'haidian' ? 'btn-primary' : 'btn-secondary'}`}
                 onClick={() => setOpsSubView('haidian')}
               >
-                海淀听力 / 短文选择 / 信息匹配 / 阅读表达
+                前线特勤：声呐截听 / 芯片修复 / 物资派单 / 机密解译
               </button>
               <button
                 id="ops-switch-grammar"
@@ -1689,7 +1689,7 @@ export function App() {
                 className={`btn btn-sm ${opsSubView === 'grammar' ? 'btn-primary' : 'btn-secondary'}`}
                 onClick={() => setOpsSubView('grammar')}
               >
-                语法词形手打 / 病句排雷 / 词汇速查
+                战术构装 / 信号排雷 / 密钥档案
               </button>
             </div>
             {opsSubView === 'haidian' ? (
@@ -1756,21 +1756,21 @@ export function App() {
                 className={`btn btn-sm ${bountySubView === 'bounty' ? 'btn-primary' : 'btn-secondary'}`}
                 onClick={() => setBountySubView('bounty')}
               >
-                错题黑名单 & 排位晋级
+                暗影悬赏 & 排位晋级
               </button>
               <button
                 type="button"
                 className={`btn btn-sm ${bountySubView === 'plan' ? 'btn-primary' : 'btn-secondary'}`}
                 onClick={() => setBountySubView('plan')}
               >
-                30 天冲刺计划
+                30 天赛季路线
               </button>
               <button
                 type="button"
                 className={`btn btn-sm ${bountySubView === 'math' ? 'btn-primary' : 'btn-secondary'}`}
                 onClick={() => setBountySubView('math')}
               >
-                八上数学预览
+                弹道数理解算
               </button>
               <button
                 type="button"

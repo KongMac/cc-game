@@ -67,7 +67,10 @@ export interface UnitExamRecord {
 
 export interface ExamSectionReadiness {
   key: ExamPaperSkillKey;
+  /** Parent-facing explicit exam section label (单词与拼写 / 语法与句型 / 听力理解 / 阅读理解 / 作文表达) */
   label: string;
+  /** Child-facing immersive game dimension label (词弹精准 / 战术构装 / 声呐破译 / 情报解译 / 战地电报) */
+  gameLabel: string;
   score: number; // 0-20
   maxScore: number; // 20
   minPassScore: number; // scales dynamically with passScoreThreshold (70->14, 80->16, 90->18, 95->19)
@@ -90,6 +93,13 @@ export interface TournamentPhaseSpec {
   id: string;
   phaseNumber: 1 | 2 | 3 | 4 | 5;
   title: string;
+  /** Child-facing pure tactical game phase title (zero exam wording) */
+  gameTitle: string;
+  /** Child-facing pure tactical game mission subtitle (zero exam wording) */
+  gameSubtitle: string;
+  /** Child-facing game skill requirement label */
+  gameSkillLabel: string;
+  /** Parent-facing transparent equivalent exam title (displayed in ParentDashboard & ParentTournamentSummary) */
   examEquivalentTitle: string;
   linkedStage: number;
   linkedMapId: DeltaMapId;
@@ -211,7 +221,7 @@ const DIFFICULTY_TUNING_MAP: Record<CombatDifficultyId, CombatDifficultyTuning> 
   standard: {
     id: 'standard',
     label: '标准特战',
-    desc: '均衡对抗强度与考题节奏，兼顾战斗爽感与全科高分稳定输出',
+    desc: '均衡对抗强度与解码节奏，兼顾战斗爽感与全维高分稳定输出',
     enemyHpMul: 0.9,
     enemyDmgMul: 0.85,
     ammoMul: 1.12,
@@ -220,7 +230,7 @@ const DIFFICULTY_TUNING_MAP: Record<CombatDifficultyId, CombatDifficultyTuning> 
   hardcore: {
     id: 'hardcore',
     label: '硬核摸金',
-    desc: '苍穹战术高强度实战压制，重甲巡逻与 BOSS 护盾须靠开箱答题与战术道具破局',
+    desc: '苍穹战术高强度实战压制，重甲巡逻与 BOSS 护盾须靠开箱破译与战术道具破局',
     enemyHpMul: 1.0,
     enemyDmgMul: 1.0,
     ammoMul: 1.0,
@@ -243,7 +253,10 @@ export const EXAM_TOURNAMENT_PHASES: TournamentPhaseSpec[] = [
   {
     id: 'phase-1',
     phaseNumber: 1,
-    title: '第一阶段 · 沧澜水坝各单元过关摸底赛',
+    title: '第一阶段 · 沧澜水坝前哨定级赛',
+    gameTitle: '第一阶段 · 沧澜水坝前哨定级赛',
+    gameSubtitle: '星区主线：前哨星区清缴与高阶精英战',
+    gameSkillLabel: '五大核心战力（词弹/构装/声呐/情报/电报）+ 1 星区清缴',
     examEquivalentTitle: '等价考试：各单元过关测（含期末真题混测）',
     linkedStage: 1,
     linkedMapId: 'zero_dam',
@@ -253,13 +266,16 @@ export const EXAM_TOURNAMENT_PHASES: TournamentPhaseSpec[] = [
     requiredSkillDim: 'vocab',
     requiredSkillLabel: '期末五大必考板块（词/语/听/读/写）+ 单元达标',
     minExamScore: 90,
-    rewardBadge: '沧澜摸底精英徽章',
+    rewardBadge: '沧澜前哨精英徽章',
     rewardCoins: 1800,
   },
   {
     id: 'phase-2',
     phaseNumber: 2,
-    title: '第二阶段 · 翠岭溪谷语法攻防赛',
+    title: '第二阶段 · 翠岭溪谷构装攻防赛',
+    gameTitle: '第二阶段 · 翠岭溪谷构装攻防赛',
+    gameSubtitle: '星区主线：战术构装防线突破 + 双星区连战',
+    gameSkillLabel: '战术构装突破 + 五大战力达标 + 2 星区清缴',
     examEquivalentTitle: '等价考试：语法句型专项 + 双单元过关考',
     linkedStage: 2,
     linkedMapId: 'layali_grove',
@@ -269,13 +285,16 @@ export const EXAM_TOURNAMENT_PHASES: TournamentPhaseSpec[] = [
     requiredSkillDim: 'grammar',
     requiredSkillLabel: '语法专项 + 五大板块过关 + 2 单元达标',
     minExamScore: 90,
-    rewardBadge: '翠岭语法狙击徽章',
+    rewardBadge: '翠岭构装狙击徽章',
     rewardCoins: 2800,
   },
   {
     id: 'phase-3',
     phaseNumber: 3,
-    title: '第三阶段 · 星港基地听力完形突围赛',
+    title: '第三阶段 · 星港基地声呐突围赛',
+    gameTitle: '第三阶段 · 星港基地声呐突围赛',
+    gameSubtitle: '星区主线：声呐破译空袭突围 + 半程星区制霸',
+    gameSkillLabel: '声呐破译与密文突围 + 五大战力达标 + 4 星区清缴',
     examEquivalentTitle: '等价考试：听力完形专项 + 半程单元大考',
     linkedStage: 3,
     linkedMapId: 'space_city',
@@ -291,7 +310,10 @@ export const EXAM_TOURNAMENT_PHASES: TournamentPhaseSpec[] = [
   {
     id: 'phase-4',
     phaseNumber: 4,
-    title: '第四阶段 · 赤沙古城地区真题模考锦标赛',
+    title: '第四阶段 · 赤沙古城绝密锦标赛',
+    gameTitle: '第四阶段 · 赤沙古城绝密锦标赛',
+    gameSubtitle: '星区主线：高危情报解译 + 装甲锦标赛',
+    gameSkillLabel: '情报解译与战地电报 + 五大战力达标 + 6 星区清缴',
     examEquivalentTitle: '等价考试：本区县近3年全真期末模拟考',
     linkedStage: 4,
     linkedMapId: 'brakkesh',
@@ -301,13 +323,16 @@ export const EXAM_TOURNAMENT_PHASES: TournamentPhaseSpec[] = [
     requiredSkillDim: 'reading',
     requiredSkillLabel: '阅读/写作专项 + 五大板块过关 + 6 单元达标',
     minExamScore: 90,
-    rewardBadge: '赤沙装甲模考勋章',
+    rewardBadge: '赤沙装甲锦标勋章',
     rewardCoins: 5800,
   },
   {
     id: 'phase-5',
     phaseNumber: 5,
-    title: '第五阶段 · 极光科研站期末/国际高中巅峰决赛',
+    title: '第五阶段 · 极光科研站巅峰总决赛',
+    gameTitle: '第五阶段 · 极光科研站巅峰总决赛',
+    gameSubtitle: '星区主线：全星区制霸 + 极光联合兵种巅峰决战',
+    gameSkillLabel: '五大核心战力全优 + 全域 8 星区清缴',
     examEquivalentTitle: '等价考试：全册单元清关 + 期末综合大考巅峰决赛',
     linkedStage: 5,
     linkedMapId: 'arctic_outpost',
@@ -819,13 +844,14 @@ export function evaluateFiveExamSections(
   const defs: {
     key: ExamPaperSkillKey;
     label: string;
+    gameLabel: string;
     actionTab: 'vocab' | 'ops' | 'raid' | 'writing';
   }[] = [
-    { key: 'vocab', label: '单词与拼写', actionTab: 'vocab' },
-    { key: 'grammar', label: '语法与句型', actionTab: 'ops' },
-    { key: 'listening', label: '听力理解', actionTab: 'ops' },
-    { key: 'reading', label: '阅读理解', actionTab: 'raid' },
-    { key: 'writing', label: '作文表达', actionTab: 'writing' },
+    { key: 'vocab', label: '单词与拼写', gameLabel: '词弹精准', actionTab: 'vocab' },
+    { key: 'grammar', label: '语法与句型', gameLabel: '战术构装', actionTab: 'ops' },
+    { key: 'listening', label: '听力理解', gameLabel: '声呐破译', actionTab: 'ops' },
+    { key: 'reading', label: '阅读理解', gameLabel: '情报解译', actionTab: 'raid' },
+    { key: 'writing', label: '作文表达', gameLabel: '战地电报', actionTab: 'writing' },
   ];
 
   return defs.map((d) => {
@@ -833,6 +859,7 @@ export function evaluateFiveExamSections(
     return {
       key: d.key,
       label: d.label,
+      gameLabel: d.gameLabel,
       score,
       maxScore: 20,
       minPassScore,
@@ -946,10 +973,8 @@ function computeExamGrade(
 /**
  * Evaluates all 5 exam-linked competitive tournament phases with strict sequential unlocking:
  * - Obeys parent-configured `passScoreThreshold` (default 90/100) & `mixFinalExamInUnitTests`.
- * - Tracks ALL 5 real final-exam sections (单词/语法/听力/阅读理解/作文表达) + semester unit-test pass matrix.
- * - HARD LOCK: Phase N+1 unlocks ONLY when Phase N has ALL required goals met (required words,
- *   required unit passes >= threshold, ALL 5 final-exam sections passing, 0 pending wrong words,
- *   and linked competitive combat mission victory >= threshold).
+ * - Tracks ALL 5 real final-exam sections (parent labels + child gameLabels) + semester unit matrix.
+ * - HARD LOCK: Phase N+1 unlocks ONLY when Phase N has ALL required goals met.
  */
 export function evaluateTournamentPhases(
   playerState: PlayerState,
@@ -967,7 +992,7 @@ export function evaluateTournamentPhases(
   const passedUnitsCount = unitExamRecords.filter((u) => u.passed).length;
   const totalUnitsCount = unitExamRecords.length;
   const passedSectionsCount = examSections.filter((s) => s.passed).length;
-  const missingSectionNames = examSections.filter((s) => !s.passed).map((s) => s.label);
+  const missingGameSectionNames = examSections.filter((s) => !s.passed).map((s) => s.gameLabel);
   const dailyDoneBonus = dailyPlanProgress?.allDone ? 1 : 0;
 
   const evaluations: TournamentPhaseEvaluation[] = [];
@@ -975,9 +1000,11 @@ export function evaluateTournamentPhases(
   for (let i = 0; i < EXAM_TOURNAMENT_PHASES.length; i++) {
     const baseSpec = EXAM_TOURNAMENT_PHASES[i];
     const mixTag = config.mixFinalExamInUnitTests ? ' · 含期末混测' : '';
+    const eliteTag = config.mixFinalExamInUnitTests ? ' · 含高阶精英任务' : '';
     const spec: TournamentPhaseSpec = {
       ...baseSpec,
       minExamScore: passScoreThreshold,
+      gameSubtitle: `${baseSpec.gameSubtitle}（星区评级 ≥${passScoreThreshold}${baseSpec.phaseNumber === 1 ? eliteTag : ''}）`,
       examEquivalentTitle:
         baseSpec.phaseNumber === 4 && regionLabel && regionLabel.trim()
           ? `等价考试：${regionLabel.trim()}近3年全真模拟考（≥${passScoreThreshold}分过关）`
@@ -987,20 +1014,20 @@ export function evaluateTournamentPhases(
     const prevEval = i > 0 ? evaluations[i - 1] : undefined;
     const unlocked = i === 0 ? true : Boolean(prevEval?.unlocked && prevEval?.completed);
 
-    // Goal 1: Vocabulary Mastery
+    // Goal 1: Core Vocab Bullets Mastery (Child game copy)
     const vocabCurrent = stats.wordsMastered;
     const vocabGoal: TournamentGoalStatus = {
       id: `${spec.id}-vocab`,
       kind: 'vocab_mastery',
-      label: `核心词汇掌握（${Math.min(vocabCurrent, spec.requiredWords)}/${spec.requiredWords} 词）`,
-      detail: `累计扎实掌握至少 ${spec.requiredWords} 个课标核心词汇`,
+      label: `核心词弹破译（${Math.min(vocabCurrent, spec.requiredWords)}/${spec.requiredWords} 枚）`,
+      detail: `累计稳定破译至少 ${spec.requiredWords} 枚战区核心词弹密钥`,
       current: vocabCurrent,
       target: spec.requiredWords,
       completed: vocabCurrent >= spec.requiredWords,
       actionRoute: 'range',
     };
 
-    // Goal 2: Real 5-Section Final Exam Readiness (单词/语法/听力/阅读理解/作文) + Unit Test Pass Count
+    // Goal 2: 5 Core Tactical Dimensions + Sector Clear Count (Child game copy)
     const unitPassesMet = passedUnitsCount >= spec.requiredUnitPasses;
     const allFiveSectionsPassed = passedSectionsCount >= 5;
     const skillGoalCompleted = unitPassesMet && allFiveSectionsPassed;
@@ -1010,48 +1037,48 @@ export function evaluateTournamentPhases(
     const missingParts: string[] = [];
     if (!unitPassesMet) {
       missingParts.push(
-        `单元过关 ${passedUnitsCount}/${spec.requiredUnitPasses}（需≥${passScoreThreshold}分）`
+        `星区清缴 ${passedUnitsCount}/${spec.requiredUnitPasses}（需评级 ≥${passScoreThreshold}）`
       );
     }
     if (!allFiveSectionsPassed) {
-      missingParts.push(`待过关板块：${missingSectionNames.join('/')}`);
+      missingParts.push(`待强化战力：${missingGameSectionNames.join('/')}`);
     }
 
     const skillGoal: TournamentGoalStatus = {
       id: `${spec.id}-skill`,
       kind: 'skill_focus',
       label: skillGoalCompleted
-        ? `期末五维板块 + ${spec.requiredUnitPasses} 单元测试全过关（≥${passScoreThreshold}分）`
-        : `五维考试板块（${passedSectionsCount}/5）+ 单元过关（${Math.min(passedUnitsCount, spec.requiredUnitPasses)}/${spec.requiredUnitPasses}）`,
+        ? `五大核心战力 + ${spec.requiredUnitPasses} 星区清缴全达标（≥${passScoreThreshold}）`
+        : `五大核心战力（${passedSectionsCount}/5）+ 星区清缴（${Math.min(passedUnitsCount, spec.requiredUnitPasses)}/${spec.requiredUnitPasses}）`,
       detail: skillGoalCompleted
-        ? `单词、语法、听力、阅读理解、作文五大必考板块及单元测均已达 ≥${passScoreThreshold} 分标准！`
-        : `${missingParts.join(' · ')}${config.mixFinalExamInUnitTests ? ' · 单元测试已自动混入期末综合真题' : ''}`,
+        ? `词弹精准、战术构装、声呐破译、情报解译、战地电报五大核心战力及星区评级均已达 ≥${passScoreThreshold}！`
+        : `${missingParts.join(' · ')}${config.mixFinalExamInUnitTests ? ' · 高阶精英挑战已同步开启' : ''}`,
       current: skillGoalCurrent,
       target: skillGoalTarget,
       completed: skillGoalCompleted,
       actionRoute: 'daily_plan',
     };
 
-    // Goal 3: Historical Wrong Words Cleared
+    // Goal 3: Shadow Bounty Clearance (Child game copy)
     const wrongCleared = pendingWrongCount === 0;
     const wrongGoal: TournamentGoalStatus = {
       id: `${spec.id}-wrong`,
       kind: 'wrong_cleared',
       label: wrongCleared
-        ? '历史错题清零（已清零）'
-        : `历史错题清零（待清 ${pendingWrongCount} 题）`,
+        ? '暗影悬赏清零（已清零）'
+        : `暗影悬赏清零（待清 ${pendingWrongCount} 项）`,
       detail: wrongCleared
         ? tournamentState.totalWrongRevengeClears > 0
-          ? `已累计复仇校准 ${tournamentState.totalWrongRevengeClears} 道历史错题，当前 0 积压`
-          : '当前无积压错题，保持精准弹道！'
-        : `完成「错题复仇校准赛」清零全部 ${pendingWrongCount} 道历史错题后才可解锁下一阶段`,
+          ? `已累计靶向清零 ${tournamentState.totalWrongRevengeClears} 项暗影悬赏，当前 0 积压`
+          : '当前无积压暗影悬赏，保持精准弹道！'
+        : `完成「暗影悬赏清零赛」消灭全部 ${pendingWrongCount} 项悬赏目标后才可解锁下一阶段`,
       current: wrongCleared ? 1 : 0,
       target: wrongCleared ? 1 : pendingWrongCount,
       completed: wrongCleared,
       actionRoute: 'wrong_revenge',
     };
 
-    // Goal 4: Linked Competitive Combat Tournament Mission (obeying parent passScoreThreshold!)
+    // Goal 4: Linked Competitive Combat Tournament Mission (Child game copy)
     const recordedBest = tournamentState.phaseBestScores?.[spec.id]?.score || 0;
     const legacyBest = getLegacyStageBestExamScore(playerState, spec.linkedStage);
     const combatScore = Math.max(recordedBest, legacyBest);
@@ -1060,9 +1087,9 @@ export function evaluateTournamentPhases(
       id: `${spec.id}-combat`,
       kind: 'combat_tournament',
       label: combatCompleted
-        ? `竞赛实战通关（${combatScore}/${passScoreThreshold} 分）`
-        : `竞赛实战通关（需 ≥${passScoreThreshold} 分）`,
-      detail: `出征第 ${spec.linkedStage} 关竞赛任务（${getDifficultyTuning(config.combatDifficulty).label}），达到 ≥${passScoreThreshold} 分即同步完成本阶段考试！`,
+        ? `战区实战闯关（${combatScore}/${passScoreThreshold} 评级）`
+        : `战区实战闯关（需评级 ≥${passScoreThreshold}）`,
+      detail: `出征第 ${spec.linkedStage} 关行动任务（${getDifficultyTuning(config.combatDifficulty).label}），达成 ≥${passScoreThreshold} 战区评级即可晋级！`,
       current: combatScore,
       target: passScoreThreshold,
       completed: combatCompleted,
@@ -1098,10 +1125,10 @@ export function evaluateTournamentPhases(
     );
 
     const lockedReason = !unlocked
-      ? `需先完成上一阶段全部学习与竞赛目标（≥${passScoreThreshold}分过关，还差：${
+      ? `需先完成上一阶段全部闯关与战力目标（星区评级 ≥${passScoreThreshold}，还差：${
           prevEval && prevEval.missingGoalLabels.length > 0
             ? prevEval.missingGoalLabels.join('、')
-            : prevEval?.spec.title || '前置阶段'
+            : prevEval?.spec.gameTitle || '前置阶段'
         }）`
       : undefined;
 
@@ -1190,7 +1217,7 @@ export function recordTournamentCombatResult(
 }
 
 /**
- * Records wrong words successfully calibrated in the 「历史错题清零复仇赛」.
+ * Records shadow bounty words successfully calibrated in the clearance challenge.
  */
 export function recordWrongRevengeCleared(
   accountId: string,
@@ -1246,6 +1273,6 @@ export function canAccessTournamentStage(
     blockingPhase,
     missingGoals: blockingPhase
       ? [...blockingPhase.missingGoalLabels]
-      : ['需先完成上一阶段全部学习与竞赛目标'],
+      : ['需先完成上一阶段全部闯关与战力目标'],
   };
 }

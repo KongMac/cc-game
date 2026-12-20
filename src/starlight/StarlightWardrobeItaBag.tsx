@@ -44,6 +44,7 @@ import {
   unlockAndEquipStarlightPet,
   unlockStarlightGoods,
   type StarlightAtelierState,
+  type StarlightMilestoneProgress,
   type StarlightUnlockCheck,
 } from './starlightState';
 
@@ -61,6 +62,29 @@ export interface StarlightWardrobeItaBagProps {
 }
 
 const SLOT_INDICES: readonly number[] = [0, 1, 2, 3, 4, 5];
+
+function formatDreamMilestoneLabel(m: StarlightMilestoneProgress): string {
+  const cur = Math.min(m.current, m.target);
+  if (m.key === 'words') return `星语收集 ${cur}/${m.target}`;
+  if (m.key === 'phases') return `星途篇章 ${cur}/${m.target}`;
+  if (m.key === 'cafe') return `特调出杯 ${cur}/${m.target}`;
+  if (m.key === 'wrong') return `星尘校准 ${cur}/${m.target}`;
+  return `${STARLIGHT_BRAND.currencyName} ${cur}/${m.target}`;
+}
+
+function softenAtelierToast(msg: string): string {
+  return msg
+    .replace(/掌握核心单词达/g, '星语收集达')
+    .replace(/核心单词/g, '星语卡片')
+    .replace(/掌握单词/g, '星语收集')
+    .replace(/分战考/g, '⭐ 星途')
+    .replace(/战考/g, '星途')
+    .replace(/历史错题/g, '遗落星尘')
+    .replace(/错题/g, '遗落星尘')
+    .replace(/学习目标/g, '手账心愿')
+    .replace(/学习里程碑/g, '星光心愿')
+    .replace(/陪你学习/g, '陪你开启奇遇');
+}
 
 function getOutfitCardClass(outfit: StarlightOutfitSpec): string {
   const base = `starlight-couture-card starlight-tier-${outfit.tier}`;
@@ -105,7 +129,7 @@ export function StarlightWardrobeItaBag({
   }
 
   const showToast = useCallback((text: string, tone: 'sparkle' | 'calm' = 'sparkle') => {
-    setToast({ text, tone });
+    setToast({ text: softenAtelierToast(text), tone });
     if (toastTimerRef.current !== null) {
       window.clearTimeout(toastTimerRef.current);
     }
@@ -397,9 +421,9 @@ export function StarlightWardrobeItaBag({
                 ✦ {STARLIGHT_BRAND.currencyName} <strong style={{ color: '#fde68a' }}>{metrics.starCoins.toLocaleString()}</strong>
               </span>
               <span>·</span>
-              <span>已掌握 {metrics.wordsMastered} 词</span>
+              <span>星语收集 {metrics.wordsMastered}</span>
               <span>·</span>
-              <span>{metrics.passScoreThreshold}分战考 {metrics.phasesPassed}/5 阶段</span>
+              <span>{metrics.passScoreThreshold}⭐ 星途 {metrics.phasesPassed}/5 章</span>
             </div>
           </div>
 
@@ -675,7 +699,7 @@ export function StarlightWardrobeItaBag({
                               color: 'var(--sl-text-muted, #c4b5fd)',
                             }}
                           >
-                            <Lock size={11} /> 学习解锁
+                            <Lock size={11} /> 闯关解锁
                           </span>
                         )}
                       </div>
@@ -729,7 +753,7 @@ export function StarlightWardrobeItaBag({
                         </div>
                       </div>
 
-                      {/* Description or Learning Milestones */}
+                      {/* Description or Starlight Milestones */}
                       {check.owned ? (
                         <div
                           style={{
@@ -787,7 +811,7 @@ export function StarlightWardrobeItaBag({
                                 }}
                               >
                                 {m.met ? '✓ ' : ''}
-                                {m.label}
+                                {formatDreamMilestoneLabel(m)}
                               </span>
                             ))}
                           </div>
@@ -802,7 +826,7 @@ export function StarlightWardrobeItaBag({
                             >
                               {check.starCoinsCost > 0
                                 ? `点击消耗 ${check.starCoinsCost.toLocaleString()} ${STARLIGHT_BRAND.currencyName}解锁换装`
-                                : '已达学习里程碑 · 点击免费领取！'}
+                                : '已达成星光心愿 · 点击免费领取！'}
                             </div>
                           )}
                         </div>
@@ -1069,7 +1093,7 @@ export function StarlightWardrobeItaBag({
                               }}
                             >
                               {m.met ? '✓ ' : ''}
-                              {m.label}
+                              {formatDreamMilestoneLabel(m)}
                             </span>
                           ))}
                         </div>
@@ -1338,7 +1362,7 @@ export function StarlightWardrobeItaBag({
                               }}
                             >
                               {m.met ? '✓ ' : ''}
-                              {m.label}
+                              {formatDreamMilestoneLabel(m)}
                             </span>
                           ))}
                         </div>
