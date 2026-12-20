@@ -34,6 +34,7 @@ export interface ExtractionWorld3D {
   envGroup: THREE.Group;
   vaultDoorPivot: THREE.Group;
   relicPivot: THREE.Group;
+  showcasePivot?: THREE.Group;
   relicMeshes: THREE.Mesh[]; // 0: Watch, 1: Quantum Cube, 2: Crimson Star Core
   beaconBeam: THREE.Mesh;
   laserGrid: THREE.Group;
@@ -399,114 +400,462 @@ export function buildDroneSiegeWorld(): SiegeWorld3D {
   };
 }
 
+let cachedVaultFloorTex: THREE.CanvasTexture | null = null;
+let cachedVaultWallTex: THREE.CanvasTexture | null = null;
+let cachedTowerBridgeTex: THREE.CanvasTexture | null = null;
+
+function getVaultFloorTexture(): THREE.CanvasTexture {
+  if (cachedVaultFloorTex) return cachedVaultFloorTex;
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 512;
+  const ctx = c.getContext('2d');
+  if (ctx) {
+    // Deep obsidian metallic vault slab base
+    ctx.fillStyle = '#0f1623';
+    ctx.fillRect(0, 0, 512, 512);
+
+    // Subtle alternating brushed titanium floor tiles (4x4 grid)
+    const tile = 128;
+    for (let gy = 0; gy < 4; gy++) {
+      for (let gx = 0; gx < 4; gx++) {
+        ctx.fillStyle = (gx + gy) % 2 === 0 ? '#141e2e' : '#111927';
+        ctx.fillRect(gx * tile + 3, gy * tile + 3, tile - 6, tile - 6);
+
+        // Inner micro-bevel seam
+        ctx.strokeStyle = 'rgba(148, 179, 224, 0.14)';
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(gx * tile + 10, gy * tile + 10, tile - 20, tile - 20);
+
+        // Corner security rivets
+        ctx.fillStyle = 'rgba(229, 169, 60, 0.36)';
+        for (const [rx, ry] of [
+          [16, 16],
+          [tile - 16, 16],
+          [16, tile - 16],
+          [tile - 16, tile - 16],
+        ]) {
+          ctx.beginPath();
+          ctx.arc(gx * tile + rx, gy * tile + ry, 2.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    }
+
+    // Crisp gilded bronze expansion gridlines + subtle cyan telemetry crosshairs
+    ctx.strokeStyle = 'rgba(229, 169, 60, 0.28)';
+    ctx.lineWidth = 2.5;
+    for (let i = 0; i <= 512; i += tile) {
+      ctx.beginPath();
+      ctx.moveTo(i, 0);
+      ctx.lineTo(i, 512);
+      ctx.moveTo(0, i);
+      ctx.lineTo(512, i);
+      ctx.stroke();
+    }
+
+    // Subtle anti-slip diamond micro-treads
+    ctx.fillStyle = 'rgba(226, 232, 240, 0.05)';
+    for (let y = 32; y < 512; y += 32) {
+      for (let x = 32; x < 512; x += 32) {
+        ctx.fillRect(x - 3, y - 1, 6, 2);
+      }
+    }
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(6, 11);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.userData.__sharedResource = true;
+  cachedVaultFloorTex = tex;
+  return tex;
+}
+
+function getVaultWallTexture(): THREE.CanvasTexture {
+  if (cachedVaultWallTex) return cachedVaultWallTex;
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 512;
+  const ctx = c.getContext('2d');
+  if (ctx) {
+    const grad = ctx.createLinearGradient(0, 0, 0, 512);
+    grad.addColorStop(0, '#101724');
+    grad.addColorStop(0.55, '#192436');
+    grad.addColorStop(1, '#0e1522');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 512, 512);
+
+    // Armored steel bulkhead vertical ribs
+    for (let x = 0; x < 512; x += 64) {
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.55)';
+      ctx.fillRect(x, 0, 5, 512);
+      ctx.fillStyle = 'rgba(148, 163, 184, 0.14)';
+      ctx.fillRect(x + 5, 0, 2, 512);
+    }
+
+    // Horizontal recessed armored band + warm gold security datum stripe
+    ctx.fillStyle = '#0d1420';
+    ctx.fillRect(0, 224, 512, 64);
+    ctx.fillStyle = '#e5a93c';
+    ctx.fillRect(0, 244, 512, 6);
+    ctx.fillStyle = 'rgba(56, 189, 248, 0.55)';
+    ctx.fillRect(0, 266, 512, 3);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(5, 1);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.userData.__sharedResource = true;
+  cachedVaultWallTex = tex;
+  return tex;
+}
+
+function getTowerBridgeTexture(): THREE.CanvasTexture {
+  if (cachedTowerBridgeTex) return cachedTowerBridgeTex;
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d');
+  if (ctx) {
+    ctx.fillStyle = '#172030';
+    ctx.fillRect(0, 0, 256, 256);
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.18)';
+    ctx.lineWidth = 2;
+    for (let y = 0; y < 256; y += 64) {
+      ctx.strokeRect(4, y + 4, 248, 56);
+    }
+    ctx.strokeStyle = 'rgba(245, 158, 11, 0.22)';
+    ctx.beginPath();
+    ctx.moveTo(128, 0);
+    ctx.lineTo(128, 256);
+    ctx.stroke();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(3, 12);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.userData.__sharedResource = true;
+  cachedTowerBridgeTex = tex;
+  return tex;
+}
+
 /**
- * MODE 3: APEX LEXICON ARMORED BANK VAULT EXTRACTION (GOLDEN MYTHIC RELICS + VAULT DOOR + BEACON!)
+ * MODE 3: APEX LEXICON ARMORED BANK VAULT EXTRACTION (GOLDEN MYTHIC RELICS + OCTAGONAL BLAST DOOR + GLASS DISPLAY SHOWCASE!)
  */
 export function buildExtractionVaultWorld(): ExtractionWorld3D {
   const envGroup = new THREE.Group();
   envGroup.visible = false;
 
+  const vaultFloorTex = getVaultFloorTexture();
+  const vaultWallTex = getVaultWallTexture();
+
   const vaultWallMat = new THREE.MeshStandardMaterial({
-    color: 0x202733,
-    metalness: 0.65,
-    roughness: 0.42,
+    map: vaultWallTex,
+    color: 0xdbe6f6,
+    metalness: 0.62,
+    roughness: 0.38,
   });
-  const goldTrimMat = new THREE.MeshStandardMaterial({
-    color: 0xe5a93c,
-    metalness: 0.9,
+  const darkSteelMat = new THREE.MeshStandardMaterial({
+    color: 0x1c2535,
+    metalness: 0.8,
+    roughness: 0.28,
+  });
+  const brushedSteelMat = new THREE.MeshStandardMaterial({
+    color: 0x3b485c,
+    metalness: 0.88,
     roughness: 0.22,
   });
+  const goldTrimMat = new THREE.MeshStandardMaterial({
+    color: 0xf0b949,
+    emissive: 0x7c4a08,
+    emissiveIntensity: 0.25,
+    metalness: 0.92,
+    roughness: 0.18,
+  });
+  const cyanGlowMat = new THREE.MeshBasicMaterial({
+    color: 0x38bdf8,
+    transparent: true,
+    opacity: 0.85,
+  });
+  const goldGlowMat = new THREE.MeshBasicMaterial({
+    color: 0xfde047,
+    transparent: true,
+    opacity: 0.85,
+  });
 
-  // Armored Vault Floor & Walls
+  // 1. Gridded Brushed-Titanium Armored Vault Floor, Walls & Recessed Ceiling
   const floor = new THREE.Mesh(
-    new THREE.PlaneGeometry(18, 36),
-    new THREE.MeshStandardMaterial({ color: 0x161d28, metalness: 0.4, roughness: 0.35 })
+    new THREE.PlaneGeometry(18, 38),
+    new THREE.MeshStandardMaterial({
+      map: vaultFloorTex,
+      color: 0xe6eefc,
+      metalness: 0.56,
+      roughness: 0.32,
+    })
   );
   floor.rotation.x = -Math.PI / 2;
   floor.position.set(0, 0, -14);
   envGroup.add(floor);
 
-  const backWall = new THREE.Mesh(new THREE.PlaneGeometry(18, 7), vaultWallMat);
-  backWall.position.set(0, 3.5, -22);
+  const ceiling = new THREE.Mesh(
+    new THREE.PlaneGeometry(18, 38),
+    new THREE.MeshStandardMaterial({ color: 0x0d1420, metalness: 0.5, roughness: 0.65 })
+  );
+  ceiling.rotation.x = Math.PI / 2;
+  ceiling.position.set(0, 6.2, -14);
+  envGroup.add(ceiling);
+
+  const backWall = new THREE.Mesh(new THREE.PlaneGeometry(18, 7.2), vaultWallMat);
+  backWall.position.set(0, 3.6, -21.5);
   envGroup.add(backWall);
 
-  for (const sx of [-7.5, 7.5]) {
-    const side = new THREE.Mesh(new THREE.PlaneGeometry(36, 7), vaultWallMat);
+  for (const sx of [-6.4, 6.4]) {
+    const side = new THREE.Mesh(new THREE.PlaneGeometry(38, 7.2), vaultWallMat);
     side.rotation.y = sx < 0 ? Math.PI / 2 : -Math.PI / 2;
-    side.position.set(sx, 3.5, -14);
+    side.position.set(sx, 3.6, -14);
     envGroup.add(side);
   }
 
-  // Vault Security Pillars with Gold Security Trim
-  for (const z of [-6, -12, -18]) {
-    for (const sx of [-6.8, 6.8]) {
-      const col = new THREE.Mesh(new RoundedBoxGeometry(0.75, 6.5, 0.75, 2, 0.04), vaultWallMat);
-      col.position.set(sx, 3.25, z);
+  // 2. Converging Gold & Cyan Floor LED Runner Strips leading straight to the Hero Vault!
+  for (const sx of [-1.85, 1.85]) {
+    const goldStrip = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.02, 16.5), goldGlowMat);
+    goldStrip.position.set(sx, 0.015, -8.5);
+    envGroup.add(goldStrip);
+
+    const cyanStrip = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.02, 16.5), cyanGlowMat);
+    cyanStrip.position.set(sx * 1.15, 0.015, -8.5);
+    envGroup.add(cyanStrip);
+  }
+
+  // 3. Symmetrical Beveled Vault Security Pillars, Arched Ceiling Ribs & Warm/Cool Tactical Light Bars
+  for (const z of [-5.2, -10.4, -15.4]) {
+    // Overhead beveled steel ceiling arch rib + glowing tactical soffit bar
+    const archBeam = new THREE.Mesh(new RoundedBoxGeometry(12.2, 0.34, 0.42, 2, 0.04), darkSteelMat);
+    archBeam.position.set(0, 5.85, z);
+    envGroup.add(archBeam);
+
+    const ceilingLight = new THREE.Mesh(new THREE.BoxGeometry(4.6, 0.07, 0.14), z === -10.4 ? goldGlowMat : cyanGlowMat);
+    ceilingLight.position.set(0, 5.64, z);
+    envGroup.add(ceilingLight);
+
+    for (const sx of [-5.2, 5.2]) {
+      const col = new THREE.Mesh(new RoundedBoxGeometry(0.76, 6.1, 0.78, 2, 0.05), darkSteelMat);
+      col.position.set(sx, 3.05, z);
       envGroup.add(col);
 
-      const band = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.16, 0.8), goldTrimMat);
-      band.position.set(sx, 2.2, z);
-      envGroup.add(band);
+      // Plinth base + gilded double security collars
+      const plinth = new THREE.Mesh(new RoundedBoxGeometry(1.02, 0.42, 1.04, 2, 0.04), brushedSteelMat);
+      plinth.position.set(sx, 0.21, z);
+      envGroup.add(plinth);
+
+      for (const by of [1.45, 3.25, 5.2]) {
+        const band = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.12, 0.86), goldTrimMat);
+        band.position.set(sx, by, z);
+        envGroup.add(band);
+      }
+
+      // Recessed vertical glowing cyan security strip facing the center corridor
+      const vertGlow = new THREE.Mesh(new THREE.BoxGeometry(0.07, 3.4, 0.08), cyanGlowMat);
+      vertGlow.position.set(sx + (sx < 0 ? 0.39 : -0.39), 2.8, z);
+      envGroup.add(vertGlow);
     }
   }
 
-  // Heavy Circular Bank Vault Door Frame + Animated Hinged Vault Door!
-  const doorRing = new THREE.Mesh(new THREE.TorusGeometry(2.45, 0.28, 12, 32), vaultWallMat);
-  doorRing.position.set(0, 2.35, -15.2);
-  envGroup.add(doorRing);
+  // 4. HERO FRONT ILLUMINATED GLASS DISPLAY SHOWCASE (Dead-center at z = -10.6, ALWAYS visible in Lobby!)
+  const frontPlinth = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.92, 1.18, 0.96, 8),
+    darkSteelMat
+  );
+  frontPlinth.position.set(0, 0.48, -10.6);
+  envGroup.add(frontPlinth);
+
+  const frontGoldRing = new THREE.Mesh(new THREE.TorusGeometry(0.95, 0.045, 10, 8), goldTrimMat);
+  frontGoldRing.rotation.x = Math.PI / 2;
+  frontGoldRing.rotation.z = Math.PI / 8;
+  frontGoldRing.position.set(0, 0.98, -10.6);
+  envGroup.add(frontGoldRing);
+
+  const floorHalo = new THREE.Mesh(
+    new THREE.RingGeometry(1.38, 1.54, 32),
+    new THREE.MeshBasicMaterial({
+      color: 0xfacc15,
+      transparent: true,
+      opacity: 0.48,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    })
+  );
+  floorHalo.rotation.x = -Math.PI / 2;
+  floorHalo.position.set(0, 0.025, -10.6);
+  envGroup.add(floorHalo);
+
+  // Translucent armored glass vitrine cylinder + 4 slender gilded corner stanchions
+  const glassCase = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.76, 0.76, 1.48, 8, 1, true),
+    new THREE.MeshStandardMaterial({
+      color: 0x7dd3fc,
+      emissive: 0x0ea5e9,
+      emissiveIntensity: 0.28,
+      metalness: 0.2,
+      roughness: 0.08,
+      transparent: true,
+      opacity: 0.22,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    })
+  );
+  glassCase.position.set(0, 1.72, -10.6);
+  envGroup.add(glassCase);
+
+  const glassCap = new THREE.Mesh(new THREE.TorusGeometry(0.76, 0.036, 8, 8), goldTrimMat);
+  glassCap.rotation.x = Math.PI / 2;
+  glassCap.position.set(0, 2.46, -10.6);
+  envGroup.add(glassCap);
+
+  const stanchionGeo = new THREE.CylinderGeometry(0.024, 0.024, 1.5, 8);
+  for (let i = 0; i < 4; i++) {
+    const ang = (i / 4) * Math.PI * 2 + Math.PI / 4;
+    const post = new THREE.Mesh(stanchionGeo, goldTrimMat);
+    post.position.set(Math.cos(ang) * 0.78, 1.72, -10.6 + Math.sin(ang) * 0.78);
+    envGroup.add(post);
+  }
+
+  // Animated Hero Showcase inside Glass Case: Floating Quantum Cipher Cube + Orbiting Crimson Star Core!
+  const showcasePivot = new THREE.Group();
+  showcasePivot.position.set(0, 1.74, -10.6);
+  envGroup.add(showcasePivot);
+
+  const showcaseCube = new THREE.Mesh(
+    new RoundedBoxGeometry(0.62, 0.62, 0.62, 3, 0.06),
+    new THREE.MeshStandardMaterial({
+      color: 0x38bdf8,
+      emissive: 0x0284c7,
+      emissiveIntensity: 1.25,
+      metalness: 0.88,
+      roughness: 0.14,
+    })
+  );
+  showcaseCube.rotation.set(0.45, 0.55, 0.28);
+  showcasePivot.add(showcaseCube);
+
+  const showcaseCubeFrame = new THREE.Mesh(new THREE.TorusGeometry(0.56, 0.026, 8, 24), goldTrimMat);
+  showcaseCubeFrame.rotation.x = Math.PI / 3;
+  showcasePivot.add(showcaseCubeFrame);
+
+  const showcaseCrimsonGem = new THREE.Mesh(
+    new THREE.OctahedronGeometry(0.24, 0),
+    new THREE.MeshStandardMaterial({
+      color: 0xf43f5e,
+      emissive: 0xe11d48,
+      emissiveIntensity: 1.65,
+      metalness: 0.45,
+      roughness: 0.08,
+    })
+  );
+  showcaseCrimsonGem.position.set(0.52, 0.26, 0.22);
+  showcasePivot.add(showcaseCrimsonGem);
+
+  // 5. HERO ARMORED OCTAGONAL BANK-VAULT BLAST DOOR (looming dramatically behind the glass case at z = -15.8!)
+  const octFrame = new THREE.Mesh(new THREE.TorusGeometry(2.68, 0.34, 8, 8), darkSteelMat);
+  octFrame.rotation.z = Math.PI / 8;
+  octFrame.position.set(0, 2.55, -15.9);
+  envGroup.add(octFrame);
+
+  const octGoldRim = new THREE.Mesh(new THREE.TorusGeometry(2.38, 0.085, 8, 8), goldTrimMat);
+  octGoldRim.rotation.z = Math.PI / 8;
+  octGoldRim.position.set(0, 2.55, -15.68);
+  envGroup.add(octGoldRim);
+
+  const octCyanRing = new THREE.Mesh(new THREE.TorusGeometry(2.26, 0.035, 8, 32), cyanGlowMat);
+  octCyanRing.position.set(0, 2.55, -15.62);
+  envGroup.add(octCyanRing);
 
   const vaultDoorPivot = new THREE.Group();
-  vaultDoorPivot.position.set(-2.35, 2.35, -15.0);
+  vaultDoorPivot.position.set(-2.35, 2.55, -15.55);
   const doorDisc = new THREE.Mesh(
-    new THREE.CylinderGeometry(2.28, 2.28, 0.32, 28),
-    new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.88, roughness: 0.25 })
+    new THREE.CylinderGeometry(2.22, 2.22, 0.34, 8),
+    brushedSteelMat
   );
   doorDisc.rotation.x = Math.PI / 2;
+  doorDisc.rotation.y = Math.PI / 8;
   doorDisc.position.set(2.35, 0, 0);
   vaultDoorPivot.add(doorDisc);
 
-  // Golden Vault Locking Wheel
-  const wheel = new THREE.Mesh(new THREE.TorusGeometry(0.72, 0.08, 10, 24), goldTrimMat);
-  wheel.position.set(2.35, 0, 0.24);
-  vaultDoorPivot.add(wheel);
+  // 8 Heavy Steel Radial Locking Bolts around Vault Blast Door face
+  const boltGeo = new THREE.CylinderGeometry(0.08, 0.08, 0.56, 8);
+  for (let i = 0; i < 8; i++) {
+    const ang = (i / 8) * Math.PI * 2;
+    const bolt = new THREE.Mesh(boltGeo, darkSteelMat);
+    bolt.position.set(2.35 + Math.cos(ang) * 1.68, Math.sin(ang) * 1.68, 0.16);
+    bolt.rotation.z = ang + Math.PI / 2;
+    vaultDoorPivot.add(bolt);
+  }
+
+  // Oversized Golden Vault Locking Wheel
+  const wheelOuter = new THREE.Mesh(new THREE.TorusGeometry(0.84, 0.09, 10, 24), goldTrimMat);
+  wheelOuter.position.set(2.35, 0, 0.28);
+  vaultDoorPivot.add(wheelOuter);
+  const wheelHub = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.28, 0.16, 12), goldTrimMat);
+  wheelHub.rotation.x = Math.PI / 2;
+  wheelHub.position.set(2.35, 0, 0.28);
+  vaultDoorPivot.add(wheelHub);
   for (let i = 0; i < 4; i++) {
-    const spoke = new THREE.Mesh(new THREE.BoxGeometry(1.38, 0.09, 0.08), goldTrimMat);
-    spoke.position.set(2.35, 0, 0.24);
+    const spoke = new THREE.Mesh(new THREE.BoxGeometry(1.62, 0.095, 0.08), goldTrimMat);
+    spoke.position.set(2.35, 0, 0.28);
     spoke.rotation.z = (i * Math.PI) / 4;
     vaultDoorPivot.add(spoke);
   }
   envGroup.add(vaultDoorPivot);
 
-  // Security Red Laser Grid (disables when vault is breached!)
+  // 6. Criss-Cross Translucent Red & Cyan Security Laser Grid (disables when vault is breached!)
   const laserGrid = new THREE.Group();
-  const laserBeamMat = new THREE.MeshBasicMaterial({
+  const redLaserMat = new THREE.MeshBasicMaterial({
     color: 0xf43f5e,
     transparent: true,
-    opacity: 0.65,
+    opacity: 0.58,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
   });
-  for (let y = 0.9; y <= 3.3; y += 0.8) {
-    const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 12, 8), laserBeamMat);
+  const cyanLaserMat = new THREE.MeshBasicMaterial({
+    color: 0x38bdf8,
+    transparent: true,
+    opacity: 0.42,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  for (let y = 0.85; y <= 3.65; y += 0.92) {
+    const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 10.4, 8), redLaserMat);
     beam.rotation.z = Math.PI / 2;
-    beam.position.set(0, y, -14.2);
+    beam.position.set(0, y, -13.6);
     laserGrid.add(beam);
+  }
+  for (const tilt of [-0.34, 0.34]) {
+    const diag = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 11.2, 8), cyanLaserMat);
+    diag.rotation.z = Math.PI / 2 + tilt;
+    diag.position.set(0, 2.35, -14.1);
+    laserGrid.add(diag);
   }
   envGroup.add(laserGrid);
 
-  // Inner Vault Illuminated Pedestal + 3 Rotating 3D Mythic Relics framed dead-center inside the circular Vault Doorway!
+  // 7. Inner Vault Illuminated Relic Chamber (revealed behind the swinging octagonal blast door!)
   const pedestal = new THREE.Mesh(
     new THREE.CylinderGeometry(0.95, 1.2, 1.15, 8),
-    new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.8, roughness: 0.3 })
+    darkSteelMat
   );
-  pedestal.position.set(0, 0.58, -17.4);
+  pedestal.position.set(0, 0.58, -18.2);
   envGroup.add(pedestal);
 
   const pedTrim = new THREE.Mesh(new THREE.TorusGeometry(0.96, 0.04, 10, 32), goldTrimMat);
   pedTrim.rotation.x = Math.PI / 2;
-  pedTrim.position.set(0, 1.18, -17.4);
+  pedTrim.position.set(0, 1.18, -18.2);
   envGroup.add(pedTrim);
 
   const relicPivot = new THREE.Group();
-  relicPivot.position.set(0, 2.25, -17.4);
+  relicPivot.position.set(0, 2.25, -18.2);
   envGroup.add(relicPivot);
 
   // Relic 0: Imperial Golden Pocket Watch (黄金怀表)
@@ -563,14 +912,24 @@ export function buildExtractionVaultWorld(): ExtractionWorld3D {
       depthWrite: false,
     })
   );
-  beaconBeam.position.set(0, 4.5, -17.4);
+  beaconBeam.position.set(0, 4.5, -18.2);
   beaconBeam.visible = false;
   envGroup.add(beaconBeam);
+
+  // 8. Warm Gold & Cool Cyan Tactical Accent Lights (0 shadows, low cost, high architectural depth!)
+  const goldShowcaseLight = new THREE.PointLight(0xffcf6e, 3.8, 16, 1.4);
+  goldShowcaseLight.position.set(0, 3.6, -10.2);
+  envGroup.add(goldShowcaseLight);
+
+  const cyanVaultLight = new THREE.PointLight(0x38bdf8, 3.4, 18, 1.4);
+  cyanVaultLight.position.set(0, 3.8, -14.8);
+  envGroup.add(cyanVaultLight);
 
   return {
     envGroup,
     vaultDoorPivot,
     relicPivot,
+    showcasePivot,
     relicMeshes: [watchMesh, brickMesh, diamondMesh],
     beaconBeam,
     laserGrid,
@@ -578,16 +937,22 @@ export function buildExtractionVaultWorld(): ExtractionWorld3D {
 }
 
 /**
- * MODE 4: HONOR OF KINGS / MOBA 3D MID-LANE TOWER CLASH + ORBITAL ULTIMATE LASER!
+ * MODE 4: TACTICAL 3D MID-LANE TOWER CLASH + ORBITAL ULTIMATE LASER!
  */
 export function buildTowerClashWorld(): TowerWorld3D {
   const envGroup = new THREE.Group();
   envGroup.visible = false;
 
-  // Elevated Mid-Lane Tactical Stone & Steel Bridge
+  // Elevated Mid-Lane Textured Tactical Stone & Steel Bridge
+  const bridgeTex = getTowerBridgeTexture();
   const bridge = new THREE.Mesh(
     new THREE.BoxGeometry(11.8, 0.6, 48),
-    new THREE.MeshStandardMaterial({ color: 0x1e2736, metalness: 0.35, roughness: 0.65 })
+    new THREE.MeshStandardMaterial({
+      map: bridgeTex,
+      color: 0xdbe6f6,
+      metalness: 0.42,
+      roughness: 0.56,
+    })
   );
   bridge.position.set(0, -0.3, -20);
   envGroup.add(bridge);

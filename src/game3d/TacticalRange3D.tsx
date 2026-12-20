@@ -1713,6 +1713,8 @@ export function TacticalRange3D({
     const dom = renderer.domElement;
     let touchYaw = 0;
     let touchPitch = 0;
+    let lastFramedGameMode: GameMode3D = stateRef.current.gameMode;
+    let lastFramedUiMode: Range3DMode = stateRef.current.mode;
     let lookPointerId: number | null = null;
     let lookStartX = 0;
     let lookStartY = 0;
@@ -1722,10 +1724,12 @@ export function TacticalRange3D({
     const tmpProj = new THREE.Vector3();
 
     const addTouchLook = (dx: number, dy: number) => {
+      const isLobby = stateRef.current.mode === 'lobby';
+      const maxYaw = isLobby ? 0.3 : 0.58;
       const sensX = stateRef.current.adsActive ? 0.0022 : 0.0046;
       const sensY = stateRef.current.adsActive ? 0.0018 : 0.0036;
-      touchYaw = Math.max(-0.58, Math.min(0.58, touchYaw - dx * sensX));
-      touchPitch = Math.max(-0.28, Math.min(0.36, touchPitch - dy * sensY));
+      touchYaw = Math.max(-maxYaw, Math.min(maxYaw, touchYaw - dx * sensX));
+      touchPitch = Math.max(-0.22, Math.min(0.32, touchPitch - dy * sensY));
     };
 
     const findTargetAtNdc = (ndcX: number, ndcY: number, allowAssist: boolean) => {
@@ -2070,6 +2074,20 @@ export function TacticalRange3D({
         builtWeapon.root.scale.setScalar(isNarrow ? 0.92 : 1.82);
       }
 
+      if (gMode !== lastFramedGameMode || curMode !== lastFramedUiMode) {
+        lastFramedGameMode = gMode;
+        lastFramedUiMode = curMode;
+        touchYaw = 0;
+        touchPitch = 0;
+        camOffsetX = 0;
+        camOffsetZ = 0;
+      } else if (curMode === 'lobby' && lookPointerId === null) {
+        // Gently glide back toward dead-center hero framing after free-look drag in lobby!
+        const recenterDecay = Math.exp(-3.2 * rawDt);
+        touchYaw *= recenterDecay;
+        touchPitch *= recenterDecay;
+      }
+
       const isPortrait = camera.aspect < 0.95;
       const wantFov =
         curMode === 'context'
@@ -2083,7 +2101,7 @@ export function TacticalRange3D({
                 ? 42
                 : 30
               : isPortrait
-                ? 66
+                ? 62
                 : 50;
       if (Math.abs(wantFov - camera.fov) > 0.02) {
         camera.fov += (wantFov - camera.fov) * Math.min(1, rawDt * 10);
@@ -2107,7 +2125,7 @@ export function TacticalRange3D({
       } else {
         // Mobile Reticle Sync: center crosshair cleanly in the visible 3D shooting window!
         if (isTouchUIRef.current) {
-          const retYFrac = isNarrow && curMode === 'lobby' ? 0.34 : 0.48;
+          const retYFrac = isNarrow && curMode === 'lobby' ? 0.36 : 0.48;
           pointerNdcX = 0;
           pointerNdcY = 1 - 2 * retYFrac;
           if (reticleRef.current) {
@@ -2137,8 +2155,9 @@ export function TacticalRange3D({
         }
 
         const bobY = moveMag > 0.06 ? Math.sin(walkBob) * 0.022 : 0;
-        const baseZ = isPortrait ? 2.05 : 0.35;
-        tmpCamTarget.set(camOffsetX, 1.58 + bobY, baseZ + camOffsetZ);
+        const baseZ = isPortrait ? (gMode === 'extraction' ? 1.45 : 2.05) : 0.35;
+        const baseY = isPortrait && gMode === 'extraction' ? 1.72 : 1.58;
+        tmpCamTarget.set(camOffsetX, baseY + bobY, baseZ + camOffsetZ);
         camera.position.lerp(tmpCamTarget, Math.min(1, rawDt * 12));
 
         if (now - lastAttrSync > 100) {
@@ -2149,12 +2168,14 @@ export function TacticalRange3D({
         }
 
         // Desktop: rock-steady camera (NO fighting mouse reticle). Mobile: responsive touchYaw/touchPitch drag-to-aim!
-        // Optically compensate portrait lobby crosshair offset (top:34%) so crosshair aims dead-level at targets in BOTH hip-fire & ADS!
+        // Calibrated gentle portrait lobby pitch frames the Vault Showcase, Laser Turret, Siege Air Defense & Map Landmarks dead-center!
         const wantAds = st.adsActive || curMode === 'context' ? 1 : 0;
         adsLerp += (wantAds - adsLerp) * Math.min(1, rawDt * 13);
         const basePortraitPitch =
           isTouchUIRef.current && isNarrow && curMode === 'lobby'
-            ? -Math.atan(pointerNdcY * Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5)))
+            ? gMode === 'tower'
+              ? -0.02
+              : -0.075
             : 0;
         const targetYaw =
           curMode === 'brief'
@@ -2190,9 +2211,9 @@ export function TacticalRange3D({
           weaponRig.rotation.z += (-0.18 - weaponRig.rotation.z) * Math.min(1, rawDt * 7);
         } else {
           tmpHipPos.set(
-            isNarrow ? builtWeapon.hipOffset.x * 0.56 : builtWeapon.hipOffset.x * 0.86,
-            isNarrow ? builtWeapon.hipOffset.y + 0.02 : builtWeapon.hipOffset.y + 0.02,
-            isNarrow ? builtWeapon.hipOffset.z + 0.06 : builtWeapon.hipOffset.z + 0.04
+            isNarrow ? builtWeapon.hipOffset.x * 0.64 : builtWeapon.hipOffset.x * 0.86,
+            isNarrow ? builtWeapon.hipOffset.y - 0.015 : builtWeapon.hipOffset.y + 0.02,
+            isNarrow ? builtWeapon.hipOffset.z + 0.05 : builtWeapon.hipOffset.z + 0.04
           );
           tmpBasePos.lerpVectors(tmpHipPos, builtWeapon.adsOffset, adsLerp);
           weaponRig.position.set(
@@ -2202,7 +2223,7 @@ export function TacticalRange3D({
           );
           weaponRig.rotation.set(
             recoilPitch + pointerNdcY * 0.11 * (1 - adsLerp * 0.7),
-            -pointerNdcX * 0.2 * (1 - adsLerp * 0.7) + (isNarrow ? 0.08 : 0.04),
+            -pointerNdcX * 0.2 * (1 - adsLerp * 0.7) + (isNarrow ? 0.06 : 0.04),
             recoilRoll - pointerNdcX * 0.05 * (1 - adsLerp)
           );
         }
@@ -2317,13 +2338,17 @@ export function TacticalRange3D({
 
       // ==================== MODE 3: EXTRACTION VAULT DOOR & MYTHIC RELICS ====================
       if (vaultWorld.envGroup.visible) {
-        const wantDoor = st.vaultBreached || curMode === 'lobby' ? -1.42 : 0;
+        const wantDoor = st.vaultBreached ? -1.46 : curMode === 'lobby' ? -0.36 : 0;
         vaultDoorAngle += (wantDoor - vaultDoorAngle) * Math.min(1, rawDt * 3.5);
         vaultWorld.vaultDoorPivot.rotation.y = vaultDoorAngle;
-        vaultWorld.laserGrid.visible = !st.vaultBreached && curMode !== 'lobby';
+        vaultWorld.laserGrid.visible = !st.vaultBreached;
         vaultWorld.beaconBeam.visible = st.vaultBreached || curMode === 'lobby';
         vaultWorld.relicPivot.rotation.y += rawDt * 1.15;
         vaultWorld.relicPivot.position.y = 2.25 + Math.sin(t * 2.2) * 0.09;
+        if (vaultWorld.showcasePivot) {
+          vaultWorld.showcasePivot.rotation.y += rawDt * 0.95;
+          vaultWorld.showcasePivot.position.y = 1.76 + Math.sin(t * 2.4) * 0.075;
+        }
         const activeRelicIdx = Math.max(0, Math.min(2, st.vaultTier));
         vaultWorld.relicMeshes.forEach((m, idx) => {
           m.visible = idx === activeRelicIdx;

@@ -309,7 +309,7 @@ const GAME_MODES_3D: {
     id: 'extraction',
     label: DELTA_MISSION_MODES.extraction.label,
     shortLabel: DELTA_MISSION_MODES.extraction.shortLabel,
-    ctaLabel: '潜入金库摸金',
+    ctaLabel: '潜入星库摸金',
     accent: DELTA_MISSION_MODES.extraction.accentColor,
     hint: DELTA_MISSION_MODES.extraction.subtitle,
   },
