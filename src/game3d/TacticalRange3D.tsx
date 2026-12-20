@@ -2092,7 +2092,7 @@ export function TacticalRange3D({
       const wantFov =
         curMode === 'context'
           ? isPortrait
-            ? 38
+            ? 46
             : 30
           : isShowcase
             ? 42
@@ -2429,10 +2429,28 @@ export function TacticalRange3D({
 
             if (isNarrow) {
               const isTop = i < 2;
-              wantX = (i % 2 === 0 ? -1.3 : 1.3) + Math.sin(t * 1.4 + i) * 0.16;
-              wantY = isTop ? 3.55 : 1.65;
-              wantZ = (isTop ? -10.8 : -9.4) + advanceZ * 0.45;
-              wantScale = 0.88;
+              const isPortraitPhone = camera.aspect < 0.85;
+              const isCombat = curMode === 'snipe' || curMode === 'context';
+              if (isPortraitPhone && isCombat) {
+                if (isSniper50m) {
+                  // 50M Sniper Context (portrait FOV 46°): cleanly fills yFrac 35%..57%, clear of prompt card, sandbags & touch pads!
+                  wantX = (i % 2 === 0 ? -1.36 : 1.36) + Math.sin(t * 1.1 + i) * 0.1;
+                  wantY = isTop ? 3.12 : 1.82;
+                  wantZ = -12.6;
+                  wantScale = 0.78;
+                } else {
+                  // Snipe wave (portrait FOV 62°): cleanly fills yFrac 33%..53%, clear of top banner, sandbags & touch pads!
+                  wantX = (i % 2 === 0 ? -1.42 : 1.42) + Math.sin(t * 1.4 + i) * 0.14;
+                  wantY = isTop ? 3.92 : 2.38;
+                  wantZ = (isTop ? -11.4 : -10.8) + advanceZ * 0.35;
+                  wantScale = 0.84;
+                }
+              } else {
+                wantX = (i % 2 === 0 ? -1.3 : 1.3) + Math.sin(t * 1.4 + i) * 0.16;
+                wantY = isTop ? 3.65 : 2.15;
+                wantZ = (isTop ? -10.8 : -9.8) + advanceZ * 0.45;
+                wantScale = 0.86;
+              }
             }
 
             dr.root.position.x += (wantX - dr.root.position.x) * Math.min(1, dt * 6);
@@ -2491,14 +2509,30 @@ export function TacticalRange3D({
 
           if (isNarrow) {
             const isTopRow = i < 2;
-            rig.baseMount.visible = !isTopRow;
-            const col = i % 2 === 0 ? -1.24 : 1.24;
-            wantX = col + strafe * 0.14;
-            wantY = isTopRow ? 1.72 : -0.26;
-            wantZ = isSniper50m
-              ? -17.2
-              : (isPortrait ? (isTopRow ? -11.4 : -10.2) : isTopRow ? -10.2 : -8.9) + advanceZ * 0.55;
-            wantScale = isSniper50m ? 1.14 : isTopRow ? 0.92 : 0.86;
+            const isPortraitPhone = camera.aspect < 0.85;
+            if (isPortraitPhone && isCombat) {
+              rig.baseMount.visible = false;
+              const col = i % 2 === 0 ? -1.36 : 1.36;
+              wantX = col + strafe * 0.12;
+              if (isSniper50m) {
+                wantY = isTopRow ? 1.55 : 0.28;
+                wantZ = -14.8;
+                wantScale = 0.9;
+              } else {
+                wantY = isTopRow ? 2.02 : 0.64;
+                wantZ = (isTopRow ? -11.6 : -11.0) + advanceZ * 0.4;
+                wantScale = 0.86;
+              }
+            } else {
+              rig.baseMount.visible = !isTopRow;
+              const col = i % 2 === 0 ? -1.24 : 1.24;
+              wantX = col + strafe * 0.14;
+              wantY = isTopRow ? 1.78 : 0.15;
+              wantZ = isSniper50m
+                ? -17.2
+                : (isPortrait ? (isTopRow ? -11.4 : -10.4) : isTopRow ? -10.2 : -8.9) + advanceZ * 0.55;
+              wantScale = isSniper50m ? 1.08 : isTopRow ? 0.9 : 0.84;
+            }
           } else {
             rig.baseMount.visible = true;
             wantX = (isSniper50m ? rig.baseX * 1.32 : rig.baseX) + strafe * (isSniper50m ? 0.35 : 0.16);
@@ -2880,7 +2914,9 @@ export function TacticalRange3D({
         <>
           <div
             id="range-joystick"
-            className={`range3d-mobile-joy ${mode === 'snipe' ? 'in-snipe' : ''}`}
+            className={`range3d-mobile-joy ${
+              mode === 'snipe' || mode === 'context' ? 'in-snipe in-combat' : ''
+            }`}
             onPointerDown={handleRangeJoyDown}
             aria-label="靶场移动摇杆"
           >
@@ -2896,9 +2932,9 @@ export function TacticalRange3D({
           <button
             id="btn-range-fire"
             type="button"
-            className={`range3d-mobile-fire ${mode === 'snipe' ? 'in-snipe' : ''} ${
-              hoverInfo.head ? 'headlock' : hoverInfo.lane >= 0 ? 'locked' : ''
-            }`}
+            className={`range3d-mobile-fire ${
+              mode === 'snipe' || mode === 'context' ? 'in-snipe in-combat' : ''
+            } ${hoverInfo.head ? 'headlock' : hoverInfo.lane >= 0 ? 'locked' : ''}`}
             onPointerDown={handleRangeFireDown}
             aria-label="靶场开火"
           >

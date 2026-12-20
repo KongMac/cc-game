@@ -2275,6 +2275,15 @@ export function WordBreakthrough({
   );
   const enabledParentDropsCount = eco.parentDrops.filter((d) => d.enabled && !d.claimedAt).length;
   const totalGadgetCount = Object.values(eco.gadgetStock).reduce((sum, n) => sum + (n || 0), 0);
+  const orderedCombatGadgets = useMemo(
+    () =>
+      [...TACTICAL_GADGETS].sort((a, b) => {
+        const qa = (eco.gadgetStock[a.id] || 0) > 0 ? 1 : 0;
+        const qb = (eco.gadgetStock[b.id] || 0) > 0 ? 1 : 0;
+        return qb - qa;
+      }),
+    [eco.gadgetStock]
+  );
   const stageTheme = STAGE_WAR_MACHINE_THEMES[activeStage];
   const curMapSpec = getDeltaMapSpec(envPrefs.mapId);
   const curWeatherSpec = getDeltaWeatherSpec(envPrefs.weatherId);
@@ -3837,7 +3846,7 @@ export function WordBreakthrough({
                 </div>
               )}
 
-              <div className="range3d-skills-row">
+              <div className="range3d-skills-row range3d-combat-tools-row">
                 <button
                   id="btn-skill-emp"
                   type="button"
@@ -3845,7 +3854,10 @@ export function WordBreakthrough({
                   disabled={empCharges <= 0 || Boolean(snipeFeedback)}
                   onClick={activateEmpSkill}
                 >
-                  <Zap size={13} /> [Q] EMP 排雷 ({empCharges})
+                  <Zap size={13} />
+                  <span>
+                    <span className="kbd-hint">[Q] </span>EMP 排雷 ({empCharges})
+                  </span>
                 </button>
                 <button
                   id="btn-skill-slowmo"
@@ -3854,7 +3866,11 @@ export function WordBreakthrough({
                   disabled={slowMoCharges <= 0 || slowMoActive || Boolean(snipeFeedback)}
                   onClick={activateSlowMoSkill}
                 >
-                  <Timer size={13} /> [E] {slowMoActive ? '子弹时间生效中' : `子弹时间 (${slowMoCharges})`}
+                  <Timer size={13} />
+                  <span>
+                    <span className="kbd-hint">[E] </span>
+                    {slowMoActive ? '子弹时间中' : `子弹时间 (${slowMoCharges})`}
+                  </span>
                 </button>
                 {gameMode === 'tower' && (
                   <button
@@ -3864,17 +3880,20 @@ export function WordBreakthrough({
                     disabled={ultCharge < 100}
                     onClick={activateOrbitalUlt}
                   >
-                    <Rocket size={13} />{' '}
-                    {ultCharge >= 100 ? '[R] 天基核爆大招 READY!' : `[R] 大招充能 ${ultCharge}%`}
+                    <Rocket size={13} />
+                    <span>
+                      <span className="kbd-hint">[R] </span>
+                      {ultCharge >= 100 ? '天基核爆 READY!' : `大招 ${ultCharge}%`}
+                    </span>
                   </button>
                 )}
-                {TACTICAL_GADGETS.map((g) => {
+                {orderedCombatGadgets.map((g) => {
                   const qty = eco.gadgetStock[g.id] || 0;
                   return (
                     <button
                       key={g.id}
                       type="button"
-                      className="range3d-skill-chip"
+                      className={`range3d-skill-chip ${qty > 0 ? 'gadget-ready' : 'gadget-empty'}`}
                       disabled={Boolean(snipeFeedback)}
                       style={{
                         borderColor: qty > 0 ? `${g.color}88` : undefined,
@@ -4063,14 +4082,14 @@ export function WordBreakthrough({
                 </div>
               )}
 
-              <div className="range3d-skills-row">
-                {TACTICAL_GADGETS.map((g) => {
+              <div className="range3d-skills-row range3d-combat-tools-row">
+                {orderedCombatGadgets.map((g) => {
                   const qty = eco.gadgetStock[g.id] || 0;
                   return (
                     <button
                       key={g.id}
                       type="button"
-                      className="range3d-skill-chip"
+                      className={`range3d-skill-chip ${qty > 0 ? 'gadget-ready' : 'gadget-empty'}`}
                       disabled={Boolean(spellFeedback)}
                       style={{
                         borderColor: qty > 0 ? `${g.color}88` : undefined,
@@ -4213,14 +4232,17 @@ export function WordBreakthrough({
                 </div>
               )}
 
-              <div className="range3d-skills-row">
+              <div className="range3d-skills-row range3d-combat-tools-row">
                 <button
                   type="button"
                   className="range3d-skill-chip"
                   disabled={empCharges <= 0 || Boolean(contextFeedback)}
                   onClick={activateEmpSkill}
                 >
-                  <Zap size={13} /> [Q] EMP 排雷 ({empCharges})
+                  <Zap size={13} />
+                  <span>
+                    <span className="kbd-hint">[Q] </span>EMP 排雷 ({empCharges})
+                  </span>
                 </button>
                 <button
                   type="button"
@@ -4228,7 +4250,11 @@ export function WordBreakthrough({
                   disabled={slowMoCharges <= 0 || slowMoActive || Boolean(contextFeedback)}
                   onClick={activateSlowMoSkill}
                 >
-                  <Timer size={13} /> [E] {slowMoActive ? '子弹时间中' : `子弹时间 (${slowMoCharges})`}
+                  <Timer size={13} />
+                  <span>
+                    <span className="kbd-hint">[E] </span>
+                    {slowMoActive ? '子弹时间中' : `子弹时间 (${slowMoCharges})`}
+                  </span>
                 </button>
                 {gameMode === 'tower' && (
                   <button
@@ -4238,17 +4264,20 @@ export function WordBreakthrough({
                     disabled={ultCharge < 100}
                     onClick={activateOrbitalUlt}
                   >
-                    <Rocket size={13} />{' '}
-                    {ultCharge >= 100 ? '[R] 天基核爆大招 READY!' : `[R] 大招 ${ultCharge}%`}
+                    <Rocket size={13} />
+                    <span>
+                      <span className="kbd-hint">[R] </span>
+                      {ultCharge >= 100 ? '天基核爆 READY!' : `大招 ${ultCharge}%`}
+                    </span>
                   </button>
                 )}
-                {TACTICAL_GADGETS.map((g) => {
+                {orderedCombatGadgets.map((g) => {
                   const qty = eco.gadgetStock[g.id] || 0;
                   return (
                     <button
                       key={g.id}
                       type="button"
-                      className="range3d-skill-chip"
+                      className={`range3d-skill-chip ${qty > 0 ? 'gadget-ready' : 'gadget-empty'}`}
                       disabled={Boolean(contextFeedback)}
                       style={{
                         borderColor: qty > 0 ? `${g.color}88` : undefined,

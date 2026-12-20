@@ -5768,21 +5768,30 @@ h1, h2, h3, h4 {
     padding-right: 0;
   }
 
-  /* Tall-Phone Zero-Gap Fill: remove arbitrary 720px/632px upper cap so 3D stage reaches right down to .mobile-bottom-nav on ALL phone heights (560px, 844px, 915px, 932px+)! */
-  .range3d-stage-shell,
-  .range3d-stage-shell.combat-tall {
+  /* Tall-Phone Zero-Gap Fill: remove arbitrary 720px/632px upper cap on in-flow stage; keep fullscreen .roam3d-shell 100dvh edge-to-edge! */
+  .range3d-stage-shell:not(.roam3d-shell),
+  .range3d-stage-shell.combat-tall:not(.roam3d-shell) {
     height: calc(100dvh - 122px - env(safe-area-inset-bottom));
     min-height: 360px;
   }
 
-  :root[data-platform="wechat_mp"] .range3d-stage-shell,
-  :root[data-platform="wechat_mp"] .range3d-stage-shell.combat-tall {
+  :root[data-platform="wechat_mp"] .range3d-stage-shell:not(.roam3d-shell),
+  :root[data-platform="wechat_mp"] .range3d-stage-shell.combat-tall:not(.roam3d-shell) {
     height: calc(100dvh - 172px - env(safe-area-inset-bottom));
     min-height: 300px;
   }
 
+  .range3d-stage-shell.roam3d-shell,
+  .range3d-stage-shell.combat-tall.roam3d-shell,
   :root[data-platform="wechat_mp"] .range3d-stage-shell.roam3d-shell {
+    position: fixed;
+    inset: 0;
+    width: 100vw;
     height: 100dvh;
+    max-height: none;
+    z-index: 85;
+    border-radius: 0;
+    border: none;
   }
 
   /* P0-2 + P0-11 + P1-D: Sleek Compact Lobby Dock (>=55% 3D on 390x844, Launch CTA 100% above bottom nav!) & <=46dvh Mobile Gunsmith */
@@ -5905,10 +5914,140 @@ h1, h2, h3, h4 {
     touch-action: manipulation;
   }
 
-  .option-btn,
-  .range3d-fire-btn {
+  .option-btn {
     min-height: 46px;
     touch-action: manipulation;
+  }
+
+  /* P0-1: Keep 开镜 + 撤出 side-by-side on Row 1 and clear Row 2 pills (基地/敌塔/背包) cleanly with top: 90px */
+  .range3d-hud-top > .range3d-hud-cluster:first-child {
+    flex: 1 1 0%;
+    min-width: 0;
+  }
+
+  .range3d-hud-top > .range3d-hud-cluster:last-child,
+  .range3d-hud-right {
+    flex: 0 0 auto;
+    flex-direction: row !important;
+    flex-wrap: nowrap !important;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .range3d-intel-banner,
+  .range3d-prompt-card {
+    top: 90px;
+    width: calc(100% - 14px);
+    padding: 7px 10px;
+    line-height: 1.32;
+  }
+
+  .range3d-intel-banner .tag,
+  .range3d-prompt-card .tag {
+    padding: 1px 7px;
+    font-size: 10.5px;
+  }
+
+  .range3d-intel-banner strong,
+  .range3d-prompt-card strong {
+    font-size: 18px !important;
+  }
+
+  .range3d-intel-banner > div:nth-child(2),
+  .range3d-prompt-card > div:nth-child(2) {
+    font-size: 15px !important;
+    line-height: 1.32;
+    margin-top: 3px !important;
+  }
+
+  .range3d-intel-banner > div:nth-child(3),
+  .range3d-prompt-card > div:nth-child(3) {
+    font-size: 12px !important;
+    line-height: 1.3;
+    margin-top: 2px !important;
+  }
+
+  /* P0-2: Push 3D Roam Boss HP Bar cleanly below wrapped .roam3d-top-hud (0 overlap w/ 击杀 0 · +0币) */
+  .roam3d-boss-bar {
+    top: calc(108px + env(safe-area-inset-top));
+  }
+
+  .roam3d-mobile-tip {
+    top: calc(158px + env(safe-area-inset-top));
+  }
+
+  :root[data-platform="wechat_mp"] .roam3d-boss-bar {
+    top: max(136px, calc(var(--wx-capsule-top) + var(--wx-capsule-height) + 102px));
+  }
+
+  /* P1-3: Hide touch pads while wrong-answer calibration box is visible & style opaque calm amber-slate dignity card */
+  .range3d-stage-shell:has(.range3d-repair-box) .range3d-mobile-joy,
+  .range3d-stage-shell:has(.range3d-repair-box) .range3d-mobile-fire,
+  .range3d-stage-shell:has(.range3d-killfeed.miss) .range3d-mobile-joy,
+  .range3d-stage-shell:has(.range3d-killfeed.miss) .range3d-mobile-fire {
+    opacity: 0 !important;
+    pointer-events: none !important;
+  }
+
+  .range3d-repair-box,
+  .range3d-killfeed.miss {
+    position: relative;
+    z-index: 45;
+    background: rgba(19, 27, 41, 0.97) !important;
+    border: 1.5px solid rgba(245, 158, 11, 0.72) !important;
+    border-left: 4px solid #f59e0b !important;
+    color: #f8fafc !important;
+    box-shadow: 0 12px 30px rgba(4, 8, 16, 0.62);
+  }
+
+  /* P1-4: Hide 50M ballistic optic watermark on mobile so 2x2 answer cards stay 100% crisp */
+  .range3d-scope-overlay .scope-readout-tl,
+  .range3d-scope-overlay .scope-readout-br,
+  .range3d-scope-label {
+    display: none !important;
+  }
+
+  .range3d-combat-bottom {
+    left: 8px;
+    right: 8px;
+    bottom: 6px;
+    gap: 5px;
+  }
+
+  .range3d-quick-fire-bar {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .range3d-fire-btn {
+    min-height: 44px;
+    padding: 8px 10px;
+    gap: 5px;
+    font-size: 14px;
+    touch-action: manipulation;
+  }
+
+  .range3d-mobile-joy,
+  .range3d-mobile-joy.in-snipe {
+    width: 62px;
+    height: 62px;
+    left: 8px;
+    bottom: 164px;
+  }
+
+  .range3d-mobile-joy .roam3d-joy-knob {
+    width: 28px;
+    height: 28px;
+    font-size: 8.5px;
+  }
+
+  .range3d-mobile-fire,
+  .range3d-mobile-fire.in-snipe {
+    width: 58px;
+    height: 58px;
+    right: 8px;
+    bottom: 164px;
+    font-size: 10.5px;
   }
 
   .tactical-input,
@@ -6169,6 +6308,31 @@ h1, h2, h3, h4 {
   .roam3d-interact-bar {
     bottom: calc(176px + env(safe-area-inset-bottom));
   }
+  .range3d-intel-banner,
+  .range3d-prompt-card {
+    top: 82px;
+    padding: 5px 8px;
+  }
+  .range3d-fire-btn {
+    min-height: 40px;
+    padding: 6px 8px;
+    font-size: 13px;
+  }
+  .range3d-mobile-joy,
+  .range3d-mobile-joy.in-snipe {
+    width: 54px;
+    height: 54px;
+    left: 6px;
+    bottom: 154px;
+  }
+  .range3d-mobile-fire,
+  .range3d-mobile-fire.in-snipe {
+    width: 52px;
+    height: 52px;
+    right: 6px;
+    bottom: 154px;
+    font-size: 10px;
+  }
 }
 
 /* Smartphone Landscape (<= 520px height & <= 960px width, e.g. 844x390) */
@@ -6290,6 +6454,34 @@ h1, h2, h3, h4 {
   }
 }
 
+/* Unified 1-Row Combat Abilities + Gadgets Scroll-Snap Strip (Desktop & Mobile — Never Stacks Into 3 Rows!) */
+.range3d-combat-tools-row {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: safe center;
+  overflow-x: auto;
+  scroll-snap-type: x proximity;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  gap: 6px;
+  padding: 2px 0;
+  width: 100%;
+  min-width: 0;
+}
+
+.range3d-combat-tools-row::-webkit-scrollbar {
+  display: none;
+}
+
+.range3d-combat-tools-row > *,
+.range3d-combat-tools-row .range3d-skill-chip,
+.range3d-combat-tools-row button {
+  flex: 0 0 auto;
+  scroll-snap-align: start;
+  white-space: nowrap;
+}
+
 /* Section 8.3: 3D WebGL Stage Repaint Isolation & 100% Mobile/Touch/Landscape 60fps Compositing Guard */
 .range3d-canvas-host,
 .range3d-webgl-mount,
@@ -6300,6 +6492,38 @@ h1, h2, h3, h4 {
 }
 
 @media (max-width: 768px), (pointer: coarse), (max-height: 520px) and (max-width: 960px) {
+  .kbd-hint {
+    display: none !important;
+  }
+  .range3d-combat-tools-row,
+  .range3d-skills-row {
+    display: flex;
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    overflow-x: auto;
+    scroll-snap-type: x proximity;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+    gap: 6px;
+    padding: 2px 0;
+    align-items: center;
+  }
+  .range3d-skills-row::-webkit-scrollbar {
+    display: none;
+  }
+  .range3d-combat-tools-row > *,
+  .range3d-combat-tools-row .range3d-skill-chip,
+  .range3d-combat-tools-row button,
+  .range3d-skills-row > *,
+  .range3d-skills-row .range3d-skill-chip {
+    flex: 0 0 auto;
+    scroll-snap-align: start;
+    white-space: nowrap;
+    min-height: 36px;
+    padding: 5px 10px;
+    font-size: 12px;
+    touch-action: manipulation;
+  }
   .top-hud,
   .operator-card-mini,
   .fps-target-hud,
@@ -6310,6 +6534,7 @@ h1, h2, h3, h4 {
   .range3d-pill,
   .range3d-hud-bottom-slim,
   .range3d-intel-banner,
+  .range3d-prompt-card,
   .range3d-brief-card,
   .range3d-spell-dock,
   .range3d-repair-box,

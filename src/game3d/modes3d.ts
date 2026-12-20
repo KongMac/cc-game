@@ -207,16 +207,16 @@ export function buildDroneSiegeWorld(): SiegeWorld3D {
     )
   );
 
-  // Foreground FOB Sandbag & Steel Perimeter Wall (defending this base!)
+  // Foreground FOB Sandbag & Steel Perimeter Wall (low profile so portrait bottom-row drones stay 100% unobstructed!)
   const wallMat = new THREE.MeshStandardMaterial({ color: 0x3b444f, metalness: 0.5, roughness: 0.65 });
   const sandMat = new THREE.MeshStandardMaterial({ color: 0x6f624c, roughness: 0.9 });
-  const wall = new THREE.Mesh(new RoundedBoxGeometry(11.5, 1.05, 0.65, 2, 0.05), wallMat);
-  wall.position.set(0, 0.52, -3.2);
+  const wall = new THREE.Mesh(new RoundedBoxGeometry(11.5, 0.62, 0.6, 2, 0.05), wallMat);
+  wall.position.set(0, 0.24, -3.2);
   envGroup.add(wall);
 
   for (let i = -4; i <= 4; i++) {
-    const bag = new THREE.Mesh(new RoundedBoxGeometry(0.95, 0.3, 0.45, 2, 0.09), sandMat);
-    bag.position.set(i * 1.05, 1.15, -3.15);
+    const bag = new THREE.Mesh(new RoundedBoxGeometry(0.95, 0.24, 0.42, 2, 0.08), sandMat);
+    bag.position.set(i * 1.05, 0.66, -3.15);
     bag.rotation.y = (i % 2 === 0 ? 1 : -1) * 0.06;
     envGroup.add(bag);
   }
