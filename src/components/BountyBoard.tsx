@@ -180,7 +180,7 @@ export function BountyBoard({ state, onDefeatBounty, onFinishPromoExam }: Bounty
               const isCorrectOpt =
                 opt.trim().toLowerCase() === targetBounty.correctAnswer.trim().toLowerCase();
               const isWrongPicked = revengeWrongOpts.includes(opt);
-              let cls = 'option-btn';
+              let cls = 'v13-option-btn option-btn';
               if (isCleared && isCorrectOpt) cls += ' correct';
               else if (isWrongPicked) cls += ' wrong';
               return (
@@ -191,7 +191,7 @@ export function BountyBoard({ state, onDefeatBounty, onFinishPromoExam }: Bounty
                   disabled={isCleared || isWrongPicked}
                   onClick={() => checkRevengeOption(opt)}
                 >
-                  <span className="option-key">{String.fromCharCode(65 + i)}</span>
+                  <span className="opt-keycap option-key">{String.fromCharCode(65 + i)}</span>
                   <span>{opt}</span>
                 </button>
               );
@@ -235,7 +235,7 @@ export function BountyBoard({ state, onDefeatBounty, onFinishPromoExam }: Bounty
                 )}
                 <button
                   type="button"
-                  className="btn btn-emerald btn-sm"
+                  className="btn btn-primary btn-sm"
                   onClick={() => {
                     stopSpeech();
                     setMode('board');
@@ -261,7 +261,7 @@ export function BountyBoard({ state, onDefeatBounty, onFinishPromoExam }: Bounty
           <>
             <div className="section-header">
               <div>
-                <span className="tag tag-amber">荣耀排位晋级战 · 8 回合决胜（胜 6 回合连升 2★ + 星钛合金）</span>
+                <span className="tag tag-amber">荣耀排位晋级战 · 8 回合决胜（胜 6 回合连升 2 星 + 星钛合金）</span>
                 <h2 style={{ fontSize: 20, marginTop: 6 }}>
                   Round {promoIdx + 1} / {promoQs.length} · {q.tag}
                 </h2>
@@ -275,7 +275,7 @@ export function BountyBoard({ state, onDefeatBounty, onFinishPromoExam }: Bounty
 
             <div className="option-grid">
               {q.options.map((opt, idx) => {
-                let cls = 'option-btn';
+                let cls = 'v13-option-btn option-btn';
                 if (promoPicked !== null) {
                   if (idx === q.answerIndex) cls += ' correct';
                   else if (idx === promoPicked) cls += ' wrong';
@@ -288,7 +288,7 @@ export function BountyBoard({ state, onDefeatBounty, onFinishPromoExam }: Bounty
                     disabled={promoPicked !== null}
                     onClick={() => pickPromoOption(idx)}
                   >
-                    <span className="option-key">{String.fromCharCode(65 + idx)}</span>
+                    <span className="opt-keycap option-key">{String.fromCharCode(65 + idx)}</span>
                     <span>{opt}</span>
                   </button>
                 );
@@ -334,9 +334,9 @@ export function BountyBoard({ state, onDefeatBounty, onFinishPromoExam }: Bounty
           </>
         ) : (
           <div style={{ textAlign: 'center', padding: '18px 8px' }}>
-            <Trophy size={48} color={promoHits >= 6 ? '#facc15' : '#94a3b8'} />
+            <Trophy size={48} color={promoHits >= 6 ? '#E2B86B' : '#9AA6B8'} />
             <h2 style={{ fontSize: 28, marginTop: 10 }}>
-              {promoHits >= 6 ? 'MVP 晋级成功！排位 +2★，星钛合金 ×1 + 5,000 币！' : '惜败一局！调整状态再来一把！'}
+              {promoHits >= 6 ? 'MVP 晋级成功！排位 +2 星，星钛合金 ×1 + 5,000 币！' : '惜败一局！调整状态再来一把！'}
             </h2>
             <p style={{ color: 'var(--text-secondary)' }}>
               本局排位战命中 <strong>{promoHits} / {promoQs.length}</strong> 回合（胜利线 6 回合）
@@ -363,7 +363,7 @@ export function BountyBoard({ state, onDefeatBounty, onFinishPromoExam }: Bounty
             <span className="tag tag-amber">HONOR RANK ARENA · 荣耀排位晋级战</span>
             <h1 style={{ fontSize: 24, marginTop: 6, display: 'flex', alignItems: 'center', gap: 8 }}>
               <Trophy size={22} color={currentRank.color} /> 当前段位：{currentRank.name} ({state.rankStars}/
-              {currentRank.starsRequired} ★)
+              {currentRank.starsRequired} 星)
             </h1>
             <p style={{ color: 'var(--text-secondary)', fontSize: 13.5, margin: '4px 0 0' }}>
               距离晋级 <strong style={{ color: nextRank.color }}>{nextRank.name}</strong> 还差{' '}
@@ -386,14 +386,15 @@ export function BountyBoard({ state, onDefeatBounty, onFinishPromoExam }: Bounty
                 style={{
                   minWidth: 125,
                   textAlign: 'center',
-                  borderColor: current ? tier.color : 'var(--border-hairline)',
+                  borderColor: current ? 'var(--v13-gold, #E2B86B)' : 'rgba(255, 255, 255, 0.08)',
+                  background: current ? 'rgba(226, 184, 107, 0.09)' : 'rgba(255, 255, 255, 0.025)',
                   opacity: reached ? 1 : 0.45,
                 }}
               >
-                <div style={{ fontFamily: 'var(--font-mono)', fontSize: 11, color: tier.color }}>{tier.enName}</div>
-                <div style={{ fontWeight: 700, fontSize: 14, color: current ? tier.color : '#fff' }}>{tier.name}</div>
+                <div style={{ fontFamily: 'var(--font-mono)', fontSize: 11, color: current ? '#E2B86B' : '#9AA6B8' }}>{tier.enName}</div>
+                <div style={{ fontWeight: 700, fontSize: 14, color: current ? '#F4F6FA' : '#CBD4E1' }}>{tier.name}</div>
                 <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                  {current ? `${state.rankStars}★ 冲分中` : reached ? '已登顶' : '待解锁'}
+                  {current ? `${state.rankStars} 星冲分中` : reached ? '已登顶' : '待解锁'}
                 </div>
               </div>
             );

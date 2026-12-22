@@ -5,9 +5,7 @@ import {
   BookOpen,
   Bot,
   CheckCircle2,
-  PenTool,
   RotateCcw,
-  Sparkles,
   Volume2,
 } from 'lucide-react';
 import { SECTORS } from '../data/sectors';
@@ -19,6 +17,7 @@ import {
   requestAiEssayCritique,
   type WritingEvaluationResult,
 } from '../utils/writingEvaluator';
+import { IconCheck, IconPen, IconStarlight } from './UiIcons';
 
 interface WritingStudioProps {
   state: PlayerState;
@@ -168,20 +167,31 @@ export function WritingStudio({ state, initialSector, onSaveEssay }: WritingStud
   const liveWordCount = (draftText.trim().match(/[A-Za-z0-9'’-]+/g) || []).length;
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-      <div className="panel">
-        <div className="section-header">
-          <div>
-            <span className="tag tag-amber">ENCRYPTED DISPATCH STUDIO · 发送 S 级战报赢钻石与金箔徽章</span>
-            <h1 style={{ fontSize: 24, marginTop: 6, display: 'flex', alignItems: 'center', gap: 8 }}>
-              <PenTool size={22} color="var(--accent-amber)" /> 战地电报站 · {mission.title}
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      {/* Flat v13 Header: Borderless Underline Stage Tabs + Single-Row Horizontal Sector Strip */}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: 10,
+            borderBottom: '1px solid rgba(255, 255, 255, 0.07)',
+            paddingBottom: 6,
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <IconPen size={20} color="var(--v13-gold, #E2B86B)" />
+            <h1 style={{ fontSize: 20, margin: 0, color: '#F4F6FA', letterSpacing: '-0.01em' }}>
+              战地电报站 · {mission.title}
             </h1>
           </div>
 
-          <div style={{ display: 'flex', gap: 8 }}>
+          <div className="v13-underline-tabs" style={{ borderBottom: 'none', paddingBottom: 0 }}>
             <button
               type="button"
-              className={`btn btn-sm ${subStage === 'puzzle' ? 'btn-primary' : 'btn-secondary'}`}
+              className={`v13-underline-tab ${subStage === 'puzzle' ? 'active' : ''}`}
               onClick={() => setSubStage('puzzle')}
             >
               阶段 1：指令块重组 ({puzzlesCleared}/3)
@@ -189,7 +199,7 @@ export function WritingStudio({ state, initialSector, onSaveEssay }: WritingStud
             <button
               id="btn-writing-stage-draft"
               type="button"
-              className={`btn btn-sm ${subStage === 'draft' ? 'btn-primary' : 'btn-secondary'}`}
+              className={`v13-underline-tab ${subStage === 'draft' ? 'active' : ''}`}
               onClick={() => setSubStage('draft')}
             >
               阶段 2：战报合成台
@@ -197,69 +207,88 @@ export function WritingStudio({ state, initialSector, onSaveEssay }: WritingStud
           </div>
         </div>
 
-        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 8 }}>
+        <div className="v13-sector-strip">
           {SECTORS.map((s) => (
             <button
               key={s.id}
               type="button"
-              className={`btn btn-sm ${sector === s.id ? 'btn-primary' : 'btn-secondary'}`}
+              className={`v13-sector-chip ${sector === s.id ? 'active' : ''}`}
               onClick={() => handleSelectSector(s.id)}
             >
-              {s.unitLabel}
-              {state.sectorProgress[s.id]?.writingCleared ? ' ✓' : ''}
+              <span>{s.unitLabel}</span>
+              {state.sectorProgress[s.id]?.writingCleared && <IconCheck size={12} color="#2dd48a" />}
             </button>
           ))}
         </div>
 
-        <div className="panel-inset" style={{ marginTop: 14, fontSize: 14 }}>
-          <strong style={{ color: 'var(--accent-amber)' }}>前线发报简报：</strong>
+        <div
+          style={{
+            padding: '12px 15px',
+            borderRadius: 10,
+            background: '#10151E',
+            border: '1px solid rgba(255, 255, 255, 0.07)',
+            borderLeft: '3px solid #E2B86B',
+            fontSize: 13.8,
+            color: '#CBD4E1',
+            lineHeight: 1.55,
+          }}
+        >
+          <strong style={{ color: '#E2B86B', marginRight: 6 }}>前线发报简报</strong>
           {mission.examPromptZh}
         </div>
       </div>
 
-      {/* STAGE 1: SENTENCE BUILDER PUZZLES */}
+      {/* STAGE 1: SENTENCE BUILDER PUZZLES (Flat 2-Layer Surface, Generous Typography, Single Primary CTA) */}
       {subStage === 'puzzle' && currentPuzzle && (
-        <div className="panel">
-          <div className="section-header">
-            <span className="tag tag-cyan">
+        <div className="panel" style={{ padding: '20px 22px', display: 'flex', flexDirection: 'column', gap: 16 }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+            <span
+              className="tag"
+              style={{
+                background: 'rgba(226, 184, 107, 0.11)',
+                border: '1px solid rgba(226, 184, 107, 0.28)',
+                color: '#F0CF8E',
+              }}
+            >
               热身组装 · 拼出 3 条王牌暗号 ({puzzleIdx + 1}/{mission.puzzles.length})
             </span>
-            <span style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>
-              像搭方块一样按顺序点击下方英文语块！
+            <span style={{ fontSize: 12.5, color: '#9AA6B8' }}>
+              按顺序点击下方英文语块组装暗号
             </span>
           </div>
 
-          <div className="panel-inset" style={{ fontSize: 16.5, fontWeight: 700, marginBottom: 14 }}>
-            目标含义：{currentPuzzle.zhPrompt}
+          <div style={{ fontSize: 18, fontWeight: 700, color: '#F4F6FA', lineHeight: 1.5 }}>
+            {currentPuzzle.zhPrompt}
           </div>
 
           <div
             className="panel-inset"
             style={{
-              minHeight: 68,
+              minHeight: 74,
+              padding: '14px 16px',
               display: 'flex',
               flexWrap: 'wrap',
               gap: 8,
               alignItems: 'center',
-              marginBottom: 14,
               borderColor:
                 puzzleStatus === 'correct'
                   ? 'var(--accent-emerald)'
                   : puzzleStatus === 'wrong'
-                    ? 'var(--accent-crimson)'
-                    : 'var(--border-strong)',
+                    ? 'var(--accent-amber)'
+                    : 'rgba(255, 255, 255, 0.10)',
             }}
           >
             {selectedIndices.length === 0 ? (
-              <span style={{ color: 'var(--text-muted)', fontSize: 13.5 }}>
-                点击下方模块拼装暗号句子（再点一次可撤回）...
+              <span style={{ color: '#647287', fontSize: 13.8 }}>
+                点击下方语块依次填入（点击已选语块可撤回）
               </span>
             ) : (
               selectedIndices.map((idx) => (
                 <button
                   key={`sel-${idx}`}
                   type="button"
-                  className="btn btn-primary btn-sm"
+                  className="btn btn-outline-gold btn-sm"
+                  style={{ minHeight: 38, padding: '6px 12px', fontSize: 14 }}
                   onClick={() => handleToggleChunk(idx)}
                 >
                   {shuffledChunks[idx]}
@@ -268,7 +297,7 @@ export function WritingStudio({ state, initialSector, onSaveEssay }: WritingStud
             )}
           </div>
 
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 16 }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 9 }}>
             {shuffledChunks.map((chunk, idx) => {
               const used = selectedIndices.includes(idx);
               return (
@@ -276,6 +305,7 @@ export function WritingStudio({ state, initialSector, onSaveEssay }: WritingStud
                   key={`chunk-${idx}`}
                   type="button"
                   className="btn btn-secondary btn-sm"
+                  style={{ minHeight: 40, padding: '7px 14px', fontSize: 14, opacity: used ? 0.35 : 1 }}
                   disabled={used || puzzleStatus === 'correct'}
                   onClick={() => handleToggleChunk(idx)}
                 >
@@ -285,10 +315,10 @@ export function WritingStudio({ state, initialSector, onSaveEssay }: WritingStud
             })}
           </div>
 
-          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', paddingTop: 4 }}>
             <button
               type="button"
-              className="btn btn-emerald"
+              className="btn btn-primary"
               disabled={selectedIndices.length !== shuffledChunks.length || puzzleStatus === 'correct'}
               onClick={checkPuzzle}
             >
@@ -350,7 +380,7 @@ export function WritingStudio({ state, initialSector, onSaveEssay }: WritingStud
                 className="btn btn-secondary btn-sm"
                 onClick={loadBlueprintTemplate}
               >
-                <Sparkles size={14} /> 一键载入战报骨架
+                <IconStarlight size={14} /> 一键载入战报骨架
               </button>
             </div>
 
@@ -434,7 +464,7 @@ export function WritingStudio({ state, initialSector, onSaveEssay }: WritingStud
                 {state.aiSettings.enabled && state.aiSettings.apiKey && (
                   <button
                     type="button"
-                    className="btn btn-emerald"
+                    className="btn btn-outline-gold"
                     disabled={aiLoading || liveWordCount < 10}
                     onClick={handleAiGrade}
                   >

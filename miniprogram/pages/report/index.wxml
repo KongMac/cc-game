@@ -1,8 +1,11 @@
 <view class="page-shell">
-  <!-- 主学习打卡卡片 -->
+  <!-- 主学习打卡概览卡 -->
   <view class="tactical-card report-hero">
     <view class="hero-top">
-      <text class="badge-pill badge-pill--amber">星穹词域助手 · 学习打卡本</text>
+      <view class="badge-pill badge-pill--cyan">
+        <view class="mp-dot mp-dot--indigo"></view>
+        <text>星穹词域助手 · 学习打卡本</text>
+      </view>
       <text class="date-tag">{{report.dateKey}}</text>
     </view>
 
@@ -14,18 +17,18 @@
       </view>
     </view>
 
-    <!-- 四大核心练习指标 -->
+    <!-- 四大核心练习指标（统一深墨字阶，去彩虹撞色） -->
     <view class="kpi-grid">
       <view class="kpi-tile">
-        <view class="kpi-value text-amber">{{report.streakDays}}<text class="kpi-unit">天</text></view>
+        <view class="kpi-value">{{report.streakDays}}<text class="kpi-unit">天</text></view>
         <view class="kpi-label">连续打卡</view>
       </view>
       <view class="kpi-tile">
-        <view class="kpi-value text-cyan">{{report.todayMasteredWords}}<text class="kpi-unit">词</text></view>
-        <view class="kpi-label">今日练习词汇</view>
+        <view class="kpi-value">{{report.todayMasteredWords}}<text class="kpi-unit">词</text></view>
+        <view class="kpi-label">今日练习</view>
       </view>
       <view class="kpi-tile">
-        <view class="kpi-value text-emerald">{{report.completedDimensionsCount}}<text class="kpi-unit">/6</text></view>
+        <view class="kpi-value">{{report.completedDimensionsCount}}<text class="kpi-unit">/6</text></view>
         <view class="kpi-label">6 维打卡</view>
       </view>
       <view class="kpi-tile">
@@ -35,7 +38,7 @@
     </view>
   </view>
 
-  <!-- 6 维能力矩阵 -->
+  <!-- 6 维能力记录矩阵 -->
   <view class="tactical-card">
     <view class="matrix-header">
       <text class="matrix-title">六维英语能力记录</text>
@@ -55,7 +58,7 @@
         </view>
 
         <view class="dim-score-row">
-          <text class="dim-score" style="color: {{item.color}};">{{item.score}}%</text>
+          <text class="dim-score">{{item.score}}%</text>
           <text class="dim-detail">{{item.detail}}</text>
         </view>
 
@@ -69,29 +72,35 @@
     </view>
   </view>
 
-  <!-- 亮点点评与高情商家长夸奖建议 -->
-  <view class="tactical-card tactical-card--emerald highlight-card">
-    <view class="highlight-title">💡 今日学习小结</view>
+  <!-- 今日学习小结与暖薄荷亲子鼓励引文卡 -->
+  <view class="tactical-card highlight-card">
+    <view class="highlight-head">
+      <view class="mp-dot mp-dot--indigo"></view>
+      <text class="highlight-title">今日学习小结</text>
+    </view>
     <view class="highlight-body">{{report.highlightText}}</view>
 
     <view class="praise-box">
-      <view class="praise-title">🌿 今日 1 句亲子鼓励参考</view>
+      <view class="praise-head">
+        <view class="mp-dot mp-dot--teal"></view>
+        <text class="praise-title">今日 1 句亲子鼓励参考</text>
+      </view>
       <view class="praise-body">“{{report.praiseScript}}”</view>
     </view>
 
     <view class="pledge-footer">
-      <text class="pledge-tag">🛡️ 星穹词域助手 · 核心情景词汇记忆功能免费开放</text>
+      <text class="pledge-tag">星穹词域助手 · 核心情景词汇记忆功能免费开放</text>
     </view>
   </view>
 
-  <!-- 自然分享与复制操作区（0 诱导分享奖励） -->
+  <!-- 自然分享与复制操作区（0 诱导分享 · 0 系统 Emoji） -->
   <view class="share-actions">
-    <button class="btn-emerald share-btn" open-type="share">
-      📤 分享今日学习打卡记录
+    <button class="btn-primary share-btn" open-type="share">
+      分享今日学习打卡记录
     </button>
     <view class="secondary-row">
       <button class="btn-ghost half-btn" bindtap="onCopyTextReport">复制文字打卡</button>
-      <button class="btn-primary half-btn" bindtap="onBackToHome">返回首页速练</button>
+      <button class="btn-ghost half-btn" bindtap="onBackToHome">返回首页速练</button>
     </view>
   </view>
 

@@ -1,12 +1,12 @@
 const app = getApp();
 
 const DIMENSION_META = [
-  { id: 'vocab', label: '词汇', color: '#38bdf8', defaultDetail: '情景词卡记忆' },
-  { id: 'grammar', label: '句型', color: '#e5a93c', defaultDetail: '高频表达搭配' },
-  { id: 'listening', label: '听辨', color: '#2dd48a', defaultDetail: '声音线索辨识' },
-  { id: 'cloze', label: '语境', color: '#fb923c', defaultDetail: '上下文逻辑推演' },
-  { id: 'reading', label: '理解', color: '#7dd3fc', defaultDetail: '短文信息提取' },
-  { id: 'writing', label: '表达', color: '#f43f5e', defaultDetail: '日常书面表达' },
+  { id: 'vocab', label: '词汇', color: '#2563EB', defaultDetail: '情景词卡记忆' },
+  { id: 'grammar', label: '句型', color: '#4F46E5', defaultDetail: '高频表达搭配' },
+  { id: 'listening', label: '听辨', color: '#059669', defaultDetail: '声音线索辨识' },
+  { id: 'cloze', label: '语境', color: '#D97706', defaultDetail: '上下文逻辑推演' },
+  { id: 'reading', label: '理解', color: '#0D9488', defaultDetail: '短文信息提取' },
+  { id: 'writing', label: '表达', color: '#DB2777', defaultDetail: '日常书面表达' },
 ];
 
 function safeDecode(value, fallback) {
@@ -190,26 +190,26 @@ Page({
   buildPlainTextReport() {
     const { report, dimensions, curriculumSubtitle } = this.data;
     const lines = [
-      '📒 星穹词域助手 · 今日学习打卡记录',
-      `📅 日期：${report.dateKey}  【${report.studentName}】`,
-      `📚 记录：${curriculumSubtitle}`,
-      `🔥 连续打卡：${report.streakDays} 天 ｜ 今日练习词汇：${report.todayMasteredWords} 词`,
-      `✅ 练习准确率：${report.estimatedScore}% ｜ 6 维打卡：${report.completedDimensionsCount}/6`,
+      '【星穹词域助手 · 今日学习打卡记录】',
+      `日期：${report.dateKey} ｜ 学员：${report.studentName}`,
+      `记录：${curriculumSubtitle}`,
+      `连续打卡：${report.streakDays} 天 ｜ 今日练习词汇：${report.todayMasteredWords} 词`,
+      `练习准确率：${report.estimatedScore}% ｜ 6 维打卡：${report.completedDimensionsCount}/6`,
       '──────────',
     ];
 
     dimensions.forEach((dim) => {
       lines.push(
-        `${dim.completed ? '✅' : '⏳'} ${dim.label} ${dim.score}%（${dim.detail}）`,
+        `[${dim.completed ? '已达标' : '练习中'}] ${dim.label} ${dim.score}%（${dim.detail}）`,
       );
     });
 
     lines.push('──────────');
-    lines.push(`💡 学习小结：${report.highlightText}`);
+    lines.push(`学习小结：${report.highlightText}`);
     if (report.praiseScript) {
-      lines.push(`🌿 亲子鼓励参考：“${report.praiseScript}”`);
+      lines.push(`亲子鼓励参考：“${report.praiseScript}”`);
     }
-    lines.push('🛡️ 星穹词域助手 · 核心情景词汇记忆功能免费开放');
+    lines.push('星穹词域助手 · 核心情景词汇记忆功能免费开放');
     return lines.join('\n');
   },
 
@@ -274,7 +274,7 @@ Page({
 
   buildShareTitle() {
     const { report } = this.data;
-    return `📒 ${report.studentName}今日学习打卡：连续 ${report.streakDays} 天，练习 ${report.todayMasteredWords} 词`;
+    return `${report.studentName}今日学习打卡：连续 ${report.streakDays} 天，练习 ${report.todayMasteredWords} 词`;
   },
 
   onShareAppMessage() {

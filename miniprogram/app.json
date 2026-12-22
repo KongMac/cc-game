@@ -6,11 +6,11 @@
     "pages/pay/index"
   ],
   "window": {
-    "navigationBarBackgroundColor": "#0b111b",
+    "navigationBarBackgroundColor": "#F6F7FB",
     "navigationBarTitleText": "星穹词域助手",
-    "navigationBarTextStyle": "white",
-    "backgroundColor": "#0b111b",
-    "backgroundTextStyle": "light"
+    "navigationBarTextStyle": "black",
+    "backgroundColor": "#F6F7FB",
+    "backgroundTextStyle": "dark"
   },
   "style": "v2",
   "sitemapLocation": "sitemap.json",

@@ -2,23 +2,25 @@ import { useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Bot,
-  Check,
   CheckCircle2,
   Copy,
   Download,
-  Lock,
   Mic,
   RotateCcw,
   Save,
-  ShieldCheck,
   Sliders,
-  Sparkles,
-  Trophy,
   Upload,
 } from 'lucide-react';
 import { ParentCurriculumPanel } from './CurriculumSelectorModal';
 import { ParentMembershipPanel } from './ParentMembershipPanel';
 import { ParentRewardVault } from './ParentRewardVault';
+import {
+  IconCheck,
+  IconLock,
+  IconShield,
+  IconStarlight,
+  IconTrophy,
+} from './UiIcons';
 import {
   evaluateTournamentPhases,
   getDifficultyTuning,
@@ -126,6 +128,7 @@ export function ParentDashboard({
   const [unlocked, setUnlocked] = useState(false);
   const [pinInput, setPinInput] = useState('');
   const [pinErr, setPinErr] = useState('');
+  const [activeAnchor, setActiveAnchor] = useState<string>('parent-overview-panel');
 
   const resolvedAccountId = accountId || getActiveAccountId() || 'default';
 
@@ -321,10 +324,35 @@ export function ParentDashboard({
 
   if (!unlocked) {
     return (
-      <div className="panel" style={{ maxWidth: 440, margin: '48px auto', textAlign: 'center', padding: 28 }}>
-        <Lock size={38} color="var(--accent-amber)" />
-        <h1 style={{ fontSize: 22, marginTop: 10 }}>系统终端配置</h1>
-        <p style={{ color: 'var(--text-secondary)', fontSize: 13.5, margin: '6px 0 18px' }}>
+      <div
+        className="panel"
+        style={{
+          maxWidth: 440,
+          margin: '48px auto',
+          textAlign: 'center',
+          padding: 32,
+          background: '#10151E',
+          border: '1px solid rgba(255, 255, 255, 0.09)',
+        }}
+      >
+        <div
+          style={{
+            width: 52,
+            height: 52,
+            borderRadius: 14,
+            margin: '0 auto',
+            display: 'inline-flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            background: 'rgba(226, 184, 107, 0.1)',
+            border: '1px solid rgba(226, 184, 107, 0.28)',
+            color: '#E2B86B',
+          }}
+        >
+          <IconLock size={24} />
+        </div>
+        <h1 style={{ fontSize: 22, marginTop: 14, color: '#F4F6FA' }}>系统终端配置</h1>
+        <p style={{ color: '#9AA6B8', fontSize: 13.5, margin: '8px 0 20px', lineHeight: 1.6 }}>
           输入管理员 PIN 密码进入战报统计、K12 年级教材设定、家长奖励投放、存档同步与 AI 配置（初始 PIN：0000）。
         </p>
         <input
@@ -338,12 +366,12 @@ export function ParentDashboard({
           onKeyDown={(e) => e.key === 'Enter' && handleUnlock()}
           autoFocus
         />
-        {pinErr && <div style={{ color: 'var(--accent-crimson)', fontSize: 12.5, marginTop: 8 }}>{pinErr}</div>}
+        {pinErr && <div style={{ color: '#FB7185', fontSize: 12.5, marginTop: 8 }}>{pinErr}</div>}
         <button
           id="btn-unlock-parent"
           type="button"
           className="btn btn-primary"
-          style={{ width: '100%', marginTop: 14 }}
+          style={{ width: '100%', marginTop: 16, minHeight: 44 }}
           onClick={handleUnlock}
         >
           验证进入终端
@@ -356,6 +384,7 @@ export function ParentDashboard({
   const currentEditionMeta = getEditionMeta(activeCurriculum.edition);
 
   const scrollToSection = (id: string) => {
+    setActiveAnchor(id);
     const el = document.getElementById(id);
     if (el) {
       el.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -363,57 +392,118 @@ export function ParentDashboard({
   };
 
   return (
-    <div className="parent-surface" style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-      {/* Calm Section Quick-Jump Bar */}
-      <div
-        className="panel-inset"
+    <div className="parent-surface" style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+      {/* Flagship v13 Borderless Underline Anchor Navigation (Apple Screen Time / Linear style) */}
+      <nav
+        aria-label="家长中心快速导航"
+        className="parent-anchor-nav"
         style={{
-          padding: '8px 12px',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
-          gap: 8,
+          gap: 12,
           flexWrap: 'wrap',
+          borderBottom: '1px solid rgba(255, 255, 255, 0.08)',
+          paddingBottom: 2,
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-          {PARENT_SECTION_ANCHORS.map((sec) => (
-            <button
-              key={sec.id}
-              type="button"
-              className="btn btn-secondary btn-sm"
-              onClick={() => scrollToSection(sec.id)}
-              style={{ fontSize: 12, padding: '5px 10px' }}
-            >
-              {sec.label}
-            </button>
-          ))}
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 4,
+            overflowX: 'auto',
+            maxWidth: '100%',
+            scrollbarWidth: 'none',
+          }}
+        >
+          {PARENT_SECTION_ANCHORS.map((sec) => {
+            const isActive = activeAnchor === sec.id;
+            return (
+              <button
+                key={sec.id}
+                type="button"
+                className={`parent-anchor-btn ${isActive ? 'active' : ''}`}
+                onClick={() => scrollToSection(sec.id)}
+                style={{
+                  background: 'transparent',
+                  border: 'none',
+                  borderBottom: isActive ? '2px solid #E2B86B' : '2px solid transparent',
+                  borderRadius: 0,
+                  padding: '9px 11px',
+                  fontSize: 13,
+                  fontWeight: isActive ? 700 : 500,
+                  color: isActive ? '#F4F6FA' : '#9AA6B8',
+                  whiteSpace: 'nowrap',
+                  cursor: 'pointer',
+                  transition: 'color 0.15s ease, border-color 0.15s ease',
+                }}
+              >
+                {sec.label}
+              </button>
+            );
+          })}
         </div>
-        <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+        <span
+          style={{
+            fontSize: 12,
+            color: '#647287',
+            fontFamily: 'var(--font-mono)',
+            paddingBottom: 6,
+            whiteSpace: 'nowrap',
+          }}
+        >
           {activeRegionProfile.cityName} · {activeRegionProfile.districtName} ·{' '}
           {activeRegionProfile.studyMode === 'sprint'
             ? `考前突击（剩余 ${activeRegionProfile.sprintDaysLeft} 天）`
             : '日常稳步模式'}
         </span>
-      </div>
+      </nav>
 
       {/* Executive Telemetry Summary */}
-      <div id="parent-overview-panel" className="panel">
-        <div className="section-header">
+      <div
+        id="parent-overview-panel"
+        className="panel"
+        style={{
+          background: '#10151E',
+          border: '1px solid rgba(255, 255, 255, 0.08)',
+          padding: '20px 22px',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 16,
+        }}
+      >
+        <div className="section-header" style={{ marginBottom: 0 }}>
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-              <span className="tag tag-emerald">
-                <ShieldCheck size={12} /> 家长指挥官监控室 · 真实学习遥测（非挂机数据）
+              <span
+                className="tag"
+                style={{
+                  background: 'rgba(255, 255, 255, 0.04)',
+                  border: '1px solid rgba(255, 255, 255, 0.09)',
+                  color: '#CBD4E1',
+                }}
+              >
+                <IconShield size={12} color="#2dd48a" /> 家长指挥官监控室 · 真实学习遥测（非挂机数据）
               </span>
-              <span className="tag tag-cyan">
+              <span
+                className="tag"
+                style={{
+                  background: 'rgba(226, 184, 107, 0.09)',
+                  border: '1px solid rgba(226, 184, 107, 0.28)',
+                  color: '#F0CF8E',
+                }}
+              >
                 {currentEditionMeta.shortName} · {gradeLabel}
               </span>
             </div>
-            <h1 style={{ fontSize: 24, marginTop: 6 }}>孩子 30 天期末冲刺学情总览</h1>
+            <h1 style={{ fontSize: 24, marginTop: 8, color: '#F4F6FA', letterSpacing: '-0.01em' }}>
+              孩子 30 天期末冲刺学情总览
+            </h1>
           </div>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             <button type="button" className="btn btn-primary btn-sm" onClick={handleCopyReport}>
-              {copiedReport ? <Check size={14} /> : <Copy size={14} />}
+              {copiedReport ? <IconCheck size={14} /> : <Copy size={14} />}
               <span>{copiedReport ? '已复制今日错题战报' : '复制早背晚默战报'}</span>
             </button>
             <button type="button" className="btn btn-secondary btn-sm" onClick={handleDownloadReport}>
@@ -422,94 +512,205 @@ export function ParentDashboard({
           </div>
         </div>
 
-        <div className="grid-4" style={{ marginTop: 10 }}>
-          <div className="panel-inset">
-            <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>预估百分制期末成绩</div>
-            <div style={{ fontFamily: 'var(--font-mono)', fontSize: 28, fontWeight: 700, color: 'var(--accent-emerald)' }}>
-              {est.projected} <span style={{ fontSize: 14, color: 'var(--text-muted)' }}>/100</span>
+        {/* Unified Bone-White 32px Tabular KPI Grid (Apple Screen Time / Linear Restraint) */}
+        <div className="grid-4" style={{ gap: 12 }}>
+          <div
+            className="panel-inset"
+            style={{
+              padding: '15px 16px',
+              background: '#0C1018',
+              border: '1px solid rgba(255, 255, 255, 0.07)',
+              borderRadius: 12,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 6,
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 12, color: '#9AA6B8' }}>
+              <span style={{ width: 7, height: 7, borderRadius: '50%', background: '#2dd48a', flexShrink: 0 }} />
+              <span>预估百分制期末成绩</span>
             </div>
-            <div style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>基线 50 分 → 目标 75–85+</div>
+            <div
+              style={{
+                fontFamily: 'var(--font-mono)',
+                fontSize: 32,
+                fontWeight: 700,
+                lineHeight: 1.1,
+                fontVariantNumeric: 'tabular-nums',
+                color: '#F4F6FA',
+              }}
+            >
+              {est.projected}{' '}
+              <span style={{ fontSize: 13.5, fontWeight: 500, color: '#647287' }}>/100</span>
+            </div>
+            <div style={{ fontSize: 11.5, color: '#647287' }}>基线 50 分 → 目标 75–85+</div>
           </div>
 
-          <div className="panel-inset">
-            <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>今日真实有效专注</div>
-            <div style={{ fontFamily: 'var(--font-mono)', fontSize: 28, fontWeight: 700, color: 'var(--accent-amber)' }}>
-              {todayMins} <span style={{ fontSize: 14, color: 'var(--text-muted)' }}>分钟</span>
+          <div
+            className="panel-inset"
+            style={{
+              padding: '15px 16px',
+              background: '#0C1018',
+              border: '1px solid rgba(255, 255, 255, 0.07)',
+              borderRadius: 12,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 6,
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 12, color: '#9AA6B8' }}>
+              <span style={{ width: 7, height: 7, borderRadius: '50%', background: '#E2B86B', flexShrink: 0 }} />
+              <span>今日真实有效专注</span>
             </div>
-            <div style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>累计总专注：{totalFocusMins} 分钟</div>
+            <div
+              style={{
+                fontFamily: 'var(--font-mono)',
+                fontSize: 32,
+                fontWeight: 700,
+                lineHeight: 1.1,
+                fontVariantNumeric: 'tabular-nums',
+                color: '#F4F6FA',
+              }}
+            >
+              {todayMins}{' '}
+              <span style={{ fontSize: 13.5, fontWeight: 500, color: '#647287' }}>分钟</span>
+            </div>
+            <div style={{ fontSize: 11.5, color: '#647287' }}>累计总专注：{totalFocusMins} 分钟</div>
           </div>
 
-          <div className="panel-inset">
-            <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>单词“真掌握”实拼率</div>
-            <div style={{ fontFamily: 'var(--font-mono)', fontSize: 28, fontWeight: 700, color: 'var(--accent-cyan)' }}>
+          <div
+            className="panel-inset"
+            style={{
+              padding: '15px 16px',
+              background: '#0C1018',
+              border: '1px solid rgba(255, 255, 255, 0.07)',
+              borderRadius: 12,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 6,
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 12, color: '#9AA6B8' }}>
+              <span style={{ width: 7, height: 7, borderRadius: '50%', background: '#38BDF8', flexShrink: 0 }} />
+              <span>单词“真掌握”实拼率</span>
+            </div>
+            <div
+              style={{
+                fontFamily: 'var(--font-mono)',
+                fontSize: 32,
+                fontWeight: 700,
+                lineHeight: 1.1,
+                fontVariantNumeric: 'tabular-nums',
+                color: '#F4F6FA',
+              }}
+            >
               {est.spelledCount}{' '}
-              <span style={{ fontSize: 14, color: 'var(--text-muted)' }}>/{activeVocab.length}</span>
+              <span style={{ fontSize: 13.5, fontWeight: 500, color: '#647287' }}>/{activeVocab.length}</span>
             </div>
-            <div style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
+            <div style={{ fontSize: 11.5, color: '#647287' }}>
               浅层认读 {est.recognizedCount} 词（待转实拼：{fakeMasteryGap}）
             </div>
           </div>
 
-          <div className="panel-inset">
-            <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>待清零高危错题</div>
+          <div
+            className="panel-inset"
+            style={{
+              padding: '15px 16px',
+              background: '#0C1018',
+              border: '1px solid rgba(255, 255, 255, 0.07)',
+              borderRadius: 12,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 6,
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 12, color: '#9AA6B8' }}>
+              <span
+                style={{
+                  width: 7,
+                  height: 7,
+                  borderRadius: '50%',
+                  background: pendingBounties.length > 0 ? '#FB7185' : '#2dd48a',
+                  flexShrink: 0,
+                }}
+              />
+              <span>待清零高危错题</span>
+            </div>
             <div
               style={{
                 fontFamily: 'var(--font-mono)',
-                fontSize: 28,
+                fontSize: 32,
                 fontWeight: 700,
-                color: pendingBounties.length > 0 ? 'var(--accent-crimson)' : 'var(--accent-emerald)',
+                lineHeight: 1.1,
+                fontVariantNumeric: 'tabular-nums',
+                color: pendingBounties.length > 0 ? '#FB7185' : '#F4F6FA',
               }}
             >
               {pendingBounties.length}
             </div>
-            <div style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
+            <div style={{ fontSize: 11.5, color: '#647287' }}>
               已完成实战作文：{state.savedEssays.length} 篇
             </div>
           </div>
         </div>
 
-        {/* Calm Warm-Teal Growth-Mindset Parent Praise Script */}
+        {/* 2-Column Calm Matte Insight Cards (Replacing full-width colored Bootstrap alerts) */}
         <div
-          id="parent-praise-tip-card"
-          className="panel-inset"
           style={{
-            marginTop: 14,
-            padding: '11px 14px',
-            borderColor: 'rgba(45, 212, 191, 0.36)',
-            borderLeft: '3px solid #2dd4bf',
-            background: 'rgba(45, 212, 191, 0.08)',
-            display: 'flex',
-            alignItems: 'flex-start',
-            gap: 9,
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))',
+            gap: 12,
           }}
         >
-          <Sparkles size={16} color="#2dd4bf" style={{ flexShrink: 0, marginTop: 2 }} />
-          <div style={{ fontSize: 13, lineHeight: 1.55 }}>
-            <strong style={{ color: '#5eead4' }}>今日 1 句高情商夸奖建议：</strong>
-            <span style={{ color: 'var(--text-primary)' }}>{praiseTip}</span>
-          </div>
-        </div>
-
-        {fakeMasteryGap > 5 && (
           <div
+            id="parent-praise-tip-card"
             className="panel-inset"
             style={{
-              marginTop: 12,
-              padding: '10px 14px',
-              borderColor: 'rgba(245, 158, 11, 0.38)',
-              borderLeft: '3px solid #f59e0b',
-              background: 'rgba(245, 158, 11, 0.09)',
-              fontSize: 13,
+              padding: '13px 15px',
+              background: '#0C1018',
+              border: '1px solid rgba(255, 255, 255, 0.07)',
+              borderLeft: '2.5px solid #2dd4bf',
+              borderRadius: 10,
+              display: 'flex',
+              alignItems: 'flex-start',
+              gap: 10,
             }}
           >
-            <strong style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: '#fde68a' }}>
-              <AlertTriangle size={15} /> 教学诊断提醒：
-            </strong>
-            <span style={{ color: 'var(--text-primary)' }}>
-              孩子目前有 {fakeMasteryGap} 个词停留在“看英文选中文”浅层认读，尚未通过「拼写锻造」。建议今晚优先安排 10 分钟词汇军械库拼写特训！
-            </span>
+            <IconStarlight size={16} color="#2dd4bf" />
+            <div style={{ fontSize: 12.8, lineHeight: 1.6 }}>
+              <strong style={{ color: '#F4F6FA', display: 'block', marginBottom: 2 }}>
+                今日 1 句高情商夸奖建议
+              </strong>
+              <span style={{ color: '#9AA6B8' }}>{praiseTip}</span>
+            </div>
           </div>
-        )}
+
+          {fakeMasteryGap > 5 && (
+            <div
+              className="panel-inset"
+              style={{
+                padding: '13px 15px',
+                background: '#0C1018',
+                border: '1px solid rgba(255, 255, 255, 0.07)',
+                borderLeft: '2.5px solid #E2B86B',
+                borderRadius: 10,
+                display: 'flex',
+                alignItems: 'flex-start',
+                gap: 10,
+              }}
+            >
+              <AlertTriangle size={16} color="#E2B86B" style={{ flexShrink: 0, marginTop: 2 }} />
+              <div style={{ fontSize: 12.8, lineHeight: 1.6 }}>
+                <strong style={{ color: '#F4F6FA', display: 'block', marginBottom: 2 }}>
+                  教学诊断提醒
+                </strong>
+                <span style={{ color: '#9AA6B8' }}>
+                  孩子目前有 {fakeMasteryGap} 个词停留在“看英文选中文”浅层认读，尚未通过「拼写锻造」。建议今晚优先安排 10 分钟词汇拼写特训！
+                </span>
+              </div>
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Exam-Tournament Blueprint: Passing Score Bar, 3D Difficulty & Guarded Speaking Controls */}
@@ -526,7 +727,14 @@ export function ParentDashboard({
           <div
             id="parent-exam-controls"
             className="panel"
-            style={{ display: 'flex', flexDirection: 'column', gap: 14 }}
+            style={{
+              background: '#10151E',
+              border: '1px solid rgba(255, 255, 255, 0.08)',
+              padding: '20px 22px',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 16,
+            }}
           >
             {/* Section Header */}
             <div
@@ -538,19 +746,35 @@ export function ParentDashboard({
                 flexWrap: 'wrap',
               }}
             >
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                  <Sliders size={18} color="#38bdf8" />
-                  <h3 style={{ fontSize: 16 }}>战考合一 · 过关标准、难度与口语调控</h3>
-                  <span className="tag tag-amber" style={{ fontSize: 11 }}>
+                  <Sliders size={17} color="#E2B86B" />
+                  <h3 style={{ fontSize: 16.5, color: '#F4F6FA' }}>战考合一 · 过关标准、难度与口语调控</h3>
+                  <span
+                    className="tag"
+                    style={{
+                      fontSize: 11,
+                      background: 'rgba(226, 184, 107, 0.11)',
+                      border: '1px solid rgba(226, 184, 107, 0.3)',
+                      color: '#F0CF8E',
+                    }}
+                  >
                     ≥{examConfig.passScoreThreshold}分过关
                   </span>
-                  <span className="tag tag-cyan" style={{ fontSize: 11 }}>
+                  <span
+                    className="tag"
+                    style={{
+                      fontSize: 11,
+                      background: 'rgba(255, 255, 255, 0.04)',
+                      border: '1px solid rgba(255, 255, 255, 0.09)',
+                      color: '#CBD4E1',
+                    }}
+                  >
                     {activeDifficultyTuning.label}
                   </span>
                 </div>
-                <p style={{ margin: 0, fontSize: 12.5, color: 'var(--text-secondary)' }}>
-                  家长可随时调节单元测试/阶段竞赛过关线、3D 战斗强度与考试题型融合（含可选口语）；未达标时下一阶段严格锁定，同时内置体验护栏防止破坏射击心流。
+                <p style={{ margin: 0, fontSize: 12.5, color: '#9AA6B8' }}>
+                  家长可随时调节单元测试/阶段竞赛过关线、3D 战斗强度与考试题型融合（含可选口语）；未达标时下一阶段严格锁定，同时内置体验护栏防止破坏心流。
                 </p>
               </div>
               {examConfigToast && (
@@ -569,11 +793,12 @@ export function ParentDashboard({
               id="parent-tournament-progress-summary"
               className="panel-inset"
               style={{
-                padding: '11px 13px',
+                padding: '13px 15px',
+                background: '#0C1018',
+                border: '1px solid rgba(255, 255, 255, 0.07)',
                 display: 'flex',
                 flexDirection: 'column',
-                gap: 9,
-                borderColor: 'rgba(56, 189, 248, 0.28)',
+                gap: 10,
               }}
             >
               <div
@@ -586,49 +811,49 @@ export function ParentDashboard({
                   fontSize: 12.5,
                 }}
               >
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 700 }}>
-                  <Trophy size={15} color="#e5a93c" />
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 700, color: '#F4F6FA' }}>
+                  <IconTrophy size={15} color="#E2B86B" />
                   实时战考进度总览
                 </span>
-                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', fontFamily: 'var(--font-mono)' }}>
-                  <span className="tag tag-emerald" style={{ fontSize: 11 }}>
-                    已通关 {clearedPhasesCount}/5 阶段
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', fontFamily: 'var(--font-mono)', fontSize: 11.5, color: '#9AA6B8' }}>
+                  <span>
+                    已通关 <strong style={{ color: '#F4F6FA' }}>{clearedPhasesCount}/5</strong> 阶段
                   </span>
-                  <span className="tag tag-cyan" style={{ fontSize: 11 }}>
-                    单元测试过关 {passedUnits}/{totalUnits}
+                  <span style={{ opacity: 0.35 }}>·</span>
+                  <span>
+                    单元测试过关 <strong style={{ color: '#F4F6FA' }}>{passedUnits}/{totalUnits}</strong>
                   </span>
-                  <span
-                    className={`tag ${pendingWrongs > 0 ? 'tag-amber' : 'tag-emerald'}`}
-                    style={{ fontSize: 11 }}
-                  >
-                    待清错题 {pendingWrongs} 题
+                  <span style={{ opacity: 0.35 }}>·</span>
+                  <span>
+                    待清错题{' '}
+                    <strong style={{ color: pendingWrongs > 0 ? '#FB7185' : '#2dd48a' }}>
+                      {pendingWrongs} 题
+                    </strong>
                   </span>
                 </div>
               </div>
 
-              {/* 5 Final-Exam Sections Readiness Strip */}
+              {/* 5 Final-Exam Sections Readiness Strip (Clean Neutral Matte + Micro Status Dot) */}
               <div
                 style={{
                   display: 'grid',
-                  gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))',
-                  gap: 7,
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(135px, 1fr))',
+                  gap: 8,
                 }}
               >
                 {examSections.map((sec) => (
                   <div
                     key={sec.key}
                     style={{
-                      padding: '7px 9px',
-                      borderRadius: 8,
-                      background: sec.passed
-                        ? 'rgba(45, 212, 138, 0.1)'
-                        : 'rgba(15, 23, 36, 0.65)',
+                      padding: '9px 11px',
+                      borderRadius: 9,
+                      background: '#10151E',
                       border: sec.passed
-                        ? '1px solid rgba(45, 212, 138, 0.35)'
-                        : '1px solid var(--border-hairline)',
+                        ? '1px solid rgba(45, 212, 138, 0.26)'
+                        : '1px solid rgba(255, 255, 255, 0.07)',
                       display: 'flex',
                       flexDirection: 'column',
-                      gap: 2,
+                      gap: 4,
                       fontSize: 12,
                     }}
                   >
@@ -640,18 +865,29 @@ export function ParentDashboard({
                         gap: 4,
                       }}
                     >
-                      <strong>{sec.label}</strong>
+                      <strong style={{ color: '#F4F6FA', fontWeight: 600 }}>{sec.label}</strong>
                       <span
                         style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 4,
                           fontSize: 10.5,
-                          color: sec.passed ? '#2dd48a' : '#f59e0b',
-                          fontWeight: 700,
+                          color: sec.passed ? '#2dd48a' : '#9AA6B8',
+                          fontWeight: 600,
                         }}
                       >
+                        <span
+                          style={{
+                            width: 6,
+                            height: 6,
+                            borderRadius: '50%',
+                            background: sec.passed ? '#2dd48a' : '#E2B86B',
+                          }}
+                        />
                         {sec.passed ? '已达标' : '待达标'}
                       </span>
                     </div>
-                    <span style={{ fontSize: 11, color: 'var(--text-secondary)', fontFamily: 'var(--font-mono)' }}>
+                    <span style={{ fontSize: 11, color: '#647287', fontFamily: 'var(--font-mono)' }}>
                       {sec.score}/{sec.maxScore} 分（线 {sec.minPassScore}）
                     </span>
                   </div>
@@ -659,18 +895,36 @@ export function ParentDashboard({
               </div>
             </div>
 
-            {/* Row 1: Passing Score Threshold & 3D Combat Difficulty */}
+            {/* Row 1: Passing Score Threshold & 3D Combat Difficulty — Apple/Linear Segmented Troughs */}
             <div className="grid-2" style={{ gap: 12 }}>
               {/* Pass Score Threshold */}
               <div
                 id="parent-exam-pass-threshold"
                 className="panel-inset"
-                style={{ padding: '11px 13px', display: 'flex', flexDirection: 'column', gap: 8 }}
+                style={{
+                  padding: '13px 15px',
+                  background: '#0C1018',
+                  border: '1px solid rgba(255, 255, 255, 0.07)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 9,
+                }}
               >
-                <div style={{ fontSize: 13, fontWeight: 700 }}>
+                <div style={{ fontSize: 13, fontWeight: 700, color: '#F4F6FA' }}>
                   ① 单元测试与阶段过关分数线
                 </div>
-                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                <div
+                  className="parent-segmented"
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
+                    gap: 3,
+                    padding: 3,
+                    borderRadius: 9,
+                    background: '#080B10',
+                    border: '1px solid rgba(255, 255, 255, 0.07)',
+                  }}
+                >
                   {PASS_SCORE_PILLS.map((opt) => {
                     const active = examConfig.passScoreThreshold === opt.value;
                     return (
@@ -678,7 +932,19 @@ export function ParentDashboard({
                         key={opt.value}
                         id={`btn-pass-score-${opt.value}`}
                         type="button"
-                        className={`btn btn-sm ${active ? 'btn-primary' : 'btn-secondary'}`}
+                        className={`parent-seg-btn ${active ? 'active' : ''}`}
+                        style={{
+                          minHeight: 36,
+                          padding: '6px 6px',
+                          borderRadius: 7,
+                          border: active ? '1px solid rgba(226, 184, 107, 0.34)' : '1px solid transparent',
+                          background: active ? '#20293A' : 'transparent',
+                          color: active ? '#F0CF8E' : '#9AA6B8',
+                          fontSize: 11.5,
+                          fontWeight: active ? 700 : 500,
+                          boxShadow: active ? 'inset 0 1px 0 rgba(255,255,255,0.08)' : 'none',
+                          cursor: 'pointer',
+                        }}
                         onClick={() =>
                           handleUpdateExamConfig(
                             { passScoreThreshold: opt.value },
@@ -686,13 +952,12 @@ export function ParentDashboard({
                           )
                         }
                       >
-                        {active && <Check size={13} />}
                         {opt.label}
                       </button>
                     );
                   })}
                 </div>
-                <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                <span style={{ fontSize: 11.5, color: '#647287' }}>
                   同步控制每个单元 100 分过关标准与五大题型达标线（默认 90 分严格推荐）。
                 </span>
               </div>
@@ -701,10 +966,28 @@ export function ParentDashboard({
               <div
                 id="parent-exam-difficulty"
                 className="panel-inset"
-                style={{ padding: '11px 13px', display: 'flex', flexDirection: 'column', gap: 8 }}
+                style={{
+                  padding: '13px 15px',
+                  background: '#0C1018',
+                  border: '1px solid rgba(255, 255, 255, 0.07)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 9,
+                }}
               >
-                <div style={{ fontSize: 13, fontWeight: 700 }}>② 3D 战斗难度调节</div>
-                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                <div style={{ fontSize: 13, fontWeight: 700, color: '#F4F6FA' }}>② 3D 战斗难度调节</div>
+                <div
+                  className="parent-segmented"
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
+                    gap: 3,
+                    padding: 3,
+                    borderRadius: 9,
+                    background: '#080B10',
+                    border: '1px solid rgba(255, 255, 255, 0.07)',
+                  }}
+                >
                   {DIFFICULTY_PILLS.map((opt) => {
                     const active = examConfig.combatDifficulty === opt.value;
                     return (
@@ -712,7 +995,19 @@ export function ParentDashboard({
                         key={opt.value}
                         id={`btn-difficulty-${opt.value}`}
                         type="button"
-                        className={`btn btn-sm ${active ? 'btn-emerald' : 'btn-secondary'}`}
+                        className={`parent-seg-btn ${active ? 'active' : ''}`}
+                        style={{
+                          minHeight: 36,
+                          padding: '6px 8px',
+                          borderRadius: 7,
+                          border: active ? '1px solid rgba(226, 184, 107, 0.34)' : '1px solid transparent',
+                          background: active ? '#20293A' : 'transparent',
+                          color: active ? '#F0CF8E' : '#9AA6B8',
+                          fontSize: 12,
+                          fontWeight: active ? 700 : 500,
+                          boxShadow: active ? 'inset 0 1px 0 rgba(255,255,255,0.08)' : 'none',
+                          cursor: 'pointer',
+                        }}
                         onClick={() =>
                           handleUpdateExamConfig(
                             { combatDifficulty: opt.value },
@@ -720,13 +1015,12 @@ export function ParentDashboard({
                           )
                         }
                       >
-                        {active && <Check size={13} />}
                         {opt.label}
                       </button>
                     );
                   })}
                 </div>
-                <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                <span style={{ fontSize: 11.5, color: '#647287' }}>
                   {activeDifficultyTuning.desc}
                 </span>
               </div>
@@ -735,9 +1029,16 @@ export function ParentDashboard({
             {/* Row 2: Exam Content Fusion Switches (Final Exam Mix, Sentences, Optional Guarded Speaking) */}
             <div
               className="panel-inset"
-              style={{ padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: 10 }}
+              style={{
+                padding: '13px 15px',
+                background: '#0C1018',
+                border: '1px solid rgba(255, 255, 255, 0.07)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 11,
+              }}
             >
-              <div style={{ fontSize: 13, fontWeight: 700 }}>
+              <div style={{ fontSize: 13, fontWeight: 700, color: '#F4F6FA' }}>
                 ③ 考试内容融入实战开关（实时影响游戏题库组合）
               </div>
 
@@ -752,8 +1053,8 @@ export function ParentDashboard({
                 }}
               >
                 <span>
-                  <strong>单元测试混入本区期末综合真题</strong>
-                  <span style={{ display: 'block', fontSize: 11.5, color: 'var(--text-muted)' }}>
+                  <strong style={{ color: '#F4F6FA' }}>单元测试混入本区期末综合真题</strong>
+                  <span style={{ display: 'block', fontSize: 11.5, color: '#647287' }}>
                     在单元测试战斗中自动穿插 30% 地区期末综合题，提前适应考场综合节奏。
                   </span>
                 </span>
@@ -778,13 +1079,13 @@ export function ParentDashboard({
                   gap: 12,
                   cursor: 'pointer',
                   fontSize: 13,
-                  paddingTop: 8,
-                  borderTop: '1px solid var(--border-hairline)',
+                  paddingTop: 9,
+                  borderTop: '1px solid rgba(255, 255, 255, 0.06)',
                 }}
               >
                 <span>
-                  <strong>核心句型与情景对话融入实战</strong>
-                  <span style={{ display: 'block', fontSize: 11.5, color: 'var(--text-muted)' }}>
+                  <strong style={{ color: '#F4F6FA' }}>核心句型与情景对话融入实战</strong>
+                  <span style={{ display: 'block', fontSize: 11.5, color: '#647287' }}>
                     以 4 选 1 形式将期末高频句型、中英互译与情景应答融入宝箱破解，零繁琐打字。
                   </span>
                 </span>
@@ -806,8 +1107,8 @@ export function ParentDashboard({
                   display: 'flex',
                   flexDirection: 'column',
                   gap: 8,
-                  paddingTop: 8,
-                  borderTop: '1px solid var(--border-hairline)',
+                  paddingTop: 9,
+                  borderTop: '1px solid rgba(255, 255, 255, 0.06)',
                 }}
               >
                 <label
@@ -821,10 +1122,10 @@ export function ParentDashboard({
                   }}
                 >
                   <span style={{ display: 'flex', alignItems: 'flex-start', gap: 7 }}>
-                    <Mic size={15} color="#38bdf8" style={{ flexShrink: 0, marginTop: 2 }} />
+                    <Mic size={15} color="#38BDF8" style={{ flexShrink: 0, marginTop: 2 }} />
                     <span>
-                      <strong>口语跟读/听说（备选 · 适应人机听说考/国际高中面试）</strong>
-                      <span style={{ display: 'block', fontSize: 11.5, color: 'var(--text-muted)' }}>
+                      <strong style={{ color: '#F4F6FA' }}>口语跟读/听说（备选 · 适应人机听说考/国际高中面试）</strong>
+                      <span style={{ display: 'block', fontSize: 11.5, color: '#647287' }}>
                         若当地考试暂不考口语可保持关闭；开启后将作为战术无线电呼号穿插，且随时可切静音 4 选 1。
                       </span>
                     </span>
@@ -853,17 +1154,28 @@ export function ParentDashboard({
                       justifyContent: 'space-between',
                       gap: 10,
                       flexWrap: 'wrap',
-                      padding: '8px 10px',
+                      padding: '8px 11px',
                       borderRadius: 8,
-                      background: 'rgba(56, 189, 248, 0.08)',
-                      border: '1px solid rgba(56, 189, 248, 0.25)',
+                      background: '#10151E',
+                      border: '1px solid rgba(255, 255, 255, 0.08)',
                       fontSize: 12,
                     }}
                   >
-                    <span style={{ color: 'var(--text-secondary)' }}>
+                    <span style={{ color: '#9AA6B8' }}>
                       体验护栏上限（防止高频打断射击节奏）：
                     </span>
-                    <div style={{ display: 'flex', gap: 6 }}>
+                    <div
+                      className="parent-segmented"
+                      style={{
+                        display: 'inline-grid',
+                        gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+                        gap: 3,
+                        padding: 3,
+                        borderRadius: 8,
+                        background: '#080B10',
+                        border: '1px solid rgba(255, 255, 255, 0.07)',
+                      }}
+                    >
                       {([1, 2] as const).map((cap) => {
                         const active = examConfig.speakingCapPerMission === cap;
                         return (
@@ -871,7 +1183,18 @@ export function ParentDashboard({
                             key={cap}
                             id={`btn-speaking-cap-${cap}`}
                             type="button"
-                            className={`btn btn-sm ${active ? 'btn-emerald' : 'btn-secondary'}`}
+                            className={`parent-seg-btn ${active ? 'active' : ''}`}
+                            style={{
+                              minHeight: 34,
+                              padding: '4px 10px',
+                              borderRadius: 6,
+                              border: active ? '1px solid rgba(226, 184, 107, 0.34)' : '1px solid transparent',
+                              background: active ? '#20293A' : 'transparent',
+                              color: active ? '#F0CF8E' : '#9AA6B8',
+                              fontSize: 11.5,
+                              fontWeight: active ? 700 : 500,
+                              cursor: 'pointer',
+                            }}
                             onClick={() =>
                               handleUpdateExamConfig(
                                 { speakingCapPerMission: cap },
@@ -879,7 +1202,6 @@ export function ParentDashboard({
                               )
                             }
                           >
-                            {active && <Check size={12} />}
                             每局最多 {cap} 次
                           </button>
                         );
@@ -890,26 +1212,26 @@ export function ParentDashboard({
               </div>
             </div>
 
-            {/* Calm Emerald/Teal Experience Balance Guardrail Summary */}
+            {/* Calm Matte Experience Balance Guardrail Summary */}
             <div
               id="parent-exam-guard-note"
               className="panel-inset"
               style={{
-                padding: '10px 13px',
-                borderColor: 'rgba(45, 212, 191, 0.36)',
-                borderLeft: '3px solid #2dd4bf',
-                background: 'rgba(45, 212, 191, 0.08)',
+                padding: '11px 14px',
+                background: '#0C1018',
+                border: '1px solid rgba(255, 255, 255, 0.07)',
+                borderLeft: '2.5px solid #2dd4bf',
                 display: 'flex',
                 alignItems: 'flex-start',
-                gap: 8,
+                gap: 9,
                 fontSize: 12.5,
                 lineHeight: 1.55,
               }}
             >
-              <ShieldCheck size={16} color="#2dd4bf" style={{ flexShrink: 0, marginTop: 2 }} />
+              <IconShield size={16} color="#2dd4bf" />
               <div>
-                <strong style={{ color: '#5eead4' }}>游戏体验平衡护栏：</strong>
-                <span style={{ color: 'var(--text-primary)' }}>
+                <strong style={{ color: '#F4F6FA' }}>游戏体验平衡护栏：</strong>
+                <span style={{ color: '#9AA6B8' }}>
                   {examMixProfile.experienceGuardSummary}
                 </span>
               </div>

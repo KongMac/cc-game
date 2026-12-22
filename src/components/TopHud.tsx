@@ -1,14 +1,7 @@
 import {
   Coins,
-  Crosshair,
-  Globe,
-  Headphones,
   LogOut,
-  PenTool,
   Settings,
-  ShieldAlert,
-  Sparkles,
-  Target,
   Volume2,
   VolumeX,
 } from 'lucide-react';
@@ -16,6 +9,15 @@ import { getPlatformBadgeLabel, isWeChatMiniProgram } from '../platform/platform
 import type { NavTab, PlayerState } from '../types/game';
 import { isWeChatMpFreeReviewMode, isWeChatMpLearningMode } from '../utils/mpCompliance';
 import { getTodayKey } from '../utils/storage';
+import {
+  IconCrosshair,
+  IconGlobe,
+  IconHeadphones,
+  IconPen,
+  IconShield,
+  IconStarlight,
+  type UiIconProps,
+} from './UiIcons';
 
 interface TopHudProps {
   state: PlayerState;
@@ -33,7 +35,7 @@ interface TopHudProps {
 
 const SIX_SKILL_COLORS = [
   '#38bdf8', // 词弹
-  '#e5a93c', // 构装
+  '#e2b86b', // 构装
   '#2dd48a', // 声呐
   '#fb923c', // 密文
   '#7dd3fc', // 情报
@@ -92,22 +94,22 @@ export function TopHud({
     id: NavTab;
     label: string;
     shortLabel: string;
-    icon: typeof Target;
+    icon: (props: UiIconProps) => React.JSX.Element;
     badge?: number;
   }[] = mpLearning
     ? [
-        { id: 'vocab', label: '星能词阵', shortLabel: '词阵', icon: Target },
-        { id: 'ops', label: '声呐破译', shortLabel: '声呐', icon: Headphones },
-        { id: 'raid', label: '密文解译', shortLabel: '解译', icon: Crosshair },
-        { id: 'writing', label: '情景表达', shortLabel: '表达', icon: PenTool },
-        { id: 'bounty', label: '图鉴档案', shortLabel: '档案', icon: ShieldAlert, badge: pendingBounties },
+        { id: 'vocab', label: '星能词阵', shortLabel: '词阵', icon: IconCrosshair },
+        { id: 'ops', label: '声呐破译', shortLabel: '声呐', icon: IconHeadphones },
+        { id: 'raid', label: '密文解译', shortLabel: '解译', icon: IconStarlight },
+        { id: 'writing', label: '情景表达', shortLabel: '表达', icon: IconPen },
+        { id: 'bounty', label: '图鉴档案', shortLabel: '档案', icon: IconShield, badge: pendingBounties },
       ]
     : [
-        { id: 'vocab', label: '3D 靶场', shortLabel: '靶场', icon: Target },
-        { id: 'ops', label: '声呐破译', shortLabel: '声呐', icon: Headphones },
-        { id: 'raid', label: '密文突围', shortLabel: '破译', icon: Crosshair },
-        { id: 'writing', label: '战地电报', shortLabel: '电报', icon: PenTool },
-        { id: 'bounty', label: '悬赏档案', shortLabel: '档案', icon: ShieldAlert, badge: pendingBounties },
+        { id: 'vocab', label: '3D 靶场', shortLabel: '靶场', icon: IconCrosshair },
+        { id: 'ops', label: '声呐破译', shortLabel: '声呐', icon: IconHeadphones },
+        { id: 'raid', label: '密文突围', shortLabel: '破译', icon: IconStarlight },
+        { id: 'writing', label: '战地电报', shortLabel: '电报', icon: IconPen },
+        { id: 'bounty', label: '悬赏档案', shortLabel: '档案', icon: IconShield, badge: pendingBounties },
       ];
 
   const compactCoins =
@@ -189,7 +191,7 @@ export function TopHud({
                 }
                 aria-label="切换至星穹手账"
               >
-                <Sparkles size={13} />
+                <IconStarlight size={13} />
                 <span className="hud-switcher-label-full">星穹手账</span>
                 <span className="hud-switcher-label-short">手账</span>
               </button>
@@ -273,7 +275,7 @@ export function TopHud({
                   aria-label="切换至海外版 App"
                   style={{ color: '#38bdf8' }}
                 >
-                  <Globe size={15} />
+                  <IconGlobe size={15} />
                 </button>
               )}
 

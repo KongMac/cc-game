@@ -1,14 +1,22 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Check,
   CloudSun,
-  Heart,
-  Lock,
   MapPin,
   Pin,
-  Sparkles,
   X,
 } from 'lucide-react';
+import {
+  IconCheck,
+  IconCouture,
+  IconCrown,
+  IconDiamond,
+  IconGlobe,
+  IconItaBag,
+  IconLock,
+  IconPaw,
+  IconPostcard,
+  IconStarlight,
+} from '../components/UiIcons';
 import type { TournamentProgressState } from '../data/examTournamentEngine';
 import type { PlayerState } from '../types/game';
 import {
@@ -77,7 +85,7 @@ function softenAtelierToast(msg: string): string {
     .replace(/掌握核心单词达/g, '星语收集达')
     .replace(/核心单词/g, '星语卡片')
     .replace(/掌握单词/g, '星语收集')
-    .replace(/分战考/g, '⭐ 星途')
+    .replace(/分战考/g, ' 分星途')
     .replace(/战考/g, '星途')
     .replace(/历史错题/g, '遗落星尘')
     .replace(/错题/g, '遗落星尘')
@@ -95,6 +103,20 @@ function getOutfitCardClass(outfit: StarlightOutfitSpec): string {
 
 function getGoodsEmblemClass(kind: StarlightGoodsKind): string {
   return `starlight-goods-emblem goods-${kind}`;
+}
+
+/** Ensures pale/ivory catalog swatch colors stay crisp & legible against Warm Champagne Silk surfaces. */
+function swatchIconColor(hex: string): string {
+  const clean = (hex || '').replace('#', '');
+  if (clean.length === 6) {
+    const r = parseInt(clean.slice(0, 2), 16);
+    const g = parseInt(clean.slice(2, 4), 16);
+    const b = parseInt(clean.slice(4, 6), 16);
+    if (0.299 * r + 0.587 * g + 0.114 * b > 195) {
+      return 'var(--sl-gold, #B68236)';
+    }
+  }
+  return hex || 'var(--sl-rose, #C86382)';
 }
 
 function isOutfitEquipped(state: StarlightAtelierState, outfit: StarlightOutfitSpec): boolean {
@@ -367,7 +389,7 @@ export function StarlightWardrobeItaBag({
           position: 'fixed',
           inset: 0,
           zIndex: 75,
-          background: 'rgba(10, 7, 22, 0.24)',
+          background: 'rgba(43, 30, 52, 0.22)',
         }}
       />
 
@@ -398,10 +420,10 @@ export function StarlightWardrobeItaBag({
                 gap: '6px',
                 fontSize: '14.5px',
                 fontWeight: 800,
-                color: 'var(--sl-text-primary, #faf5ff)',
+                color: 'var(--sl-text-primary, #2B1E34)',
               }}
             >
-              <Sparkles size={15} style={{ color: 'var(--sl-gold, #f6c967)', flexShrink: 0 }} />
+              <IconStarlight size={15} color="var(--sl-gold, #B68236)" />
               <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                 星穹高定衣橱与痛包手账
               </span>
@@ -413,17 +435,21 @@ export function StarlightWardrobeItaBag({
                 flexWrap: 'wrap',
                 gap: '8px',
                 fontSize: '11.5px',
-                color: 'var(--sl-text-secondary, #e9d5ff)',
+                color: 'var(--sl-text-secondary, #6E5978)',
                 fontVariantNumeric: 'tabular-nums',
               }}
             >
-              <span>
-                ✦ {STARLIGHT_BRAND.currencyName} <strong style={{ color: '#fde68a' }}>{metrics.starCoins.toLocaleString()}</strong>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
+                <IconStarlight size={11} color="var(--sl-gold, #B68236)" />
+                <span>{STARLIGHT_BRAND.currencyName}</span>
+                <strong style={{ color: 'var(--sl-gold, #B68236)' }}>
+                  {metrics.starCoins.toLocaleString()}
+                </strong>
               </span>
               <span>·</span>
               <span>星语收集 {metrics.wordsMastered}</span>
               <span>·</span>
-              <span>{metrics.passScoreThreshold}⭐ 星途 {metrics.phasesPassed}/5 章</span>
+              <span>{metrics.passScoreThreshold} 星途 {metrics.phasesPassed}/5 章</span>
             </div>
           </div>
 
@@ -442,7 +468,7 @@ export function StarlightWardrobeItaBag({
           </button>
         </div>
 
-        {/* 3 Crisp Sub-Tabs */}
+        {/* 3 Crisp Editorial Sub-Tabs */}
         <div className="starlight-subtabs" role="tablist" aria-label="衣橱功能切换">
           <button
             type="button"
@@ -451,8 +477,10 @@ export function StarlightWardrobeItaBag({
             aria-selected={activeTab === 'wardrobe'}
             className={`starlight-subtab-btn ${activeTab === 'wardrobe' ? 'active' : ''}`}
             onClick={() => handleTabChange('wardrobe')}
+            style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '5px' }}
           >
-            👗 高定换装 ({STARLIGHT_OUTFITS.length})
+            <IconCouture size={14} color={activeTab === 'wardrobe' ? 'var(--sl-rose, #C86382)' : 'currentColor'} />
+            <span>高定换装 ({STARLIGHT_OUTFITS.length})</span>
           </button>
           <button
             type="button"
@@ -461,8 +489,10 @@ export function StarlightWardrobeItaBag({
             aria-selected={activeTab === 'itabag'}
             className={`starlight-subtab-btn ${activeTab === 'itabag' ? 'active' : ''}`}
             onClick={() => handleTabChange('itabag')}
+            style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '5px' }}
           >
-            🎒 痛包与谷子 ({starlightState.pinnedGoodsIds.length}/{MAX_ITABAG_SLOTS})
+            <IconItaBag size={14} color={activeTab === 'itabag' ? 'var(--sl-rose, #C86382)' : 'currentColor'} />
+            <span>痛包与谷子 ({starlightState.pinnedGoodsIds.length}/{MAX_ITABAG_SLOTS})</span>
           </button>
           <button
             type="button"
@@ -471,8 +501,10 @@ export function StarlightWardrobeItaBag({
             aria-selected={activeTab === 'pet_scene'}
             className={`starlight-subtab-btn ${activeTab === 'pet_scene' ? 'active' : ''}`}
             onClick={() => handleTabChange('pet_scene')}
+            style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '5px' }}
           >
-            🐾 萌宠与场景
+            <IconPaw size={14} color={activeTab === 'pet_scene' ? 'var(--sl-rose, #C86382)' : 'currentColor'} />
+            <span>萌宠与场景</span>
           </button>
         </div>
 
@@ -490,13 +522,13 @@ export function StarlightWardrobeItaBag({
               lineHeight: 1.4,
               background:
                 toast.tone === 'sparkle'
-                  ? 'linear-gradient(135deg, rgba(244, 114, 182, 0.22), rgba(246, 201, 103, 0.18))'
-                  : 'rgba(245, 158, 11, 0.16)',
+                  ? 'linear-gradient(135deg, rgba(251, 240, 228, 0.96), rgba(252, 235, 241, 0.96))'
+                  : 'rgba(251, 243, 231, 0.96)',
               border:
                 toast.tone === 'sparkle'
-                  ? '1px solid rgba(249, 168, 212, 0.48)'
-                  : '1px solid rgba(251, 191, 36, 0.46)',
-              color: toast.tone === 'sparkle' ? '#fef08a' : '#fde68a',
+                  ? '1px solid rgba(200, 130, 145, 0.45)'
+                  : '1px solid rgba(202, 152, 78, 0.48)',
+              color: 'var(--sl-text-primary, #2B1E34)',
             }}
           >
             {toast.text}
@@ -535,26 +567,22 @@ export function StarlightWardrobeItaBag({
                     flexWrap: 'wrap',
                     gap: '6px',
                     fontSize: '11.5px',
-                    color: 'var(--sl-text-secondary, #e9d5ff)',
-                    padding: '6px 10px',
+                    color: 'var(--sl-text-secondary, #6E5978)',
+                    padding: '7px 11px',
                     borderRadius: '10px',
-                    background: 'rgba(21, 17, 38, 0.65)',
-                    border: '1px solid rgba(216, 180, 254, 0.16)',
+                    background: 'var(--sl-bg-inset, #F3EAE4)',
+                    border: '1px solid var(--sl-border-hairline, rgba(186, 138, 152, 0.22))',
                     flexShrink: 0,
                   }}
                 >
-                  <span style={{ color: '#f9a8d4', fontWeight: 700 }}>当前穿搭：</span>
-                  <span>
-                    {equippedDress.icon} {equippedDress.name}
+                  <span style={{ color: 'var(--sl-rose, #C86382)', fontWeight: 800 }}>当前穿搭：</span>
+                  <span style={{ color: 'var(--sl-text-primary, #2B1E34)', fontWeight: 700 }}>
+                    {equippedDress.name}
                   </span>
                   <span>·</span>
-                  <span>
-                    {equippedHair.icon} {equippedHair.name}
-                  </span>
+                  <span>{equippedHair.name}</span>
                   <span>·</span>
-                  <span>
-                    {equippedAcc.icon} {equippedAcc.name}
-                  </span>
+                  <span>{equippedAcc.name}</span>
                 </div>
 
                 <div
@@ -580,12 +608,13 @@ export function StarlightWardrobeItaBag({
                       flexShrink: 0,
                       fontSize: '12px',
                       borderColor:
-                        outfitFilter === 'all' ? 'var(--sl-rose-soft, #f9a8d4)' : undefined,
+                        outfitFilter === 'all' ? 'var(--sl-rose, #C86382)' : undefined,
                       background:
-                        outfitFilter === 'all' ? 'rgba(244, 114, 182, 0.24)' : undefined,
+                        outfitFilter === 'all' ? 'rgba(200, 99, 130, 0.12)' : undefined,
                     }}
                   >
-                    ✨ 全部 ({STARLIGHT_OUTFITS.length})
+                    <IconStarlight size={12} color="var(--sl-gold, #B68236)" />
+                    <span>全部 ({STARLIGHT_OUTFITS.length})</span>
                   </button>
                   {STARLIGHT_OUTFIT_CATEGORIES.map((cat) => {
                     const count = STARLIGHT_OUTFITS.filter((o) => o.category === cat.id).length;
@@ -603,11 +632,11 @@ export function StarlightWardrobeItaBag({
                           minHeight: '40px',
                           flexShrink: 0,
                           fontSize: '12px',
-                          borderColor: active ? 'var(--sl-rose-soft, #f9a8d4)' : undefined,
-                          background: active ? 'rgba(244, 114, 182, 0.24)' : undefined,
+                          borderColor: active ? 'var(--sl-rose, #C86382)' : undefined,
+                          background: active ? 'rgba(200, 99, 130, 0.12)' : undefined,
                         }}
                       >
-                        {cat.icon} {cat.label} ({count})
+                        {cat.label} ({count})
                       </button>
                     );
                   })}
@@ -625,8 +654,8 @@ export function StarlightWardrobeItaBag({
                       className={getOutfitCardClass(outfit)}
                       onClick={() => handleOutfitClick(outfit, check)}
                       style={{
-                        opacity: !check.owned && !check.canUnlock ? 0.9 : 1,
-                        outline: equipped ? '2px solid #fef08a' : undefined,
+                        opacity: !check.owned && !check.canUnlock ? 0.92 : 1,
+                        outline: equipped ? '2px solid var(--sl-gold, #B68236)' : undefined,
                         outlineOffset: equipped ? '1px' : undefined,
                       }}
                     >
@@ -644,16 +673,16 @@ export function StarlightWardrobeItaBag({
                           style={{
                             fontSize: '10.5px',
                             fontWeight: 800,
-                            color: rarity.color,
-                            padding: '2px 6px',
+                            color: 'var(--sl-text-primary, #2B1E34)',
+                            padding: '2px 7px',
                             borderRadius: '99px',
-                            background: 'rgba(15, 11, 28, 0.58)',
-                            border: `1px solid ${rarity.color}55`,
+                            background: 'var(--sl-bg-inset, #F3EAE4)',
+                            border: `1px solid ${rarity.color}77`,
                             whiteSpace: 'nowrap',
                           }}
                         >
                           {rarity.shortLabel}
-                          {outfit.tier === 7 ? ' ✦' : ''}
+                          {outfit.tier === 7 ? ' · 典藏' : ''}
                         </span>
 
                         {equipped ? (
@@ -661,20 +690,20 @@ export function StarlightWardrobeItaBag({
                             style={{
                               display: 'inline-flex',
                               alignItems: 'center',
-                              gap: '2px',
+                              gap: '3px',
                               fontSize: '10.5px',
                               fontWeight: 800,
-                              color: '#fef08a',
+                              color: 'var(--sl-gold, #B68236)',
                             }}
                           >
-                            <Check size={12} /> 穿戴中
+                            <IconCheck size={12} color="var(--sl-gold, #B68236)" /> 穿戴中
                           </span>
                         ) : check.owned ? (
                           <span
                             style={{
                               fontSize: '10.5px',
                               fontWeight: 700,
-                              color: '#5eead4',
+                              color: 'var(--sl-mint, #0F9D8A)',
                             }}
                           >
                             已拥有
@@ -682,24 +711,27 @@ export function StarlightWardrobeItaBag({
                         ) : check.canUnlock ? (
                           <span
                             style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '3px',
                               fontSize: '10.5px',
                               fontWeight: 800,
-                              color: '#fde68a',
+                              color: 'var(--sl-rose, #C86382)',
                             }}
                           >
-                            可解锁 ✨
+                            <IconStarlight size={11} color="var(--sl-gold, #B68236)" /> 可解锁
                           </span>
                         ) : (
                           <span
                             style={{
                               display: 'inline-flex',
                               alignItems: 'center',
-                              gap: '2px',
+                              gap: '3px',
                               fontSize: '10.5px',
-                              color: 'var(--sl-text-muted, #c4b5fd)',
+                              color: 'var(--sl-text-muted, #9883A3)',
                             }}
                           >
-                            <Lock size={11} /> 闯关解锁
+                            <IconLock size={11} /> 闯关解锁
                           </span>
                         )}
                       </div>
@@ -716,24 +748,27 @@ export function StarlightWardrobeItaBag({
                             display: 'inline-flex',
                             alignItems: 'center',
                             justifyContent: 'center',
-                            fontSize: '19px',
                             background: outfit.dualGlowHex
-                              ? `linear-gradient(135deg, ${outfit.dualGlowHex[0]}44, ${outfit.dualGlowHex[1]}44)`
-                              : `linear-gradient(145deg, ${outfit.accentHex}38, ${outfit.secondaryHex}30)`,
-                            border: `1.5px solid ${outfit.accentHex}aa`,
+                              ? `linear-gradient(135deg, ${outfit.dualGlowHex[0]}30, ${outfit.dualGlowHex[1]}30)`
+                              : `linear-gradient(145deg, ${outfit.accentHex}26, ${outfit.secondaryHex}20)`,
+                            border: `1.5px solid ${outfit.accentHex}99`,
                             boxShadow: outfit.isTier7Signature
-                              ? `0 0 12px ${outfit.accentHex}66`
+                              ? `0 2px 10px ${outfit.accentHex}44`
                               : undefined,
                           }}
                         >
-                          {outfit.icon}
+                          {outfit.tier >= 6 ? (
+                            <IconCrown size={18} color={swatchIconColor(outfit.accentHex)} />
+                          ) : (
+                            <IconCouture size={18} color={swatchIconColor(outfit.accentHex)} />
+                          )}
                         </span>
                         <div style={{ minWidth: 0 }}>
                           <div
                             style={{
                               fontSize: '12.5px',
                               fontWeight: 800,
-                              color: '#faf5ff',
+                              color: 'var(--sl-text-primary, #2B1E34)',
                               lineHeight: 1.25,
                             }}
                           >
@@ -742,7 +777,7 @@ export function StarlightWardrobeItaBag({
                           <div
                             style={{
                               fontSize: '10.5px',
-                              color: 'var(--sl-text-muted, #c4b5fd)',
+                              color: 'var(--sl-text-muted, #9883A3)',
                               overflow: 'hidden',
                               textOverflow: 'ellipsis',
                               whiteSpace: 'nowrap',
@@ -759,7 +794,7 @@ export function StarlightWardrobeItaBag({
                           style={{
                             fontSize: '11px',
                             lineHeight: 1.4,
-                            color: 'var(--sl-text-secondary, #e9d5ff)',
+                            color: 'var(--sl-text-secondary, #6E5978)',
                           }}
                         >
                           {outfit.description}
@@ -771,7 +806,7 @@ export function StarlightWardrobeItaBag({
                             style={{
                               height: '5px',
                               borderRadius: '99px',
-                              background: 'rgba(15, 11, 28, 0.72)',
+                              background: 'rgba(186, 138, 152, 0.22)',
                               overflow: 'hidden',
                             }}
                           >
@@ -781,8 +816,8 @@ export function StarlightWardrobeItaBag({
                                 height: '100%',
                                 borderRadius: '99px',
                                 background: check.canUnlock
-                                  ? 'linear-gradient(90deg, #fde047, #f472b6)'
-                                  : `linear-gradient(90deg, ${rarity.color}, #f9a8d4)`,
+                                  ? 'linear-gradient(90deg, #B68236, #C86382)'
+                                  : `linear-gradient(90deg, ${rarity.color}, #E598AE)`,
                               }}
                             />
                           </div>
@@ -802,12 +837,12 @@ export function StarlightWardrobeItaBag({
                                   padding: '1px 5px',
                                   borderRadius: '6px',
                                   background: m.met
-                                    ? 'rgba(94, 234, 212, 0.16)'
-                                    : 'rgba(15, 11, 28, 0.56)',
-                                  color: m.met ? '#5eead4' : '#e9d5ff',
+                                    ? 'rgba(15, 157, 138, 0.12)'
+                                    : 'var(--sl-bg-inset, #F3EAE4)',
+                                  color: m.met ? 'var(--sl-mint, #0F9D8A)' : 'var(--sl-text-secondary, #6E5978)',
                                   border: m.met
-                                    ? '1px solid rgba(94, 234, 212, 0.36)'
-                                    : '1px solid rgba(216, 180, 254, 0.18)',
+                                    ? '1px solid rgba(15, 157, 138, 0.34)'
+                                    : '1px solid var(--sl-border-hairline, rgba(186, 138, 152, 0.22))',
                                 }}
                               >
                                 {m.met ? '✓ ' : ''}
@@ -821,12 +856,12 @@ export function StarlightWardrobeItaBag({
                                 marginTop: '2px',
                                 fontSize: '11px',
                                 fontWeight: 800,
-                                color: '#fef08a',
+                                color: 'var(--sl-gold, #B68236)',
                               }}
                             >
                               {check.starCoinsCost > 0
                                 ? `点击消耗 ${check.starCoinsCost.toLocaleString()} ${STARLIGHT_BRAND.currencyName}解锁换装`
-                                : '已达成星光心愿 · 点击免费领取！'}
+                                : '已达成星光心愿 · 点击免费领取'}
                             </div>
                           )}
                         </div>
@@ -844,16 +879,19 @@ export function StarlightWardrobeItaBag({
               {/* 6-Slot Transparent PVC Ita-Bag Showcase Window */}
               <div className="starlight-itabag-frame" style={{ flexShrink: 0 }}>
                 <div className="starlight-itabag-header">
-                  <span>🎒 星穹痛包 · 透明展示窗</span>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', color: 'var(--sl-text-primary, #2B1E34)' }}>
+                    <IconItaBag size={14} color="var(--sl-rose, #C86382)" />
+                    <span>星穹痛包 · 透明展示窗</span>
+                  </span>
                   <span
                     style={{
                       fontSize: '11.5px',
-                      fontWeight: 700,
-                      color: '#fde68a',
-                      padding: '2px 8px',
+                      fontWeight: 800,
+                      color: 'var(--sl-gold, #B68236)',
+                      padding: '2px 9px',
                       borderRadius: '99px',
-                      background: 'rgba(15, 11, 28, 0.58)',
-                      border: '1px solid rgba(246, 201, 103, 0.42)',
+                      background: 'rgba(255, 253, 251, 0.92)',
+                      border: '1px solid rgba(202, 152, 78, 0.42)',
                     }}
                   >
                     {pinnedGoodsList.length} / {MAX_ITABAG_SLOTS} 枚已别上
@@ -892,8 +930,9 @@ export function StarlightWardrobeItaBag({
                               position: 'absolute',
                               top: '5px',
                               right: '6px',
-                              fontSize: '10px',
-                              color: '#f9a8d4',
+                              fontSize: '11px',
+                              fontWeight: 700,
+                              color: 'var(--sl-rose, #C86382)',
                               opacity: 0.85,
                             }}
                           >
@@ -903,13 +942,13 @@ export function StarlightWardrobeItaBag({
                             className={getGoodsEmblemClass(pinnedItem.kind)}
                             style={{ borderColor: pinnedItem.accentHex }}
                           >
-                            {pinnedItem.icon}
+                            <IconDiamond size={17} color={swatchIconColor(pinnedItem.accentHex)} />
                           </span>
                           <span
                             style={{
                               fontSize: '11px',
                               fontWeight: 800,
-                              color: '#faf5ff',
+                              color: 'var(--sl-text-primary, #2B1E34)',
                               textAlign: 'center',
                               lineHeight: 1.25,
                               maxWidth: '100%',
@@ -951,12 +990,13 @@ export function StarlightWardrobeItaBag({
                     flexShrink: 0,
                     fontSize: '12px',
                     borderColor:
-                      goodsFilter === 'all' ? 'var(--sl-rose-soft, #f9a8d4)' : undefined,
+                      goodsFilter === 'all' ? 'var(--sl-rose, #C86382)' : undefined,
                     background:
-                      goodsFilter === 'all' ? 'rgba(244, 114, 182, 0.24)' : undefined,
+                      goodsFilter === 'all' ? 'rgba(200, 99, 130, 0.12)' : undefined,
                   }}
                 >
-                  ✨ 全部谷子 ({STARLIGHT_GOODS.length})
+                  <IconDiamond size={12} color="var(--sl-rose, #C86382)" />
+                  <span>全部谷子 ({STARLIGHT_GOODS.length})</span>
                 </button>
                 {STARLIGHT_GOODS_KINDS.map((kindMeta) => {
                   const count = STARLIGHT_GOODS.filter((g) => g.kind === kindMeta.id).length;
@@ -974,11 +1014,11 @@ export function StarlightWardrobeItaBag({
                         minHeight: '40px',
                         flexShrink: 0,
                         fontSize: '12px',
-                        borderColor: active ? 'var(--sl-rose-soft, #f9a8d4)' : undefined,
-                        background: active ? 'rgba(244, 114, 182, 0.24)' : undefined,
+                        borderColor: active ? 'var(--sl-rose, #C86382)' : undefined,
+                        background: active ? 'rgba(200, 99, 130, 0.12)' : undefined,
                       }}
                     >
-                      {kindMeta.icon} {kindMeta.label} ({count})
+                      {kindMeta.label} ({count})
                     </button>
                   );
                 })}
@@ -996,7 +1036,7 @@ export function StarlightWardrobeItaBag({
                       className={`starlight-couture-card starlight-tier-${goods.tier}`}
                       onClick={() => handleGoodsClick(goods, check)}
                       style={{
-                        outline: pinned ? '2px solid #f9a8d4' : undefined,
+                        outline: pinned ? '2px solid var(--sl-rose, #C86382)' : undefined,
                         outlineOffset: pinned ? '1px' : undefined,
                       }}
                     >
@@ -1012,25 +1052,43 @@ export function StarlightWardrobeItaBag({
                           style={{
                             fontSize: '10px',
                             fontWeight: 800,
-                            color: rarity.color,
+                            color: 'var(--sl-text-secondary, #6E5978)',
                           }}
                         >
                           {kindMeta?.label ?? '原创谷子'} · {rarity.shortLabel}
                         </span>
                         {pinned ? (
-                          <span style={{ fontSize: '10.5px', fontWeight: 800, color: '#f9a8d4' }}>
-                            📌 已别上
+                          <span
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '3px',
+                              fontSize: '10.5px',
+                              fontWeight: 800,
+                              color: 'var(--sl-rose, #C86382)',
+                            }}
+                          >
+                            <Pin size={10} /> 已别上
                           </span>
                         ) : check.owned ? (
-                          <span style={{ fontSize: '10.5px', fontWeight: 700, color: '#5eead4' }}>
+                          <span style={{ fontSize: '10.5px', fontWeight: 700, color: 'var(--sl-mint, #0F9D8A)' }}>
                             点击别上
                           </span>
                         ) : check.canUnlock ? (
-                          <span style={{ fontSize: '10.5px', fontWeight: 800, color: '#fde68a' }}>
-                            可收藏 ✨
+                          <span
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '2px',
+                              fontSize: '10.5px',
+                              fontWeight: 800,
+                              color: 'var(--sl-gold, #B68236)',
+                            }}
+                          >
+                            <IconStarlight size={10} color="var(--sl-gold, #B68236)" /> 可收藏
                           </span>
                         ) : (
-                          <Lock size={11} style={{ color: 'var(--sl-text-muted, #c4b5fd)' }} />
+                          <IconLock size={11} color="var(--sl-text-muted, #9883A3)" />
                         )}
                       </div>
 
@@ -1039,14 +1097,14 @@ export function StarlightWardrobeItaBag({
                           className={getGoodsEmblemClass(goods.kind)}
                           style={{ borderColor: goods.accentHex }}
                         >
-                          {goods.icon}
+                          <IconDiamond size={17} color={swatchIconColor(goods.accentHex)} />
                         </span>
                         <div style={{ minWidth: 0 }}>
                           <div
                             style={{
                               fontSize: '12px',
                               fontWeight: 800,
-                              color: '#faf5ff',
+                              color: 'var(--sl-text-primary, #2B1E34)',
                               lineHeight: 1.25,
                             }}
                           >
@@ -1055,7 +1113,7 @@ export function StarlightWardrobeItaBag({
                           <div
                             style={{
                               fontSize: '10px',
-                              color: 'var(--sl-text-muted, #c4b5fd)',
+                              color: 'var(--sl-text-muted, #9883A3)',
                               overflow: 'hidden',
                               textOverflow: 'ellipsis',
                               whiteSpace: 'nowrap',
@@ -1071,7 +1129,7 @@ export function StarlightWardrobeItaBag({
                           style={{
                             fontSize: '10.8px',
                             lineHeight: 1.38,
-                            color: 'var(--sl-text-secondary, #e9d5ff)',
+                            color: 'var(--sl-text-secondary, #6E5978)',
                           }}
                         >
                           {goods.tagline}
@@ -1087,9 +1145,9 @@ export function StarlightWardrobeItaBag({
                                 padding: '1px 5px',
                                 borderRadius: '6px',
                                 background: m.met
-                                  ? 'rgba(94, 234, 212, 0.16)'
-                                  : 'rgba(15, 11, 28, 0.56)',
-                                color: m.met ? '#5eead4' : '#e9d5ff',
+                                  ? 'rgba(15, 157, 138, 0.12)'
+                                  : 'var(--sl-bg-inset, #F3EAE4)',
+                                color: m.met ? 'var(--sl-mint, #0F9D8A)' : 'var(--sl-text-secondary, #6E5978)',
                               }}
                             >
                               {m.met ? '✓ ' : ''}
@@ -1117,7 +1175,7 @@ export function StarlightWardrobeItaBag({
                     gap: '6px',
                     fontSize: '12.5px',
                     fontWeight: 800,
-                    color: '#f9a8d4',
+                    color: 'var(--sl-rose, #C86382)',
                   }}
                 >
                   <MapPin size={14} /> 世界梦幻咖啡馆（5 座实景窗景）
@@ -1147,15 +1205,30 @@ export function StarlightWardrobeItaBag({
                           cursor: 'pointer',
                           touchAction: 'manipulation',
                           background: active
-                            ? `linear-gradient(145deg, ${city.accentHex}30, rgba(38, 29, 68, 0.94))`
-                            : 'rgba(26, 20, 48, 0.86)',
+                            ? 'linear-gradient(145deg, #FBF0E4, #FCEBF1)'
+                            : 'var(--sl-bg-surface, #FFFDFB)',
                           border: active
-                            ? `1.5px solid ${city.accentHex}`
-                            : '1px solid rgba(216, 180, 254, 0.22)',
-                          color: '#faf5ff',
+                            ? '1.5px solid var(--sl-rose, #C86382)'
+                            : '1px solid var(--sl-border-hairline, rgba(186, 138, 152, 0.24))',
+                          color: 'var(--sl-text-primary, #2B1E34)',
+                          boxShadow: '0 2px 8px rgba(74, 42, 66, 0.05)',
                         }}
                       >
-                        <span style={{ fontSize: '20px', flexShrink: 0 }}>{city.icon}</span>
+                        <span
+                          style={{
+                            width: '32px',
+                            height: '32px',
+                            borderRadius: '10px',
+                            flexShrink: 0,
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            background: 'var(--sl-bg-inset, #F3EAE4)',
+                            border: `1px solid ${city.accentHex}66`,
+                          }}
+                        >
+                          <IconGlobe size={16} color={city.accentHex} />
+                        </span>
                         <div style={{ minWidth: 0 }}>
                           <div style={{ fontSize: '12px', fontWeight: 800, lineHeight: 1.25 }}>
                             {city.name}
@@ -1163,7 +1236,7 @@ export function StarlightWardrobeItaBag({
                           <div
                             style={{
                               fontSize: '10px',
-                              color: 'var(--sl-text-muted, #c4b5fd)',
+                              color: 'var(--sl-text-muted, #9883A3)',
                               overflow: 'hidden',
                               textOverflow: 'ellipsis',
                               whiteSpace: 'nowrap',
@@ -1187,7 +1260,7 @@ export function StarlightWardrobeItaBag({
                     gap: '6px',
                     fontSize: '12.5px',
                     fontWeight: 800,
-                    color: '#fde68a',
+                    color: 'var(--sl-gold, #B68236)',
                   }}
                 >
                   <CloudSun size={14} /> 治愈窗外天色（5 种动态光影天气）
@@ -1209,12 +1282,22 @@ export function StarlightWardrobeItaBag({
                         onClick={() => handleWeatherSelect(weather.id)}
                         style={{
                           minHeight: '40px',
-                          borderColor: active ? weather.particleHex : undefined,
-                          background: active ? `${weather.particleHex}28` : undefined,
-                          color: active ? '#faf5ff' : undefined,
+                          borderColor: active ? 'var(--sl-gold, #B68236)' : undefined,
+                          background: active ? 'rgba(202, 152, 78, 0.14)' : undefined,
+                          color: 'var(--sl-text-primary, #2B1E34)',
                         }}
                       >
-                        <span>{weather.icon}</span>
+                        <span
+                          aria-hidden="true"
+                          style={{
+                            width: 8,
+                            height: 8,
+                            borderRadius: 999,
+                            background: weather.particleHex,
+                            border: '1px solid rgba(43, 30, 52, 0.2)',
+                            flexShrink: 0,
+                          }}
+                        />
                         <span>{weather.name}</span>
                       </button>
                     );
@@ -1231,10 +1314,10 @@ export function StarlightWardrobeItaBag({
                     gap: '6px',
                     fontSize: '12.5px',
                     fontWeight: 800,
-                    color: '#5eead4',
+                    color: 'var(--sl-mint, #0F9D8A)',
                   }}
                 >
-                  <Heart size={14} /> 萌宠伙伴与名校明信片（{starlightState.ownedPetIds.length}/{STARLIGHT_PETS.length}）
+                  <IconPaw size={14} color="var(--sl-mint, #0F9D8A)" /> 萌宠伙伴与环游明信片（{starlightState.ownedPetIds.length}/{STARLIGHT_PETS.length}）
                 </div>
                 <div className="starlight-couture-grid">
                   {petEntries.map(({ pet, equipped, hearts, postcardClaimed, check }) => (
@@ -1244,7 +1327,7 @@ export function StarlightWardrobeItaBag({
                       className={`starlight-couture-card ${equipped ? 'starlight-tier-5' : check.owned ? 'starlight-tier-3' : 'starlight-tier-1'}`}
                       onClick={() => handlePetClick(pet, check)}
                       style={{
-                        outline: equipped ? '2px solid #fef08a' : undefined,
+                        outline: equipped ? '2px solid var(--sl-gold, #B68236)' : undefined,
                         outlineOffset: equipped ? '1px' : undefined,
                       }}
                     >
@@ -1260,25 +1343,43 @@ export function StarlightWardrobeItaBag({
                           style={{
                             fontSize: '10.5px',
                             fontWeight: 700,
-                            color: pet.accentHex,
+                            color: 'var(--sl-text-secondary, #6E5978)',
                           }}
                         >
                           {pet.speciesLabel}
                         </span>
                         {equipped ? (
-                          <span style={{ fontSize: '10.5px', fontWeight: 800, color: '#fef08a' }}>
-                            💖 陪伴中
+                          <span
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '3px',
+                              fontSize: '10.5px',
+                              fontWeight: 800,
+                              color: 'var(--sl-rose, #C86382)',
+                            }}
+                          >
+                            <IconCheck size={11} color="var(--sl-rose, #C86382)" /> 陪伴中
                           </span>
                         ) : check.owned ? (
-                          <span style={{ fontSize: '10.5px', fontWeight: 700, color: '#5eead4' }}>
+                          <span style={{ fontSize: '10.5px', fontWeight: 700, color: 'var(--sl-mint, #0F9D8A)' }}>
                             点击切换
                           </span>
                         ) : check.canUnlock ? (
-                          <span style={{ fontSize: '10.5px', fontWeight: 800, color: '#fde68a' }}>
-                            可领养 ✨
+                          <span
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '2px',
+                              fontSize: '10.5px',
+                              fontWeight: 800,
+                              color: 'var(--sl-gold, #B68236)',
+                            }}
+                          >
+                            <IconStarlight size={10} color="var(--sl-gold, #B68236)" /> 可领养
                           </span>
                         ) : (
-                          <Lock size={11} style={{ color: 'var(--sl-text-muted, #c4b5fd)' }} />
+                          <IconLock size={11} color="var(--sl-text-muted, #9883A3)" />
                         )}
                       </div>
 
@@ -1293,21 +1394,20 @@ export function StarlightWardrobeItaBag({
                             display: 'inline-flex',
                             alignItems: 'center',
                             justifyContent: 'center',
-                            fontSize: '20px',
-                            background: `radial-gradient(circle at 32% 28%, ${pet.bodyHex}55, ${pet.accentHex}38)`,
+                            background: `radial-gradient(circle at 32% 28%, ${pet.bodyHex}40, ${pet.accentHex}24)`,
                             border: `1.5px solid ${pet.accentHex}`,
                           }}
                         >
-                          {pet.icon}
+                          <IconPaw size={17} color={swatchIconColor(pet.accentHex)} />
                         </span>
                         <div style={{ minWidth: 0 }}>
-                          <div style={{ fontSize: '12.5px', fontWeight: 800, color: '#faf5ff' }}>
+                          <div style={{ fontSize: '12.5px', fontWeight: 800, color: 'var(--sl-text-primary, #2B1E34)' }}>
                             {pet.name}
                           </div>
                           <div
                             style={{
                               fontSize: '10.5px',
-                              color: 'var(--sl-text-muted, #c4b5fd)',
+                              color: 'var(--sl-text-muted, #9883A3)',
                               overflow: 'hidden',
                               textOverflow: 'ellipsis',
                               whiteSpace: 'nowrap',
@@ -1325,20 +1425,26 @@ export function StarlightWardrobeItaBag({
                           justifyContent: 'space-between',
                           gap: '4px',
                           fontSize: '10.5px',
-                          color: 'var(--sl-text-secondary, #e9d5ff)',
+                          color: 'var(--sl-text-secondary, #6E5978)',
                         }}
                       >
                         <span
                           style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '3px',
                             overflow: 'hidden',
                             textOverflow: 'ellipsis',
                             whiteSpace: 'nowrap',
                           }}
                         >
-                          📮 {pet.postcardDestination}
+                          <IconPostcard size={11} color="var(--sl-rose, #C86382)" />
+                          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {pet.postcardDestination}
+                          </span>
                         </span>
                         {check.owned && (
-                          <span style={{ flexShrink: 0, color: '#fda4af', fontWeight: 700 }}>
+                          <span style={{ flexShrink: 0, color: 'var(--sl-rose, #C86382)', fontWeight: 700 }}>
                             ♥ {hearts}
                             {postcardClaimed ? ' · 邮戳✓' : ''}
                           </span>
@@ -1356,9 +1462,9 @@ export function StarlightWardrobeItaBag({
                                 padding: '1px 5px',
                                 borderRadius: '6px',
                                 background: m.met
-                                  ? 'rgba(94, 234, 212, 0.16)'
-                                  : 'rgba(15, 11, 28, 0.56)',
-                                color: m.met ? '#5eead4' : '#e9d5ff',
+                                  ? 'rgba(15, 157, 138, 0.12)'
+                                  : 'var(--sl-bg-inset, #F3EAE4)',
+                                color: m.met ? 'var(--sl-mint, #0F9D8A)' : 'var(--sl-text-secondary, #6E5978)',
                               }}
                             >
                               {m.met ? '✓ ' : ''}

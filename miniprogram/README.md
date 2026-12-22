@@ -1,26 +1,26 @@
-# 星穹词域助手（STARLIGHT LEXICON）微信小程序部署与过审指南（v12 合规版）
+# 星穹词域助手（STARLIGHT LEXICON）微信小程序部署与过审指南（v13 瓷白旗舰合规版）
 
-本目录为按 **2025–2026 微信小程序「工具 · 词典 / 语言记忆」类目高过审率标准** 打造的原生 + 混合架构工程，已默认启用 **首版纯免费过审安全态**（`reviewSafeFreeMode: true`、`allowSandboxFallback: false`、`mp_mode=learning`、`__usePrivacyCheck__: true`）。
+本目录为按 **2025–2026 微信小程序「工具 · 词典 / 语言记忆」类目高过审率标准** 打造的 **Porcelain Editorial Light UI（温润瓷白编辑风，对标微信读书 × 墨墨 × Apple Health）** 原生 + 混合架构工程，已默认启用 **首版纯免费过审安全态**（`reviewSafeFreeMode: true`、`allowSandboxFallback: false`、`mp_mode=learning`、`__usePrivacyCheck__: true`）。
 
 ---
 
-## 一、v12 过审合规核心架构
+## 一、v13 瓷白旗舰与过审合规核心架构
 
 ```text
 miniprogram/
 ├── project.config.json              # 微信开发者工具配置（已内置 4 个调试编译模式）
-├── app.json                         # pages[0] 为原生首页 pages/home/index；已启用 __usePrivacyCheck__: true
-├── app.js                           # 全局配置（mp_mode=learning&v=12、新 API getDeviceInfo/getWindowInfo、本地打卡持久化）
-├── app.wxss                         # 护眼深色工具样式系统（零重模糊，低端机流畅）
+├── app.json                         # pages[0] 为原生首页 pages/home/index；瓷白导航栏 #F6F7FB + __usePrivacyCheck__: true
+├── app.js                           # 全局配置（mp_mode=learning&v=13、新 API getDeviceInfo/getWindowInfo、本地打卡持久化）
+├── app.wxss                         # Porcelain Editorial Light UI 温润瓷白样式 + 纯 CSS 几何徽标系统（0 系统 Emoji）
 ├── sitemap.json                     # 小程序索引规则
 ├── data/
 │   └── quickVocab.js                # 24 词本地原生情景词库（含音标/音节/4选1/原创例句，首帧秒开）
 ├── components/
 │   └── privacy-popup/               # 微信隐私授权弹窗组件（wx.onNeedPrivacyAuthorization + agreePrivacyAuthorization）
 └── pages/
-    ├── home/                        # 【首屏】原生进度环 + 每日打卡 + 「5 词原生速练」 + 免登互动入口（彻底告别纯 WebView 套壳）
+    ├── home/                        # 【首屏】瓷白纯白浮雕卡 + 进度环 + 58rpx「5 词原生速练」 + 纯净分割线情景入口
     ├── index/                       # <web-view> 情景互动容器（自动附带 mp_mode=learning & guest=1 & 胶囊坐标）
-    ├── report/                      # 原生「今日学习打卡本」（同步本地速练数据，自然分享，0 诱导）
+    ├── report/                      # 原生「今日学习打卡本」（纯白数据排版 + 暖薄荷亲子鼓励引文卡，0 诱导分享）
     └── pay/                         # 合规服务说明页（reviewSafeFreeMode 下纯免费开放；iOS 端严禁外部导流链接）
 ```
 

@@ -1,16 +1,24 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Coffee,
   GraduationCap,
-  Heart,
-  Music,
   Settings,
-  Sparkles,
-  Trophy,
   Volume2,
   X,
-  Zap,
 } from 'lucide-react';
+import {
+  IconBolt,
+  IconCoffee,
+  IconCouture,
+  IconFlame,
+  IconGlobe,
+  IconItaBag,
+  IconMusicWave,
+  IconPaw,
+  IconPostcard,
+  IconShield,
+  IconStarlight,
+  IconTrophy,
+} from '../components/UiIcons';
 import {
   DEFAULT_PARENT_EXAM_CONFIG,
   SEMESTER_UNIT_LIST,
@@ -129,12 +137,12 @@ export interface StarlightAtelierAppProps {
 }
 
 const SIX_SKILL_COLORS = [
-  '#7dd3fc', // 词汇
-  '#f6c967', // 语法
-  '#5eead4', // 听力
-  '#fdba74', // 完形
-  '#c4b5fd', // 阅读
-  '#f472b6', // 写作
+  '#2563EB', // 词汇
+  '#B68236', // 语法
+  '#0F9D8A', // 听力
+  '#C97A18', // 完形
+  '#7C5EB5', // 阅读
+  '#C86382', // 写作
 ] as const;
 
 const RING_RADIUS = 13;
@@ -497,7 +505,7 @@ export function StarlightAtelierApp({
         updateTournamentState(updated);
         onWrongWordsCleared?.(wordIds);
         setCelebrateTick((prev) => prev + 1);
-        showToast(`遗落星尘校准完成，已点亮 ${wordIds.length} 颗星语 ✨`);
+        showToast(`遗落星尘校准完成，已点亮 ${wordIds.length} 颗星语`);
       }
     },
     [onWrongWordsCleared, safeAccountId, showToast, updateTournamentState]
@@ -516,7 +524,7 @@ export function StarlightAtelierApp({
         setStarlightState(outcome.state);
         setCelebrateTick((prev) => prev + 1);
         const tea = getStarlightTea(teaId);
-        showToast(`☕ 已奉上「${tea.name}」，获得 +${outcome.coinsEarned} ${STARLIGHT_BRAND.currencyName}！`);
+        showToast(`已奉上「${tea.name}」，获得 +${outcome.coinsEarned} ${STARLIGHT_BRAND.currencyName}`);
         return;
       }
 
@@ -530,7 +538,7 @@ export function StarlightAtelierApp({
         setStarlightState(outcome.state);
         setCelebrateTick((prev) => prev + 1);
         showToast(
-          `💌 已珍藏「${activePet.postcardDestination}」明信片，${activePet.name}爱心 +${outcome.isFirstClaim ? 2 : 1}！`
+          `已珍藏「${activePet.postcardDestination}」明信片，${activePet.name}爱心 +${outcome.isFirstClaim ? 2 : 1}`
         );
         return;
       }
@@ -575,12 +583,12 @@ export function StarlightAtelierApp({
           : undefined;
         showToast(
           awardedGoods
-            ? `🎵 舞台 ${result.scorePct}⭐ 星光认证通过！解锁原创谷子「${awardedGoods.name}」✨`
-            : `🎵 舞台 ${result.scorePct}⭐ 星光认证通过！+${concertOutcome.coinsEarned} ${STARLIGHT_BRAND.currencyName}`
+            ? `舞台 ${result.scorePct} 分星光认证通过！解锁原创谷子「${awardedGoods.name}」`
+            : `舞台 ${result.scorePct} 分星光认证通过！+${concertOutcome.coinsEarned} ${STARLIGHT_BRAND.currencyName}`
         );
       } else {
         showToast(
-          `🎵 本场星光评分 ${result.scorePct}⭐（目标 ${passThreshold}⭐），再演一轮稳稳晋级！`
+          `本场星光评分 ${result.scorePct} 分（目标 ${passThreshold} 分），再演一轮稳稳晋级`
         );
       }
     },
@@ -678,13 +686,12 @@ export function StarlightAtelierApp({
           />
         </div>
 
-        {/* Anchor 1: Single-Row Minimalist Top Bar (WeChat Capsule Safe & Zero-Overlap!) */}
+        {/* Anchor 1: Single-Row Minimalist Warm Champagne Silk Top Bar (WeChat Capsule Safe & Zero-Wrap!) */}
         <header
           className="starlight-top-bar"
           aria-label={`${STARLIGHT_BRAND.titleZh} 顶部导航`}
           style={{
-            flexWrap: 'wrap',
-            rowGap: 6,
+            flexWrap: 'nowrap',
             columnGap: isCompactWidth ? 4 : 8,
             width: '100%',
             maxWidth: '100vw',
@@ -709,9 +716,9 @@ export function StarlightAtelierApp({
           <div
             className="starlight-top-left"
             style={{
-              flexShrink: 0,
+              flexShrink: 1,
+              minWidth: 0,
               gap: isCompactWidth ? 4 : 6,
-              maxWidth: '100%',
             }}
           >
             <button
@@ -725,15 +732,20 @@ export function StarlightAtelierApp({
               title={`${STARLIGHT_BRAND.titleZh} · 切换星域等级与场景`}
               style={{
                 position: 'relative',
-                flexShrink: 0,
-                minHeight: isCompactWidth ? 40 : 38,
+                flexShrink: 1,
+                minWidth: 0,
+                minHeight: isCompactWidth ? 36 : 38,
                 padding: isCompactWidth ? '4px 7px' : undefined,
-                fontSize: isCompactWidth ? 11.5 : undefined,
+                fontSize: isCompactWidth ? 11 : undefined,
                 gap: isCompactWidth ? 3 : 5,
               }}
             >
-              <GraduationCap size={isCompactWidth ? 13 : 15} />
-              <span>{gradeRegionLabel}</span>
+              <GraduationCap size={isCompactWidth ? 13 : 15} color="var(--sl-rose)" />
+              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {isNarrowMobile
+                  ? `Lv.${curriculum.currentGrade}${curriculum.currentSemester === 1 ? '上' : '下'}`
+                  : gradeRegionLabel}
+              </span>
             </button>
 
             <button
@@ -749,7 +761,7 @@ export function StarlightAtelierApp({
               style={{
                 position: 'relative',
                 flexShrink: 0,
-                minHeight: isCompactWidth ? 40 : 38,
+                minHeight: isCompactWidth ? 36 : 38,
                 paddingLeft: isCompactWidth ? 4 : 6,
                 paddingRight: isCompactWidth ? 6 : 10,
                 gap: isCompactWidth ? 3 : 5,
@@ -757,8 +769,8 @@ export function StarlightAtelierApp({
             >
               <svg
                 className="skill-ring-mini"
-                width={isCompactWidth ? 28 : 34}
-                height={isCompactWidth ? 28 : 34}
+                width={isCompactWidth ? 26 : 32}
+                height={isCompactWidth ? 26 : 32}
                 viewBox="0 0 34 34"
                 aria-hidden="true"
               >
@@ -772,7 +784,7 @@ export function StarlightAtelierApp({
                       cy="17"
                       r={RING_RADIUS}
                       fill="none"
-                      stroke={done ? color : 'rgba(216, 180, 254, 0.22)'}
+                      stroke={done ? color : 'rgba(186, 138, 152, 0.28)'}
                       strokeWidth="3.2"
                       strokeLinecap="round"
                       strokeDasharray={`${RING_SEG_LEN} ${RING_CIRCUMFERENCE - RING_SEG_LEN}`}
@@ -785,15 +797,25 @@ export function StarlightAtelierApp({
                   x="17"
                   y="20.5"
                   textAnchor="middle"
-                  fill="#faf5ff"
+                  fill="var(--sl-text-primary)"
                   fontSize="9.5"
                   fontWeight="800"
                 >
                   {dailyDimCount}/6
                 </text>
               </svg>
-              <span style={{ fontSize: isCompactWidth ? 11 : 11.5, color: 'var(--sl-gold)' }}>
-                🔥{streakDays}
+              <span
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 2,
+                  fontSize: isCompactWidth ? 11 : 11.5,
+                  fontWeight: 700,
+                  color: 'var(--sl-gold)',
+                }}
+              >
+                <IconFlame size={12} color="var(--sl-gold)" />
+                <span>{streakDays}</span>
               </span>
             </button>
           </div>
@@ -803,7 +825,6 @@ export function StarlightAtelierApp({
             style={{
               flexShrink: 0,
               gap: isCompactWidth ? 4 : 6,
-              maxWidth: '100%',
             }}
           >
             <button
@@ -814,26 +835,27 @@ export function StarlightAtelierApp({
                 STARLIGHT_SFX.softTap();
                 setTournamentOpen(true);
               }}
-              title={`星途 ${passBar}⭐ 进阶篇章与遗落星尘校准`}
+              title={`星途 ${passBar} 星光进阶篇章与遗落星尘校准`}
               style={{
                 position: 'relative',
                 flexShrink: 0,
-                minHeight: isCompactWidth ? 40 : 38,
+                minHeight: isCompactWidth ? 36 : 38,
                 padding: isCompactWidth ? '4px 7px' : undefined,
-                fontSize: isCompactWidth ? 11.5 : undefined,
+                fontSize: isCompactWidth ? 11 : undefined,
                 gap: isCompactWidth ? 3 : 5,
               }}
             >
-              <Trophy size={isCompactWidth ? 13 : 14} color="#f6c967" />
+              <IconTrophy size={isCompactWidth ? 13 : 14} color="var(--sl-gold)" />
               <span>星途</span>
               {pendingWrongWords.length > 0 && (
                 <span
                   style={{
                     fontSize: 10,
-                    padding: '1px 4px',
+                    fontWeight: 800,
+                    padding: '1px 5px',
                     borderRadius: 999,
-                    background: 'rgba(245, 176, 65, 0.24)',
-                    color: '#fde68a',
+                    background: 'rgba(182, 130, 54, 0.16)',
+                    color: 'var(--sl-gold)',
                   }}
                 >
                   {pendingWrongWords.length}
@@ -853,13 +875,13 @@ export function StarlightAtelierApp({
               style={{
                 position: 'relative',
                 flexShrink: 0,
-                minHeight: isCompactWidth ? 40 : 38,
+                minHeight: isCompactWidth ? 36 : 38,
                 padding: isCompactWidth ? '4px 7px' : undefined,
-                fontSize: isCompactWidth ? 11.5 : undefined,
+                fontSize: isCompactWidth ? 11 : undefined,
                 gap: isCompactWidth ? 3 : 5,
               }}
             >
-              <Settings size={isCompactWidth ? 13 : 14} />
+              <Settings size={isCompactWidth ? 13 : 14} color="var(--sl-text-secondary)" />
               <span>家长</span>
             </button>
 
@@ -877,19 +899,19 @@ export function StarlightAtelierApp({
               style={{
                 position: 'relative',
                 flexShrink: 0,
-                minHeight: isCompactWidth ? 40 : 38,
+                minHeight: isCompactWidth ? 36 : 38,
                 padding: isCompactWidth ? '4px 8px' : undefined,
-                fontSize: isCompactWidth ? 11.5 : undefined,
+                fontSize: isCompactWidth ? 11 : undefined,
                 gap: isCompactWidth ? 3 : 5,
               }}
             >
-              <Zap size={13} />
+              <IconBolt size={13} color="var(--sl-gold)" />
               <span>{isCompactWidth ? '战术' : '切换战术宇宙'}</span>
             </button>
           </div>
         </header>
 
-        {/* Subtle Floating Pet Bilingual Catchphrase Bubble (Hidden while drawers/modals open) */}
+        {/* Subtle Floating Pet Bilingual Catchphrase Bubble (Warm Champagne Silk!) */}
         {!anyOverlayOpen && (
           <div
             id="starlight-pet-bubble"
@@ -914,8 +936,14 @@ export function StarlightAtelierApp({
               }}
             >
               <div style={{ minWidth: 0 }}>
-                <div className="starlight-pet-bubble-en">
-                  {activePet.icon} {activePet.name.split('·')[1] ?? activePet.name}：“{petBubble.en}”
+                <div
+                  className="starlight-pet-bubble-en"
+                  style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}
+                >
+                  <IconPaw size={13} color="var(--sl-rose)" />
+                  <span>
+                    {activePet.name.split('·')[1] ?? activePet.name}：“{petBubble.en}”
+                  </span>
                 </div>
                 <div style={{ marginTop: 2, color: 'var(--sl-text-secondary)', fontSize: 12 }}>
                   {petBubble.zh}
@@ -928,27 +956,27 @@ export function StarlightAtelierApp({
                 aria-label="朗读萌宠英语流行语"
                 style={{
                   flexShrink: 0,
-                  width: 40,
-                  height: 40,
-                  minWidth: 40,
-                  minHeight: 40,
+                  width: 38,
+                  height: 38,
+                  minWidth: 38,
+                  minHeight: 38,
                   borderRadius: 999,
-                  border: '1px solid rgba(246, 201, 103, 0.42)',
-                  background: 'rgba(246, 201, 103, 0.14)',
-                  color: '#fde68a',
+                  border: '1px solid rgba(202, 152, 78, 0.42)',
+                  background: 'rgba(251, 240, 228, 0.92)',
+                  color: 'var(--sl-gold)',
                   display: 'inline-flex',
                   alignItems: 'center',
                   justifyContent: 'center',
                   cursor: 'pointer',
                 }}
               >
-                <Volume2 size={16} />
+                <Volume2 size={15} />
               </button>
             </div>
           </div>
         )}
 
-        {/* Anchor 2: Compact 2-Row Bottom Translucent Dock (Preserves >=55% 3D Viewport!) */}
+        {/* Anchor 2: Compact 2-Row Warm Pearl Silk Dock (Preserves >=55% 3D Viewport!) */}
         {!wardrobeOpen && (
           <section
             className="starlight-bottom-dock"
@@ -961,7 +989,7 @@ export function StarlightAtelierApp({
                 className="starlight-dock-btn"
                 onClick={() => handleOpenPlayMode('cafe_order')}
               >
-                <Coffee size={18} color="#f6c967" />
+                <IconCoffee size={18} color="var(--sl-gold)" />
                 <span>国际茶饮点单</span>
               </button>
 
@@ -971,7 +999,7 @@ export function StarlightAtelierApp({
                 className="starlight-dock-btn"
                 onClick={() => handleOpenPlayMode('pet_postcard')}
               >
-                <Heart size={18} color="#f472b6" />
+                <IconPostcard size={18} color="var(--sl-rose)" />
                 <span>萌宠明信片</span>
               </button>
 
@@ -981,7 +1009,7 @@ export function StarlightAtelierApp({
                 className="starlight-dock-btn primary-concert"
                 onClick={() => handleOpenPlayMode('nova_concert')}
               >
-                <Music size={18} color="#5eead4" />
+                <IconMusicWave size={18} color="var(--sl-mint)" />
                 <span>星音应援赛</span>
               </button>
 
@@ -991,7 +1019,7 @@ export function StarlightAtelierApp({
                 className="starlight-dock-btn"
                 onClick={() => handleOpenWardrobe('wardrobe')}
               >
-                <Sparkles size={18} color="#c4b5fd" />
+                <IconCouture size={18} color="var(--sl-lavender)" />
                 <span>换装与谷子柜</span>
               </button>
             </div>
@@ -1009,11 +1037,11 @@ export function StarlightAtelierApp({
                   border: 'none',
                   padding: isCompactWidth ? '0 2px' : 0,
                   minHeight: isCompactWidth ? 40 : 28,
-                  color: 'inherit',
+                  color: 'var(--sl-text-secondary)',
                   font: 'inherit',
                   display: 'inline-flex',
                   alignItems: 'center',
-                  gap: 4,
+                  gap: 5,
                   cursor: 'pointer',
                   flex: '1 1 auto',
                   minWidth: 0,
@@ -1022,7 +1050,7 @@ export function StarlightAtelierApp({
                 }}
                 title={`${activeCity.name} · ${activeWeather.name}（点击切换 5 座梦幻城市与 5 种治愈天气）`}
               >
-                <span style={{ flexShrink: 0 }}>{activeCity.icon}</span>
+                <IconGlobe size={13} color="var(--sl-rose)" />
                 <span
                   style={{
                     display: 'block',
@@ -1053,11 +1081,21 @@ export function StarlightAtelierApp({
                 }}
               >
                 <span
-                  style={{ color: 'var(--sl-gold)', fontWeight: 800, whiteSpace: 'nowrap' }}
+                  style={{
+                    color: 'var(--sl-gold)',
+                    fontWeight: 800,
+                    whiteSpace: 'nowrap',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 3,
+                  }}
                   title={`${STARLIGHT_BRAND.currencyName}余额`}
                 >
-                  ✦ {isNarrowMobile ? '' : `${STARLIGHT_BRAND.currencyName} `}
-                  {starlightState.starCoins.toLocaleString()}
+                  <IconStarlight size={12} color="var(--sl-gold)" />
+                  <span>
+                    {isNarrowMobile ? '' : `${STARLIGHT_BRAND.currencyName} `}
+                    {starlightState.starCoins.toLocaleString()}
+                  </span>
                 </span>
                 <button
                   id="btn-starlight-itabag-chip"
@@ -1076,11 +1114,15 @@ export function StarlightAtelierApp({
                     display: 'inline-flex',
                     alignItems: 'center',
                     justifyContent: 'center',
+                    gap: 4,
                     whiteSpace: 'nowrap',
                   }}
                   title="打开 6 槽透明痛包与原创谷子柜"
                 >
-                  🎒 {starlightState.pinnedGoodsIds.length}/{MAX_ITABAG_SLOTS}
+                  <IconItaBag size={13} color="var(--sl-rose)" />
+                  <span>
+                    {starlightState.pinnedGoodsIds.length}/{MAX_ITABAG_SLOTS}
+                  </span>
                 </button>
                 <button
                   id="btn-starlight-daily-plan-chip"
@@ -1090,12 +1132,12 @@ export function StarlightAtelierApp({
                     setDailyPlanOpen(true);
                   }}
                   style={{
-                    background: 'rgba(196, 181, 253, 0.14)',
-                    border: '1px solid rgba(196, 181, 253, 0.34)',
+                    background: 'rgba(200, 99, 130, 0.10)',
+                    border: '1px solid rgba(198, 138, 154, 0.36)',
                     borderRadius: 999,
-                    padding: isCompactWidth ? '0 10px' : '2px 9px',
+                    padding: isCompactWidth ? '0 10px' : '2px 10px',
                     minHeight: isCompactWidth ? 40 : 28,
-                    color: '#faf5ff',
+                    color: 'var(--sl-text-primary)',
                     fontSize: 11,
                     fontWeight: 700,
                     cursor: 'pointer',
@@ -1113,7 +1155,7 @@ export function StarlightAtelierApp({
           </section>
         )}
 
-        {/* Lightweight Non-Blocking Toast */}
+        {/* Lightweight Non-Blocking Warm Silk Toast */}
         {toast && (
           <div
             role="status"
@@ -1126,12 +1168,12 @@ export function StarlightAtelierApp({
               zIndex: 110,
               padding: '9px 16px',
               borderRadius: 999,
-              background: 'rgba(26, 20, 48, 0.96)',
-              border: '1px solid rgba(246, 201, 103, 0.55)',
-              color: '#faf5ff',
+              background: 'rgba(255, 251, 248, 0.96)',
+              border: '1px solid rgba(202, 152, 78, 0.52)',
+              color: 'var(--sl-text-primary)',
               fontSize: 13,
               fontWeight: 700,
-              boxShadow: '0 10px 28px rgba(9, 6, 22, 0.55)',
+              boxShadow: '0 10px 28px rgba(74, 42, 66, 0.16)',
               maxWidth: 'min(420px, calc(100% - 28px))',
               textAlign: 'center',
             }}
@@ -1204,7 +1246,7 @@ export function StarlightAtelierApp({
               onClaimDailyFullReward?.();
               setCelebrateTick((prev) => prev + 1);
               STARLIGHT_SFX.coutureSparkle();
-              showToast('🎉 今日星穹全满勤奖励已领取！');
+              showToast('今日星穹全满勤奖励已领取');
             }}
             onClose={() => setDailyPlanOpen(false)}
           />
@@ -1250,8 +1292,18 @@ export function StarlightAtelierApp({
                 }}
               >
                 <div>
-                  <div style={{ fontSize: 15, fontWeight: 800, color: '#edf3fa' }}>
-                    🛡️ {STARLIGHT_BRAND.titleZh} · 家长伴学监控室
+                  <div
+                    style={{
+                      fontSize: 15,
+                      fontWeight: 800,
+                      color: '#edf3fa',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 6,
+                    }}
+                  >
+                    <IconShield size={16} color="#e2b86b" />
+                    <span>{STARLIGHT_BRAND.titleZh} · 家长伴学监控室</span>
                   </div>
                   <div style={{ fontSize: 12, color: '#9fb0c6', marginTop: 2 }}>
                     双宇宙学习进度、90 分战考门槛、口语开关与微信小程序战报 100% 互通

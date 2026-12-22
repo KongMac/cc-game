@@ -1,8 +1,9 @@
 {
   "navigationBarTitleText": "今日学习打卡本",
-  "navigationBarBackgroundColor": "#0b111b",
-  "navigationBarTextStyle": "white",
-  "backgroundColor": "#0b111b",
+  "navigationBarBackgroundColor": "#F6F7FB",
+  "navigationBarTextStyle": "black",
+  "backgroundColor": "#F6F7FB",
+  "backgroundTextStyle": "dark",
   "usingComponents": {
     "privacy-popup": "/components/privacy-popup/index"
   }

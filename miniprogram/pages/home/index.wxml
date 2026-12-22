@@ -1,15 +1,18 @@
 <view class="page-shell home-shell">
-  <!-- 1. 顶部工具风名片 + 原生学习进度环与每日打卡 -->
+  <!-- 1. 顶部编辑风概览卡 + Apple Health 风格进度环 -->
   <view class="tactical-card home-hero">
     <view class="hero-header">
       <view class="hero-brand">
-        <view class="badge-pill badge-pill--cyan">星穹词域助手 · 情景词汇记忆工具</view>
+        <view class="badge-pill badge-pill--cyan">
+          <view class="mp-dot mp-dot--indigo"></view>
+          <text>星穹词域助手 · 情景词汇工具</text>
+        </view>
         <view class="hero-title">每日情景词卡与听说训练</view>
-        <view class="hero-subtitle">原生离线速练 · 护眼深色界面 · 核心功能免费开放</view>
+        <view class="hero-subtitle">原生离线速练 · 温润瓷白排版 · 核心功能免费开放</view>
       </view>
       <view
         class="progress-ring"
-        style="background: conic-gradient(#2dd48a {{ringDeg}}deg, rgba(148, 175, 212, 0.18) {{ringDeg}}deg);"
+        style="background: conic-gradient(#2563EB {{ringDeg}}deg, #E2E8F0 {{ringDeg}}deg);"
       >
         <view class="progress-ring-inner">
           <text class="ring-num">{{stats.todayWords}}</text>
@@ -20,30 +23,31 @@
 
     <view class="stats-strip">
       <view class="stat-pill">
-        <text class="stat-val text-amber">{{stats.streakDays}}天</text>
+        <text class="stat-val">{{stats.streakDays}}<text class="stat-unit">天</text></text>
         <text class="stat-lbl">连续打卡</text>
       </view>
       <view class="stat-pill">
-        <text class="stat-val text-emerald">{{stats.todayCheckins}}次</text>
+        <text class="stat-val">{{stats.todayCheckins}}<text class="stat-unit">次</text></text>
         <text class="stat-lbl">今日打卡</text>
       </view>
       <view class="stat-pill">
-        <text class="stat-val text-cyan">{{stats.accuracyPct}}%</text>
+        <text class="stat-val">{{stats.accuracyPct}}<text class="stat-unit">%</text></text>
         <text class="stat-lbl">速练准确率</text>
       </view>
       <view class="stat-pill">
-        <text class="stat-val">{{stats.totalWords}}词</text>
+        <text class="stat-val">{{stats.totalWords}}<text class="stat-unit">词</text></text>
         <text class="stat-lbl">累计掌握</text>
       </view>
     </view>
   </view>
 
-  <!-- 2. 原生「5 词速练」互动卡片（4 选 1，错题定格不自动跳） -->
+  <!-- 2. 原生「5 词速练」编辑风画廊卡片（4 选 1，错题定格不自动跳） -->
   <view class="tactical-card quiz-card">
     <view class="quiz-head">
       <view class="quiz-title-wrap">
-        <text class="quiz-title">✨ 5 词原生速练</text>
-        <text class="quiz-round-tag">第 {{roundIndex + 1}} 组 · 本地即开</text>
+        <view class="mp-dot mp-dot--indigo"></view>
+        <text class="quiz-title">5 词原生速练</text>
+        <text class="quiz-round-tag">第 {{roundIndex + 1}} 组</text>
       </view>
       <text class="quiz-step" wx:if="{{!roundDone}}">{{currentIndex + 1}} / {{quizItems.length}}</text>
       <text class="badge-pill badge-pill--emerald" wx:if="{{roundDone}}">本轮已完成</text>
@@ -55,7 +59,7 @@
         <view class="word-main">{{currentItem.word}}</view>
         <view class="word-meta">
           <text class="word-ipa">{{currentItem.ipa}}</text>
-          <text class="word-syl">音节：{{currentItem.syllables}}</text>
+          <text class="word-syl">{{currentItem.syllables}}</text>
         </view>
       </view>
 
@@ -67,24 +71,30 @@
           data-idx="{{index}}"
           bindtap="onPickOption"
         >
-          <text class="opt-key">{{optionLabels[index]}}</text>
+          <text class="opt-key {{answered ? (index === currentItem.answerIndex ? 'opt-key--correct' : (index === selectedOption ? 'opt-key--wrong' : '')) : ''}}">{{optionLabels[index]}}</text>
           <text class="opt-text">{{item}}</text>
         </view>
       </view>
 
       <!-- 答对反馈 -->
       <view wx:if="{{answered && isCurrentCorrect}}" class="feedback-box feedback-box--ok">
-        <view class="feedback-title text-emerald">✓ 记忆准确！</view>
+        <view class="feedback-head">
+          <view class="mp-dot mp-dot--emerald"></view>
+          <text class="feedback-title text-emerald">记忆准确</text>
+        </view>
         <view class="feedback-example">{{currentItem.exampleEn}}</view>
         <view class="feedback-zh">{{currentItem.exampleZh}}</view>
-        <button class="btn-emerald next-btn" bindtap="onNextWord">
-          {{currentIndex + 1 >= quizItems.length ? '查看本轮打卡成绩' : '下一词 →'}}
+        <button class="btn-primary next-btn" bindtap="onNextWord">
+          {{currentIndex + 1 >= quizItems.length ? '查看本轮打卡成绩' : '下一词'}}
         </button>
       </view>
 
       <!-- 错题定格校准（绝不自动跳转！） -->
       <view wx:if="{{answered && !isCurrentCorrect}}" class="feedback-box feedback-box--calibrate">
-        <view class="feedback-title text-amber">💡 词汇偏差 · 轻柔校准</view>
+        <view class="feedback-head">
+          <view class="mp-dot mp-dot--amber"></view>
+          <text class="feedback-title text-amber">词汇偏差 · 轻柔校准</text>
+        </view>
         <view class="feedback-answer">正确释义：{{currentItem.meaning}}</view>
         <view class="feedback-example">{{currentItem.exampleEn}}</view>
         <view class="feedback-zh">{{currentItem.exampleZh}}</view>
@@ -96,65 +106,73 @@
 
     <!-- 本轮 5 词结算 -->
     <view wx:if="{{roundDone}}" class="round-summary">
-      <view class="summary-score">{{roundAccuracyPct}}%</view>
-      <view class="summary-caption">本轮 5 词速练答对 {{roundCorrectCount}} / {{quizItems.length}} 词 · 今日打卡 +1</view>
-      <view class="summary-tip">已自动保存至今日学习打卡本，可继续巩固下一组词汇或进入 3D 情景互动。</view>
-      <button class="btn-emerald next-btn" bindtap="onStartNextRound">再来 5 词速练</button>
+      <view class="summary-score">{{roundAccuracyPct}}<text class="summary-pct">%</text></view>
+      <view class="summary-caption">本轮 5 词答对 {{roundCorrectCount}} / {{quizItems.length}} 词 · 今日打卡 +1</view>
+      <view class="summary-tip">已自动保存至今日学习打卡本，可继续巩固下一组词汇或进入情景互动空间。</view>
+      <button class="btn-primary next-btn" bindtap="onStartNextRound">再来 5 词速练</button>
     </view>
   </view>
 
-  <!-- 3. 核心情景互动与打卡本入口 -->
+  <!-- 3. 纯净极细分割线入口列表（0 彩虹边框 · 0 系统 Emoji） -->
   <view class="tactical-card entry-card">
     <view class="entry-head">
-      <text class="entry-title">🧭 情景互动空间</text>
-      <text class="entry-sub">无需登录即可免费体验</text>
+      <text class="entry-title">情景互动空间</text>
+      <text class="entry-sub">免登即可免费体验</text>
     </view>
 
     <view class="entry-list">
-      <view class="entry-item entry-item--cyan" bindtap="onEnterStarEnergy">
-        <view class="entry-icon">✨</view>
+      <view class="entry-row" bindtap="onEnterStarEnergy">
+        <view class="mp-glyph-box mp-glyph-box--indigo">
+          <view class="mp-glyph--star"></view>
+        </view>
         <view class="entry-info">
           <view class="entry-name">进入 3D 星能词境（免登体验）</view>
           <view class="entry-desc">沉浸式 3D 星能解码练习与典藏图鉴收集</view>
         </view>
-        <text class="entry-arrow">›</text>
+        <view class="mp-chevron"></view>
       </view>
 
-      <view class="entry-item entry-item--rose" bindtap="onEnterStarlightAtelier">
-        <view class="entry-icon">☕</view>
+      <view class="entry-row" bindtap="onEnterStarlightAtelier">
+        <view class="mp-glyph-box mp-glyph-box--rose">
+          <view class="mp-glyph--atelier"></view>
+        </view>
         <view class="entry-info">
           <view class="entry-name">星穹手账 · 英语梦想馆</view>
           <view class="entry-desc">3D 梦幻茶吧点单、环游明信片与音乐节拍练习</view>
         </view>
-        <text class="entry-arrow">›</text>
+        <view class="mp-chevron"></view>
       </view>
 
-      <view class="entry-item entry-item--emerald" bindtap="onOpenReport">
-        <view class="entry-icon">📒</view>
+      <view class="entry-row {{reviewSafeFreeMode ? 'entry-row--last' : ''}}" bindtap="onOpenReport">
+        <view class="mp-glyph-box mp-glyph-box--emerald">
+          <view class="mp-glyph--book"></view>
+        </view>
         <view class="entry-info">
           <view class="entry-name">今日学习打卡本</view>
           <view class="entry-desc">查看六维学习记录、连续天数与每日成长笔记</view>
         </view>
-        <text class="entry-arrow">›</text>
+        <view class="mp-chevron"></view>
       </view>
 
       <view
         wx:if="{{!reviewSafeFreeMode}}"
-        class="entry-item"
+        class="entry-row entry-row--last"
         bindtap="onOpenServiceInfo"
       >
-        <view class="entry-icon">🛡️</view>
+        <view class="mp-glyph-box mp-glyph-box--slate">
+          <view class="mp-glyph--shield"></view>
+        </view>
         <view class="entry-info">
           <view class="entry-name">家长增值服务说明</view>
           <view class="entry-desc">家长专属确认通道（核心功能永久免费）</view>
         </view>
-        <text class="entry-arrow">›</text>
+        <view class="mp-chevron"></view>
       </view>
     </view>
   </view>
 
   <view class="home-footer">
-    星穹词域助手为独立研发的英语词汇记忆辅助工具，核心学习与练习功能免费开放。
+    星穹词域助手为独立研发的情景词汇记忆辅助工具，核心学习与练习功能免费开放。
   </view>
 
   <privacy-popup />

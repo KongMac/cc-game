@@ -792,7 +792,7 @@ export function VocabArmory({
             {drillOptions.map((opt, idx) => {
               const isAns = opt.id === currentDrill.id;
               const isWrongPicked = Boolean(drillResult && !drillResult.correct && drillResult.chosenId === opt.id);
-              let cls = 'option-btn';
+              let cls = 'v13-option-btn option-btn';
               if (drillResult && isAns) cls += ' correct';
               else if (isWrongPicked) cls += ' wrong';
               return (
@@ -803,7 +803,7 @@ export function VocabArmory({
                   disabled={!!drillResult}
                   onClick={() => submitListening(opt)}
                 >
-                  <span className="option-key">{String.fromCharCode(65 + idx)}</span>
+                  <span className="opt-keycap option-key">{String.fromCharCode(65 + idx)}</span>
                   <div>
                     <div style={{ fontWeight: 700 }}>{opt.word}</div>
                     <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>{opt.zh}</div>
@@ -891,13 +891,22 @@ export function VocabArmory({
   }
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-      <div className="panel">
-        <div className="section-header">
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      <div className="panel" style={{ padding: '18px 20px' }}>
+        <div className="section-header" style={{ marginBottom: 12 }}>
           <div>
-            <span className="tag tag-amber">HANDS-ON TACTICAL RANGE · 3阶密锁解码 × 构装锻造 × 无线电截听 & 派单</span>
-            <h1 style={{ fontSize: 24, marginTop: 6, display: 'flex', alignItems: 'center', gap: 8 }}>
-              <BookOpen size={22} color="var(--accent-amber)" /> 军械密钥 & 特种情报靶场
+            <span
+              className="tag"
+              style={{
+                background: 'rgba(255, 255, 255, 0.04)',
+                border: '1px solid rgba(255, 255, 255, 0.09)',
+                color: '#9AA6B8',
+              }}
+            >
+              HANDS-ON TACTICAL RANGE · 3阶密锁解码 × 构装锻造 × 无线电截听
+            </span>
+            <h1 style={{ fontSize: 22, marginTop: 6, display: 'flex', alignItems: 'center', gap: 8, color: '#F4F6FA' }}>
+              <BookOpen size={20} color="var(--v13-gold, #E2B86B)" /> 军械密钥 & 特种情报靶场
             </h1>
           </div>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -912,13 +921,13 @@ export function VocabArmory({
             >
               <Radio size={15} /> 无线电截听 & 情报订单
             </button>
-            <button id="btn-vocab-spelling-blitz" type="button" className="btn btn-emerald btn-sm" onClick={() => startBlitz('spelling', 2)}>
+            <button id="btn-vocab-spelling-blitz" type="button" className="btn btn-secondary btn-sm" onClick={() => startBlitz('spelling', 2)}>
               <Keyboard size={15} /> 3阶密锁解码 (8组)
             </button>
             <button id="btn-grammar-morph" type="button" className="btn btn-secondary btn-sm" onClick={startGrammarMorph}>
               <Wrench size={15} /> 战术构装锻造 (6组)
             </button>
-            <button id="btn-grammar-sniper" type="button" className="btn btn-danger btn-sm" onClick={startErrorSniper}>
+            <button id="btn-grammar-sniper" type="button" className="btn btn-secondary btn-sm" onClick={startErrorSniper}>
               <Bug size={15} /> 信号排雷狙击 (6组)
             </button>
             <button id="btn-vocab-listening-blitz" type="button" className="btn btn-secondary btn-sm" onClick={() => startBlitz('listening', 1)}>
@@ -927,80 +936,80 @@ export function VocabArmory({
           </div>
         </div>
 
-        <div className="grid-3" style={{ marginTop: 12 }}>
+        <div className="grid-3" style={{ marginTop: 10 }}>
           <div className="panel-inset">
             <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>全战区信号密钥总数</div>
-            <div style={{ fontFamily: 'var(--font-mono)', fontSize: 22, fontWeight: 700 }}>
+            <div style={{ fontFamily: 'var(--font-mono)', fontSize: 22, fontWeight: 700, color: '#F4F6FA' }}>
               {VOCAB_LIST.length} 把
             </div>
           </div>
           <div className="panel-inset">
             <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>已侦察识别</div>
-            <div style={{ fontFamily: 'var(--font-mono)', fontSize: 22, fontWeight: 700, color: 'var(--accent-cyan)' }}>
+            <div style={{ fontFamily: 'var(--font-mono)', fontSize: 22, fontWeight: 700, color: '#F4F6FA' }}>
               {totalRecognized} / {VOCAB_LIST.length}
             </div>
           </div>
           <div className="panel-inset">
             <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>已满级实拼校准</div>
-            <div style={{ fontFamily: 'var(--font-mono)', fontSize: 22, fontWeight: 700, color: 'var(--accent-emerald)' }}>
+            <div style={{ fontFamily: 'var(--font-mono)', fontSize: 22, fontWeight: 700, color: '#E2B86B' }}>
               {totalSpelled} / {VOCAB_LIST.length}
             </div>
           </div>
         </div>
       </div>
 
-      {/* Filters */}
-      <div className="panel" style={{ padding: 14 }}>
-        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between' }}>
-          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+      {/* Flat v13 Single-Row Horizontal Sector Strip + Clean Filter Bar */}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+        <div className="v13-sector-strip">
+          <button
+            type="button"
+            className={`v13-sector-chip ${sectorFilter === 'ALL' ? 'active' : ''}`}
+            onClick={() => setSectorFilter('ALL')}
+          >
+            全部战区 ({VOCAB_LIST.length})
+          </button>
+          {SECTORS.map((s) => (
             <button
+              key={s.id}
               type="button"
-              className={`btn btn-sm ${sectorFilter === 'ALL' ? 'btn-primary' : 'btn-secondary'}`}
-              onClick={() => setSectorFilter('ALL')}
+              className={`v13-sector-chip ${sectorFilter === s.id ? 'active' : ''}`}
+              onClick={() => setSectorFilter(s.id)}
             >
-              全部战区 ({VOCAB_LIST.length})
+              {s.unitLabel}
             </button>
-            {SECTORS.map((s) => (
-              <button
-                key={s.id}
-                type="button"
-                className={`btn btn-sm ${sectorFilter === s.id ? 'btn-primary' : 'btn-secondary'}`}
-                onClick={() => setSectorFilter(s.id)}
-              >
-                {s.unitLabel}
-              </button>
-            ))}
-          </div>
+          ))}
+        </div>
 
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', justifyContent: 'space-between' }}>
           <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
             <button
               type="button"
-              className={`btn btn-sm ${statusFilter === 'unspelled' ? 'btn-emerald' : 'btn-secondary'}`}
+              className={`btn btn-sm ${statusFilter === 'unspelled' ? 'btn-outline-gold' : 'btn-secondary'}`}
               onClick={() => setStatusFilter(statusFilter === 'unspelled' ? 'all' : 'unspelled')}
             >
               <Flame size={13} /> 仅看待解码校准
             </button>
             <button
               type="button"
-              className={`btn btn-sm ${statusFilter === 'weak' ? 'btn-danger' : 'btn-secondary'}`}
+              className={`btn btn-sm ${statusFilter === 'weak' ? 'btn-outline-gold' : 'btn-secondary'}`}
               onClick={() => setStatusFilter(statusFilter === 'weak' ? 'all' : 'weak')}
             >
               脱靶目标优先
             </button>
-            <div style={{ position: 'relative', width: 190 }}>
-              <Search
-                size={14}
-                style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }}
-              />
-              <input
-                type="text"
-                className="tactical-input"
-                style={{ paddingLeft: 32, paddingTop: 6, paddingBottom: 6, fontSize: 13 }}
-                placeholder="搜暗号或释义..."
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-              />
-            </div>
+          </div>
+          <div style={{ position: 'relative', width: 210 }}>
+            <Search
+              size={14}
+              style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }}
+            />
+            <input
+              type="text"
+              className="tactical-input"
+              style={{ paddingLeft: 32, paddingTop: 7, paddingBottom: 7, fontSize: 13 }}
+              placeholder="搜暗号或释义..."
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
           </div>
         </div>
       </div>

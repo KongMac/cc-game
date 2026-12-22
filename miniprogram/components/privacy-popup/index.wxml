@@ -1,6 +1,9 @@
 <view wx:if="{{visible}}" class="privacy-mask" catchtouchmove="noop">
   <view class="privacy-dialog">
-    <view class="privacy-badge">🛡️ 隐私保护提示</view>
+    <view class="privacy-badge">
+      <view class="privacy-dot"></view>
+      <text>隐私保护提示</text>
+    </view>
     <view class="privacy-title">用户隐私保护指引</view>
     <view class="privacy-body">
       欢迎使用「星穹词域助手」。在您使用复制学习打卡文字、保存本地练习记录等功能前，请仔细阅读

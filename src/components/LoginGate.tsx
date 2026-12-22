@@ -2,14 +2,11 @@ import { useMemo, useState } from 'react';
 import {
   BookOpen,
   Clock,
-  Crosshair,
   Flame,
   GraduationCap,
   KeyRound,
   Lock,
   MapPin,
-  ShieldCheck,
-  Sparkles,
   Target,
   User,
   UserPlus,
@@ -34,6 +31,14 @@ import {
   sanitizeTacticalCopyForMp,
 } from '../utils/mpCompliance';
 import { SFX } from '../utils/sound';
+import {
+  IconBolt,
+  IconCrosshair,
+  IconGlobe,
+  IconRocketLaunch,
+  IconShield,
+  IconStarlight,
+} from './UiIcons';
 import { PRESET_ACCOUNTS } from '../utils/storage';
 
 export type GameUniverse = 'tactical' | 'starlight';
@@ -347,366 +352,347 @@ export function LoginGate({
       />
 
       <div
-        className="panel"
+        className="panel login-hero-card"
         style={{
           position: 'relative',
           zIndex: 2,
           width: '100%',
-          maxWidth: activeTab === 'register' ? 620 : 520,
-          padding: '22px 20px',
-          background: 'rgba(13, 19, 29, 0.96)',
-          transition: 'max-width 0.2s ease',
         }}
       >
-        {/* Brand Header */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 14, marginBottom: 14 }}>
-          <img
-            src="./assets/operator-avatar.jpg"
-            alt="Operator"
-            style={{
-              width: 54,
-              height: 54,
-              borderRadius: 12,
-              objectFit: 'cover',
-              border: '1px solid var(--border-strong)',
-              flexShrink: 0,
-            }}
-          />
-          <div style={{ minWidth: 0 }}>
-            <div
-              style={{
-                fontFamily: 'var(--font-mono)',
-                fontSize: 11,
-                color: selectedUniverse === 'starlight' ? '#f9a8d4' : 'var(--accent-amber)',
-                letterSpacing: '0.08em',
-              }}
-            >
-              {mpLearning ? 'STARLIGHT LEXICON TOOLKIT' : 'APEX LEXICON × STARLIGHT ATELIER'}
-            </div>
-            <h1 style={{ fontSize: 21, marginTop: 2 }}>
-              {selectedUniverse === 'starlight'
-                ? mpLearning
-                  ? '星穹手账 · 英语梦想馆'
-                  : '星穹手账 · 梦想咖啡与时尚学院'
-                : mpLearning
-                  ? '星穹词域助手 · 科幻星能词境'
-                  : '苍穹行动 · 战术词域'}
-            </h1>
-            <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-              {mpLearning
-                ? '情景词汇记忆与听说训练工具 · 双主题进度互通 · 随时切换'
-                : '双宇宙共享 K1–K12 31省市教材与 90 分战考进度 · 随时一键切换'}
-            </div>
-          </div>
-        </div>
-
-        {/* MP Prominent Top Guest Trial Button (Zero Login Wall for WeChat Reviewers!) */}
-        {mpLearning && onGuestTrial && (
-          <button
-            id="btn-guest-trial"
-            type="button"
-            className="btn-guest-trial"
-            style={{ width: '100%', marginBottom: 12 }}
-            onClick={handleGuestTrialClick}
-          >
-            🚀 免登录游客体验（先试练 1 局）
-          </button>
-        )}
-
-        {/* Sleek 2-Card Dual-Universe Picker */}
-        <div
-          className="universe-picker-grid"
-          role="radiogroup"
-          aria-label="选择学习主题"
-          style={{ marginBottom: 14 }}
-        >
-          <button
-            id="btn-pick-universe-tactical"
-            type="button"
-            role="radio"
-            aria-checked={selectedUniverse === 'tactical'}
-            className={`universe-picker-card tactical ${selectedUniverse === 'tactical' ? 'active' : ''}`}
-            onClick={() => {
-              SFX.click();
-              setSelectedUniverse('tactical');
-            }}
-          >
-            <strong style={{ fontSize: 13.5, color: '#fde68a' }}>
-              {mpLearning ? '⚡ 星穹词境 · 科幻解码' : '⚡ 苍穹行动 · 战术词域'}
-            </strong>
-            <span style={{ fontSize: 11, color: '#cbd5e1', textAlign: 'left', lineHeight: 1.35 }}>
-              {mpLearning
-                ? '科幻星能词阵 × 5大星域 × 典藏图鉴铸造'
-                : '男生/战术向 · 32名枪×5地图×3D摸金战考'}
-            </span>
-          </button>
-
-          <button
-            id="btn-pick-universe-starlight"
-            type="button"
-            role="radio"
-            aria-checked={selectedUniverse === 'starlight'}
-            className={`universe-picker-card starlight ${selectedUniverse === 'starlight' ? 'active' : ''}`}
-            onClick={() => {
-              SFX.click();
-              setSelectedUniverse('starlight');
-            }}
-          >
-            <strong style={{ fontSize: 13.5, color: '#fbcfe8' }}>
-              {mpLearning ? '✨ 星穹手账 · 英语梦想馆' : '✨ 星穹手账 · 时尚学院'}
-            </strong>
-            <span style={{ fontSize: 11, color: '#e9d5ff', textAlign: 'left', lineHeight: 1.35 }}>
-              {mpLearning
-                ? '3D 梦想咖啡馆 × 萌宠明信片 × 情景听说'
-                : '女生/治愈向 · 3D咖啡馆×高定换装×萌宠痛包'}
-            </span>
-          </button>
-        </div>
-
-        {/* Web Secondary Guest Trial Button */}
-        {!mpLearning && onGuestTrial && (
-          <button
-            id="btn-guest-trial"
-            type="button"
-            className="btn-guest-trial is-secondary"
-            style={{ width: '100%', marginBottom: 10 }}
-            onClick={handleGuestTrialClick}
-          >
-            🚀 免登录游客体验（先试练 1 局）
-          </button>
-        )}
-
-        {onSwitchToGlobal && !mpFreeReview && (
-          <button
-            id="btn-switch-to-global"
-            type="button"
-            className="btn btn-secondary btn-sm"
-            style={{
-              width: '100%',
-              maxWidth: '100%',
-              minHeight: 44,
-              marginBottom: 12,
-              padding: '10px 12px',
-              fontSize: 12.5,
-              lineHeight: 1.35,
-              whiteSpace: 'normal',
-              textAlign: 'center',
-              justifyContent: 'center',
-              borderColor: 'rgba(56, 189, 248, 0.35)',
-              color: '#7dd3fc',
-            }}
-            onClick={() => {
-              SFX.click();
-              onSwitchToGlobal();
-            }}
-          >
-            🌐 海外版 App · Global Edition (EN / JA / KO / TW)
-          </button>
-        )}
-
-        {/* Two Mode Tabs */}
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
-            gap: 8,
-            marginBottom: 16,
-          }}
-        >
-          <button
-            id="login-tab-quick"
-            type="button"
-            className={`btn btn-sm ${activeTab === 'login' ? 'btn-primary' : 'btn-secondary'}`}
-            style={{ width: '100%', whiteSpace: 'normal', lineHeight: 1.25, padding: '9px 10px' }}
-            onClick={() => {
-              SFX.click();
-              setActiveTab('login');
-            }}
-          >
-            <Crosshair size={14} />
-            <span>快速登录（已有账号）</span>
-          </button>
-          <button
-            id="login-tab-register"
-            type="button"
-            className={`btn btn-sm ${activeTab === 'register' ? 'btn-emerald' : 'btn-secondary'}`}
-            style={{ width: '100%', whiteSpace: 'normal', lineHeight: 1.25, padding: '9px 10px' }}
-            onClick={() => {
-              SFX.click();
-              setActiveTab('register');
-            }}
-          >
-            <UserPlus size={14} />
-            <span>{mpLearning ? '新建学习档案（自定义词表等级）' : '新干员注册（家长配置区域与学段）'}</span>
-          </button>
-        </div>
-
-        {/* ==================== TAB 1: QUICK LOGIN ==================== */}
-        {activeTab === 'login' && (
-          <>
-            <form onSubmit={handleLoginSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-              <div>
-                <label
-                  htmlFor="login-username"
+        <div className="login-hero-grid">
+          {/* LEFT COLUMN: Brand Editorial Hero & Dual-Universe Selector */}
+          <div className="login-hero-brand">
+            <div style={{ display: 'flex', alignItems: 'center', gap: 14, marginBottom: 16 }}>
+              <img
+                src="./assets/operator-avatar.jpg"
+                alt="Operator"
+                style={{
+                  width: 52,
+                  height: 52,
+                  borderRadius: 12,
+                  objectFit: 'cover',
+                  border: '1px solid var(--border-strong)',
+                  flexShrink: 0,
+                }}
+              />
+              <div style={{ minWidth: 0 }}>
+                <div
                   style={{
-                    fontSize: 12,
-                    color: 'var(--text-secondary)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 5,
-                    marginBottom: 5,
+                    fontFamily: 'var(--font-mono)',
+                    fontSize: 10.5,
+                    color: selectedUniverse === 'starlight' ? '#E598AE' : '#E2B86B',
+                    letterSpacing: '0.1em',
+                    fontWeight: 700,
                   }}
                 >
-                  <User size={13} /> 干员账号 / 代号
-                </label>
-                <input
-                  id="login-username"
-                  type="text"
-                  className="tactical-input"
-                  placeholder="输入账号（如 test、cc 或 aaa）"
-                  value={username}
-                  onChange={(e) => {
-                    setUsername(e.target.value);
-                    setLoginError('');
-                  }}
-                  autoComplete="username"
-                />
-              </div>
-
-              <div>
-                <label
-                  htmlFor="login-passcode"
-                  style={{
-                    fontSize: 12,
-                    color: 'var(--text-secondary)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 5,
-                    marginBottom: 5,
-                  }}
-                >
-                  <KeyRound size={13} /> 通行码（自定义新号可留空）
-                </label>
-                <input
-                  id="login-passcode"
-                  type="password"
-                  className="tactical-input"
-                  placeholder="预设号输入通行码，自定义账号可直接登录"
-                  value={passcode}
-                  onChange={(e) => {
-                    setPasscode(e.target.value);
-                    setLoginError('');
-                  }}
-                  autoComplete="current-password"
-                />
-              </div>
-
-              {loginError && (
-                <div style={{ fontSize: 12.5, color: 'var(--accent-crimson)', fontWeight: 600 }}>
-                  {loginError}
+                  {mpLearning ? 'STARLIGHT LEXICON TOOLKIT' : 'APEX LEXICON · DUAL UNIVERSE'}
                 </div>
-              )}
+                <h1 style={{ fontSize: 22, marginTop: 2, letterSpacing: '-0.01em' }}>
+                  {selectedUniverse === 'starlight'
+                    ? mpLearning
+                      ? '星穹手账 · 英语梦想馆'
+                      : '星穹手账 · 梦想咖啡与时尚学院'
+                    : mpLearning
+                      ? '星穹词域助手 · 科幻星能词境'
+                      : '苍穹行动 · 战术词域'}
+                </h1>
+                <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 2 }}>
+                  {mpLearning
+                    ? '情景词汇记忆与听说训练工具 · 双主题进度互通'
+                    : '双宇宙共享全学段同步词库与进阶进度 · 随时一键切换'}
+                </div>
+              </div>
+            </div>
 
-              <button id="btn-login-submit" type="submit" className="btn btn-primary btn-lg" style={{ marginTop: 2 }}>
-                <Crosshair size={17} /> {mpLearning ? '进入词汇记忆工具' : '接入作战终端'}
+            {/* MP Prominent Top Guest Trial Button (Zero Login Wall for WeChat Reviewers!) */}
+            {mpLearning && onGuestTrial && (
+              <button
+                id="btn-guest-trial"
+                type="button"
+                className="btn-guest-trial"
+                style={{ width: '100%', marginBottom: 12 }}
+                onClick={handleGuestTrialClick}
+              >
+                <IconRocketLaunch size={15} />
+                <span>免登录游客体验（先试练 1 局）</span>
               </button>
-            </form>
+            )}
 
-            {/* Saved Local Accounts Quick-Chips */}
-            {savedAccounts.length > 0 && (
-              <div style={{ marginTop: 16, paddingTop: 14, borderTop: '1px solid var(--border-hairline)' }}>
-                <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 8 }}>
-                  {mpLearning ? '本机已保存学习档案（点击一键登录）：' : '本机已保存干员档案（点击一键登录）：'}
-                </div>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 7 }}>
-                  {savedAccounts.map((acc) => (
-                    <button
-                      key={acc.accountId}
-                      id={`btn-saved-${acc.accountId}`}
-                      type="button"
-                      className="panel-inset"
-                      style={{
-                        padding: '7px 11px',
-                        cursor: 'pointer',
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        flexWrap: 'wrap',
-                        gap: 6,
-                        borderColor: 'rgba(56, 189, 248, 0.35)',
-                        textAlign: 'left',
-                      }}
-                      onClick={() => quickEnter(acc.accountId)}
-                    >
-                      <strong style={{ fontFamily: 'var(--font-mono)', fontSize: 13, color: '#f8fafc' }}>
-                        {acc.accountId}
-                      </strong>
-                      <span className="tag tag-cyan" style={{ fontSize: 10.5 }}>
-                        {acc.regionLabel}
-                      </span>
-                      <span className="tag tag-emerald" style={{ fontSize: 10.5 }}>
-                        {acc.gradeLabel}
-                      </span>
-                      <span className={`tag ${acc.studyMode === 'sprint' ? 'tag-amber' : ''}`} style={{ fontSize: 10.5 }}>
-                        {acc.studyMode === 'sprint' ? (mpLearning ? '强化' : '突击') : '日常'}
-                      </span>
-                    </button>
-                  ))}
-                </div>
+            {/* Sleek 2-Card Dual-Universe Picker (0 Emoji, 90/8/2 Matte Carbon vs Warm Silk) */}
+            <div
+              className="universe-picker-grid"
+              role="radiogroup"
+              aria-label="选择学习主题"
+              style={{ marginBottom: 14 }}
+            >
+              <button
+                id="btn-pick-universe-tactical"
+                type="button"
+                role="radio"
+                aria-checked={selectedUniverse === 'tactical'}
+                className={`universe-picker-card tactical ${selectedUniverse === 'tactical' ? 'active' : ''}`}
+                onClick={() => {
+                  SFX.click();
+                  setSelectedUniverse('tactical');
+                }}
+              >
+                <strong
+                  style={{
+                    fontSize: 13.5,
+                    color: '#F0CF8E',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 6,
+                  }}
+                >
+                  <IconBolt size={14} color="#E2B86B" />
+                  <span>{mpLearning ? '星穹词境 · 科幻解码' : '苍穹行动 · 战术词域'}</span>
+                </strong>
+                <span style={{ fontSize: 11.5, color: '#9AA6B8', textAlign: 'left', lineHeight: 1.4 }}>
+                  {mpLearning
+                    ? '科幻星能词阵 · 5 大星域 · 典藏图鉴铸造'
+                    : '男生战术向 · 32 名枪 · 5 地图 · 3D 词境闯关'}
+                </span>
+              </button>
+
+              <button
+                id="btn-pick-universe-starlight"
+                type="button"
+                role="radio"
+                aria-checked={selectedUniverse === 'starlight'}
+                className={`universe-picker-card starlight ${selectedUniverse === 'starlight' ? 'active' : ''}`}
+                onClick={() => {
+                  SFX.click();
+                  setSelectedUniverse('starlight');
+                }}
+              >
+                <strong
+                  style={{
+                    fontSize: 13.5,
+                    color: '#F5C4D4',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 6,
+                  }}
+                >
+                  <IconStarlight size={14} color="#E598AE" />
+                  <span>{mpLearning ? '星穹手账 · 英语梦想馆' : '星穹手账 · 时尚学院'}</span>
+                </strong>
+                <span style={{ fontSize: 11.5, color: '#C9B5D6', textAlign: 'left', lineHeight: 1.4 }}>
+                  {mpLearning
+                    ? '3D 梦想咖啡馆 · 萌宠明信片 · 情景听说'
+                    : '女生治愈向 · 3D 咖啡馆 · 高定换装 · 萌宠痛包'}
+                </span>
+              </button>
+            </div>
+
+            {/* Subtle Low-Key Secondary Utility Row (Never Competes with Main CTA!) */}
+            {((!mpLearning && onGuestTrial) || (onSwitchToGlobal && !mpFreeReview)) && (
+              <div className="login-aux-grid">
+                {!mpLearning && onGuestTrial && (
+                  <button
+                    id="btn-guest-trial"
+                    type="button"
+                    className="btn-guest-trial is-secondary"
+                    onClick={handleGuestTrialClick}
+                  >
+                    <IconRocketLaunch size={14} />
+                    <span>免登录游客体验</span>
+                  </button>
+                )}
+                {onSwitchToGlobal && !mpFreeReview && (
+                  <button
+                    id="btn-switch-to-global"
+                    type="button"
+                    className="btn btn-secondary btn-sm login-global-btn"
+                    onClick={() => {
+                      SFX.click();
+                      onSwitchToGlobal();
+                    }}
+                  >
+                    <IconGlobe size={14} />
+                    <span>海外版 Global (EN/JA/KO/TW)</span>
+                  </button>
+                )}
               </div>
             )}
 
-            {/* Preset Accounts Quick Cards */}
-            <div style={{ marginTop: 16, paddingTop: 14, borderTop: '1px solid var(--border-hairline)' }}>
-              <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 10 }}>
-                快捷通道（独立本地存档，互不干扰）：
-              </div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                {PRESET_ACCOUNTS.map((acc) => (
-                  <button
-                    key={acc.username}
-                    id={`btn-quick-${acc.username}`}
-                    type="button"
-                    className="panel-inset"
-                    style={{
-                      textAlign: 'left',
-                      cursor: 'pointer',
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                      gap: 10,
-                      borderColor: acc.isDemo ? 'rgba(229,169,60,0.4)' : 'var(--border-hairline)',
-                    }}
-                    onClick={() => quickEnter(acc.username)}
-                  >
-                    <div style={{ minWidth: 0 }}>
-                      <div style={{ fontWeight: 700, fontSize: 13.5, display: 'flex', alignItems: 'center', gap: 6 }}>
-                        {acc.isDemo ? (
-                          <Sparkles size={14} color="var(--accent-amber)" />
-                        ) : (
-                          <ShieldCheck size={14} color="var(--accent-emerald)" />
-                        )}
-                        <span>{mpLearning ? sanitizeTacticalCopyForMp(acc.displayName) : acc.displayName}</span>
-                      </div>
-                      <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', marginTop: 3 }}>
-                        {mpLearning ? sanitizeTacticalCopyForMp(acc.roleDesc) : acc.roleDesc}
-                      </div>
-                      <div style={{ fontFamily: 'var(--font-mono)', fontSize: 11, color: 'var(--accent-cyan)', marginTop: 3 }}>
-                        账号：{acc.username} / 通行码：{acc.passcode}
-                      </div>
-                    </div>
-                    <span className={`tag ${acc.isDemo ? 'tag-amber' : 'tag-emerald'}`} style={{ flexShrink: 0 }}>
-                      一键进入
-                    </span>
-                  </button>
-                ))}
-              </div>
+            <div className="login-brand-disclaimer">
+              {mpLearning
+                ? '本应用为独立研发的英语情景词汇记忆与听说训练工具，全部例句与互动内容均为原创设计。'
+                : '本应用为独立研发的英语同步学习辅助工具，与各教材出版机构无官方授权或从属关系；全部例句与专项练习均为原创及改编内容。'}
             </div>
-          </>
-        )}
+          </div>
 
-        {/* ==================== TAB 2: NEW OPERATOR REGISTRATION ==================== */}
-        {activeTab === 'register' && (
-          <form onSubmit={handleRegisterSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 13 }}>
+          {/* RIGHT COLUMN: Pure Segmented Access Terminal */}
+          <div className="login-hero-terminal">
+            {/* Apple-Style Segmented Mode Switcher */}
+            <div className="login-segmented-tabs" role="tablist" aria-label="登录与注册切换">
+              <button
+                id="login-tab-quick"
+                type="button"
+                role="tab"
+                aria-selected={activeTab === 'login'}
+                className={`login-segmented-btn ${activeTab === 'login' ? 'active' : ''}`}
+                onClick={() => {
+                  SFX.click();
+                  setActiveTab('login');
+                }}
+              >
+                <IconCrosshair size={14} />
+                <span>快速登录</span>
+              </button>
+              <button
+                id="login-tab-register"
+                type="button"
+                role="tab"
+                aria-selected={activeTab === 'register'}
+                className={`login-segmented-btn ${activeTab === 'register' ? 'active' : ''}`}
+                onClick={() => {
+                  SFX.click();
+                  setActiveTab('register');
+                }}
+              >
+                <UserPlus size={14} />
+                <span>{mpLearning ? '新建学习档案' : '新干员注册（家长配置）'}</span>
+              </button>
+            </div>
+
+            {/* ==================== TAB 1: QUICK LOGIN ==================== */}
+            {activeTab === 'login' && (
+              <>
+                <form onSubmit={handleLoginSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 11 }}>
+                  <div>
+                    <label
+                      htmlFor="login-username"
+                      style={{
+                        fontSize: 12,
+                        color: 'var(--text-secondary)',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 5,
+                        marginBottom: 5,
+                      }}
+                    >
+                      <User size={13} /> 干员账号 / 代号
+                    </label>
+                    <input
+                      id="login-username"
+                      type="text"
+                      className="tactical-input"
+                      placeholder="输入账号（如 test、cc 或 aaa）"
+                      value={username}
+                      onChange={(e) => {
+                        setUsername(e.target.value);
+                        setLoginError('');
+                      }}
+                      autoComplete="username"
+                    />
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="login-passcode"
+                      style={{
+                        fontSize: 12,
+                        color: 'var(--text-secondary)',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 5,
+                        marginBottom: 5,
+                      }}
+                    >
+                      <KeyRound size={13} /> 通行码（自定义新号可留空）
+                    </label>
+                    <input
+                      id="login-passcode"
+                      type="password"
+                      className="tactical-input"
+                      placeholder="预设号输入通行码，自定义账号可直接登录"
+                      value={passcode}
+                      onChange={(e) => {
+                        setPasscode(e.target.value);
+                        setLoginError('');
+                      }}
+                      autoComplete="current-password"
+                    />
+                  </div>
+
+                  {loginError && (
+                    <div style={{ fontSize: 12.5, color: 'var(--accent-crimson)', fontWeight: 600 }}>
+                      {loginError}
+                    </div>
+                  )}
+
+                  <button id="btn-login-submit" type="submit" className="btn btn-primary btn-lg" style={{ marginTop: 4 }}>
+                    <IconCrosshair size={16} />
+                    <span>{mpLearning ? '进入词汇记忆工具' : '接入作战终端'}</span>
+                  </button>
+                </form>
+
+                {/* Saved Local Accounts Quick-Chips */}
+                {savedAccounts.length > 0 && (
+                  <div style={{ marginTop: 12, paddingTop: 11, borderTop: '1px solid var(--border-hairline)' }}>
+                    <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginBottom: 6 }}>
+                      {mpLearning ? '本机已保存档案：' : '本机已保存干员档案：'}
+                    </div>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                      {savedAccounts.map((acc) => (
+                        <button
+                          key={acc.accountId}
+                          id={`btn-saved-${acc.accountId}`}
+                          type="button"
+                          className="login-demo-chip"
+                          onClick={() => quickEnter(acc.accountId)}
+                        >
+                          <strong style={{ fontFamily: 'var(--font-mono)', fontSize: 12.5, color: '#F4F6FA' }}>
+                            {acc.accountId}
+                          </strong>
+                          <span style={{ fontSize: 11, color: '#9AA6B8' }}>{acc.gradeLabel}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Compact Single-Row Preset Demo Strip (Zero Nested Heavy Boxes!) */}
+                <div style={{ marginTop: 12, paddingTop: 11, borderTop: '1px solid var(--border-hairline)' }}>
+                  <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginBottom: 7 }}>
+                    快捷体验通道（独立本地存档）：
+                  </div>
+                  <div className="login-demo-strip">
+                    {PRESET_ACCOUNTS.map((acc) => (
+                      <button
+                        key={acc.username}
+                        id={`btn-quick-${acc.username}`}
+                        type="button"
+                        className="login-demo-chip"
+                        title={`${mpLearning ? sanitizeTacticalCopyForMp(acc.roleDesc) : acc.roleDesc} · 账号 ${acc.username} / 通行码 ${acc.passcode}`}
+                        onClick={() => quickEnter(acc.username)}
+                      >
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+                          {acc.isDemo ? (
+                            <IconStarlight size={13} color="#E2B86B" />
+                          ) : (
+                            <IconShield size={13} color="#34D399" />
+                          )}
+                          <strong style={{ fontSize: 12.5, color: '#F4F6FA', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                            {mpLearning ? sanitizeTacticalCopyForMp(acc.displayName) : acc.displayName}
+                          </strong>
+                        </span>
+                        <span style={{ fontFamily: 'var(--font-mono)', fontSize: 11, color: '#9AA6B8', flexShrink: 0 }}>
+                          {acc.username}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </>
+            )}
+
+            {/* ==================== TAB 2: NEW OPERATOR REGISTRATION ==================== */}
+            {activeTab === 'register' && (
+              <form onSubmit={handleRegisterSubmit} className="login-register-form" style={{ display: 'flex', flexDirection: 'column', gap: 11 }}>
             {/* Account ID */}
             <div>
               <label
@@ -957,7 +943,7 @@ export function LoginGate({
             >
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6 }}>
                 <span className="tag tag-cyan">
-                  <Sparkles size={11} />
+                  <IconStarlight size={11} />
                   {mpLearning ? '已匹配专属情景词汇与听说词表' : '已锁定本地区专属教材与过往真题库'}
                 </span>
                 <span className="tag tag-emerald">
@@ -1151,26 +1137,12 @@ export function LoginGate({
               </div>
             )}
 
-            <button id="btn-register-submit" type="submit" className="btn btn-emerald btn-lg">
+            <button id="btn-register-submit" type="submit" className="btn btn-primary btn-lg">
               <UserPlus size={17} /> {mpLearning ? '完成配置并开启情景词汇工具' : '完成配置并开启专属作战终端'}
             </button>
           </form>
-        )}
-
-        <div
-          style={{
-            marginTop: 12,
-            paddingTop: 10,
-            borderTop: '1px solid rgba(148, 163, 184, 0.16)',
-            fontSize: 11,
-            color: 'var(--text-muted)',
-            textAlign: 'center',
-            lineHeight: 1.5,
-          }}
-        >
-          {mpLearning
-            ? '本应用为独立研发的英语情景词汇记忆与听说训练工具，全部例句与互动内容均为原创设计。'
-            : '本应用为独立研发的英语同步学习辅助工具，与各教材出版机构无官方授权或从属关系；全部例句与专项练习均为贴合新课标与各地考情风向的原创及改编内容。'}
+            )}
+          </div>
         </div>
       </div>
     </div>

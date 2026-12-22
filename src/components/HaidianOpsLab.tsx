@@ -367,74 +367,68 @@ export function HaidianOpsLab({
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-      {/* Top Ops Switcher — 100% Apex Lexicon Worldbuilding */}
-      <div className="panel">
-        <div className="section-header" style={{ marginBottom: 12 }}>
-          <div>
-            <span className="tag tag-cyan">前线特种情报订单 · 完成后直发星盾币与基地矿石</span>
-            <h2 style={{ fontSize: 22, marginTop: 6 }}>选择当前黑市情报行动</h2>
-          </div>
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            <button
-              id="ops-tab-radio"
-              type="button"
-              className={`btn btn-sm ${mode === 'radio' ? 'btn-primary' : 'btn-secondary'}`}
-              onClick={() => {
-                SFX.click();
-                stopSpeech();
-                setRadioPlaying(null);
-                setMode('radio');
-              }}
-            >
-              <Radio size={14} /> 加密无线电截听
-            </button>
-            <button
-              id="ops-tab-dispatch"
-              type="button"
-              className={`btn btn-sm ${mode === 'dispatch' ? 'btn-primary' : 'btn-secondary'}`}
-              onClick={() => {
-                SFX.click();
-                stopSpeech();
-                setMode('dispatch');
-              }}
-            >
-              <PackageCheck size={14} /> 空投精准派单
-            </button>
-            <button
-              id="ops-tab-chip"
-              type="button"
-              className={`btn btn-sm ${mode === 'chip' ? 'btn-primary' : 'btn-secondary'}`}
-              onClick={() => {
-                SFX.click();
-                stopSpeech();
-                setMode('chip');
-              }}
-            >
-              <Cpu size={14} /> 战场芯片修复
-            </button>
-            <button
-              id="ops-tab-brief"
-              type="button"
-              className={`btn btn-sm ${mode === 'brief' ? 'btn-primary' : 'btn-secondary'}`}
-              onClick={() => {
-                SFX.click();
-                stopSpeech();
-                setMode('brief');
-              }}
-            >
-              <FileSearch size={14} /> 绝密档案审讯
-            </button>
-          </div>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      {/* Top Ops Switcher — Flagship v13 Flat Underline Tabs + Single-Row Horizontal Sector Strip (<=90px mobile!) */}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+        <div className="v13-underline-tabs">
+          <button
+            id="ops-tab-radio"
+            type="button"
+            className={`v13-underline-tab ${mode === 'radio' ? 'active' : ''}`}
+            onClick={() => {
+              SFX.click();
+              stopSpeech();
+              setRadioPlaying(null);
+              setMode('radio');
+            }}
+          >
+            <Radio size={14} /> 加密无线电截听
+          </button>
+          <button
+            id="ops-tab-dispatch"
+            type="button"
+            className={`v13-underline-tab ${mode === 'dispatch' ? 'active' : ''}`}
+            onClick={() => {
+              SFX.click();
+              stopSpeech();
+              setMode('dispatch');
+            }}
+          >
+            <PackageCheck size={14} /> 空投精准派单
+          </button>
+          <button
+            id="ops-tab-chip"
+            type="button"
+            className={`v13-underline-tab ${mode === 'chip' ? 'active' : ''}`}
+            onClick={() => {
+              SFX.click();
+              stopSpeech();
+              setMode('chip');
+            }}
+          >
+            <Cpu size={14} /> 战场芯片修复
+          </button>
+          <button
+            id="ops-tab-brief"
+            type="button"
+            className={`v13-underline-tab ${mode === 'brief' ? 'active' : ''}`}
+            onClick={() => {
+              SFX.click();
+              stopSpeech();
+              setMode('brief');
+            }}
+          >
+            <FileSearch size={14} /> 绝密档案审讯
+          </button>
         </div>
 
         {mode === 'radio' && (
-          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+          <div className="v13-sector-strip">
             {SECTORS.map((sec) => (
               <button
                 key={sec.id}
                 type="button"
-                className={`btn btn-sm ${sector === sec.id ? 'btn-primary' : 'btn-secondary'}`}
+                className={`v13-sector-chip ${sector === sec.id ? 'active' : ''}`}
                 onClick={() => switchSector(sec.id)}
               >
                 {sec.unitLabel}
@@ -446,13 +440,15 @@ export function HaidianOpsLab({
 
       {/* ==================== MODE 1: ENCRYPTED RADIO INTERCEPT (Listening Full 3-Part) ==================== */}
       {mode === 'radio' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
           {/* Part A: Multi-Speaker Dialogue Intercept + Choice + Tower Voice/Typed Reply */}
           <div className="panel">
             <div className="section-header" style={{ marginBottom: 10 }}>
               <div>
-                <span className="tag tag-cyan">频段一 · 双角无线电截听与塔台应答</span>
-                <h3 style={{ fontSize: 18, marginTop: 6 }}>
+                <span className="tag" style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.09)', color: '#9AA6B8' }}>
+                  频段一 · 双角无线电截听与塔台应答
+                </span>
+                <h3 style={{ fontSize: 18, marginTop: 6, color: '#F4F6FA' }}>
                   {radioMission.codename} — {radioMission.sceneTitle}
                 </h3>
               </div>
@@ -526,7 +522,7 @@ export function HaidianOpsLab({
                     ? `无线电信号接入中 · 第 ${radioPass} 遍 · 当前发言：${
                         radioMission.dialogue[radioTurnIdx]?.speaker === 'F' ? '女特工频段' : '男特工频段'
                       }`
-                    : '点击「接通双人无线电」竖耳抓关键时间、地点与人物陷阱，再完成下方情报核验！'}
+                    : '点击「接通双人无线电」抓关键时间、地点与人物陷阱，再完成下方情报核验！'}
                 </span>
               </div>
               {radioPlaying === 'dialogue' && (
@@ -563,34 +559,47 @@ export function HaidianOpsLab({
               </div>
             )}
 
-            {/* Step 1: Radio Intel Target Choice */}
-            <div className="grid-2" style={{ gap: 12, marginBottom: 16 }}>
+            {/* Step 1: Radio Intel Target Choice (Flagship v13 A/B/C/D Keycap Cards!) */}
+            <div className="grid-2" style={{ gap: 14, marginBottom: 16 }}>
               {radioMission.choiceQuestions.map((cq, qIdx) => {
                 const picked = choicePicked[cq.id];
                 return (
-                  <div key={cq.id} className="panel-inset">
-                    <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 8 }}>
-                      情报锁定 {qIdx + 1}：{cq.prompt}
+                  <div
+                    key={cq.id}
+                    style={{
+                      padding: '14px',
+                      borderRadius: 12,
+                      background: 'rgba(255, 255, 255, 0.02)',
+                      border: '1px solid rgba(255, 255, 255, 0.07)',
+                    }}
+                  >
+                    <div style={{ fontWeight: 700, fontSize: 14.5, marginBottom: 10, color: '#F4F6FA', lineHeight: 1.45 }}>
+                      <span style={{ color: '#E2B86B', fontFamily: 'var(--font-mono)', marginRight: 6 }}>
+                        0{qIdx + 1}
+                      </span>
+                      {cq.prompt}
                     </div>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                       {cq.options.map((opt, idx) => {
                         const isPicked = picked === idx;
                         const isRight = idx === cq.answerIndex;
-                        let cls = 'option-btn';
+                        let cls = 'v13-option-btn option-btn';
                         if (picked !== undefined) {
                           if (isRight) cls += ' correct';
                           else if (isPicked) cls += ' wrong';
                         }
+                        const keyLetter = String.fromCharCode(65 + idx);
+                        const cleanOptText = opt.replace(/^[A-D][.．、]\s*/i, '');
                         return (
                           <button
                             key={opt}
                             type="button"
                             className={cls}
-                            style={{ padding: '9px 12px', fontSize: 13.5 }}
                             disabled={picked !== undefined}
                             onClick={() => handleRadioChoice(cq.id, idx, cq.answerIndex, cq.prompt, cq.tip, cq.options)}
                           >
-                            <span>{opt}</span>
+                            <span className="opt-keycap option-key">{keyLetter}</span>
+                            <span>{cleanOptText}</span>
                           </button>
                         );
                       })}
@@ -768,7 +777,7 @@ export function HaidianOpsLab({
                       {choice.options.map((opt, optIdx) => {
                         const isSelected = pickedVal === opt;
                         const isRight = optIdx === choice.answerIndex;
-                        let cls = 'option-btn';
+                        let cls = 'v13-option-btn option-btn';
                         if (st) {
                           if (isRight) cls += ' correct';
                           else if (isSelected) cls += ' wrong';
@@ -803,7 +812,7 @@ export function HaidianOpsLab({
                               }
                             }}
                           >
-                            <span className="option-key">{String.fromCharCode(65 + optIdx)}</span>
+                            <span className="opt-keycap option-key">{String.fromCharCode(65 + optIdx)}</span>
                             <span>{opt}</span>
                           </button>
                         );
@@ -1071,7 +1080,7 @@ export function HaidianOpsLab({
                     {choice.options.map((opt, optIdx) => {
                       const isSelected = pickedVal === opt;
                       const isRight = optIdx === choice.answerIndex;
-                      let cls = 'option-btn';
+                      let cls = 'v13-option-btn option-btn';
                       if (st) {
                         if (isRight) cls += ' correct';
                         else if (isSelected) cls += ' wrong';
@@ -1107,7 +1116,7 @@ export function HaidianOpsLab({
                             }
                           }}
                         >
-                          <span className="option-key">{String.fromCharCode(65 + optIdx)}</span>
+                          <span className="opt-keycap option-key">{String.fromCharCode(65 + optIdx)}</span>
                           <span>{opt}</span>
                         </button>
                       );

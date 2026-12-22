@@ -142,16 +142,81 @@ import {
 import { SFX, speakEnglish } from '../utils/sound';
 import { getTodayKey } from '../utils/storage';
 import { splitSyllables } from '../utils/syllables';
+import {
+  IconBolt,
+  IconBow,
+  IconCardDeck,
+  IconCheck,
+  IconCrosshair,
+  IconDiamond,
+  IconFlame,
+  IconGlobe,
+  IconKey,
+  IconLock,
+  IconOrbCore,
+  IconRifle,
+  IconShield,
+  IconShotgun,
+  IconSmg,
+  IconSniper,
+  IconStarlight,
+} from './UiIcons';
 
-const MP_SAFE_CATEGORY_MAP: Record<WeaponCategory, { label: string; icon: string }> = {
-  突击步枪: { label: '棱镜脉冲', icon: '💎' },
-  冲锋枪: { label: '声波谐振', icon: '⚡' },
-  霰弹枪: { label: '散射光束', icon: '✨' },
-  轻机枪: { label: '持续星能', icon: '🌟' },
-  精准射手: { label: '逻辑聚焦', icon: '🎯' },
-  狙击步枪: { label: '光学晶镜', icon: '🔭' },
-  手枪副武: { label: '便携脉冲', icon: '🛡️' },
-  实验特战: { label: '星域星仪', icon: '🏹' },
+const UI_EMOJI_RE = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]|\uFE0F/gu;
+function stripUiEmoji(raw: string): string {
+  return raw.replace(UI_EMOJI_RE, '').replace(/\s+/g, ' ').trim();
+}
+
+function renderArmoryCategoryIcon(category: WeaponCategory, mpLearning: boolean) {
+  if (mpLearning) {
+    switch (category) {
+      case '突击步枪':
+        return <IconDiamond size={12} />;
+      case '冲锋枪':
+        return <IconBolt size={12} />;
+      case '霰弹枪':
+        return <IconStarlight size={12} />;
+      case '轻机枪':
+        return <IconOrbCore size={12} />;
+      case '精准射手':
+        return <IconCrosshair size={12} />;
+      case '狙击步枪':
+        return <IconSniper size={12} />;
+      case '手枪副武':
+        return <IconShield size={12} />;
+      case '实验特战':
+        return <IconBow size={12} />;
+    }
+  }
+  switch (category) {
+    case '突击步枪':
+      return <IconRifle size={12} />;
+    case '冲锋枪':
+      return <IconSmg size={12} />;
+    case '霰弹枪':
+      return <IconShotgun size={12} />;
+    case '轻机枪':
+      return <IconFlame size={12} />;
+    case '精准射手':
+      return <IconCrosshair size={12} />;
+    case '狙击步枪':
+      return <IconSniper size={12} />;
+    case '手枪副武':
+      return <IconShield size={12} />;
+    case '实验特战':
+      return <IconBow size={12} />;
+  }
+}
+
+const MP_SAFE_CATEGORY_MAP: Record<WeaponCategory, { label: string }> = {
+  突击步枪: { label: '棱镜脉冲' },
+  冲锋枪: { label: '声波谐振' },
+  霰弹枪: { label: '散射光束' },
+  轻机枪: { label: '持续星能' },
+  精准射手: { label: '逻辑聚焦' },
+  狙击步枪: { label: '光学晶镜' },
+  手枪副武: { label: '便携脉冲' },
+  实验特战: { label: '星域星仪' },
 };
 
 const MP_SAFE_MODE_MAP: Record<
@@ -2655,7 +2720,8 @@ export function WordBreakthrough({
                   </span>
                   {mpLearning && (
                     <span className="mp-scifi-badge" id="mp-scifi-mode-badge">
-                      ⚡ 星能词阵
+                      <IconBolt size={11} />
+                      <span>星能词阵</span>
                     </span>
                   )}
                   <button
@@ -2673,8 +2739,10 @@ export function WordBreakthrough({
                         : '查看个人本地存档、靶场校准战力与通关记录'
                     }
                   >
-                    <Zap size={12} /> {mpLearning ? '星力' : '战力'} +{combatPower.totalDamageBonusPct}%
-                    <History size={11} style={{ opacity: 0.8 }} />
+                    <IconBolt size={12} />
+                    <span className="telemetry-power-label">{mpLearning ? '星力' : '战力'}</span>
+                    <span>+{combatPower.totalDamageBonusPct}%</span>
+                    <History size={11} style={{ opacity: 0.78 }} />
                   </button>
                 </div>
               ) : (
@@ -2980,9 +3048,12 @@ export function WordBreakthrough({
                         : '星穹王牌空投抽卡 · 完成闯关行动即可免费赢取星穹密匙'
                   }
                 >
-                  <Sparkles size={12} />
+                  <IconCardDeck size={13} />
                   <span>{mpLearning ? '典藏铸造' : '空投抽卡'}</span>
-                  <span className="gacha-key-badge">🔑 {gachaState.keys}</span>
+                  <span className="gacha-key-badge">
+                    <IconKey size={11} />
+                    <span>{gachaState.keys}</span>
+                  </span>
                 </button>
 
                 <button
@@ -2995,8 +3066,9 @@ export function WordBreakthrough({
                   }}
                   title={`战区地图：${curMapSpec.name} · 天气：${curWeatherSpec.name}（点击切换 5 地图 × 5 天气）`}
                 >
+                  <IconGlobe size={12} />
                   <span>
-                    {curMapSpec.icon} {curMapSpec.name} · {curWeatherSpec.icon}
+                    {curMapSpec.name} · {curWeatherSpec.name}
                   </span>
                 </button>
               </div>
@@ -3024,11 +3096,6 @@ export function WordBreakthrough({
                       role="tab"
                       aria-selected={active}
                       className={`range3d-mode-pill ${active ? 'active' : ''}`}
-                      style={
-                        active
-                          ? { borderColor: m.accent, color: '#ffffff', boxShadow: `0 0 14px ${m.accent}44` }
-                          : undefined
-                      }
                       onClick={() => {
                         SFX.click();
                         setGameMode(m.id);
@@ -3037,7 +3104,7 @@ export function WordBreakthrough({
                         setTowerHpPct(100);
                       }}
                     >
-                      <ModeIcon size={14} style={active ? { color: m.accent } : undefined} />
+                      <ModeIcon size={14} style={active ? { color: '#E2B86B' } : undefined} />
                       <span className="mode-label-full">{dispLabel}</span>
                       <span className="mode-label-short">{dispShort}</span>
                     </button>
@@ -3066,10 +3133,7 @@ export function WordBreakthrough({
                           className={`range3d-stage-chip ${isSelected ? 'active' : ''} ${
                             rec?.cleared ? 'cleared' : ''
                           } ${st.stage === 5 ? 'boss' : ''} ${needsClaim ? 'unclaimed' : ''}`}
-                          style={{
-                            ...(isSelected ? { borderColor: skinInfo.color } : undefined),
-                            ...(isStageLocked ? { opacity: 0.72 } : undefined),
-                          }}
+                          style={isStageLocked ? { opacity: 0.65 } : undefined}
                           title={
                             isStageLocked
                               ? `阶段未解锁：${stageAccess.missingGoals.slice(0, 2).join(' · ')}`
@@ -3084,26 +3148,32 @@ export function WordBreakthrough({
                           <span
                             className="stage-chip-badge"
                             style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
                               color: isStageLocked
-                                ? '#94a3b8'
+                                ? '#647287'
                                 : needsClaim
-                                  ? '#fde047'
+                                  ? '#E2B86B'
                                   : rec?.cleared
-                                    ? '#2dd48a'
-                                    : skinInfo.color,
+                                    ? '#34D399'
+                                    : '#9AA6B8',
                             }}
                           >
-                            {isStageLocked
-                              ? '🔒'
-                              : needsClaim
-                                ? '领奖'
-                                : rec?.cleared
-                                  ? '已通'
-                                  : st.stage === 5
-                                    ? mpLearning
-                                      ? '领主'
-                                      : '大红'
-                                    : skinInfo.tierLabel.slice(0, 2)}
+                            {isStageLocked ? (
+                              <IconLock size={11} />
+                            ) : needsClaim ? (
+                              '可领'
+                            ) : rec?.cleared ? (
+                              '已通'
+                            ) : st.stage === 5 ? (
+                              mpLearning ? (
+                                '领主'
+                              ) : (
+                                '首领'
+                              )
+                            ) : (
+                              skinInfo.tierLabel.slice(0, 2)
+                            )}
                           </span>
                         </button>
                       );
@@ -3118,9 +3188,9 @@ export function WordBreakthrough({
                           marginRight: 6,
                           fontSize: 10.5,
                           padding: '1px 6px',
-                          color: stageTheme.accentColor,
-                          background: `${stageTheme.accentColor}22`,
-                          border: `1px solid ${stageTheme.accentColor}55`,
+                          color: '#CBD4E1',
+                          background: 'rgba(255, 255, 255, 0.05)',
+                          border: '1px solid rgba(255, 255, 255, 0.10)',
                         }}
                       >
                         {sanitizeTacticalCopyForMp(stageTheme.badge)}
@@ -3132,7 +3202,7 @@ export function WordBreakthrough({
                       <button
                         id="btn-claim-stage-reward"
                         type="button"
-                        className="btn btn-sm range3d-claim-cta"
+                        className="btn btn-sm btn-outline-gold range3d-claim-cta"
                         onClick={() =>
                           openRewardClaimTrial({
                             skinId: claimableStage.rewardSkinId,
@@ -3438,7 +3508,7 @@ export function WordBreakthrough({
                   </div>
                 </div>
 
-                {/* VISIBLE ON BOTH DESKTOP & MOBILE: Clear Weapon Unlock Progress Badges */}
+                {/* VISIBLE ON BOTH DESKTOP & MOBILE: Clean Neutral Matte-Carbon Unlock Progress Pills */}
                 {!previewOwned && previewWeaponUnlock.checks.length > 0 && (
                   <div
                     id="armory-weapon-reqs"
@@ -3447,36 +3517,47 @@ export function WordBreakthrough({
                       alignItems: 'center',
                       gap: 5,
                       flexWrap: 'wrap',
-                      padding: '6px 8px',
+                      padding: '5px 8px',
                       borderRadius: 7,
-                      background: 'rgba(15, 23, 38, 0.82)',
-                      border: '1px solid rgba(148, 163, 184, 0.25)',
                     }}
                   >
-                    <span style={{ fontSize: 11, fontWeight: 700, color: '#94a3b8', marginRight: 2 }}>
+                    <span style={{ fontSize: 11, fontWeight: 700, color: '#9AA6B8', marginRight: 2 }}>
                       解锁条件：
                     </span>
-                    {previewWeaponUnlock.checks.map((chk) => (
-                      <span
-                        key={chk.key}
-                        className={`tag ${chk.met ? 'tag-emerald' : ''}`}
-                        style={
-                          chk.met
-                            ? { fontSize: 11, padding: '2px 7px' }
-                            : {
-                                fontSize: 11,
-                                padding: '2px 7px',
-                                color: chk.key === 'coins' ? '#fde047' : '#fda4af',
-                                background: chk.key === 'coins' ? 'rgba(245,158,11,0.16)' : 'rgba(244,63,94,0.16)',
-                                border: `1px solid ${chk.key === 'coins' ? 'rgba(245,158,11,0.4)' : 'rgba(244,63,94,0.4)'}`,
-                              }
-                        }
-                        title={mpLearning ? formatUnlockCheckForMp(chk.detail) : chk.detail}
-                      >
-                        {chk.met ? '✓ ' : ''}
-                        {mpLearning ? formatUnlockCheckForMp(chk.label) : chk.label}
-                      </span>
-                    ))}
+                    {previewWeaponUnlock.checks.map((chk) => {
+                      const rawLabel = mpLearning ? formatUnlockCheckForMp(chk.label) : chk.label;
+                      const cleanLabel = stripUiEmoji(rawLabel);
+                      return (
+                        <span
+                          key={chk.key}
+                          className={`tag ${chk.met ? 'tag-emerald' : ''}`}
+                          style={{
+                            fontSize: 11,
+                            padding: '2px 7px',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 4,
+                          }}
+                          title={mpLearning ? formatUnlockCheckForMp(chk.detail) : chk.detail}
+                        >
+                          {chk.met ? (
+                            <IconCheck size={11} />
+                          ) : (
+                            <span
+                              aria-hidden="true"
+                              style={{
+                                width: 5,
+                                height: 5,
+                                borderRadius: '50%',
+                                background: chk.key === 'coins' ? '#E2B86B' : '#647287',
+                                flexShrink: 0,
+                              }}
+                            />
+                          )}
+                          <span>{cleanLabel}</span>
+                        </span>
+                      );
+                    })}
                   </div>
                 )}
 
@@ -3500,9 +3581,9 @@ export function WordBreakthrough({
                         aria-checked={active}
                         className={`armory-skin-pill ${active ? 'active' : ''}`}
                         style={{
-                          borderColor: active ? skin.color : `${skin.color}55`,
-                          background: active ? skin.bg : 'rgba(15,23,42,0.72)',
-                          opacity: owned || skinGate.canAttempt ? 1 : 0.72,
+                          borderColor: active ? skin.color : 'rgba(255, 255, 255, 0.10)',
+                          background: active ? skin.bg : 'rgba(255, 255, 255, 0.035)',
+                          opacity: owned || skinGate.canAttempt ? 1 : 0.68,
                         }}
                         onClick={() => {
                           SFX.click();
@@ -3511,7 +3592,7 @@ export function WordBreakthrough({
                         }}
                       >
                         <span className="skin-swatch" style={{ background: skin.color }} />
-                        <span className="skin-pill-name" style={{ color: skin.color }}>
+                        <span className="skin-pill-name" style={{ color: active ? skin.color : '#CBD4E1' }}>
                           {skin.tierLabel.slice(0, 2)}
                         </span>
                         <span className="skin-pill-meta">
@@ -3567,8 +3648,9 @@ export function WordBreakthrough({
                           if (firstInCat) setPreviewWeaponId(firstInCat.id);
                         }}
                       >
-                        <span>
-                          {safeCat ? safeCat.icon : cat.icon} {safeCat ? safeCat.label : cat.label}
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                          {renderArmoryCategoryIcon(cat.id, mpLearning)}
+                          <span>{safeCat ? safeCat.label : cat.label}</span>
                         </span>
                         <span className="armory-cat-count">{count}</span>
                       </button>
@@ -3640,9 +3722,11 @@ export function WordBreakthrough({
                             ? wpShortName
                             : wpUnlock.canUnlock
                               ? `${wpShortName} · 条件达成`
-                              : (mpLearning && wpUnlock.missingChecks[0]?.label
-                                  ? formatUnlockCheckForMp(wpUnlock.missingChecks[0].label)
-                                  : wpUnlock.missingChecks[0]?.label) || wpShortName}
+                              : stripUiEmoji(
+                                  (mpLearning && wpUnlock.missingChecks[0]?.label
+                                    ? formatUnlockCheckForMp(wpUnlock.missingChecks[0].label)
+                                    : wpUnlock.missingChecks[0]?.label) || wpShortName
+                                )}
                         </div>
                       </button>
                     );
@@ -3718,7 +3802,7 @@ export function WordBreakthrough({
                       padding: '5px 9px',
                     }}
                   >
-                    🔒 解锁要求：{previewDeltaSkinSpec.unlockRule.label}（当前进度 {previewDeltaSkinEval.progressPct}%）
+                    <IconLock size={11} /> 解锁要求：{previewDeltaSkinSpec.unlockRule.label}（当前进度 {previewDeltaSkinEval.progressPct}%）
                   </div>
                 )}
 
@@ -3755,7 +3839,7 @@ export function WordBreakthrough({
                             {rm.shortLabel}
                           </span>
                           <span style={{ fontSize: 10, color: isEq ? '#2dd48a' : ev.unlocked ? '#fde047' : '#94a3b8' }}>
-                            {isEq ? '已装' : ev.unlocked ? '可用' : '🔒'}
+                            {isEq ? '已装' : ev.unlocked ? '可用' : <IconLock size={11} />}
                           </span>
                         </div>
                         <div style={{ fontSize: 11.5, fontWeight: 700, color: '#f8fafc', marginTop: 2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
@@ -3854,7 +3938,7 @@ export function WordBreakthrough({
                             {ch.icon} {rm.shortLabel}
                           </span>
                           <span style={{ fontSize: 10, color: isEq ? '#2dd48a' : ev.unlocked ? '#fde047' : '#94a3b8' }}>
-                            {isEq ? '已挂' : ev.unlocked ? '可用' : '🔒'}
+                            {isEq ? '已挂' : ev.unlocked ? '可用' : <IconLock size={11} />}
                           </span>
                         </div>
                         <div style={{ fontSize: 11.5, fontWeight: 700, color: '#f8fafc', marginTop: 2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
@@ -3972,7 +4056,7 @@ export function WordBreakthrough({
                             {rm.shortLabel}
                           </span>
                           <span style={{ fontSize: 10, color: isEq ? '#2dd48a' : ev.unlocked ? '#fde047' : '#94a3b8' }}>
-                            {isEq ? '已喷' : ev.unlocked ? '可用' : '🔒'}
+                            {isEq ? '已喷' : ev.unlocked ? '可用' : <IconLock size={11} />}
                           </span>
                         </div>
                         <div style={{ fontSize: 11.5, fontWeight: 700, color: '#f8fafc', marginTop: 2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
@@ -5475,8 +5559,9 @@ export function WordBreakthrough({
           >
             <div className="wpicker-header">
               <div>
-                <strong style={{ fontSize: 16 }}>
-                  战区地图与动态天气配置 · {curMapSpec.icon} {curMapSpec.name} ({curWeatherSpec.icon} {curWeatherSpec.name})
+                <strong style={{ fontSize: 16, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                  <IconGlobe size={15} />
+                  <span>战区地图与动态天气配置 · {curMapSpec.name}（{curWeatherSpec.name}）</span>
                 </strong>
                 <div style={{ fontSize: 12, color: '#94a3b8', marginTop: 2 }}>
                   切换 5 张苍穹经典战区与 5 种动态光影天气 · 当前战区战术难度：

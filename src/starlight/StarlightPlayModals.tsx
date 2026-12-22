@@ -3,20 +3,22 @@ import {
   Award,
   BookOpen,
   CheckCircle2,
-  Coffee,
   Heart,
-  Mail,
   Mic,
   MicOff,
-  Music,
   RotateCcw,
   ShieldCheck,
-  Sparkles,
-  Star,
-  Trophy,
   Volume2,
   X,
 } from 'lucide-react';
+import {
+  IconCoffee,
+  IconMusicWave,
+  IconPaw,
+  IconPostcard,
+  IconStarlight,
+  IconTrophy,
+} from '../components/UiIcons';
 import {
   DEFAULT_PARENT_EXAM_CONFIG,
   type ParentExamConfig,
@@ -937,22 +939,22 @@ function StarlightPlaySession({
     mode === 'cafe_order'
       ? {
           title: '国际茶饮甜品点单台',
-          accent: '#f472b6',
-          icon: <Coffee size={15} color="#f472b6" />,
-          subtitle: `${activeCity.icon} ${activeCity.name} · ${levelTag} 梦幻茶吧`,
+          accent: '#C86382',
+          icon: <IconCoffee size={15} color="#C86382" />,
+          subtitle: `${activeCity.name} · ${levelTag} 梦幻茶吧`,
         }
       : mode === 'pet_postcard'
         ? {
             title: '萌宠环游旅行明信片',
-            accent: '#7dd3fc',
-            icon: <Mail size={15} color="#7dd3fc" />,
-            subtitle: `${activePet.icon} ${activePet.name} 寄自 ${activePet.postcardDestination}`,
+            accent: '#2563EB',
+            icon: <IconPostcard size={15} color="#2563EB" />,
+            subtitle: `${activePet.name} 寄自 ${activePet.postcardDestination}`,
           }
         : {
             title: `${STARLIGHT_BRAND.bandNameZh}流行音乐应援舞台`,
-            accent: '#f6c967',
-            icon: <Music size={15} color="#f6c967" />,
-            subtitle: `${concertStage.title} · 星途第 ${concertStage.phaseNumber} 篇章（≥${examConfig.passScoreThreshold}⭐ 点亮）`,
+            accent: '#B68236',
+            icon: <IconMusicWave size={15} color="#B68236" />,
+            subtitle: `${concertStage.title} · 星途第 ${concertStage.phaseNumber} 篇章（≥${examConfig.passScoreThreshold} 分点亮）`,
           };
 
   const showSpeakingMic =
@@ -971,44 +973,73 @@ function StarlightPlaySession({
         style={{
           width: 'min(760px, 100%)',
           maxHeight: 'min(92dvh, 840px)',
-          background: 'linear-gradient(165deg, #1d1636 0%, #141026 100%)',
-          borderColor: `${modeMeta.accent}88`,
-          boxShadow: '0 24px 60px rgba(8, 4, 22, 0.78)',
+          background: 'linear-gradient(165deg, #FFFDFB 0%, #FAF5F1 100%)',
+          borderColor: 'rgba(198, 138, 154, 0.38)',
+          boxShadow: '0 22px 54px rgba(74, 42, 66, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.96)',
+          color: 'var(--sl-text-primary, #2B1E34)',
         }}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Modal Header */}
-        <div className="wpicker-header">
+        <div
+          className="wpicker-header"
+          style={{ borderBottom: '1px solid var(--sl-border-hairline, rgba(186, 138, 152, 0.22))' }}
+        >
           <div style={{ minWidth: 0 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
               <span
                 className="tag"
                 style={{
-                  background: `${modeMeta.accent}24`,
+                  background: `${modeMeta.accent}16`,
                   color: modeMeta.accent,
-                  border: `1px solid ${modeMeta.accent}55`,
+                  border: `1px solid ${modeMeta.accent}44`,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 4,
                 }}
               >
                 {modeMeta.icon} {STARLIGHT_BRAND.shortTitleZh}
               </span>
-              <span className="tag" style={{ color: '#e9d5ff' }}>
+              <span
+                className="tag"
+                style={{
+                  background: 'var(--sl-bg-inset, #F3EAE4)',
+                  color: 'var(--sl-text-secondary, #6E5978)',
+                  border: '1px solid var(--sl-border-hairline, rgba(186, 138, 152, 0.22))',
+                }}
+              >
                 {ageBadgeLabel} · {levelTag}
               </span>
               {mode === 'nova_concert' && (
-                <span className="tag tag-amber" style={{ fontFamily: 'var(--font-mono)' }}>
-                  <Trophy size={11} /> 星光认证 ≥{examConfig.passScoreThreshold}⭐
+                <span
+                  className="tag"
+                  style={{
+                    fontFamily: 'var(--font-mono)',
+                    background: 'rgba(182, 130, 54, 0.12)',
+                    color: 'var(--sl-gold, #B68236)',
+                    border: '1px solid rgba(182, 130, 54, 0.36)',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 4,
+                  }}
+                >
+                  <IconTrophy size={11} color="var(--sl-gold, #B68236)" /> 星光认证 ≥{examConfig.passScoreThreshold}
                 </span>
               )}
             </div>
-            <h2 style={{ fontSize: 18, color: '#faf5ff', marginTop: 5 }}>{modeMeta.title}</h2>
-            <div style={{ fontSize: 12, color: '#c4b5fd', marginTop: 2 }}>{modeMeta.subtitle}</div>
+            <h2 style={{ fontSize: 18, color: 'var(--sl-text-primary, #2B1E34)', marginTop: 6 }}>
+              {modeMeta.title}
+            </h2>
+            <div style={{ fontSize: 12, color: 'var(--sl-text-secondary, #6E5978)', marginTop: 2 }}>
+              {modeMeta.subtitle}
+            </div>
           </div>
 
           <button
             id="btn-close-starlight-play"
             type="button"
-            className="hud-icon-btn"
-            style={{ minWidth: 42, minHeight: 42 }}
+            className="starlight-pill-btn"
+            style={{ minWidth: 42, minHeight: 42, padding: '0 10px' }}
             onClick={handleCloseModal}
             aria-label="关闭星穹玩法窗口"
           >
@@ -1024,37 +1055,46 @@ function StarlightPlaySession({
             justifyContent: 'space-between',
             flexWrap: 'wrap',
             gap: 8,
-            padding: '7px 11px',
-            borderRadius: 10,
-            background: 'rgba(30, 24, 54, 0.9)',
-            border: '1px solid rgba(216, 180, 254, 0.2)',
+            padding: '8px 12px',
+            borderRadius: 11,
+            background: 'var(--sl-bg-inset, #F3EAE4)',
+            border: '1px solid var(--sl-border-hairline, rgba(186, 138, 152, 0.22))',
             flexShrink: 0,
             fontSize: 12,
           }}
         >
-          <span style={{ color: '#e9d5ff', fontFamily: 'var(--font-mono)', fontVariantNumeric: 'tabular-nums' }}>
+          <span
+            style={{
+              color: 'var(--sl-text-secondary, #6E5978)',
+              fontFamily: 'var(--font-mono)',
+              fontVariantNumeric: 'tabular-nums',
+            }}
+          >
             {isRetryPass ? '温柔校准 · ' : ''}
             进度 {Math.min(idx + 1, Math.max(1, questions.length))}/{questions.length} · 已点亮{' '}
-            <strong style={{ color: '#5eead4' }}>{correctCount}/{originalTotal}</strong>
+            <strong style={{ color: 'var(--sl-mint, #0F9D8A)' }}>{correctCount}/{originalTotal}</strong>
           </span>
 
           {comboBanner ? (
             <span
               className="tag"
               style={{
-                background: 'rgba(244, 114, 182, 0.2)',
-                color: '#fbcfe8',
-                border: '1px solid rgba(244, 114, 182, 0.45)',
+                background: 'rgba(200, 99, 130, 0.12)',
+                color: 'var(--sl-rose, #C86382)',
+                border: '1px solid rgba(200, 99, 130, 0.36)',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 4,
               }}
             >
-              <Sparkles size={11} /> 连击 ×{combo} · {comboBanner.badge}
+              <IconStarlight size={11} color="var(--sl-rose, #C86382)" /> 连击 ×{combo} · {comboBanner.badge}
             </span>
           ) : (
-            <span style={{ color: '#c4b5fd', fontSize: 11.5 }}>
+            <span style={{ color: 'var(--sl-text-secondary, #6E5978)', fontSize: 11.5 }}>
               {mode === 'nova_concert'
                 ? `应援奖励：${rewardGoods?.name || '星音社限定吧唧'}`
                 : mode === 'cafe_order'
-                  ? `今日特调：${featuredTea.icon} ${featuredTea.name}`
+                  ? `今日特调：${featuredTea.name}`
                   : `收藏邮票：${activePet.postcardTitle}`}
             </span>
           )}
@@ -1072,15 +1112,15 @@ function StarlightPlaySession({
             paddingRight: 2,
           }}
         >
-          {/* Mode-Specific Atmospheric Header Card (Non-Cluttered) */}
+          {/* Mode-Specific Atmospheric Header Card (Warm Ivory Boutique Style) */}
           {!summary && mode === 'cafe_order' && (
             <div
               className="starlight-order-ticket"
               style={{
-                padding: '11px 14px',
+                padding: '12px 15px',
                 borderRadius: 14,
-                background: 'linear-gradient(150deg, rgba(46, 35, 76, 0.94), rgba(26, 20, 48, 0.98))',
-                border: '1px dashed rgba(246, 201, 103, 0.48)',
+                background: 'linear-gradient(150deg, #FFFDFB 0%, #FBF3EC 100%)',
+                border: '1px dashed rgba(202, 152, 78, 0.48)',
                 display: 'flex',
                 flexDirection: 'column',
                 gap: 7,
@@ -1097,27 +1137,30 @@ function StarlightPlaySession({
                       display: 'inline-flex',
                       alignItems: 'center',
                       justifyContent: 'center',
-                      fontSize: 18,
-                      border: '1px solid rgba(255,255,255,0.4)',
+                      border: '1px solid rgba(202, 152, 78, 0.42)',
                     }}
                   >
-                    {featuredTea.icon}
+                    <IconCoffee size={17} color="#2B1E34" />
                   </span>
                   <div>
-                    <strong style={{ fontSize: 14, color: '#fef3c7' }}>{featuredTea.name}</strong>
-                    <div style={{ fontSize: 11.5, color: '#c4b5fd' }}>{featuredTea.enName}</div>
+                    <strong style={{ fontSize: 14, color: 'var(--sl-text-primary, #2B1E34)' }}>
+                      {featuredTea.name}
+                    </strong>
+                    <div style={{ fontSize: 11.5, color: 'var(--sl-text-secondary, #6E5978)' }}>
+                      {featuredTea.enName}
+                    </div>
                   </div>
                 </div>
                 <button
                   type="button"
-                  className="btn btn-secondary btn-sm"
-                  style={{ minHeight: 40, color: '#7dd3fc' }}
+                  className="starlight-pill-btn"
+                  style={{ minHeight: 40, color: 'var(--sl-text-ipa, #2563EB)' }}
                   onClick={() => speakEnglish(featuredTea.orderCueEn, effectiveSpeechRate)}
                 >
                   <Volume2 size={13} /> 听客人点单
                 </button>
               </div>
-              <div style={{ fontSize: 12.8, color: '#faf5ff', fontStyle: 'italic' }}>
+              <div style={{ fontSize: 13, color: 'var(--sl-text-primary, #2B1E34)', fontStyle: 'italic' }}>
                 “{featuredTea.orderCueEn}”
               </div>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
@@ -1126,8 +1169,9 @@ function StarlightPlaySession({
                     key={phrase}
                     className="tag"
                     style={{
-                      background: 'rgba(246, 201, 103, 0.16)',
-                      color: '#fde68a',
+                      background: 'rgba(182, 130, 54, 0.12)',
+                      color: 'var(--sl-gold, #B68236)',
+                      border: '1px solid rgba(182, 130, 54, 0.3)',
                       fontSize: 11,
                     }}
                   >
@@ -1144,30 +1188,40 @@ function StarlightPlaySession({
               style={{
                 padding: '13px 15px',
                 borderRadius: 14,
-                background: '#1b1532',
-                border: '1px solid rgba(249, 168, 212, 0.36)',
-                borderTop: '4px solid #f472b6',
+                background: 'var(--sl-bg-surface, #FFFDFB)',
+                border: '1px solid var(--sl-border-strong, rgba(198, 138, 154, 0.36))',
+                borderTop: '4px solid var(--sl-rose, #C86382)',
                 display: 'flex',
                 flexDirection: 'column',
                 gap: 8,
               }}
             >
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6 }}>
-                <span className="tag" style={{ background: 'rgba(125, 211, 252, 0.18)', color: '#bae6fd' }}>
-                  {activePet.icon} {activePet.postcardTitle} · {activePet.postcardDestination}
+                <span
+                  className="tag"
+                  style={{
+                    background: 'rgba(37, 99, 235, 0.08)',
+                    color: 'var(--sl-text-ipa, #2563EB)',
+                    border: '1px solid rgba(37, 99, 235, 0.24)',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 5,
+                  }}
+                >
+                  <IconPaw size={12} color="var(--sl-rose, #C86382)" /> {activePet.postcardTitle} · {activePet.postcardDestination}
                 </span>
                 <div style={{ display: 'flex', gap: 6 }}>
                   <button
                     type="button"
-                    className="btn btn-secondary btn-sm"
-                    style={{ minHeight: 40, color: '#7dd3fc' }}
+                    className="starlight-pill-btn"
+                    style={{ minHeight: 40, color: 'var(--sl-text-ipa, #2563EB)' }}
                     onClick={() => speakEnglish(activePet.postcardEn, effectiveSpeechRate)}
                   >
                     <Volume2 size={13} /> 听明信片来信
                   </button>
                   <button
                     type="button"
-                    className="btn btn-secondary btn-sm"
+                    className="starlight-pill-btn"
                     style={{ minHeight: 40 }}
                     onClick={() => {
                       STARLIGHT_SFX.softTap();
@@ -1178,11 +1232,19 @@ function StarlightPlaySession({
                   </button>
                 </div>
               </div>
-              <div style={{ fontSize: 14.5, lineHeight: 1.75, color: '#faf5ff' }}>
+              <div style={{ fontSize: 14.5, lineHeight: 1.75, color: 'var(--sl-text-primary, #2B1E34)' }}>
                 {activePet.postcardEn}
               </div>
               {showPostcardZh && (
-                <div style={{ fontSize: 12.5, lineHeight: 1.6, color: '#e9d5ff', paddingTop: 6, borderTop: '1px dashed rgba(216, 180, 254, 0.25)' }}>
+                <div
+                  style={{
+                    fontSize: 12.5,
+                    lineHeight: 1.6,
+                    color: 'var(--sl-text-secondary, #6E5978)',
+                    paddingTop: 6,
+                    borderTop: '1px dashed var(--sl-border-strong, rgba(198, 138, 154, 0.36))',
+                  }}
+                >
                   {activePet.postcardZh}
                 </div>
               )}
@@ -1192,10 +1254,10 @@ function StarlightPlaySession({
           {!summary && mode === 'nova_concert' && (
             <div
               style={{
-                padding: '10px 14px',
+                padding: '11px 14px',
                 borderRadius: 14,
-                background: 'linear-gradient(135deg, rgba(244, 114, 182, 0.16), rgba(94, 234, 212, 0.12))',
-                border: '1px solid rgba(246, 201, 103, 0.4)',
+                background: 'linear-gradient(135deg, #FBF0E4 0%, #FCEBF1 100%)',
+                border: '1px solid rgba(202, 152, 78, 0.42)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'space-between',
@@ -1204,15 +1266,37 @@ function StarlightPlaySession({
               }}
             >
               <div>
-                <div style={{ fontSize: 13.5, fontWeight: 800, color: '#fef3c7' }}>
-                  {concertStage.icon} {concertStage.title} · {STARLIGHT_BRAND.bandNameEn}
+                <div
+                  style={{
+                    fontSize: 13.5,
+                    fontWeight: 800,
+                    color: 'var(--sl-text-primary, #2B1E34)',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 5,
+                  }}
+                >
+                  <IconMusicWave size={14} color="var(--sl-gold, #B68236)" />
+                  <span>
+                    {concertStage.title} · {STARLIGHT_BRAND.bandNameEn}
+                  </span>
                 </div>
-                <div style={{ fontSize: 12, color: '#e9d5ff', marginTop: 2 }}>
+                <div style={{ fontSize: 12, color: 'var(--sl-text-secondary, #6E5978)', marginTop: 2 }}>
                   “{concertStage.cheerChantEn}” — {concertStage.examAlignmentLabel}
                 </div>
               </div>
-              <span className="tag" style={{ background: 'rgba(254, 240, 138, 0.2)', color: '#fef08a' }}>
-                <Star size={11} /> 应援通关解锁 {rewardGoods?.name || '限定谷子'}
+              <span
+                className="tag"
+                style={{
+                  background: 'rgba(255, 253, 251, 0.9)',
+                  color: 'var(--sl-gold, #B68236)',
+                  border: '1px solid rgba(202, 152, 78, 0.38)',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 4,
+                }}
+              >
+                <IconStarlight size={11} color="var(--sl-gold, #B68236)" /> 应援通关解锁 {rewardGoods?.name || '限定谷子'}
               </span>
             </div>
           )}
@@ -1224,8 +1308,11 @@ function StarlightPlaySession({
               style={{
                 width: '100%',
                 maxHeight: 'none',
-                background: 'rgba(26, 20, 48, 0.96)',
-                borderColor: summary.passed ? '#5eead4' : '#f5b041',
+                background: 'var(--sl-bg-surface, #FFFDFB)',
+                border: summary.passed
+                  ? '1.5px solid rgba(15, 157, 138, 0.45)'
+                  : '1.5px solid rgba(202, 152, 78, 0.5)',
+                boxShadow: 'var(--sl-shadow-card)',
                 alignItems: 'center',
                 textAlign: 'center',
                 padding: '22px 18px',
@@ -1233,26 +1320,33 @@ function StarlightPlaySession({
             >
               {summary.passed ? (
                 <>
-                  <Award size={44} color="#f6c967" />
-                  <h3 style={{ fontSize: 20, color: '#fef08a' }}>
+                  <Award size={44} color="var(--sl-gold, #B68236)" />
+                  <h3 style={{ fontSize: 20, color: 'var(--sl-text-primary, #2B1E34)' }}>
                     {mode === 'cafe_order'
-                      ? `特调出杯成功！${featuredTea.icon} ${featuredTea.name}`
+                      ? `特调出杯成功 · ${featuredTea.name}`
                       : mode === 'pet_postcard'
-                        ? `环游明信片已火漆盖章收藏！`
-                        : `星音社应援舞台璀璨通关！`}
+                        ? `环游明信片已火漆盖章收藏`
+                        : `星音社应援舞台璀璨通关`}
                   </h3>
                   <div
                     style={{
                       fontFamily: 'var(--font-mono)',
                       fontSize: 15,
                       fontWeight: 800,
-                      color: '#5eead4',
+                      color: 'var(--sl-mint, #0F9D8A)',
                       fontVariantNumeric: 'tabular-nums',
                     }}
                   >
-                    本轮星光评分：{summary.scorePct}⭐（{summary.correctCount}/{summary.totalCount}） · +{summary.starCoinsEarned} {STARLIGHT_BRAND.currencyName}
+                    本轮星光评分：{summary.scorePct} 分（{summary.correctCount}/{summary.totalCount}） · +{summary.starCoinsEarned} {STARLIGHT_BRAND.currencyName}
                   </div>
-                  <div style={{ fontSize: 13, color: '#e9d5ff', maxWidth: 480, lineHeight: 1.55 }}>
+                  <div
+                    style={{
+                      fontSize: 13,
+                      color: 'var(--sl-text-secondary, #6E5978)',
+                      maxWidth: 480,
+                      lineHeight: 1.55,
+                    }}
+                  >
                     {mode === 'cafe_order'
                       ? `客人对你的英文点单赞不绝口！3D 咖啡馆吧台已为你换上「${featuredTea.name}」限定杯色。`
                       : mode === 'pet_postcard'
@@ -1260,7 +1354,17 @@ function StarlightPlaySession({
                         : `已点亮星途第 ${concertStage.phaseNumber} 篇章星光认证，并收入「${rewardGoods?.name || '星音社限定谷子'}」进痛包展示柜！`}
                   </div>
                   {mode === 'pet_postcard' && (
-                    <span className="tag" style={{ background: 'rgba(244, 114, 182, 0.2)', color: '#fbcfe8' }}>
+                    <span
+                      className="tag"
+                      style={{
+                        background: 'rgba(200, 99, 130, 0.12)',
+                        color: 'var(--sl-rose, #C86382)',
+                        border: '1px solid rgba(200, 99, 130, 0.34)',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 4,
+                      }}
+                    >
                       <Heart size={12} /> {activePet.name} 亲密度 +1
                     </span>
                   )}
@@ -1268,7 +1372,12 @@ function StarlightPlaySession({
                     <button
                       type="button"
                       className="btn btn-primary"
-                      style={{ minHeight: 44 }}
+                      style={{
+                        minHeight: 44,
+                        background: 'linear-gradient(135deg, #C86382 0%, #B68236 100%)',
+                        color: '#FFFDFB',
+                        border: 'none',
+                      }}
                       onClick={() => {
                         STARLIGHT_SFX.softTap();
                         const nextN = nonce + 1;
@@ -1280,21 +1389,28 @@ function StarlightPlaySession({
                     </button>
                     <button
                       type="button"
-                      className="btn btn-emerald"
-                      style={{ minHeight: 44 }}
+                      className="starlight-pill-btn"
+                      style={{ minHeight: 44, padding: '0 16px', fontSize: 13.5 }}
                       onClick={handleCloseModal}
                     >
-                      <ShieldCheck size={15} /> 回到 3D 梦想咖啡馆
+                      <ShieldCheck size={15} color="var(--sl-mint, #0F9D8A)" /> 回到 3D 梦想咖啡馆
                     </button>
                   </div>
                 </>
               ) : (
                 <>
-                  <Sparkles size={40} color="#f5b041" />
-                  <h3 style={{ fontSize: 18.5, color: '#fde68a' }}>
-                    本轮已点亮 {summary.scorePct}⭐（{summary.correctCount}/{summary.totalCount} · 需 ≥ {passThresholdPct}⭐ 过关）
+                  <IconStarlight size={40} color="var(--sl-gold, #B68236)" />
+                  <h3 style={{ fontSize: 18.5, color: 'var(--sl-text-primary, #2B1E34)' }}>
+                    本轮已点亮 {summary.scorePct} 分（{summary.correctCount}/{summary.totalCount} · 需 ≥ {passThresholdPct} 分过关）
                   </h3>
-                  <div style={{ fontSize: 13, color: '#e9d5ff', maxWidth: 480, lineHeight: 1.55 }}>
+                  <div
+                    style={{
+                      fontSize: 13,
+                      color: 'var(--sl-text-secondary, #6E5978)',
+                      maxWidth: 480,
+                      lineHeight: 1.55,
+                    }}
+                  >
                     离满分星光只差最后几步！温柔校准刚刚这 {summary.remainingMissed.length} 张星语卡，就能立刻满星拿奖励并点亮星光认证！
                   </div>
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, justifyContent: 'center', marginTop: 6 }}>
@@ -1303,19 +1419,24 @@ function StarlightPlaySession({
                         id="btn-starlight-retry-missed"
                         type="button"
                         className="btn btn-primary"
-                        style={{ minHeight: 44 }}
+                        style={{
+                          minHeight: 44,
+                          background: 'linear-gradient(135deg, #C86382 0%, #B68236 100%)',
+                          color: '#FFFDFB',
+                          border: 'none',
+                        }}
                         onClick={() => {
                           STARLIGHT_SFX.softTap();
                           startRetryMissed(summary.remainingMissed, summary.correctCount);
                         }}
                       >
-                        <RotateCcw size={15} /> 温柔校准这 {summary.remainingMissed.length} 关冲刺 {passThresholdPct}⭐
+                        <RotateCcw size={15} /> 温柔校准这 {summary.remainingMissed.length} 关冲刺 {passThresholdPct} 分
                       </button>
                     )}
                     <button
                       type="button"
-                      className="btn btn-secondary"
-                      style={{ minHeight: 44 }}
+                      className="starlight-pill-btn"
+                      style={{ minHeight: 44, padding: '0 16px', fontSize: 13.5 }}
                       onClick={() => {
                         STARLIGHT_SFX.softTap();
                         const nextN = nonce + 1;
@@ -1336,8 +1457,9 @@ function StarlightPlaySession({
               style={{
                 width: '100%',
                 maxHeight: 'none',
-                background: 'rgba(26, 20, 48, 0.96)',
-                borderColor: `${modeMeta.accent}66`,
+                background: 'var(--sl-bg-surface, #FFFDFB)',
+                border: '1px solid var(--sl-border-strong, rgba(198, 138, 154, 0.36))',
+                boxShadow: '0 6px 20px rgba(74, 42, 66, 0.08)',
               }}
             >
               <div className="roam3d-quiz-head" style={{ flexWrap: 'wrap' }}>
@@ -1345,14 +1467,22 @@ function StarlightPlaySession({
                   <span
                     className="tag"
                     style={{
-                      background: `${modeMeta.accent}24`,
+                      background: `${modeMeta.accent}14`,
                       color: modeMeta.accent,
+                      border: `1px solid ${modeMeta.accent}38`,
                     }}
                   >
                     {currentQ.badge}
                   </span>
                   {currentQ.silentBeforeAnswer && !feedback && (
-                    <span className="tag" style={{ fontSize: 10.5, color: '#c4b5fd' }}>
+                    <span
+                      className="tag"
+                      style={{
+                        fontSize: 10.5,
+                        background: 'var(--sl-bg-inset, #F3EAE4)',
+                        color: 'var(--sl-text-secondary, #6E5978)',
+                      }}
+                    >
                       防剧透静音 · 作答后播放发音
                     </span>
                   )}
@@ -1362,7 +1492,7 @@ function StarlightPlaySession({
                   <button
                     id="btn-starlight-toggle-quiet"
                     type="button"
-                    className="btn btn-secondary btn-sm"
+                    className="starlight-pill-btn"
                     style={{ minHeight: 40, fontSize: 11.5 }}
                     onClick={() => {
                       STARLIGHT_SFX.softTap();
@@ -1383,20 +1513,27 @@ function StarlightPlaySession({
                   flexDirection: 'column',
                   alignItems: 'center',
                   textAlign: 'center',
-                  gap: 7,
-                  padding: '8px 6px',
+                  gap: 8,
+                  padding: '10px 6px',
                 }}
               >
                 {currentQ.subPrompt && (
-                  <span className="tag" style={{ background: 'rgba(246, 201, 103, 0.16)', color: '#fde68a' }}>
+                  <span
+                    className="tag"
+                    style={{
+                      background: 'rgba(182, 130, 54, 0.12)',
+                      color: 'var(--sl-gold, #B68236)',
+                      border: '1px solid rgba(182, 130, 54, 0.32)',
+                    }}
+                  >
                     {currentQ.subPrompt}
                   </span>
                 )}
                 <div
                   style={{
-                    fontSize: currentQ.prompt.length > 40 ? 15.5 : 19.5,
+                    fontSize: currentQ.prompt.length > 40 ? 16 : 21,
                     fontWeight: 800,
-                    color: '#faf5ff',
+                    color: 'var(--sl-text-primary, #2B1E34)',
                     lineHeight: 1.5,
                     whiteSpace: 'pre-line',
                   }}
@@ -1408,8 +1545,12 @@ function StarlightPlaySession({
                 {!currentQ.silentBeforeAnswer && (currentQ.audioText || currentQ.ipa) && (
                   <button
                     type="button"
-                    className="btn btn-secondary btn-sm"
-                    style={{ minHeight: 40, fontFamily: 'var(--font-ipa, var(--font-mono))', color: '#7dd3fc' }}
+                    className="starlight-pill-btn"
+                    style={{
+                      minHeight: 40,
+                      fontFamily: 'var(--font-ipa, var(--font-mono))',
+                      color: 'var(--sl-text-ipa, #2563EB)',
+                    }}
                     onClick={() =>
                       currentQ.audioText && speakEnglish(currentQ.audioText, effectiveSpeechRate)
                     }
@@ -1420,7 +1561,7 @@ function StarlightPlaySession({
                 )}
               </div>
 
-              {/* Feedback Banner: Happy Mint on Correct / Calm Honey-Amber Gentle Calibration on Wrong! */}
+              {/* Feedback Banner: Editorial Jade Mint on Correct / Warm Champagne Honey Gentle Calibration on Wrong! */}
               {feedback &&
                 (feedback.ok ? (
                   <div
@@ -1430,13 +1571,13 @@ function StarlightPlaySession({
                       justifyContent: 'space-between',
                       flexWrap: 'wrap',
                       gap: 8,
-                      background: 'rgba(20, 83, 75, 0.88)',
-                      borderColor: 'rgba(94, 234, 212, 0.7)',
-                      color: '#ccfbf1',
+                      background: 'rgba(15, 157, 138, 0.10)',
+                      border: '1px solid rgba(15, 157, 138, 0.38)',
+                      color: '#0D6E61',
                     }}
                   >
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, textAlign: 'left', flex: '1 1 200px' }}>
-                      <CheckCircle2 size={15} style={{ flexShrink: 0 }} />
+                      <CheckCircle2 size={15} style={{ flexShrink: 0, color: 'var(--sl-mint, #0F9D8A)' }} />
                       <span>
                         {feedback.spokenResult
                           ? `跟读得分 ${feedback.spokenResult.scorePct}%！${feedback.spokenResult.feedback}`
@@ -1445,8 +1586,8 @@ function StarlightPlaySession({
                     </span>
                     <button
                       type="button"
-                      className="btn btn-secondary btn-sm"
-                      style={{ minHeight: 40 }}
+                      className="starlight-pill-btn"
+                      style={{ minHeight: 40, fontWeight: 800 }}
                       onClick={() => {
                         STARLIGHT_SFX.softTap();
                         finalizeStep(feedback.nextHits, feedback.nextMissed);
@@ -1467,22 +1608,36 @@ function StarlightPlaySession({
                         gap: 8,
                         padding: '13px 15px',
                         borderRadius: 14,
-                        background: 'linear-gradient(145deg, rgba(38, 28, 66, 0.96), rgba(25, 19, 46, 0.98))',
-                        border: '1px solid rgba(245, 176, 65, 0.5)',
-                        borderLeft: '4px solid #f5b041',
+                        background: 'linear-gradient(145deg, #FFFBF5 0%, #FBF2E6 100%)',
+                        border: '1px solid rgba(202, 152, 78, 0.45)',
+                        borderLeft: '4px solid var(--sl-gold, #B68236)',
                         textAlign: 'left',
                       }}
                     >
                       <div className="starlight-calibration-title" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
-                          <span className="tag tag-amber" style={{ fontWeight: 800 }}>
+                          <span
+                            className="tag"
+                            style={{
+                              fontWeight: 800,
+                              background: 'rgba(182, 130, 54, 0.16)',
+                              color: 'var(--sl-gold, #B68236)',
+                              border: '1px solid rgba(182, 130, 54, 0.36)',
+                            }}
+                          >
                             {calibrationCopy.title}
                           </span>
-                          <strong style={{ fontSize: 14.5, color: '#fef3c7' }}>
+                          <strong style={{ fontSize: 14.5, color: 'var(--sl-text-primary, #2B1E34)' }}>
                             正确表达：{feedback.correctText}
                           </strong>
                           {feedback.ipa && (
-                            <span style={{ fontFamily: 'var(--font-ipa, var(--font-mono))', fontSize: 12.5, color: '#7dd3fc' }}>
+                            <span
+                              style={{
+                                fontFamily: 'var(--font-ipa, var(--font-mono))',
+                                fontSize: 12.5,
+                                color: 'var(--sl-text-ipa, #2563EB)',
+                              }}
+                            >
                               {feedback.ipa}
                             </span>
                           )}
@@ -1490,8 +1645,8 @@ function StarlightPlaySession({
                         {feedback.audioText && (
                           <button
                             type="button"
-                            className="btn btn-secondary btn-sm"
-                            style={{ minHeight: 40, color: '#7dd3fc' }}
+                            className="starlight-pill-btn"
+                            style={{ minHeight: 40, color: 'var(--sl-text-ipa, #2563EB)' }}
                             onClick={() =>
                               speakEnglish(feedback.audioText!, Math.min(0.75, effectiveSpeechRate))
                             }
@@ -1502,18 +1657,24 @@ function StarlightPlaySession({
                       </div>
 
                       {syl && (
-                        <div style={{ fontSize: 12.2, color: '#c4b5fd', fontFamily: 'var(--font-mono)' }}>
-                          音节拆解：<strong style={{ color: '#fde68a' }}>{syl}</strong>
+                        <div
+                          style={{
+                            fontSize: 12.2,
+                            color: 'var(--sl-text-secondary, #6E5978)',
+                            fontFamily: 'var(--font-mono)',
+                          }}
+                        >
+                          音节拆解：<strong style={{ color: 'var(--sl-gold, #B68236)' }}>{syl}</strong>
                         </div>
                       )}
 
                       {feedback.spokenResult && (
-                        <div style={{ fontSize: 12.5, color: '#fde68a' }}>
+                        <div style={{ fontSize: 12.5, color: 'var(--sl-honey, #C97A18)', fontWeight: 700 }}>
                           识别到：“{feedback.transcript || '声音较轻'}” — {feedback.spokenResult.feedback}
                         </div>
                       )}
 
-                      <div style={{ fontSize: 13, lineHeight: 1.58, color: '#faf5ff' }}>
+                      <div style={{ fontSize: 13, lineHeight: 1.58, color: 'var(--sl-text-primary, #2B1E34)' }}>
                         {feedback.explanation}
                       </div>
 
@@ -1526,9 +1687,10 @@ function StarlightPlaySession({
                           minHeight: 46,
                           padding: '10px 16px',
                           borderRadius: 12,
-                          background: 'linear-gradient(135deg, #f472b6 0%, #f6c967 100%)',
-                          color: '#1a1128',
-                          fontWeight: 900,
+                          background: 'linear-gradient(135deg, #C86382 0%, #B68236 100%)',
+                          color: '#FFFDFB',
+                          border: 'none',
+                          fontWeight: 800,
                           fontSize: 14.5,
                         }}
                         onClick={() => {
@@ -1537,13 +1699,13 @@ function StarlightPlaySession({
                         }}
                       >
                         {idx + 1 >= questions.length ? '校准完成 · 查看本轮收获' : calibrationCopy.confirmLabel}
-                        <span style={{ opacity: 0.78, fontSize: 11.5, marginLeft: 5 }}>(Space / Enter)</span>
+                        <span style={{ opacity: 0.82, fontSize: 11.5, marginLeft: 5 }}>(Space / Enter)</span>
                       </button>
                     </div>
                   );
                 })())}
 
-              {/* Interactive Answer Area: Either Optional Speaking Mic OR Strict 4-Choice Grid */}
+              {/* Interactive Answer Area: Either Optional Speaking Mic OR Strict 4-Choice Grid with .opt-keycap */}
               {showSpeakingMic ? (
                 <div
                   style={{
@@ -1562,10 +1724,11 @@ function StarlightPlaySession({
                       minHeight: 52,
                       padding: '12px 24px',
                       background: isListeningMic
-                        ? 'linear-gradient(135deg, #5eead4, #38bdf8)'
-                        : 'linear-gradient(135deg, #f472b6, #f6c967)',
-                      color: '#1a1128',
-                      fontWeight: 900,
+                        ? 'linear-gradient(135deg, #0F9D8A, #2563EB)'
+                        : 'linear-gradient(135deg, #C86382, #B68236)',
+                      color: '#FFFDFB',
+                      border: 'none',
+                      fontWeight: 800,
                     }}
                     onClick={isListeningMic ? stopMic : handleStartMicSpeaking}
                   >
@@ -1574,8 +1737,8 @@ function StarlightPlaySession({
                   </button>
                   <button
                     type="button"
-                    className="btn btn-secondary btn-sm"
-                    style={{ minHeight: 42 }}
+                    className="starlight-pill-btn"
+                    style={{ minHeight: 42, padding: '0 14px' }}
                     onClick={() => {
                       STARLIGHT_SFX.softTap();
                       stopMic();
@@ -1603,36 +1766,48 @@ function StarlightPlaySession({
                         style={{
                           display: 'flex',
                           alignItems: 'center',
-                          gap: 10,
-                          minHeight: 50,
-                          padding: '11px 13px',
+                          gap: 11,
+                          minHeight: 52,
+                          padding: '11px 14px',
                           borderRadius: 12,
                           background: isRight
-                            ? 'rgba(94, 234, 212, 0.18)'
+                            ? 'rgba(15, 157, 138, 0.12)'
                             : isCalibrate
-                              ? 'rgba(245, 176, 65, 0.18)'
-                              : 'rgba(30, 24, 54, 0.92)',
+                              ? 'rgba(202, 152, 78, 0.14)'
+                              : 'var(--sl-bg-surface, #FFFDFB)',
                           border: isRight
-                            ? '1.5px solid #5eead4'
+                            ? '1.5px solid var(--sl-mint, #0F9D8A)'
                             : isCalibrate
-                              ? '1.5px solid #f5b041'
-                              : '1.5px solid rgba(216, 180, 254, 0.24)',
-                          color: isRight ? '#ccfbf1' : isCalibrate ? '#fef3c7' : '#faf5ff',
+                              ? '1.5px solid var(--sl-gold, #B68236)'
+                              : '1px solid var(--sl-border-strong, rgba(198, 138, 154, 0.34))',
+                          color: isRight
+                            ? '#0D6E61'
+                            : isCalibrate
+                              ? '#8A5616'
+                              : 'var(--sl-text-primary, #2B1E34)',
                           textAlign: 'left',
                           fontWeight: 700,
+                          boxShadow: '0 2px 8px rgba(74, 42, 66, 0.04)',
                         }}
                         onClick={() => handleChooseOption(optIdx)}
                       >
                         <span
+                          className="opt-keycap"
                           style={{
-                            width: 24,
-                            height: 24,
-                            borderRadius: 7,
+                            width: 28,
+                            height: 28,
+                            borderRadius: 8,
                             background: isRight
-                              ? 'rgba(94, 234, 212, 0.3)'
+                              ? 'rgba(15, 157, 138, 0.2)'
                               : isCalibrate
-                                ? 'rgba(245, 176, 65, 0.3)'
-                                : 'rgba(216, 180, 254, 0.14)',
+                                ? 'rgba(202, 152, 78, 0.22)'
+                                : 'var(--sl-bg-inset, #F3EAE4)',
+                            color: isRight
+                              ? 'var(--sl-mint, #0F9D8A)'
+                              : isCalibrate
+                                ? 'var(--sl-gold, #B68236)'
+                                : 'var(--sl-text-secondary, #6E5978)',
+                            border: '1px solid rgba(186, 138, 152, 0.28)',
                             display: 'inline-flex',
                             alignItems: 'center',
                             justifyContent: 'center',
@@ -1644,7 +1819,7 @@ function StarlightPlaySession({
                         >
                           {keyLabel}
                         </span>
-                        <span style={{ lineHeight: 1.38 }}>{optText}</span>
+                        <span style={{ lineHeight: 1.4 }}>{optText}</span>
                       </button>
                     );
                   })}

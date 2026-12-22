@@ -2,7 +2,10 @@
   <!-- 模式 1：首版纯免费过审安全模式（reviewSafeFreeMode === true） -->
   <view wx:if="{{reviewSafeFreeMode}}" class="tactical-card tactical-card--emerald pledge-banner">
     <view class="pledge-top">
-      <text class="badge-pill badge-pill--emerald">🛡️ 公益免费开放</text>
+      <view class="badge-pill badge-pill--emerald">
+        <view class="mp-dot mp-dot--emerald"></view>
+        <text>公益免费开放</text>
+      </view>
       <text class="badge-pill badge-pill--cyan">星穹词域助手</text>
     </view>
     <view class="pledge-title">全部核心学习功能免费开放</view>
@@ -10,7 +13,7 @@
       当前微信小程序版本已免费开放原生「5 词速练」、情景词汇记忆、3D 星能词境、星穹手账英语梦想馆与每日学习打卡本，无需任何付费即可完整使用。
     </view>
     <view class="action-group">
-      <button class="btn-emerald" bindtap="onReturnHome">返回首页继续练习</button>
+      <button class="btn-primary" bindtap="onReturnHome">返回首页继续练习</button>
     </view>
   </view>
 
@@ -36,13 +39,16 @@
         当前版本全部词汇记忆、听说练习与打卡记录功能均免费开放。
       </view>
       <view class="action-group">
-        <button class="btn-emerald" bindtap="onReturnHome">返回首页继续练习</button>
+        <button class="btn-primary" bindtap="onReturnHome">返回首页继续练习</button>
       </view>
     </view>
 
     <!-- 情况 C：正式微信支付完成回执 -->
     <view wx:elif="{{payState === 'success'}}" class="tactical-card tactical-card--emerald success-card">
-      <view class="badge-pill badge-pill--emerald">✅ 确认成功</view>
+      <view class="badge-pill badge-pill--emerald">
+        <view class="mp-dot mp-dot--emerald"></view>
+        <text>确认成功</text>
+      </view>
       <view class="success-title">微信支付已完成</view>
       <view class="success-desc">
         已为您生成确认回执，返回页面后将自动同步对应工具权益。
@@ -54,7 +60,7 @@
         </view>
       </view>
       <view class="action-group">
-        <button class="btn-emerald" bindtap="onReturnHome">返回并同步权益</button>
+        <button class="btn-primary" bindtap="onReturnHome">返回并同步权益</button>
       </view>
     </view>
 
@@ -62,7 +68,10 @@
     <view wx:else>
       <view class="tactical-card tactical-card--emerald pledge-banner">
         <view class="pledge-top">
-          <text class="badge-pill badge-pill--emerald">🛡️ 未成年人保护</text>
+          <view class="badge-pill badge-pill--emerald">
+            <view class="mp-dot mp-dot--emerald"></view>
+            <text>未成年人保护</text>
+          </view>
           <text class="badge-pill badge-pill--cyan">家长专属确认</text>
         </view>
         <view class="pledge-title">家长专属确认 · 绝不强制付费</view>
@@ -136,7 +145,7 @@
 
       <view class="action-group">
         <button
-          class="btn-emerald"
+          class="btn-primary"
           disabled="{{!canSubmit || submitting}}"
           loading="{{submitting}}"
           bindtap="onSubmitPayment"

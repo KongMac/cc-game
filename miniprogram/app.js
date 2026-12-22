@@ -18,8 +18,8 @@ App({
   globalData: {
     // 互动学习页地址：
     // ⚠️ 正式提审前，请务必将下方地址替换为「已完成国内 ICP 备案且已在微信公众平台配置为业务域名」的自有 HTTPS 域名
-    // 例如：'https://lexicon.yourdomain.com/?platform=wechat_mp&mp_mode=learning&v=12'
-    webBaseUrl: 'https://kongmac.github.io/cc-game/?platform=wechat_mp&mp_mode=learning&v=12',
+    // 例如：'https://lexicon.yourdomain.com/?platform=wechat_mp&mp_mode=learning&v=13'
+    webBaseUrl: 'https://kongmac.github.io/cc-game/?platform=wechat_mp&mp_mode=learning&v=13',
 
     // 【可选】微信云开发下单云函数名称（正式上线增值服务并绑定商户号后填写）
     cloudFunctionPayName: '',

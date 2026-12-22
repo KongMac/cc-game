@@ -1,27 +1,29 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ComponentType } from 'react';
 import {
-  Award,
-  BookOpen,
   CalendarClock,
-  CheckCircle2,
   ChevronDown,
   ChevronUp,
   Clock,
   Compass,
-  FileText,
-  Flame,
-  Gift,
-  Headphones,
   MapPin,
-  PenTool,
-  Puzzle,
-  ShieldCheck,
-  Sparkles,
-  Target,
-  Wrench,
   X,
-  Zap,
 } from 'lucide-react';
+import {
+  IconBolt,
+  IconBook,
+  IconCheck,
+  IconChevronRight,
+  IconCrate,
+  IconCrosshair,
+  IconFlame,
+  IconHeadphones,
+  IconPen,
+  IconPostcard,
+  IconShield,
+  IconStarlight,
+  IconTrophy,
+  type UiIconProps,
+} from './UiIcons';
 import {
   computeDailyFullPlan,
   getLocalPastExamQuestions,
@@ -51,61 +53,61 @@ const SPRINT_DAY_PRESETS = [15, 30, 45, 60] as const;
 const SKILL_META: Record<
   DailySkillTaskItem['id'],
   {
-    color: string;
+    dotColor: string;
     badge: string;
     label: string;
     subtitle: string;
     actionLabel: string;
-    icon: typeof BookOpen;
+    icon: ComponentType<UiIconProps>;
   }
 > = {
   vocab: {
-    color: '#38bdf8',
+    dotColor: '#38BDF8',
     badge: '词弹',
     label: '词弹补给',
     subtitle: '进入 3D 靶场或苍穹突围，精准点射目标词弹充能武器库',
     actionLabel: '前往词弹靶场',
-    icon: BookOpen,
+    icon: IconBook,
   },
   grammar: {
-    color: '#e5a93c',
+    dotColor: '#E2B86B',
     badge: '构装',
     label: '战术构装',
     subtitle: '破解星区战术构装密令，强化重装突破与高能爆发伤害',
     actionLabel: '前往构装特训',
-    icon: Wrench,
+    icon: IconBolt,
   },
   listening: {
-    color: '#2dd48a',
+    dotColor: '#2DD48A',
     badge: '声呐',
     label: '声呐侦听',
     subtitle: '监听前线英伦/星域语音讯号，一键锁定精准空投坐标',
     actionLabel: '前往声呐电台',
-    icon: Headphones,
+    icon: IconHeadphones,
   },
   cloze: {
-    color: '#fb923c',
+    dotColor: '#E2B86B',
     badge: '密文',
     label: '密文补全',
     subtitle: '根据战地上下文逻辑还原残缺加密情报，连击破盾加分',
     actionLabel: '前往密文破译',
-    icon: Puzzle,
+    icon: IconCrate,
   },
   reading: {
-    color: '#7dd3fc',
+    dotColor: '#38BDF8',
     badge: '解译',
     label: '情报解译',
     subtitle: '快速扫描战区档案核心线索，锁定敌方高价值金库动向',
     actionLabel: '前往情报解译',
-    icon: FileText,
+    icon: IconPostcard,
   },
   writing: {
-    color: '#f43f5e',
+    dotColor: '#CBD4E1',
     badge: '电报',
     label: '战地电报',
     subtitle: '拼装地道战地通讯电报，赢取全队士气与高阶星盾币奖励',
     actionLabel: '前往电报站',
-    icon: PenTool,
+    icon: IconPen,
   },
 };
 
@@ -249,7 +251,7 @@ export function DailyFullPlanModal({
     const clamped = Number.isFinite(parsed)
       ? Math.max(1, Math.min(180, parsed))
       : profile.sprintDaysLeft;
-    const trimmedGoal = displayedGoal.trim() || '30天赛季巅峰冲榜';
+    const trimmedGoal = displayedGoal.trim() || (mpLearning ? '30天高效词汇强化计划' : '30天赛季巅峰冲榜');
     setDaysDraft(null);
     setGoalDraft(null);
     if (clamped !== profile.sprintDaysLeft || trimmedGoal !== profile.sprintGoalLabel) {
@@ -278,6 +280,10 @@ export function DailyFullPlanModal({
     ? `${matchedRegion.province === matchedRegion.cityName ? '' : `${matchedRegion.province} · `}${matchedRegion.cityName}`
     : `${matchedRegion.province === matchedRegion.cityName ? '' : `${matchedRegion.province} · `}${matchedRegion.cityName} · ${matchedRegion.districtName}`;
 
+  const nextActionLabel = mpLearning
+    ? sanitizeTacticalCopyForMp(SKILL_META[firstPendingItem.id].actionLabel)
+    : SKILL_META[firstPendingItem.id].actionLabel;
+
   return (
     <div className="wpicker-backdrop" onClick={onClose}>
       <div
@@ -286,28 +292,48 @@ export function DailyFullPlanModal({
         style={{
           width: 'min(920px, 100%)',
           maxHeight: 'min(92dvh, 860px)',
-          borderColor: isSprint
-            ? 'rgba(229, 169, 60, 0.58)'
-            : 'rgba(45, 212, 138, 0.52)',
-          padding: '16px 18px',
-          gap: 12,
+          background: '#0D1119',
+          border: '1px solid rgba(255, 255, 255, 0.12)',
+          padding: '18px 20px',
+          gap: 14,
         }}
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Modal Header */}
+        {/* Modal Header (90/8/2 Matte Restraint) */}
         <div className="wpicker-header">
           <div style={{ minWidth: 0 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
-              <span className={`tag ${isSprint ? 'tag-amber' : 'tag-emerald'}`}>
-                {isSprint ? <Flame size={12} /> : <Compass size={12} />}
-                {isSprint ? '极速冲榜行动中心' : '今日星域巡航清单'}
+              <span
+                className="tag"
+                style={{
+                  background: 'rgba(226, 184, 107, 0.11)',
+                  border: '1px solid rgba(226, 184, 107, 0.28)',
+                  color: '#F0CF8E',
+                }}
+              >
+                {isSprint ? <IconFlame size={12} /> : <Compass size={12} />}
+                {isSprint
+                  ? mpLearning
+                    ? '高效词汇强化节奏'
+                    : '极速冲榜行动中心'
+                  : mpLearning
+                    ? '每日均衡记忆节奏'
+                    : '今日星域巡航清单'}
               </span>
-              <span className="tag tag-cyan" style={{ fontFamily: 'var(--font-mono)' }}>
-                <ShieldCheck size={12} /> 专属星域情报已同步
+              <span
+                className="tag"
+                style={{
+                  fontFamily: 'var(--font-mono)',
+                  background: 'rgba(255, 255, 255, 0.04)',
+                  border: '1px solid rgba(255, 255, 255, 0.09)',
+                  color: '#9AA6B8',
+                }}
+              >
+                <IconShield size={12} color="#38BDF8" /> 专属星域情报已同步
               </span>
             </div>
-            <h2 style={{ fontSize: 18, color: '#f8fafc', marginTop: 6 }}>
-              今日星域行动清单 ({plan.completedCount}/{plan.totalCount})
+            <h2 style={{ fontSize: 19, color: '#F4F6FA', marginTop: 6 }}>
+              {mpLearning ? '今日情景词汇记忆清单' : '今日星域行动清单'} ({plan.completedCount}/{plan.totalCount})
             </h2>
           </div>
           <button
@@ -331,21 +357,21 @@ export function DailyFullPlanModal({
             overflowY: 'auto',
             display: 'flex',
             flexDirection: 'column',
-            gap: 12,
+            gap: 14,
             paddingRight: 2,
           }}
         >
-          {/* 1. Star-Sector Coordinates & Live Intel Challenge Banner */}
+          {/* 1. Star-Sector Coordinates & Live Intel Challenge Banner (Calm Matte Surface) */}
           <div
             className="panel-inset"
             style={{
-              padding: '12px 14px',
+              padding: '13px 15px',
               display: 'flex',
               flexDirection: 'column',
-              gap: 9,
-              borderColor: 'rgba(56, 189, 248, 0.36)',
-              background:
-                'linear-gradient(135deg, rgba(14, 34, 52, 0.72) 0%, rgba(14, 18, 23, 0.96) 100%)',
+              gap: 10,
+              background: '#10151E',
+              border: '1px solid rgba(255, 255, 255, 0.08)',
+              borderRadius: 12,
             }}
           >
             <div
@@ -364,21 +390,28 @@ export function DailyFullPlanModal({
                     alignItems: 'center',
                     gap: 5,
                     fontSize: 14,
-                    fontWeight: 800,
-                    color: '#f8fafc',
+                    fontWeight: 700,
+                    color: '#F4F6FA',
                   }}
                 >
-                  <MapPin size={15} color="var(--accent-cyan)" />
+                  <MapPin size={14} color="#E2B86B" />
                   {locationDisplay}
-                </span>
-                <span className="tag tag-amber" style={{ fontFamily: 'var(--font-mono)' }}>
-                  {childTierTag}
                 </span>
                 <span
                   className="tag"
                   style={{
-                    background: 'rgba(255,255,255,0.06)',
-                    color: 'var(--text-secondary)',
+                    fontFamily: 'var(--font-mono)',
+                    background: 'rgba(255, 255, 255, 0.05)',
+                    border: '1px solid rgba(255, 255, 255, 0.09)',
+                    color: '#F4F6FA',
+                  }}
+                >
+                  {childTierTag}
+                </span>
+                <span
+                  style={{
+                    fontSize: 12,
+                    color: '#647287',
                   }}
                 >
                   {STAGE_BAND_GAME_LABELS[matchedRegion.stageBand]}
@@ -390,13 +423,13 @@ export function DailyFullPlanModal({
                   id="btn-toggle-local-exam-sample"
                   type="button"
                   className="btn btn-secondary btn-sm"
-                  style={{ minHeight: 40, fontSize: 12, padding: '6px 11px' }}
+                  style={{ minHeight: 40, fontSize: 12, padding: '6px 12px' }}
                   onClick={() => {
                     SFX.click();
                     setShowSampleExam((prev) => !prev);
                   }}
                 >
-                  <Target size={13} />
+                  <IconCrosshair size={13} />
                   <span>星域特训情报 ({sampleQuestions.length}关)</span>
                   {showSampleExam ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
                 </button>
@@ -407,56 +440,62 @@ export function DailyFullPlanModal({
               style={{
                 display: 'grid',
                 gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
-                gap: 8,
+                gap: 9,
               }}
             >
               <div
                 style={{
-                  padding: '8px 10px',
-                  borderRadius: 8,
-                  background: 'rgba(11, 14, 17, 0.62)',
-                  border: '1px solid var(--border-hairline)',
+                  padding: '9px 12px',
+                  borderRadius: 9,
+                  background: '#0C1018',
+                  border: '1px solid rgba(255, 255, 255, 0.06)',
                 }}
               >
-                <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginBottom: 2 }}>
-                  当前行动频道
-                </div>
-                <div style={{ fontSize: 13.5, fontWeight: 700, color: '#eef2f6' }}>
+                <div style={{ fontSize: 11.5, color: '#647287', marginBottom: 2 }}>当前行动频道</div>
+                <div style={{ fontSize: 13.5, fontWeight: 700, color: '#F4F6FA' }}>
                   {childTierTag} · 专属星域频道
                 </div>
               </div>
               <div
                 style={{
-                  padding: '8px 10px',
-                  borderRadius: 8,
-                  background: 'rgba(11, 14, 17, 0.62)',
-                  border: '1px solid var(--border-hairline)',
+                  padding: '9px 12px',
+                  borderRadius: 9,
+                  background: '#0C1018',
+                  border: '1px solid rgba(255, 255, 255, 0.06)',
                 }}
               >
-                <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginBottom: 2 }}>
-                  星域战备节奏
+                <div style={{ fontSize: 11.5, color: '#647287', marginBottom: 2 }}>
+                  {mpLearning ? '今日记忆节奏' : '星域战备节奏'}
                 </div>
-                <div style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--accent-amber)' }}>
-                  {isSprint ? '极速冲榜 · 双倍战力推进' : '常规巡航 · 六维均衡养成'}
+                <div style={{ fontSize: 13.5, fontWeight: 700, color: '#F0CF8E' }}>
+                  {isSprint
+                    ? mpLearning
+                      ? '高效强化 · 双倍词量巩固'
+                      : '极速冲榜 · 双倍战力推进'
+                    : mpLearning
+                      ? '均衡记忆 · 六维稳步积累'
+                      : '常规巡航 · 六维均衡养成'}
                 </div>
-                <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', marginTop: 2 }}>
-                  完成 6 项星域行动即可签收 +1,500 星盾币满勤空投
+                <div style={{ fontSize: 11.5, color: '#9AA6B8', marginTop: 2 }}>
+                  {mpLearning
+                    ? '完成 6 项情景词汇任务即可领取 +1,500 星能点满勤奖励'
+                    : '完成 6 项星域行动即可签收 +1,500 星盾币满勤空投'}
                 </div>
               </div>
             </div>
 
-            {/* Expandable Interactive Special Intel Challenge Drawer */}
+            {/* Expandable Interactive Special Intel Challenge Drawer (with A/B/C/D Keycaps) */}
             {showSampleExam && activeSample && (
               <div
                 style={{
                   marginTop: 4,
-                  padding: '10px 12px',
-                  borderRadius: 9,
-                  background: 'rgba(9, 13, 19, 0.9)',
-                  border: '1px solid rgba(229, 169, 60, 0.35)',
+                  padding: '12px 14px',
+                  borderRadius: 10,
+                  background: '#0C1018',
+                  border: '1px solid rgba(255, 255, 255, 0.09)',
                   display: 'flex',
                   flexDirection: 'column',
-                  gap: 8,
+                  gap: 9,
                 }}
               >
                 <div
@@ -469,8 +508,17 @@ export function DailyFullPlanModal({
                   }}
                 >
                   <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                    <span className="tag tag-amber">特训情报解码</span>
-                    <span style={{ fontSize: 12, color: 'var(--text-secondary)', fontWeight: 600 }}>
+                    <span
+                      className="tag"
+                      style={{
+                        background: 'rgba(226, 184, 107, 0.12)',
+                        color: '#F0CF8E',
+                        border: '1px solid rgba(226, 184, 107, 0.28)',
+                      }}
+                    >
+                      特训情报解码
+                    </span>
+                    <span style={{ fontSize: 12, color: '#9AA6B8', fontWeight: 600 }}>
                       {locationDisplay} · 专属关卡
                     </span>
                   </div>
@@ -492,9 +540,9 @@ export function DailyFullPlanModal({
 
                 <div
                   style={{
-                    fontSize: 13.2,
-                    color: '#f8fafc',
-                    lineHeight: 1.55,
+                    fontSize: 13.8,
+                    color: '#F4F6FA',
+                    lineHeight: 1.6,
                     whiteSpace: 'pre-line',
                     fontWeight: 600,
                   }}
@@ -505,28 +553,29 @@ export function DailyFullPlanModal({
                 <div
                   style={{
                     display: 'grid',
-                    gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
-                    gap: 6,
+                    gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
+                    gap: 8,
                   }}
                 >
                   {activeSample.options.map((opt, idx) => {
                     const isSelected = samplePicked === idx;
                     const isCorrectOpt = idx === activeSample.answerIndex;
                     const showResult = samplePicked !== null;
-                    let borderCol = 'var(--border-strong)';
-                    let bg = 'rgba(26, 33, 42, 0.85)';
+                    let borderCol = 'rgba(255, 255, 255, 0.09)';
+                    let bg = '#131924';
                     if (showResult && isCorrectOpt) {
-                      borderCol = 'rgba(45, 212, 138, 0.8)';
-                      bg = 'rgba(16, 185, 129, 0.18)';
+                      borderCol = 'rgba(45, 212, 138, 0.72)';
+                      bg = 'rgba(45, 212, 138, 0.12)';
                     } else if (showResult && isSelected && !isCorrectOpt) {
-                      borderCol = 'rgba(245, 158, 11, 0.8)';
-                      bg = 'rgba(245, 158, 11, 0.16)';
+                      borderCol = 'rgba(226, 184, 107, 0.72)';
+                      bg = 'rgba(226, 184, 107, 0.12)';
                     }
 
                     return (
                       <button
                         key={opt}
                         type="button"
+                        className="v13-option-btn"
                         onClick={() => {
                           setSamplePicked(idx);
                           if (idx === activeSample.answerIndex) {
@@ -536,18 +585,15 @@ export function DailyFullPlanModal({
                           }
                         }}
                         style={{
-                          textAlign: 'left',
-                          padding: '9px 10px',
-                          minHeight: 42,
-                          borderRadius: 7,
-                          border: `1px solid ${borderCol}`,
+                          padding: '9px 11px',
+                          minHeight: 44,
+                          borderColor: borderCol,
                           background: bg,
-                          color: '#eef2f6',
-                          fontSize: 12.8,
-                          fontWeight: 600,
+                          fontSize: 13,
                         }}
                       >
-                        {String.fromCharCode(65 + idx)}. {opt}
+                        <span className="opt-keycap">{String.fromCharCode(65 + idx)}</span>
+                        <span>{opt}</span>
                       </button>
                     );
                   })}
@@ -556,33 +602,26 @@ export function DailyFullPlanModal({
                 {samplePicked !== null && (
                   <div
                     style={{
-                      padding: '8px 10px',
-                      borderRadius: 7,
-                      background:
-                        samplePicked === activeSample.answerIndex
-                          ? 'rgba(45, 212, 138, 0.12)'
-                          : 'rgba(21, 32, 50, 0.94)',
-                      border: `1px solid ${
-                        samplePicked === activeSample.answerIndex
-                          ? 'rgba(45, 212, 138, 0.4)'
-                          : 'rgba(245, 158, 11, 0.48)'
-                      }`,
+                      padding: '9px 12px',
+                      borderRadius: 8,
+                      background: '#10151E',
+                      border: '1px solid rgba(255, 255, 255, 0.08)',
                       borderLeft:
                         samplePicked === activeSample.answerIndex
-                          ? undefined
-                          : '3px solid #f59e0b',
+                          ? '2.5px solid #2dd48a'
+                          : '2.5px solid #E2B86B',
                       fontSize: 12.2,
-                      lineHeight: 1.5,
-                      color: '#eef2f6',
+                      lineHeight: 1.55,
+                      color: '#CBD4E1',
                     }}
                   >
                     <div>
-                      <strong>
-                        {samplePicked === activeSample.answerIndex ? '精准破译！' : '弹道校准：'}
+                      <strong style={{ color: '#F4F6FA' }}>
+                        {samplePicked === activeSample.answerIndex ? '精准破译：' : '弹道校准：'}
                       </strong>
                       {sanitizeChildPlanCopy(activeSample.explanation)}
                     </div>
-                    <div style={{ color: '#fde68a', marginTop: 3 }}>
+                    <div style={{ color: '#F0CF8E', marginTop: 3 }}>
                       战术解码要点：{sanitizeChildPlanCopy(activeSample.examTip)}
                     </div>
                   </div>
@@ -591,7 +630,7 @@ export function DailyFullPlanModal({
             )}
           </div>
 
-          {/* 2. Cruise vs Blitz Mode Switcher */}
+          {/* 2. Cruise vs Blitz Mode Switcher (Restrained 90/8/2 Carbon + Gold Active Rim) */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             <div
               style={{
@@ -607,14 +646,13 @@ export function DailyFullPlanModal({
                 onClick={() => handleSwitchMode('daily')}
                 style={{
                   textAlign: 'left',
-                  padding: '12px 14px',
+                  padding: '13px 15px',
                   borderRadius: 10,
                   border: !isSprint
-                    ? '1.5px solid rgba(45, 212, 138, 0.8)'
-                    : '1px solid var(--border-strong)',
-                  background: !isSprint
-                    ? 'linear-gradient(135deg, rgba(16, 84, 58, 0.42), rgba(14, 18, 23, 0.94))'
-                    : 'rgba(19, 24, 30, 0.82)',
+                    ? '1px solid rgba(226, 184, 107, 0.55)'
+                    : '1px solid rgba(255, 255, 255, 0.08)',
+                  background: !isSprint ? '#161D2A' : '#10151E',
+                  boxShadow: !isSprint ? 'inset 0 1px 0 rgba(255, 245, 215, 0.14)' : 'none',
                   display: 'flex',
                   flexDirection: 'column',
                   gap: 5,
@@ -626,17 +664,28 @@ export function DailyFullPlanModal({
                     style={{
                       display: 'inline-flex',
                       alignItems: 'center',
-                      gap: 6,
-                      fontWeight: 800,
+                      gap: 7,
+                      fontWeight: 700,
                       fontSize: 14.5,
-                      color: !isSprint ? '#2dd48a' : '#eef2f6',
+                      color: !isSprint ? '#F0CF8E' : '#F4F6FA',
                     }}
                   >
-                    <Compass size={16} /> {mpLearning ? '每日均衡记忆节奏' : '常规巡航模式'}
+                    <Compass size={15} /> {mpLearning ? '每日均衡记忆节奏' : '常规巡航模式'}
                   </span>
-                  {!isSprint && <span className="tag tag-emerald">当前生效</span>}
+                  {!isSprint && (
+                    <span
+                      className="tag"
+                      style={{
+                        background: 'rgba(226, 184, 107, 0.12)',
+                        color: '#F0CF8E',
+                        border: '1px solid rgba(226, 184, 107, 0.3)',
+                      }}
+                    >
+                      当前生效
+                    </span>
+                  )}
                 </div>
-                <span style={{ fontSize: 12.2, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
+                <span style={{ fontSize: 12.2, color: '#9AA6B8', lineHeight: 1.5 }}>
                   {mpLearning
                     ? '每天 25–35 分钟六维均衡记忆（词核 10 · 构装 5 · 声呐/密文/解译各 3 · 表达 1），轻松积累地道表达。'
                     : '每天 25–35 分钟六维均衡巡航（词弹 10 · 构装 5 · 声呐/密文/解译各 3 · 电报 1），稳步攀升星域段位。'}
@@ -650,14 +699,13 @@ export function DailyFullPlanModal({
                 onClick={() => handleSwitchMode('sprint')}
                 style={{
                   textAlign: 'left',
-                  padding: '12px 14px',
+                  padding: '13px 15px',
                   borderRadius: 10,
                   border: isSprint
-                    ? '1.5px solid rgba(229, 169, 60, 0.85)'
-                    : '1px solid var(--border-strong)',
-                  background: isSprint
-                    ? 'linear-gradient(135deg, rgba(120, 66, 12, 0.45), rgba(14, 18, 23, 0.94))'
-                    : 'rgba(19, 24, 30, 0.82)',
+                    ? '1px solid rgba(226, 184, 107, 0.55)'
+                    : '1px solid rgba(255, 255, 255, 0.08)',
+                  background: isSprint ? '#161D2A' : '#10151E',
+                  boxShadow: isSprint ? 'inset 0 1px 0 rgba(255, 245, 215, 0.14)' : 'none',
                   display: 'flex',
                   flexDirection: 'column',
                   gap: 5,
@@ -669,19 +717,28 @@ export function DailyFullPlanModal({
                     style={{
                       display: 'inline-flex',
                       alignItems: 'center',
-                      gap: 6,
-                      fontWeight: 800,
+                      gap: 7,
+                      fontWeight: 700,
                       fontSize: 14.5,
-                      color: isSprint ? '#e5a93c' : '#eef2f6',
+                      color: isSprint ? '#F0CF8E' : '#F4F6FA',
                     }}
                   >
-                    <Flame size={16} /> {mpLearning ? '高效词汇强化节奏' : '极速冲榜模式'}
+                    <IconFlame size={15} /> {mpLearning ? '高效词汇强化节奏' : '极速冲榜模式'}
                   </span>
                   {isSprint && (
-                    <span className="tag tag-amber">{mpLearning ? '高效强化中' : '极速冲榜中'}</span>
+                    <span
+                      className="tag"
+                      style={{
+                        background: 'rgba(226, 184, 107, 0.12)',
+                        color: '#F0CF8E',
+                        border: '1px solid rgba(226, 184, 107, 0.3)',
+                      }}
+                    >
+                      {mpLearning ? '高效强化中' : '极速冲榜中'}
+                    </span>
                   )}
                 </div>
-                <span style={{ fontSize: 12.2, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
+                <span style={{ fontSize: 12.2, color: '#9AA6B8', lineHeight: 1.5 }}>
                   {mpLearning
                     ? '高效词汇强化：六维记忆加量（词核 20 · 构装 10 · 声呐/密文/解译各 6 · 表达 1）+ 优先巩固高频难点词！'
                     : '高能冲段加速：六维任务加倍（词弹 20 · 构装 10 · 声呐/密文/解译各 6 · 电报 1）+ 优先补齐前置能量与清零暗影悬赏！'}
@@ -689,18 +746,18 @@ export function DailyFullPlanModal({
               </button>
             </div>
 
-            {/* Blitz Countdown & Season Goal Editor */}
+            {/* Blitz Countdown & Season Goal Editor (Neutral Carbon + Segmented Days) */}
             {isSprint && (
               <div
                 className="panel-inset"
                 style={{
-                  padding: '11px 13px',
-                  borderColor: 'rgba(229, 169, 60, 0.42)',
-                  background:
-                    'linear-gradient(135deg, rgba(84, 46, 10, 0.34), rgba(14, 18, 23, 0.95))',
+                  padding: '12px 14px',
+                  background: '#10151E',
+                  border: '1px solid rgba(255, 255, 255, 0.08)',
+                  borderRadius: 10,
                   display: 'flex',
                   flexDirection: 'column',
-                  gap: 9,
+                  gap: 10,
                 }}
               >
                 <div
@@ -712,33 +769,50 @@ export function DailyFullPlanModal({
                     flexWrap: 'wrap',
                   }}
                 >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
-                    <CalendarClock size={15} color="var(--accent-amber)" />
-                    <strong style={{ fontSize: 13.5, color: '#fde68a' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                    <CalendarClock size={15} color="#E2B86B" />
+                    <strong style={{ fontSize: 13.5, color: '#F4F6FA' }}>
                       {mpLearning ? '阶段计划天数与词汇目标' : '赛季倒计时与冲榜目标'}
                     </strong>
-                    <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
-                      {SPRINT_DAY_PRESETS.map((d) => (
-                        <button
-                          key={d}
-                          type="button"
-                          className={`btn btn-sm ${
-                            profile.sprintDaysLeft === d ? 'btn-primary' : 'btn-secondary'
-                          }`}
-                          style={{ minHeight: 38, padding: '4px 10px', fontSize: 11.5 }}
-                          onClick={() => handleSetSprintDays(d)}
-                        >
-                          {d}天
-                        </button>
-                      ))}
+                    <div
+                      className="parent-segmented"
+                      style={{
+                        display: 'inline-flex',
+                        gap: 2,
+                        padding: 2,
+                        borderRadius: 8,
+                        background: '#080B10',
+                        border: '1px solid rgba(255, 255, 255, 0.07)',
+                      }}
+                    >
+                      {SPRINT_DAY_PRESETS.map((d) => {
+                        const active = profile.sprintDaysLeft === d;
+                        return (
+                          <button
+                            key={d}
+                            type="button"
+                            style={{
+                              minHeight: 34,
+                              padding: '4px 10px',
+                              borderRadius: 6,
+                              border: active ? '1px solid rgba(226, 184, 107, 0.32)' : '1px solid transparent',
+                              background: active ? '#20293A' : 'transparent',
+                              color: active ? '#F0CF8E' : '#9AA6B8',
+                              fontSize: 11.5,
+                              fontWeight: active ? 700 : 500,
+                              cursor: 'pointer',
+                            }}
+                            onClick={() => handleSetSprintDays(d)}
+                          >
+                            {d}天
+                          </button>
+                        );
+                      })}
                     </div>
                   </div>
 
                   <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                    <label
-                      htmlFor="sprint-days-input"
-                      style={{ fontSize: 12, color: 'var(--text-secondary)' }}
-                    >
+                    <label htmlFor="sprint-days-input" style={{ fontSize: 12, color: '#9AA6B8' }}>
                       {mpLearning ? '计划天数' : '倒计时'}
                     </label>
                     <input
@@ -754,16 +828,16 @@ export function DailyFullPlanModal({
                       }}
                       style={{
                         width: 64,
-                        padding: '4px 8px',
-                        borderRadius: 6,
-                        background: 'var(--bg-base)',
-                        border: '1px solid var(--border-strong)',
+                        padding: '5px 8px',
+                        borderRadius: 7,
+                        background: '#0C1018',
+                        border: '1px solid rgba(255, 255, 255, 0.1)',
                         fontFamily: 'var(--font-mono)',
                         fontSize: 12.5,
-                        color: '#f8fafc',
+                        color: '#F4F6FA',
                       }}
                     />
-                    <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>天</span>
+                    <span style={{ fontSize: 12, color: '#9AA6B8' }}>天</span>
                   </div>
                 </div>
 
@@ -782,12 +856,12 @@ export function DailyFullPlanModal({
                     style={{
                       flex: '1 1 220px',
                       minWidth: 0,
-                      padding: '6px 10px',
-                      borderRadius: 7,
-                      background: 'var(--bg-base)',
-                      border: '1px solid var(--border-strong)',
+                      padding: '7px 10px',
+                      borderRadius: 8,
+                      background: '#0C1018',
+                      border: '1px solid rgba(255, 255, 255, 0.1)',
                       fontSize: 13,
-                      color: '#eef2f6',
+                      color: '#F4F6FA',
                     }}
                   />
                   <button
@@ -796,16 +870,17 @@ export function DailyFullPlanModal({
                     style={{ minHeight: 40 }}
                     onClick={handleCommitSprintConfig}
                   >
-                    保存赛季目标
+                    {mpLearning ? '保存计划目标' : '保存赛季目标'}
                   </button>
                   {pendingBounties > 0 && (
                     <button
                       type="button"
-                      className="btn btn-primary btn-sm"
+                      className="btn btn-outline-gold btn-sm"
                       style={{ minHeight: 40 }}
                       onClick={() => handleJump('bounty')}
                     >
-                      <Zap size={13} /> 清剿 {pendingBounties} 项暗影悬赏
+                      <IconBolt size={13} />
+                      {mpLearning ? `巩固 ${pendingBounties} 项难点词` : `清剿 ${pendingBounties} 项暗影悬赏`}
                     </button>
                   )}
                 </div>
@@ -814,12 +889,12 @@ export function DailyFullPlanModal({
                   <div
                     style={{
                       fontSize: 12.2,
-                      color: '#fef3c7',
-                      lineHeight: 1.5,
-                      padding: '7px 10px',
-                      borderRadius: 7,
-                      background: 'rgba(11, 14, 17, 0.52)',
-                      borderLeft: '3px solid var(--accent-amber)',
+                      color: '#CBD4E1',
+                      lineHeight: 1.55,
+                      padding: '8px 11px',
+                      borderRadius: 8,
+                      background: '#0C1018',
+                      borderLeft: '2.5px solid #E2B86B',
                     }}
                   >
                     {sanitizeChildPlanCopy(plan.sprintCatchupNote)}
@@ -829,8 +904,8 @@ export function DailyFullPlanModal({
             )}
           </div>
 
-          {/* 3. 6-Mission Daily Action Checklist */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
+          {/* 3. 6-Mission Daily Action Checklist (90/8/2 Neutral Cards + Matte Graphite Jump Buttons) */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             <div
               style={{
                 display: 'flex',
@@ -841,14 +916,21 @@ export function DailyFullPlanModal({
               }}
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                <strong style={{ fontSize: 14.5, color: '#f8fafc' }}>
+                <strong style={{ fontSize: 14.5, color: '#F4F6FA' }}>
                   {mpLearning
                     ? '今日六维词汇记忆清单（词核 · 构装 · 声呐 · 密文 · 解译 · 表达）'
                     : '今日六维星域任务（词弹 · 构装 · 声呐 · 密文 · 解译 · 电报）'}
                 </strong>
                 <span
-                  className={`tag ${plan.allDone ? 'tag-emerald' : 'tag-amber'}`}
-                  style={{ fontFamily: 'var(--font-mono)' }}
+                  className="tag"
+                  style={{
+                    fontFamily: 'var(--font-mono)',
+                    background: plan.allDone ? 'rgba(45, 212, 138, 0.12)' : 'rgba(255, 255, 255, 0.05)',
+                    border: plan.allDone
+                      ? '1px solid rgba(45, 212, 138, 0.32)'
+                      : '1px solid rgba(255, 255, 255, 0.09)',
+                    color: plan.allDone ? '#2dd48a' : '#CBD4E1',
+                  }}
                 >
                   {plan.completedCount} / {plan.totalCount} 项完成 ({overallPct}%)
                 </span>
@@ -859,16 +941,16 @@ export function DailyFullPlanModal({
                   alignItems: 'center',
                   gap: 5,
                   fontSize: 12,
-                  color: 'var(--text-secondary)',
+                  color: '#9AA6B8',
                   fontFamily: 'var(--font-mono)',
                 }}
               >
-                <Clock size={13} color="var(--accent-cyan)" />
+                <Clock size={13} color="#647287" />
                 {mpLearning ? `今日专注记忆 ${todayActiveMinutes} 分钟` : `今日在线行动 ${todayActiveMinutes} 分钟`}
               </span>
             </div>
 
-            <div className="progress-track" style={{ height: 8 }}>
+            <div className="progress-track" style={{ height: 6 }}>
               <div
                 className={`progress-fill ${plan.allDone ? '' : 'progress-fill-amber'}`}
                 style={{ width: `${Math.max(4, overallPct)}%` }}
@@ -879,7 +961,7 @@ export function DailyFullPlanModal({
               style={{
                 display: 'grid',
                 gridTemplateColumns: 'repeat(auto-fit, minmax(255px, 1fr))',
-                gap: 9,
+                gap: 10,
               }}
             >
               {plan.items.map((item) => {
@@ -897,20 +979,19 @@ export function DailyFullPlanModal({
                     id={`daily-skill-card-${item.id}`}
                     className="panel-inset"
                     style={{
-                      padding: '11px 12px',
+                      padding: '13px 14px',
                       display: 'flex',
                       flexDirection: 'column',
                       justifyContent: 'space-between',
-                      gap: 8,
-                      borderColor: item.done
-                        ? 'rgba(45, 212, 138, 0.52)'
-                        : 'var(--border-hairline)',
-                      background: item.done
-                        ? 'linear-gradient(135deg, rgba(16, 78, 54, 0.3), rgba(14, 18, 23, 0.94))'
-                        : 'rgba(17, 22, 29, 0.88)',
+                      gap: 10,
+                      borderRadius: 11,
+                      border: item.done
+                        ? '1px solid rgba(45, 212, 138, 0.34)'
+                        : '1px solid rgba(255, 255, 255, 0.08)',
+                      background: '#10151E',
                     }}
                   >
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                       <div
                         style={{
                           display: 'flex',
@@ -919,18 +1000,18 @@ export function DailyFullPlanModal({
                           gap: 6,
                         }}
                       >
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 7, minWidth: 0 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
                           <span
                             style={{
-                              width: 28,
-                              height: 28,
-                              borderRadius: 7,
+                              width: 30,
+                              height: 30,
+                              borderRadius: 8,
                               display: 'inline-flex',
                               alignItems: 'center',
                               justifyContent: 'center',
-                              background: `${meta.color}20`,
-                              border: `1px solid ${meta.color}55`,
-                              color: meta.color,
+                              background: '#161D2A',
+                              border: '1px solid rgba(255, 255, 255, 0.09)',
+                              color: item.done ? '#2DD48A' : '#E2B86B',
                               flexShrink: 0,
                             }}
                           >
@@ -939,9 +1020,9 @@ export function DailyFullPlanModal({
                           <div style={{ minWidth: 0 }}>
                             <div
                               style={{
-                                fontSize: 13.5,
-                                fontWeight: 800,
-                                color: '#f8fafc',
+                                fontSize: 13.8,
+                                fontWeight: 700,
+                                color: '#F4F6FA',
                                 lineHeight: 1.25,
                               }}
                             >
@@ -951,19 +1032,37 @@ export function DailyFullPlanModal({
                         </div>
 
                         {item.done ? (
-                          <span className="tag tag-emerald" style={{ flexShrink: 0 }}>
-                            <CheckCircle2 size={12} /> 已完成
+                          <span
+                            className="tag"
+                            style={{
+                              flexShrink: 0,
+                              background: 'rgba(45, 212, 138, 0.12)',
+                              color: '#2DD48A',
+                              border: '1px solid rgba(45, 212, 138, 0.3)',
+                            }}
+                          >
+                            <IconCheck size={11} /> 已完成
                           </span>
                         ) : (
                           <span
                             className="tag"
                             style={{
                               flexShrink: 0,
-                              background: `${meta.color}1e`,
-                              color: meta.color,
+                              background: 'rgba(255, 255, 255, 0.04)',
+                              border: '1px solid rgba(255, 255, 255, 0.08)',
+                              color: '#9AA6B8',
                               fontFamily: 'var(--font-mono)',
+                              gap: 5,
                             }}
                           >
+                            <span
+                              style={{
+                                width: 6,
+                                height: 6,
+                                borderRadius: '50%',
+                                background: meta.dotColor,
+                              }}
+                            />
                             {cardBadge}
                           </span>
                         )}
@@ -972,61 +1071,63 @@ export function DailyFullPlanModal({
                       <div
                         style={{
                           fontSize: 12,
-                          color: 'var(--text-secondary)',
-                          lineHeight: 1.45,
+                          color: '#9AA6B8',
+                          lineHeight: 1.5,
                         }}
                       >
                         {cardSubtitle}
                       </div>
                     </div>
 
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                       <div>
                         <div
                           style={{
                             display: 'flex',
                             justifyContent: 'space-between',
                             alignItems: 'center',
-                            fontSize: 11.8,
+                            fontSize: 11.5,
                             marginBottom: 4,
                             fontFamily: 'var(--font-mono)',
                           }}
                         >
-                          <span style={{ color: 'var(--text-muted)' }}>今日进度</span>
+                          <span style={{ color: '#647287' }}>今日进度</span>
                           <span
                             style={{
-                              fontWeight: 800,
-                              color: item.done ? 'var(--accent-emerald)' : meta.color,
+                              fontWeight: 700,
+                              color: item.done ? '#2DD48A' : '#CBD4E1',
                             }}
                           >
                             {item.current} / {item.target} ({pct}%)
                           </span>
                         </div>
-                        <div className="progress-track" style={{ height: 7 }}>
+                        <div className="progress-track" style={{ height: 5 }}>
                           <div
                             className={`progress-fill ${item.done ? '' : 'progress-fill-amber'}`}
                             style={{
                               width: `${pct}%`,
-                              background: item.done ? undefined : meta.color,
+                              background: item.done ? '#2DD48A' : '#E2B86B',
                             }}
                           />
                         </div>
                       </div>
 
+                      {/* All 6 card actions unified to calm matte graphite .btn-secondary */}
                       <button
                         id={`btn-daily-jump-${item.id}`}
                         type="button"
-                        className={`btn btn-sm ${item.done ? 'btn-secondary' : 'btn-primary'}`}
-                        style={{ width: '100%', minHeight: 40, justifyContent: 'center', fontSize: 12.2 }}
+                        className="btn btn-secondary btn-sm"
+                        style={{ width: '100%', minHeight: 40, justifyContent: 'space-between', fontSize: 12.2, padding: '6px 12px' }}
                         onClick={() => handleJump(item.targetTab)}
                       >
-                        {item.done
-                          ? mpLearning
-                            ? '继续强化 →'
-                            : '继续出击 →'
-                          : mpLearning
-                            ? `开始强化 · ${cardActionLabel} →`
-                            : `出击行动 · ${cardActionLabel} →`}
+                        <span>
+                          {item.done
+                            ? mpLearning
+                              ? '继续强化'
+                              : '继续出击'
+                            : cardActionLabel}
+                        </span>
+                        <IconChevronRight size={14} color={item.done ? '#647287' : '#E2B86B'} />
                       </button>
                     </div>
                   </div>
@@ -1036,12 +1137,12 @@ export function DailyFullPlanModal({
           </div>
         </div>
 
-        {/* 4. Bottom Full-Attendance Airdrop CTA */}
+        {/* 4. Bottom Full-Attendance CTA — The SINGLE Champagne-Gold Primary Action in Modal */}
         <div
           style={{
             flexShrink: 0,
-            paddingTop: 10,
-            borderTop: '1px solid var(--border-hairline)',
+            paddingTop: 12,
+            borderTop: '1px solid rgba(255, 255, 255, 0.08)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
@@ -1049,35 +1150,41 @@ export function DailyFullPlanModal({
             flexWrap: 'wrap',
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 9, minWidth: 0, flex: '1 1 240px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0, flex: '1 1 240px' }}>
             <span
               style={{
-                width: 34,
-                height: 34,
-                borderRadius: 9,
+                width: 36,
+                height: 36,
+                borderRadius: 10,
                 display: 'inline-flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                background: plan.allDone
-                  ? 'rgba(250, 204, 21, 0.2)'
-                  : 'rgba(229, 169, 60, 0.12)',
-                border: '1px solid rgba(229, 169, 60, 0.45)',
-                color: 'var(--accent-amber)',
+                background: plan.allDone ? 'rgba(226, 184, 107, 0.14)' : '#161D2A',
+                border: plan.allDone
+                  ? '1px solid rgba(226, 184, 107, 0.36)'
+                  : '1px solid rgba(255, 255, 255, 0.09)',
+                color: plan.rewardClaimedToday ? '#2DD48A' : '#E2B86B',
                 flexShrink: 0,
               }}
             >
-              {plan.rewardClaimedToday ? <Award size={18} color="var(--accent-emerald)" /> : <Gift size={18} />}
+              {plan.rewardClaimedToday ? <IconTrophy size={18} /> : <IconCrate size={18} />}
             </span>
             <div style={{ minWidth: 0 }}>
-              <div style={{ fontSize: 13.5, fontWeight: 800, color: '#f8fafc' }}>
+              <div style={{ fontSize: 13.5, fontWeight: 700, color: '#F4F6FA' }}>
                 {plan.rewardClaimedToday
-                  ? '今日六维满勤空投已签收！'
+                  ? mpLearning
+                    ? '今日六维满勤奖励已签收'
+                    : '今日六维满勤空投已签收'
                   : plan.allDone
-                    ? '今日六维行动全部完成，空投已就绪！'
-                    : `再完成 ${plan.totalCount - plan.completedCount} 项行动即可解锁今日满勤空投`}
+                    ? mpLearning
+                      ? '今日六维词汇任务全部达标，奖励已就绪'
+                      : '今日六维行动全部完成，空投已就绪'
+                    : `再完成 ${plan.totalCount - plan.completedCount} 项行动即可解锁今日满勤奖励`}
               </div>
-              <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-                奖励内容：+1,500 星盾币 + 战术道具补给（解锁全部六维战力）
+              <div style={{ fontSize: 12, color: '#9AA6B8' }}>
+                {mpLearning
+                  ? '奖励内容：+1,500 星能点 + 能量补给包'
+                  : '奖励内容：+1,500 星盾币 + 战术道具补给（解锁全部六维战力）'}
               </div>
             </div>
           </div>
@@ -1086,36 +1193,32 @@ export function DailyFullPlanModal({
             {plan.rewardClaimedToday ? (
               <span
                 className="tag tag-emerald"
-                style={{ padding: '8px 14px', fontSize: 13, fontWeight: 800 }}
+                style={{ padding: '8px 14px', fontSize: 13, fontWeight: 700 }}
               >
-                <CheckCircle2 size={15} /> 今日满勤空投已领取
+                <IconCheck size={14} /> 今日满勤已领取
               </span>
             ) : plan.allDone ? (
               <button
                 id="btn-claim-daily-full-reward"
                 type="button"
                 className="btn btn-primary"
-                style={{
-                  background: 'linear-gradient(135deg, #facc15 0%, #f59e0b 55%, #fb923c 100%)',
-                  color: '#0b0e11',
-                  fontWeight: 900,
-                  boxShadow: '0 0 24px rgba(250, 204, 21, 0.55)',
-                  padding: '10px 16px',
-                  minHeight: 42,
-                }}
+                style={{ padding: '10px 18px', minHeight: 44 }}
                 onClick={handleClaimClick}
               >
-                <Sparkles size={16} /> 领取今日满勤空投（+1,500 币 + 战术道具补给）
+                <IconStarlight size={15} />
+                {mpLearning
+                  ? '领取今日满勤奖励（+1,500 星能点）'
+                  : '领取今日满勤空投（+1,500 币 + 道具补给）'}
               </button>
             ) : (
               <button
                 id="btn-jump-next-pending-skill"
                 type="button"
-                className="btn btn-emerald"
-                style={{ minHeight: 42 }}
+                className="btn btn-primary"
+                style={{ padding: '10px 18px', minHeight: 44 }}
                 onClick={() => handleJump(firstPendingItem.targetTab)}
               >
-                <Zap size={15} /> 执行下一项行动：{SKILL_META[firstPendingItem.id].actionLabel}
+                <IconBolt size={15} /> 执行下一项：{nextActionLabel}
               </button>
             )}
           </div>

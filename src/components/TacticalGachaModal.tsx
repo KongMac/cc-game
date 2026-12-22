@@ -2,16 +2,9 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import {
   Award,
   CheckCircle2,
-  Crown,
-  KeyRound,
   Layers,
-  Lock,
-  Sparkles,
-  Star,
-  Swords,
   Volume2,
   X,
-  Zap,
 } from 'lucide-react';
 import {
   GACHA_CATEGORY_META,
@@ -38,6 +31,60 @@ import {
   isWeChatMpLearningMode,
 } from '../utils/mpCompliance';
 import { SFX, speakEnglish, stopSpeech } from '../utils/sound';
+import {
+  IconBolt,
+  IconCardDeck,
+  IconCheck,
+  IconCrate,
+  IconCrosshair,
+  IconCrown,
+  IconDiamond,
+  IconKey,
+  IconLock,
+  IconOrbCore,
+  IconRifle,
+  IconShield,
+  IconStarlight,
+  IconTrophy,
+} from './UiIcons';
+
+function GachaCategoryIcon({
+  category,
+  mpMode,
+  size = 12,
+}: {
+  category: GachaCardCategory;
+  mpMode: boolean;
+  size?: number;
+}) {
+  switch (category) {
+    case 'operator':
+      return <IconShield size={size} />;
+    case 'weapon':
+      return mpMode ? <IconOrbCore size={size} /> : <IconRifle size={size} />;
+    case 'vehicle':
+      return <IconBolt size={size} />;
+    case 'relic':
+    default:
+      return <IconDiamond size={size} />;
+  }
+}
+
+function GachaKeySourceIcon({ id, size = 13 }: { id: string; size?: number }) {
+  if (id.includes('stage') || id.includes('roam') || id.includes('range')) {
+    return <IconCrosshair size={size} color="var(--v13-gold, #E2B86B)" />;
+  }
+  if (id.includes('study') || id.includes('dock') || id.includes('supply')) {
+    return <IconCrate size={size} color="var(--v13-gold, #E2B86B)" />;
+  }
+  if (id.includes('daily') || id.includes('plan') || id.includes('check')) {
+    return <IconTrophy size={size} color="var(--v13-gold, #E2B86B)" />;
+  }
+  if (id.includes('boss') || id.includes('phase') || id.includes('tour')) {
+    return <IconCrown size={size} color="var(--v13-gold, #E2B86B)" />;
+  }
+  return <IconKey size={size} color="var(--v13-gold, #E2B86B)" />;
+}
 
 export interface TacticalGachaModalProps {
   open: boolean;
@@ -121,15 +168,15 @@ function sanitizeCardEnglishTitleForMp(title: string): string {
 }
 
 const RARITY_BEAM_COLORS: Record<GachaRarity, { core: string; halo: string; label: string; mpLabel: string }> = {
-  R: { core: '#7dd3fc', halo: 'rgba(56, 189, 248, 0.55)', label: '精良蓝空投信号锁定', mpLabel: '精良蓝星能矩阵充能完成' },
-  SR: { core: '#d8b4fe', halo: 'rgba(168, 85, 247, 0.62)', label: '史诗紫棱镜光柱降临！', mpLabel: '史诗紫棱镜星芒铸造中！' },
-  SSR: { core: '#fef08a', halo: 'rgba(250, 204, 21, 0.72)', label: '耀星鎏金传说空投突破大气层！', mpLabel: '耀星鎏金典藏卡星能凝聚！' },
-  UR: { core: '#fda4af', halo: 'rgba(244, 63, 94, 0.78)', label: '绝密绯红曜焰 · 最高警戒空投！', mpLabel: '绝密绯红典藏卡共振铸造！' },
+  R: { core: '#7dd3fc', halo: 'rgba(56, 189, 248, 0.45)', label: '精良蓝空投信号锁定', mpLabel: '精良蓝星能矩阵充能完成' },
+  SR: { core: '#d8b4fe', halo: 'rgba(168, 85, 247, 0.52)', label: '史诗紫棱镜光柱降临！', mpLabel: '史诗紫棱镜星芒铸造中！' },
+  SSR: { core: '#E2B86B', halo: 'rgba(226, 184, 107, 0.62)', label: '耀星鎏金传说空投突破大气层！', mpLabel: '耀星鎏金典藏卡星能凝聚！' },
+  UR: { core: '#fda4af', halo: 'rgba(244, 63, 94, 0.68)', label: '绝密绯红曜焰 · 最高警戒空投！', mpLabel: '绝密绯红典藏卡共振铸造！' },
   EX: {
-    core: '#fef9c3',
-    halo: 'rgba(250, 204, 21, 0.85)',
-    label: '✨ 星穹典藏 EX · 全息幻彩圣光降临！！',
-    mpLabel: '✨ 星穹典藏 EX · 全息幻彩圣光铸造完成！！',
+    core: '#F0CF8E',
+    halo: 'rgba(226, 184, 107, 0.78)',
+    label: '星穹典藏 EX · 全息幻彩圣光降临',
+    mpLabel: '星穹典藏 EX · 全息幻彩圣光铸造完成',
   },
 };
 
@@ -802,7 +849,7 @@ export function TacticalCardFace({
               letterSpacing: '0.03em',
             }}
           >
-            {card.rarity === 'EX' && <Crown size={10} />}
+            {card.rarity === 'EX' && <IconCrown size={10} />}
             <span>{isCompact ? card.rarity : rarityMeta.shortTag}</span>
           </span>
 
@@ -825,15 +872,18 @@ export function TacticalCardFace({
             {isFeatured && (
               <span
                 style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 3,
                   padding: '1px 5px',
                   borderRadius: 5,
-                  background: 'rgba(250, 204, 21, 0.24)',
-                  color: '#fef08a',
+                  background: 'rgba(226, 184, 107, 0.2)',
+                  color: '#F0CF8E',
                   fontSize: 9.5,
                   fontWeight: 800,
                 }}
               >
-                ★ 王牌
+                <IconCrown size={9} /> 王牌
               </span>
             )}
             {ownedCount !== undefined && ownedCount > 1 && (
@@ -886,25 +936,32 @@ export function TacticalCardFace({
               position: 'absolute',
               left: 6,
               bottom: 5,
-              padding: '1px 6px',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 4,
+              padding: '2px 6px',
               borderRadius: 5,
-              background: 'rgba(9, 14, 24, 0.84)',
-              border: '1px solid rgba(148, 163, 184, 0.28)',
+              background: 'rgba(9, 12, 17, 0.88)',
+              border: '1px solid rgba(255, 255, 255, 0.12)',
               fontSize: 9.5,
               color: '#cbd5e1',
               fontWeight: 700,
             }}
           >
-            {catMeta.icon} {displayCatLabel}
+            <GachaCategoryIcon category={card.category} mpMode={Boolean(mpLearningMode)} size={10} />
+            <span>{displayCatLabel}</span>
           </span>
           <span
             style={{
               position: 'absolute',
               right: 6,
               bottom: 5,
-              padding: '1px 6px',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 3,
+              padding: '2px 6px',
               borderRadius: 5,
-              background: 'rgba(9, 14, 24, 0.84)',
+              background: 'rgba(9, 12, 17, 0.88)',
               border: `1px solid ${rarityMeta.textColor}44`,
               fontFamily: 'var(--font-mono)',
               fontSize: 10,
@@ -912,7 +969,8 @@ export function TacticalCardFace({
               fontWeight: 800,
             }}
           >
-            ⚡{card.powerRating}
+            <IconBolt size={10} />
+            <span>{card.powerRating}</span>
           </span>
         </div>
 
@@ -1290,37 +1348,45 @@ function TacticalGachaSession({
         style={{
           width: 'min(960px, 100%)',
           maxHeight: 'min(93dvh, 860px)',
-          background: 'linear-gradient(168deg, #111829 0%, #0b101d 100%)',
-          borderColor: mpMode ? 'rgba(56, 189, 248, 0.5)' : 'rgba(250, 204, 21, 0.5)',
-          boxShadow: '0 24px 64px rgba(0, 0, 0, 0.78)',
+          background: 'linear-gradient(170deg, #10151E 0%, #090C11 100%)',
+          borderColor: 'rgba(255, 255, 255, 0.12)',
+          boxShadow: 'inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 28px 72px rgba(0, 0, 0, 0.84)',
         }}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="wpicker-header">
+        <div className="wpicker-header" style={{ borderBottom: '1px solid rgba(255, 255, 255, 0.07)', paddingBottom: 10 }}>
           <div style={{ minWidth: 0 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
               {mpMode ? (
                 <span className="mp-scifi-badge">
-                  <Sparkles size={11} /> 100% 确定性成就铸造 · 0 随机
+                  <IconStarlight size={11} /> 100% 确定性成就铸造 · 0 随机
                 </span>
               ) : (
                 <span
                   className="tag"
                   style={{
-                    background: 'linear-gradient(135deg, rgba(250, 204, 21, 0.24), rgba(168, 85, 247, 0.24))',
-                    color: '#fef08a',
-                    border: '1px solid rgba(250, 204, 21, 0.45)',
+                    background: 'rgba(226, 184, 107, 0.11)',
+                    color: '#E2B86B',
+                    border: '1px solid rgba(226, 184, 107, 0.28)',
                   }}
                 >
-                  <Sparkles size={11} /> 星穹英雄卡池 · 全靠战功免费赢取
+                  <IconCardDeck size={11} /> 星穹英雄卡池 · 全靠战功免费赢取
                 </span>
               )}
-              <span className="tag tag-cyan" style={{ fontFamily: 'var(--font-mono)' }}>
+              <span
+                className="tag"
+                style={{
+                  fontFamily: 'var(--font-mono)',
+                  background: 'rgba(255, 255, 255, 0.04)',
+                  border: '1px solid rgba(255, 255, 255, 0.09)',
+                  color: '#9AA6B8',
+                }}
+              >
                 图鉴 {stats.ownedUniqueCount}/{stats.totalCards} ({stats.completionPct}%)
               </span>
             </div>
-            <h2 style={{ fontSize: 18.5, color: '#f8fafc', marginTop: 5 }}>
+            <h2 style={{ fontSize: 19, color: '#F4F6FA', marginTop: 5, letterSpacing: '-0.01em' }}>
               {mpMode ? '星穹典藏图鉴馆 · 成就铸造' : '王牌军械盲盒 · 24 张全息典藏图鉴'}
             </h2>
           </div>
@@ -1341,39 +1407,37 @@ function TacticalGachaSession({
           </button>
         </div>
 
-        {/* Resource & Tab Strip */}
+        {/* Resource & Tab Strip (v13 clean underline tabs + restrained carbon resource chips) */}
         <div
           style={{
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
             flexWrap: 'wrap',
-            gap: 8,
-            padding: '8px 11px',
-            borderRadius: 10,
-            background: '#131c2e',
-            border: '1px solid rgba(148, 163, 184, 0.2)',
+            gap: 10,
+            padding: '2px 2px 8px',
+            borderBottom: '1px solid rgba(255, 255, 255, 0.07)',
             flexShrink: 0,
           }}
         >
-          {/* 2 Tabs */}
-          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+          {/* 2 Underline Tabs */}
+          <div className="v13-underline-tabs" style={{ borderBottom: 'none', paddingBottom: 0 }}>
             <button
               id="gacha-tab-draw"
               type="button"
-              className={`btn btn-sm ${activeTab === 'draw' ? 'btn-primary' : 'btn-secondary'}`}
+              className={`v13-underline-tab ${activeTab === 'draw' ? 'active' : ''}`}
               style={{ minHeight: 40 }}
               onClick={() => {
                 SFX.click();
                 setActiveTab('draw');
               }}
             >
-              <Sparkles size={14} /> {mpMode ? '成就铸造台' : '抽卡空投台'}
+              <IconStarlight size={14} /> {mpMode ? '成就铸造台' : '抽卡空投台'}
             </button>
             <button
               id="gacha-tab-binder"
               type="button"
-              className={`btn btn-sm ${activeTab === 'binder' ? 'btn-emerald' : 'btn-secondary'}`}
+              className={`v13-underline-tab ${activeTab === 'binder' ? 'active' : ''}`}
               style={{ minHeight: 40 }}
               onClick={() => {
                 SFX.click();
@@ -1385,38 +1449,51 @@ function TacticalGachaSession({
           </div>
 
           {/* Live Keys, Shards & Progress/Pity Counter */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontSize: 12.2 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontSize: 12 }}>
             <span
               id="gacha-key-balance"
-              className="tag tag-amber"
-              style={{ fontFamily: 'var(--font-mono)', fontWeight: 900, fontSize: 12 }}
+              className="tag"
+              style={{
+                fontFamily: 'var(--font-mono)',
+                fontWeight: 800,
+                fontSize: 12,
+                background: 'rgba(226, 184, 107, 0.12)',
+                border: '1px solid rgba(226, 184, 107, 0.32)',
+                color: '#F0CF8E',
+              }}
             >
-              <KeyRound size={12} /> 星穹密匙 {gachaState.keys}
+              <IconKey size={12} /> 星穹密匙 {gachaState.keys}
             </span>
             <span
               className="tag"
               style={{
                 fontFamily: 'var(--font-mono)',
-                color: '#d8b4fe',
-                background: 'rgba(168, 85, 247, 0.16)',
+                color: '#CBD4E1',
+                background: 'rgba(255, 255, 255, 0.04)',
+                border: '1px solid rgba(255, 255, 255, 0.09)',
               }}
             >
-              ✨ 星芒碎片 {gachaState.starShards}
+              <IconStarlight size={11} color="#C084FC" /> 星芒碎片 {gachaState.starShards}
             </span>
             {mpMode ? (
               <span
                 style={{
                   fontFamily: 'var(--font-mono)',
                   fontSize: 11.5,
-                  color: '#7dd3fc',
+                  color: '#9AA6B8',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 4,
                 }}
               >
                 {remainingUnowned > 0 ? (
                   <>
-                    剩余待铸造 <strong style={{ color: '#fef08a' }}>{remainingUnowned}</strong> 张
+                    剩余待铸造 <strong style={{ color: '#F0CF8E' }}>{remainingUnowned}</strong> 张
                   </>
                 ) : (
-                  <strong style={{ color: '#2dd48a' }}>24 张全图鉴已集齐 ✓</strong>
+                  <strong style={{ color: '#2dd48a', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                    <IconCheck size={12} /> 24 张全图鉴已集齐
+                  </strong>
                 )}
               </span>
             ) : (
@@ -1424,10 +1501,10 @@ function TacticalGachaSession({
                 style={{
                   fontFamily: 'var(--font-mono)',
                   fontSize: 11.5,
-                  color: '#94a3b8',
+                  color: '#9AA6B8',
                 }}
               >
-                距必出 SSR+ 还差 <strong style={{ color: '#fef08a' }}>{stats.pullsToSsrPity}</strong> 抽
+                距必出 SSR+ 还差 <strong style={{ color: '#F0CF8E' }}>{stats.pullsToSsrPity}</strong> 抽
               </span>
             )}
           </div>
@@ -1471,7 +1548,7 @@ function TacticalGachaSession({
                     gap: 16,
                     position: 'relative',
                     overflow: 'hidden',
-                    background: `radial-gradient(circle at 50% 50%, ${RARITY_BEAM_COLORS[currentOutcome.highestRarity].halo}, #090e1a 72%)`,
+                    background: `radial-gradient(circle at 50% 50%, ${RARITY_BEAM_COLORS[currentOutcome.highestRarity].halo}, #090C11 72%)`,
                     borderColor: RARITY_BEAM_COLORS[currentOutcome.highestRarity].core,
                   }}
                 >
@@ -1489,12 +1566,12 @@ function TacticalGachaSession({
                       pointerEvents: 'none',
                     }}
                   />
-                  <Sparkles size={46} color={RARITY_BEAM_COLORS[currentOutcome.highestRarity].core} />
+                  <IconStarlight size={46} color={RARITY_BEAM_COLORS[currentOutcome.highestRarity].core} />
                   <div
                     style={{
                       fontSize: 18,
                       fontWeight: 900,
-                      color: '#ffffff',
+                      color: '#F4F6FA',
                       textAlign: 'center',
                       position: 'relative',
                       zIndex: 2,
@@ -1523,8 +1600,8 @@ function TacticalGachaSession({
                     display: 'flex',
                     flexDirection: 'column',
                     gap: 12,
-                    borderColor: GACHA_RARITY_META[currentOutcome.highestRarity].textColor,
-                    background: 'linear-gradient(165deg, rgba(20, 30, 52, 0.96), rgba(10, 15, 28, 0.98))',
+                    borderColor: 'rgba(255, 255, 255, 0.12)',
+                    background: 'linear-gradient(165deg, #111622 0%, #090C11 100%)',
                   }}
                 >
                   <div
@@ -1548,7 +1625,14 @@ function TacticalGachaSession({
                         <Award size={12} /> {mpMode ? '铸造解锁' : '最高斩获'}：{GACHA_RARITY_META[currentOutcome.highestRarity].label}
                       </span>
                       {currentOutcome.totalShardsGained > 0 && (
-                        <span className="tag" style={{ color: '#d8b4fe' }}>
+                        <span
+                          className="tag"
+                          style={{
+                            color: '#CBD4E1',
+                            background: 'rgba(255, 255, 255, 0.04)',
+                            border: '1px solid rgba(255, 255, 255, 0.09)',
+                          }}
+                        >
                           {mpMode ? `星芒结晶 +${currentOutcome.totalShardsGained} 碎片` : `重复转化 +${currentOutcome.totalShardsGained} 星芒碎片`}
                         </span>
                       )}
@@ -1600,8 +1684,8 @@ function TacticalGachaSession({
                             style={{
                               minHeight: currentOutcome.pulls.length === 1 ? 300 : 210,
                               borderRadius: 12,
-                              background: 'linear-gradient(155deg, #1b2740 0%, #0d1424 100%)',
-                              border: `2px solid ${rMeta.textColor}88`,
+                              background: 'linear-gradient(155deg, #161D2A 0%, #0C1018 100%)',
+                              border: `1.5px solid ${rMeta.textColor}88`,
                               display: 'flex',
                               flexDirection: 'column',
                               alignItems: 'center',
@@ -1611,11 +1695,11 @@ function TacticalGachaSession({
                               color: rMeta.textColor,
                             }}
                           >
-                            <Sparkles size={26} />
+                            <IconStarlight size={26} />
                             <strong style={{ fontFamily: 'var(--font-mono)', fontSize: 13 }}>
                               {mpMode ? 'STAR FORGE' : 'APEX DROP'}
                             </strong>
-                            <span style={{ fontSize: 11, color: '#94a3b8' }}>点击翻开全息卡</span>
+                            <span style={{ fontSize: 11, color: '#9AA6B8' }}>点击翻开全息卡</span>
                           </button>
                         );
                       }
@@ -1640,7 +1724,7 @@ function TacticalGachaSession({
                               style={{
                                 fontSize: 10.5,
                                 textAlign: 'center',
-                                color: '#d8b4fe',
+                                color: '#9AA6B8',
                                 fontFamily: 'var(--font-mono)',
                               }}
                             >
@@ -1654,21 +1738,21 @@ function TacticalGachaSession({
                     })}
                   </div>
 
-                  {/* Post-Reveal Action Bar */}
+                  {/* Post-Reveal Action Bar (Single Primary CTA discipline) */}
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, justifyContent: 'center', paddingTop: 4 }}>
                     {mpMode ? (
                       <>
                         <button
                           type="button"
-                          className="btn gacha-forge-btn"
+                          className="btn gacha-forge-btn btn-primary"
                           style={{ minHeight: 44, padding: '8px 18px' }}
                           onClick={() => handleDeterministicForge()}
                         >
-                          <Sparkles size={15} /> 继续铸造下一张典藏卡（剩余 {gachaState.keys} 密匙）
+                          <IconStarlight size={15} /> 继续铸造下一张典藏卡（剩余 {gachaState.keys} 密匙）
                         </button>
                         <button
                           type="button"
-                          className="btn btn-emerald btn-sm"
+                          className="btn btn-secondary btn-sm"
                           style={{ minHeight: 44 }}
                           onClick={() => {
                             SFX.click();
@@ -1694,19 +1778,19 @@ function TacticalGachaSession({
                       <>
                         <button
                           type="button"
-                          className="btn btn-primary btn-sm"
+                          className="btn btn-secondary btn-sm"
                           style={{ minHeight: 44, padding: '8px 16px' }}
                           onClick={() => handleDraw(1)}
                         >
-                          <KeyRound size={14} /> 再抽 1 次（剩余 {gachaState.keys} 密匙）
+                          <IconKey size={14} /> 再抽 1 次（剩余 {gachaState.keys} 密匙）
                         </button>
                         <button
                           type="button"
-                          className="btn btn-emerald btn-sm"
-                          style={{ minHeight: 44, padding: '8px 16px' }}
+                          className="btn btn-primary btn-sm"
+                          style={{ minHeight: 44, padding: '8px 18px' }}
                           onClick={() => handleDraw(5)}
                         >
-                          <Sparkles size={14} /> 五连空投（5 密匙 · 必出 SR+）
+                          <IconStarlight size={14} /> 五连空投（5 密匙 · 必出 SR+）
                         </button>
                         <button
                           type="button"
@@ -1725,24 +1809,24 @@ function TacticalGachaSession({
                 </div>
               )}
 
-              {/* PHASE: IDLE SPOTLIGHT BANNER */}
+              {/* PHASE: IDLE SPOTLIGHT BANNER (Obsidian museum showcase so EX card is hero!) */}
               {drawPhase === 'idle' && (
                 <div
                   className="panel-inset"
                   style={{
                     display: 'grid',
                     gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))',
-                    gap: 14,
+                    gap: 18,
                     alignItems: 'center',
-                    background:
-                      'linear-gradient(145deg, rgba(30, 41, 68, 0.88) 0%, rgba(12, 18, 32, 0.98) 70%)',
-                    borderColor: mpMode ? 'rgba(56, 189, 248, 0.42)' : 'rgba(250, 204, 21, 0.36)',
+                    padding: '18px 16px',
+                    background: 'linear-gradient(155deg, #131926 0%, #0B0F17 78%)',
+                    borderColor: 'rgba(255, 255, 255, 0.08)',
                   }}
                 >
                   {/* Left: Interactive 3D Showcase / Next Deterministic Forge Card */}
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8, maxWidth: 295, width: '100%', margin: '0 auto' }}>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 10, maxWidth: 295, width: '100%', margin: '0 auto' }}>
                     {mpMode && nextForgeCard && (
-                      <div style={{ textAlign: 'center', fontSize: 11.5, fontWeight: 800, color: '#7dd3fc' }}>
+                      <div style={{ textAlign: 'center', fontSize: 11.5, fontWeight: 700, color: '#9AA6B8', fontFamily: 'var(--font-mono)' }}>
                         下一张确定铸造目标 · NO.{nextForgeCard.serialNo}
                       </div>
                     )}
@@ -1764,8 +1848,8 @@ function TacticalGachaSession({
                           <button
                             key={sc.id}
                             type="button"
-                            className={`btn btn-sm ${i === showcaseIdx ? 'btn-primary' : 'btn-secondary'}`}
-                            style={{ minHeight: 40, fontSize: 11.5, padding: '4px 10px' }}
+                            className={`btn btn-sm ${i === showcaseIdx ? 'btn-outline-gold' : 'btn-secondary'}`}
+                            style={{ minHeight: 36, fontSize: 11.5, padding: '4px 12px', fontFamily: 'var(--font-mono)' }}
                             onClick={() => {
                               SFX.click();
                               setShowcaseIdx(i);
@@ -1778,123 +1862,149 @@ function TacticalGachaSession({
                     )}
                   </div>
 
-                  {/* Right: Mission-Earned Key Sources + Forge / Draw CTAs */}
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 11 }}>
+                  {/* Right: Mission-Earned Key Sources + Restrained Forge / Draw CTAs */}
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
                     <div>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                         {mpMode ? (
                           <>
                             <span className="mp-scifi-badge">
-                              <Crown size={11} /> 100% 确定解锁新典藏卡
+                              <IconCrown size={11} /> 100% 确定解锁新典藏卡
                             </span>
-                            <span className="tag tag-emerald">点击图鉴任意卡片可定向铸造</span>
+                            <span
+                              className="tag"
+                              style={{
+                                background: 'rgba(255, 255, 255, 0.04)',
+                                border: '1px solid rgba(255, 255, 255, 0.09)',
+                                color: '#9AA6B8',
+                              }}
+                            >
+                              点击图鉴任意卡片可定向铸造
+                            </span>
                           </>
                         ) : (
                           <>
-                            <span className="tag tag-amber">
-                              <Crown size={11} /> 典藏 EX 概率 UP
+                            <span
+                              className="tag"
+                              style={{
+                                background: 'rgba(226, 184, 107, 0.12)',
+                                border: '1px solid rgba(226, 184, 107, 0.3)',
+                                color: '#F0CF8E',
+                              }}
+                            >
+                              <IconCrown size={11} /> 典藏 EX 概率 UP
                             </span>
-                            <span className="tag tag-emerald">5 抽必出 SR+ · 10 抽必出 SSR+</span>
+                            <span
+                              className="tag"
+                              style={{
+                                background: 'rgba(255, 255, 255, 0.04)',
+                                border: '1px solid rgba(255, 255, 255, 0.09)',
+                                color: '#CBD4E1',
+                              }}
+                            >
+                              5 抽必出 SR+ · 10 抽必出 SSR+
+                            </span>
                           </>
                         )}
                       </div>
-                      <h3 style={{ fontSize: 17.5, color: '#f8fafc', marginTop: 6 }}>
+                      <h3 style={{ fontSize: 18, color: '#F4F6FA', marginTop: 8, letterSpacing: '-0.01em' }}>
                         {mpMode
-                          ? '完成情景词汇训练任务，免费赢得星穹密匙！'
-                          : '完成任意闯关行动，免费赢取星穹密匙！'}
+                          ? '完成情景词汇训练任务，免费赢得星穹密匙'
+                          : '完成任意闯关行动，免费赢取星穹密匙'}
                       </h3>
-                      <div style={{ fontSize: 12, color: '#94a3b8', marginTop: 3 }}>
+                      <div style={{ fontSize: 12.2, color: '#9AA6B8', marginTop: 4, lineHeight: 1.55 }}>
                         {mpMode
                           ? '每消耗 1 枚星穹密匙即可按序确定解锁 1 张全新全息典藏卡，也可前往「典藏图鉴」任选心仪卡片定向铸造。'
                           : '爆率公示：EX 2.5% · UR 6.5% · SSR 15% · SR 30% · R 46%（重复卡自动转化星芒碎片 + 星盾币）'}
                       </div>
                     </div>
 
-                    {/* 4 Free Mission-Earned Key Source Chips */}
+                    {/* 4 Free Mission-Earned Key Source Chips (Neutral carbon + geometric UiIcons) */}
                     <div
                       style={{
                         display: 'grid',
-                        gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))',
-                        gap: 6,
+                        gridTemplateColumns: 'repeat(auto-fit, minmax(154px, 1fr))',
+                        gap: 7,
                       }}
                     >
                       {GACHA_KEY_SOURCES.map((src) => (
                         <div
                           key={src.id}
                           style={{
-                            padding: '7px 9px',
+                            padding: '8px 10px',
                             borderRadius: 8,
-                            background: 'rgba(11, 17, 30, 0.84)',
-                            border: '1px solid rgba(56, 189, 248, 0.24)',
+                            background: 'rgba(255, 255, 255, 0.03)',
+                            border: '1px solid rgba(255, 255, 255, 0.08)',
                             display: 'flex',
                             alignItems: 'center',
                             justifyContent: 'space-between',
-                            gap: 5,
-                            fontSize: 11.5,
+                            gap: 6,
+                            fontSize: 11.8,
                           }}
                         >
-                          <span style={{ color: '#e2e8f0' }}>
-                            {src.icon} {mpMode ? sanitizeCardTextForMp(src.label) : src.label}
+                          <span style={{ color: '#CBD4E1', display: 'inline-flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+                            <GachaKeySourceIcon id={src.id} size={13} />
+                            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                              {mpMode ? sanitizeCardTextForMp(src.label) : src.label}
+                            </span>
                           </span>
-                          <strong style={{ color: '#fde047', fontFamily: 'var(--font-mono)', flexShrink: 0 }}>
+                          <strong style={{ color: '#E2B86B', fontFamily: 'var(--font-mono)', flexShrink: 0, fontSize: 11.5 }}>
                             {src.rewardText}
                           </strong>
                         </div>
                       ))}
                     </div>
 
-                    {/* Forge (MP) OR Draw (Web) Action Buttons */}
+                    {/* Forge (MP) OR Draw (Web: Single = Matte Graphite, 5x = Sole Champagne Gold Primary CTA!) */}
                     {mpMode ? (
                       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
                         <button
                           id="btn-gacha-draw-1"
                           type="button"
-                          className="btn gacha-forge-btn"
+                          className="btn gacha-forge-btn btn-primary"
                           style={{
                             flex: '1 1 240px',
                             minHeight: 48,
-                            fontWeight: 900,
+                            fontWeight: 800,
                             fontSize: 14,
                           }}
                           onClick={() => handleDeterministicForge()}
                         >
-                          <Sparkles size={16} />
+                          <IconStarlight size={16} />
                           {nextForgeCard
-                            ? '✨ 确定铸造下一张典藏卡（1 密匙 · 100% 必得新卡）'
-                            : '✨ 成就铸造星芒结晶（1 密匙 · +30 星芒碎片）'}
+                            ? '确定铸造下一张典藏卡（1 密匙 · 100% 必得新卡）'
+                            : '成就铸造星芒结晶（1 密匙 · +30 星芒碎片）'}
                         </button>
                       </div>
                     ) : (
-                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
                         <button
                           id="btn-gacha-draw-1"
                           type="button"
-                          className="btn btn-primary"
+                          className="btn btn-secondary"
                           style={{
                             flex: '1 1 150px',
                             minHeight: 48,
-                            fontWeight: 900,
+                            fontWeight: 700,
                             fontSize: 14,
                           }}
                           onClick={() => handleDraw(1)}
                         >
-                          <KeyRound size={15} /> 单抽空投 (1 密匙)
+                          <IconKey size={15} /> 单抽空投 (1 密匙)
                         </button>
                         <button
                           id="btn-gacha-draw-5"
                           type="button"
-                          className="btn btn-emerald"
+                          className="btn btn-primary"
                           style={{
-                            flex: '1 1 180px',
+                            flex: '1 1 185px',
                             minHeight: 48,
-                            fontWeight: 900,
+                            fontWeight: 800,
                             fontSize: 14,
-                            background: 'linear-gradient(135deg, #facc15 0%, #f59e0b 55%, #ec4899 100%)',
-                            color: '#0b0e17',
                           }}
                           onClick={() => handleDraw(5)}
                         >
-                          <Sparkles size={15} /> 五连空投 (5 密匙 · 必SR+)
+                          <IconStarlight size={15} /> 五连空投 (5 密匙 · 必SR+)
                         </button>
                       </div>
                     )}
@@ -1907,19 +2017,19 @@ function TacticalGachaSession({
                         className="btn btn-secondary btn-sm"
                         style={{
                           minHeight: 42,
-                          borderColor: 'rgba(192, 132, 252, 0.55)',
-                          color: '#e9d5ff',
+                          borderColor: 'rgba(226, 184, 107, 0.36)',
+                          color: '#F0CF8E',
                         }}
                         onClick={handleExchangeShards}
                       >
-                        <Zap size={14} /> 消耗 {GACHA_SHARDS_PER_KEY} 星芒碎片兑换 +1 星穹密匙（当前 {gachaState.starShards}）
+                        <IconBolt size={14} /> 消耗 {GACHA_SHARDS_PER_KEY} 星芒碎片兑换 +1 星穹密匙（当前 {gachaState.starShards}）
                       </button>
                     )}
                   </div>
                 </div>
               )}
 
-              {/* Motivating Zero-Key Prompt Banner */}
+              {/* Motivating Zero-Key Prompt Banner (Restrained carbon + champagne accent stripe) */}
               {(noKeyBanner || gachaState.keys === 0) && drawPhase !== 'charging' && (
                 <div
                   id="gacha-earn-keys-banner"
@@ -1930,12 +2040,12 @@ function TacticalGachaSession({
                     justifyContent: 'space-between',
                     flexWrap: 'wrap',
                     gap: 10,
-                    background: 'rgba(21, 32, 50, 0.94)',
-                    borderColor: 'rgba(245, 158, 11, 0.52)',
-                    borderLeft: '4px solid #f59e0b',
+                    background: '#111722',
+                    borderColor: 'rgba(255, 255, 255, 0.09)',
+                    borderLeft: '3px solid #E2B86B',
                   }}
                 >
-                  <div style={{ flex: '1 1 240px', fontSize: 12.8, color: '#fef3c7', lineHeight: 1.5 }}>
+                  <div style={{ flex: '1 1 240px', fontSize: 12.8, color: '#E2E8F0', lineHeight: 1.5 }}>
                     <strong>
                       {noKeyBanner ||
                         (mpMode
@@ -1946,8 +2056,8 @@ function TacticalGachaSession({
                   <button
                     id="btn-gacha-go-earn"
                     type="button"
-                    className="btn btn-primary btn-sm"
-                    style={{ minHeight: 42, padding: '8px 14px', fontWeight: 800 }}
+                    className="btn btn-outline-gold btn-sm"
+                    style={{ minHeight: 42, padding: '8px 14px', fontWeight: 700 }}
                     onClick={() => {
                       SFX.click();
                       clearAllTimers();
@@ -1955,7 +2065,7 @@ function TacticalGachaSession({
                       onGoEarnKeys();
                     }}
                   >
-                    <Swords size={14} /> {mpMode ? '去星能词阵赢密匙' : '去闯关赢密匙'}
+                    <IconCrosshair size={14} /> {mpMode ? '去星能词阵赢密匙' : '去闯关赢密匙'}
                   </button>
                 </div>
               )}
@@ -1975,11 +2085,11 @@ function TacticalGachaSession({
                   gap: 8,
                 }}
               >
-                <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
+                <div className="v13-sector-strip" style={{ flex: '1 1 auto' }}>
                   <button
                     type="button"
-                    className={`btn btn-sm ${rarityFilter === 'ALL' ? 'btn-primary' : 'btn-secondary'}`}
-                    style={{ minHeight: 40 }}
+                    className={`v13-sector-chip ${rarityFilter === 'ALL' ? 'active' : ''}`}
+                    style={{ minHeight: 38 }}
                     onClick={() => setRarityFilter('ALL')}
                   >
                     全部 ({stats.ownedUniqueCount}/{stats.totalCards})
@@ -1988,11 +2098,10 @@ function TacticalGachaSession({
                     <button
                       key={r}
                       type="button"
-                      className={`btn btn-sm ${rarityFilter === r ? 'btn-primary' : 'btn-secondary'}`}
+                      className={`v13-sector-chip ${rarityFilter === r ? 'active' : ''}`}
                       style={{
-                        minHeight: 40,
+                        minHeight: 38,
                         fontFamily: 'var(--font-mono)',
-                        color: rarityFilter === r ? undefined : GACHA_RARITY_META[r].textColor,
                       }}
                       onClick={() => setRarityFilter(r)}
                     >
@@ -2006,25 +2115,25 @@ function TacticalGachaSession({
                   type="button"
                   className="btn btn-secondary btn-sm"
                   style={{
-                    minHeight: 40,
+                    minHeight: 38,
                     borderColor:
                       gachaState.starShards >= GACHA_SHARDS_PER_KEY
-                        ? 'rgba(192, 132, 252, 0.65)'
+                        ? 'rgba(226, 184, 107, 0.45)'
                         : undefined,
                   }}
                   disabled={gachaState.starShards < GACHA_SHARDS_PER_KEY}
                   onClick={handleExchangeShards}
                 >
-                  ✨ 碎片换密匙 ({gachaState.starShards}/{GACHA_SHARDS_PER_KEY})
+                  <IconStarlight size={13} /> 碎片换密匙 ({gachaState.starShards}/{GACHA_SHARDS_PER_KEY})
                 </button>
               </div>
 
-              {/* Category Filter Strip */}
-              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              {/* Category Filter Strip (Horizontal scroll, geometric UiIcons, 0 emojis) */}
+              <div className="v13-sector-strip">
                 <button
                   type="button"
-                  className={`btn btn-sm ${categoryFilter === 'ALL' ? 'btn-emerald' : 'btn-secondary'}`}
-                  style={{ minHeight: 40, fontSize: 11.5 }}
+                  className={`v13-sector-chip ${categoryFilter === 'ALL' ? 'active' : ''}`}
+                  style={{ minHeight: 38, fontSize: 11.8 }}
                   onClick={() => setCategoryFilter('ALL')}
                 >
                   全部类型
@@ -2033,12 +2142,12 @@ function TacticalGachaSession({
                   <button
                     key={cat}
                     type="button"
-                    className={`btn btn-sm ${categoryFilter === cat ? 'btn-emerald' : 'btn-secondary'}`}
-                    style={{ minHeight: 40, fontSize: 11.5 }}
+                    className={`v13-sector-chip ${categoryFilter === cat ? 'active' : ''}`}
+                    style={{ minHeight: 38, fontSize: 11.8 }}
                     onClick={() => setCategoryFilter(cat)}
                   >
-                    {GACHA_CATEGORY_META[cat].icon}{' '}
-                    {mpMode ? MP_CATEGORY_LABELS[cat] : GACHA_CATEGORY_META[cat].label}
+                    <GachaCategoryIcon category={cat} mpMode={mpMode} size={12} />
+                    <span>{mpMode ? MP_CATEGORY_LABELS[cat] : GACHA_CATEGORY_META[cat].label}</span>
                   </button>
                 ))}
               </div>
@@ -2087,20 +2196,20 @@ function TacticalGachaSession({
                         style={{
                           borderRadius: 12,
                           padding: '10px 9px',
-                          background: 'rgba(13, 19, 32, 0.85)',
-                          border: `1px dashed ${rMeta.textColor}44`,
+                          background: '#0E131C',
+                          border: '1px dashed rgba(255, 255, 255, 0.14)',
                           display: 'flex',
                           flexDirection: 'column',
                           justifyContent: 'space-between',
                           gap: 8,
                           minHeight: 204,
-                          opacity: mpMode ? 0.94 : 0.78,
+                          opacity: mpMode ? 0.94 : 0.82,
                           cursor: mpMode ? 'pointer' : 'default',
                         }}
                       >
                         <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10.5, fontFamily: 'var(--font-mono)' }}>
                           <span style={{ color: rMeta.textColor, fontWeight: 800 }}>{card.rarity}</span>
-                          <span style={{ color: '#64748b' }}>NO.{card.serialNo}</span>
+                          <span style={{ color: '#647287' }}>NO.{card.serialNo}</span>
                         </div>
                         <div
                           style={{
@@ -2111,15 +2220,16 @@ function TacticalGachaSession({
                             justifyContent: 'center',
                             gap: 6,
                             borderRadius: 8,
-                            background: 'rgba(9, 14, 24, 0.7)',
-                            color: '#64748b',
+                            background: '#090C11',
+                            color: '#647287',
                             padding: '8px 6px',
                             textAlign: 'center',
                           }}
                         >
-                          <Lock size={22} color={`${rMeta.textColor}88`} />
-                          <span style={{ fontSize: 11 }}>
-                            {catMeta.icon} {catDisplayLabel}
+                          <IconLock size={22} color={`${rMeta.textColor}88`} />
+                          <span style={{ fontSize: 11, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                            <GachaCategoryIcon category={card.category} mpMode={mpMode} size={11} />
+                            <span>{catDisplayLabel}</span>
                           </span>
                           {mpMode && (
                             <span style={{ fontSize: 11, color: '#cbd5e1', fontWeight: 700, lineHeight: 1.3 }}>
@@ -2132,16 +2242,17 @@ function TacticalGachaSession({
                             id={`btn-binder-forge-${card.id}`}
                             type="button"
                             className="gacha-binder-forge-chip"
+                            style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 4 }}
                             onClick={(e) => {
                               e.stopPropagation();
                               SFX.click();
                               setInspectedCard(card);
                             }}
                           >
-                            🎯 定向铸造（1 密匙）
+                            <IconCrosshair size={11} /> 定向铸造（1 密匙）
                           </button>
                         ) : (
-                          <div style={{ textAlign: 'center', fontSize: 11.5, color: '#94a3b8', fontWeight: 700 }}>
+                          <div style={{ textAlign: 'center', fontSize: 11.5, color: '#647287', fontWeight: 700 }}>
                             ??? · 空投解锁
                           </div>
                         )}
@@ -2177,7 +2288,7 @@ function TacticalGachaSession({
               position: 'fixed',
               inset: 0,
               zIndex: 120,
-              background: 'rgba(6, 10, 18, 0.88)',
+              background: 'rgba(6, 9, 14, 0.90)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
@@ -2213,18 +2324,18 @@ function TacticalGachaSession({
                     disabled={gachaState.featuredCardId === inspectedCard.id}
                     onClick={() => handleSetFeatured(inspectedCard)}
                   >
-                    <Star size={15} />
+                    <IconCrown size={15} />
                     {gachaState.featuredCardId === inspectedCard.id ? '已设为大厅王牌卡' : '设为大厅王牌卡'}
                   </button>
                 ) : mpMode ? (
                   <button
                     id="btn-gacha-targeted-forge"
                     type="button"
-                    className="btn gacha-forge-btn"
+                    className="btn gacha-forge-btn btn-primary"
                     style={{ flex: 1, minHeight: 44 }}
                     onClick={() => handleDeterministicForge(inspectedCard.id)}
                   >
-                    🎯 定向铸造此卡（1 密匙）
+                    <IconCrosshair size={15} /> 定向铸造此卡（1 密匙）
                   </button>
                 ) : null}
                 <button

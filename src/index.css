@@ -7892,6 +7892,780 @@ h1, h2, h3, h4 {
 }
 
 /* ==========================================================================
+   === FLAGSHIP UI v13: 90/8/2 Matte Carbon Obsidian & Restraint System ===
+   Boys' Tactical Web + LoginGate Hero + Study Labs + Parent Screen-Time/Linear Surface
+   Strictly scoped away from .starlight-app & .global-app; preserves 0 mobile blur & 4px zero-gap fill!
+   ========================================================================== */
+
+:root {
+  --v13-canvas: #090C11;
+  --v13-surface: #10151E;
+  --v13-elevated: #161D2A;
+  --v13-inset: #0C1018;
+  --v13-rim: rgba(255, 255, 255, 0.08);
+  --v13-rim-strong: rgba(255, 255, 255, 0.14);
+  --v13-specular: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+
+  --v13-ink: #F4F6FA;
+  --v13-ink-2: #9AA6B8;
+  --v13-ink-3: #647287;
+
+  /* 2% Sole Hero Accent: Brushed Champagne Tactical Gold */
+  --v13-gold: #E2B86B;
+  --v13-gold-hi: #F0CF8E;
+  --v13-gold-lo: #B88B3D;
+  --v13-gold-soft: rgba(226, 184, 107, 0.13);
+  --v13-gold-rim: rgba(226, 184, 107, 0.36);
+
+  /* Unified 3-Tier Radii */
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+}
+
+.app-shell:not(.starlight-app):not(.global-app) {
+  --bg-base: var(--v13-canvas);
+  --bg-surface: var(--v13-surface);
+  --bg-elevated: var(--v13-elevated);
+  --bg-inset: var(--v13-inset);
+  --border-hairline: var(--v13-rim);
+  --border-strong: var(--v13-rim-strong);
+  --text-primary: var(--v13-ink);
+  --text-secondary: var(--v13-ink-2);
+  --text-muted: var(--v13-ink-3);
+  --accent-amber: var(--v13-gold);
+  background-color: var(--v13-canvas);
+  background-image: radial-gradient(ellipse 72% 36% at 50% -12%, rgba(226, 184, 107, 0.055), transparent 64%);
+}
+
+/* 1. Unified 3-Tier Button Semantics (1 Solid Brushed Gold Hero CTA Per Screen) */
+.app-shell:not(.starlight-app):not(.global-app) .btn-primary,
+.login-gate-shell .btn-primary {
+  background: linear-gradient(180deg, #EBC882 0%, #CFA04E 100%);
+  color: #090C11;
+  border: 1px solid rgba(248, 224, 174, 0.45);
+  border-radius: var(--radius-md);
+  font-weight: 800;
+  box-shadow: inset 0 1px 0 rgba(255, 250, 235, 0.42), 0 4px 14px rgba(0, 0, 0, 0.36);
+}
+
+.app-shell:not(.starlight-app):not(.global-app) .btn-primary:hover:not(:disabled),
+.login-gate-shell .btn-primary:hover:not(:disabled) {
+  filter: brightness(1.05);
+}
+
+.app-shell:not(.starlight-app):not(.global-app) .btn-secondary,
+.login-gate-shell .btn-secondary {
+  background: var(--v13-elevated);
+  color: var(--v13-ink);
+  border: 1px solid var(--v13-rim-strong);
+  border-radius: var(--radius-md);
+  box-shadow: var(--v13-specular);
+}
+
+.app-shell:not(.starlight-app):not(.global-app) .btn-secondary:hover:not(:disabled),
+.login-gate-shell .btn-secondary:hover:not(:disabled) {
+  background: #1D2636;
+  border-color: rgba(255, 255, 255, 0.22);
+}
+
+.app-shell:not(.starlight-app):not(.global-app) .btn-outline-gold,
+.login-gate-shell .btn-outline-gold {
+  background: var(--v13-gold-soft);
+  color: var(--v13-gold-hi);
+  border: 1px solid var(--v13-gold-rim);
+  border-radius: var(--radius-md);
+  font-weight: 700;
+}
+
+.btn-launch-aaa {
+  background: linear-gradient(180deg, #F0CF8E 0%, #D5A756 58%, #B68739 100%) !important;
+  color: #090C11 !important;
+  box-shadow: inset 0 1px 0 rgba(255, 251, 235, 0.50), 0 6px 18px rgba(226, 184, 107, 0.28);
+}
+
+/* 2. Eradicate 16-Color Rainbow Borders in Lobby Eco Strip, 5-Stage Chips & Armory Reqs */
+.app-shell:not(.starlight-app):not(.global-app) .top-hud {
+  background: linear-gradient(180deg, rgba(16, 21, 30, 0.97) 0%, rgba(9, 12, 17, 0.99) 100%);
+  border-bottom: 1px solid var(--v13-rim);
+}
+
+.range3d-lobby-dock {
+  background: linear-gradient(180deg, rgba(16, 21, 30, 0.92) 0%, rgba(9, 12, 17, 0.96) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  box-shadow: var(--v13-specular), 0 18px 42px rgba(0, 0, 0, 0.65);
+}
+
+.range3d-lobby-dock::before {
+  background: linear-gradient(90deg, transparent, rgba(226, 184, 107, 0.62) 50%, transparent);
+}
+
+.range3d-lobby-dock::after {
+  opacity: 0.45;
+}
+
+.lobby-eco-strip > button,
+.lobby-grade-pill,
+.lobby-fuel-pill,
+.lobby-parent-drop-pill,
+.lobby-gacha-pill {
+  background: rgba(255, 255, 255, 0.04) !important;
+  border: 1px solid rgba(255, 255, 255, 0.10) !important;
+  color: #CBD4E1 !important;
+  box-shadow: none !important;
+  border-radius: 8px !important;
+}
+
+.lobby-eco-strip > button:hover,
+.lobby-grade-pill:hover,
+.lobby-fuel-pill:hover,
+.lobby-parent-drop-pill:hover,
+.lobby-gacha-pill:hover {
+  background: rgba(255, 255, 255, 0.08) !important;
+  border-color: rgba(255, 255, 255, 0.20) !important;
+  color: #F4F6FA !important;
+  transform: none;
+}
+
+.lobby-parent-drop-pill.has-unclaimed,
+.lobby-parent-drop-pill.ready,
+.lobby-gacha-pill.has-keys {
+  border-color: var(--v13-gold-rim) !important;
+  color: var(--v13-gold-hi) !important;
+  background: rgba(226, 184, 107, 0.09) !important;
+}
+
+.range3d-stage-chip {
+  background: rgba(255, 255, 255, 0.035) !important;
+  border: 1px solid rgba(255, 255, 255, 0.08) !important;
+  color: #9AA6B8 !important;
+  border-radius: 8px !important;
+}
+
+.range3d-stage-chip.active {
+  background: rgba(226, 184, 107, 0.11) !important;
+  border-color: var(--v13-gold) !important;
+  color: #F4F6FA !important;
+  box-shadow: inset 0 1px 0 rgba(255, 245, 215, 0.18) !important;
+}
+
+/* Secondary claim reward CTA: calm gold outline so it NEVER fights the sole solid Launch CTA */
+.range3d-claim-cta {
+  background: var(--v13-gold-soft) !important;
+  color: var(--v13-gold-hi) !important;
+  border: 1px solid var(--v13-gold-rim) !important;
+  box-shadow: none !important;
+}
+
+/* Armory Unlock Requirements: calm matte carbon instead of 7 angry crimson tags */
+.range3d-armory-overlay {
+  background: linear-gradient(180deg, rgba(16, 21, 30, 0.95) 0%, rgba(9, 12, 17, 0.98) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+#armory-weapon-reqs {
+  background: rgba(255, 255, 255, 0.025) !important;
+  border: 1px solid rgba(255, 255, 255, 0.07) !important;
+}
+
+#armory-weapon-reqs .tag:not(.tag-emerald) {
+  background: rgba(255, 255, 255, 0.045) !important;
+  border: 1px solid rgba(255, 255, 255, 0.09) !important;
+  color: #A6B3C6 !important;
+}
+
+/* Gacha Modal Restraint: calm carbon frame + single brushed-gold hero draw button so EX holo card steals spotlight */
+.gacha-modal-card {
+  background:
+    radial-gradient(ellipse 68% 32% at 50% 0%, rgba(226, 184, 107, 0.08), transparent 62%),
+    linear-gradient(180deg, #121822 0%, #090C11 100%);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.gacha-draw-btn.draw-single {
+  background: var(--v13-elevated);
+  border: 1px solid var(--v13-rim-strong);
+  color: var(--v13-ink);
+  border-radius: var(--radius-md);
+}
+
+.gacha-draw-btn.draw-five {
+  background: linear-gradient(180deg, #F0CF8E 0%, #CFA04E 100%);
+  color: #090C11;
+  box-shadow: inset 0 1px 0 rgba(255, 251, 235, 0.45), 0 6px 20px rgba(226, 184, 107, 0.30);
+}
+
+/* 3. LoginGate — 860px Asymmetric 2-Column Editorial Hero (0 Desktop Scrollbar!) */
+.login-gate-shell {
+  background-color: var(--v13-canvas);
+  background-image:
+    radial-gradient(ellipse 62% 38% at 22% 10%, rgba(226, 184, 107, 0.08), transparent 60%),
+    radial-gradient(ellipse 52% 38% at 84% 88%, rgba(56, 189, 248, 0.05), transparent 62%);
+}
+
+.login-hero-card {
+  width: min(860px, 100%);
+  padding: 24px 26px;
+  border-radius: var(--radius-lg);
+  background: linear-gradient(180deg, rgba(16, 21, 30, 0.96) 0%, rgba(10, 14, 21, 0.98) 100%);
+  border: 1px solid var(--v13-rim-strong);
+  box-shadow: var(--v13-specular), 0 28px 70px rgba(0, 0, 0, 0.64);
+}
+
+.login-hero-grid {
+  display: grid;
+  grid-template-columns: 1.05fr 0.95fr;
+  gap: 24px;
+  align-items: stretch;
+}
+
+.login-hero-brand,
+.login-hero-terminal {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.login-hero-terminal {
+  padding: 18px 20px;
+  border-radius: 12px;
+  background: rgba(12, 16, 24, 0.88);
+  border: 1px solid var(--v13-rim);
+}
+
+.login-segmented-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  padding: 4px;
+  border-radius: var(--radius-md);
+  background: var(--v13-canvas);
+  border: 1px solid var(--v13-rim);
+}
+
+.login-segmented-btn {
+  min-height: 40px;
+  padding: 6px 12px;
+  border-radius: 7px;
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--v13-ink-2);
+  font-size: 13px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.login-segmented-btn.active {
+  background: #1C2434;
+  border-color: rgba(255, 255, 255, 0.12);
+  color: var(--v13-ink);
+  box-shadow: var(--v13-specular);
+}
+
+.login-demo-strip {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.login-demo-chip {
+  min-height: 44px;
+  padding: 6px 10px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--v13-rim);
+  color: var(--v13-ink-2);
+  font-size: 12px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: border-color 0.14s ease, background 0.14s ease, color 0.14s ease;
+}
+
+.login-demo-chip:hover {
+  background: rgba(255, 255, 255, 0.07);
+  border-color: var(--v13-gold-rim);
+  color: var(--v13-ink);
+}
+
+.login-aux-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.universe-picker-card.tactical {
+  background: linear-gradient(160deg, #131924 0%, #0C1018 100%);
+  border: 1px solid var(--v13-rim-strong);
+  color: var(--v13-ink);
+}
+
+.universe-picker-card.tactical.active {
+  border-color: var(--v13-gold);
+  box-shadow: inset 0 1px 0 rgba(240, 207, 142, 0.25), 0 6px 20px rgba(226, 184, 107, 0.18);
+}
+
+.universe-picker-card.starlight {
+  background: linear-gradient(155deg, #FFFDFB 0%, #F5EAE5 100%);
+  border: 1px solid rgba(198, 138, 154, 0.42);
+  color: #2B1E34;
+}
+
+.universe-picker-card.starlight.active {
+  border-color: #C86382;
+  box-shadow: 0 6px 20px rgba(200, 99, 130, 0.22);
+}
+
+/* 4. Secondary Learning Labs: Flat 2-Plane Architecture, Underline Tabs, Sector Strip & A/B/C/D Keycaps */
+.v13-underline-tabs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  border-bottom: 1px solid var(--v13-rim);
+  padding-bottom: 2px;
+  margin-bottom: 12px;
+}
+
+.v13-underline-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.v13-underline-tab {
+  position: relative;
+  flex: 0 0 auto;
+  min-height: 40px;
+  padding: 8px 14px;
+  background: transparent;
+  border: none;
+  color: var(--v13-ink-2);
+  font-family: var(--font-hud);
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: color 0.14s ease;
+}
+
+.v13-underline-tab:hover {
+  color: var(--v13-ink);
+}
+
+.v13-underline-tab.active {
+  color: var(--v13-ink);
+}
+
+.v13-underline-tab.active::after {
+  content: '';
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: -2px;
+  height: 2px;
+  border-radius: 2px 2px 0 0;
+  background: var(--v13-gold);
+}
+
+.v13-sector-strip {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  scroll-snap-type: x proximity;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  padding: 2px 0 6px;
+}
+
+.v13-sector-strip::-webkit-scrollbar {
+  display: none;
+}
+
+.v13-sector-chip {
+  flex: 0 0 auto;
+  scroll-snap-align: start;
+  min-height: 40px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid var(--v13-rim);
+  color: var(--v13-ink-2);
+  font-size: 12.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: border-color 0.14s ease, background 0.14s ease, color 0.14s ease;
+}
+
+.v13-sector-chip:hover {
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--v13-ink);
+}
+
+.v13-sector-chip.active,
+.v13-sector-chip.recommended {
+  background: var(--v13-gold-soft);
+  border-color: var(--v13-gold);
+  color: var(--v13-ink);
+}
+
+.v13-question-surface {
+  padding: 20px 22px;
+  border-radius: var(--radius-lg);
+  background: var(--v13-surface);
+  border: 1px solid var(--v13-rim);
+  box-shadow: var(--v13-specular);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.v13-option-btn,
+.app-shell:not(.starlight-app):not(.global-app) .option-btn:not(.parent-surface *) {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 13px 15px;
+  min-height: 52px;
+  border-radius: var(--radius-md);
+  background: #131924;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  color: var(--v13-ink);
+  font-size: 15px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: border-color 0.14s ease, background 0.14s ease, transform 0.08s ease;
+}
+
+.v13-option-btn:hover:not(:disabled),
+.app-shell:not(.starlight-app):not(.global-app) .option-btn:not(.parent-surface *):hover:not(:disabled) {
+  background: #182030;
+  border-color: rgba(226, 184, 107, 0.45);
+}
+
+.v13-option-btn.correct,
+.app-shell:not(.starlight-app):not(.global-app) .option-btn.correct {
+  background: rgba(16, 185, 129, 0.13);
+  border-color: rgba(52, 211, 153, 0.68);
+  color: #D1FAE5;
+}
+
+.v13-option-btn.wrong,
+.app-shell:not(.starlight-app):not(.global-app) .option-btn.wrong {
+  background: rgba(245, 158, 11, 0.13);
+  border-color: rgba(245, 158, 11, 0.65);
+  color: #FEF3C7;
+}
+
+.opt-keycap {
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  color: var(--v13-ink-2);
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  font-weight: 700;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.v13-option-btn:hover:not(:disabled) .opt-keycap,
+.option-btn:hover:not(:disabled) .opt-keycap {
+  background: var(--v13-gold-soft);
+  border-color: var(--v13-gold-rim);
+  color: var(--v13-gold-hi);
+}
+
+.option-btn.correct .opt-keycap,
+.v13-option-btn.correct .opt-keycap {
+  background: rgba(16, 185, 129, 0.24);
+  border-color: rgba(52, 211, 153, 0.72);
+  color: #A7F3D0;
+}
+
+.option-btn.wrong .opt-keycap,
+.v13-option-btn.wrong .opt-keycap {
+  background: rgba(245, 158, 11, 0.24);
+  border-color: rgba(245, 158, 11, 0.72);
+  color: #FDE68A;
+}
+
+.app-shell:not(.starlight-app):not(.global-app) .wpicker-modal:not(.parent-surface) {
+  background: linear-gradient(180deg, #131924 0%, #0B0F17 100%);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+/* 5. Parent Dashboard — Apple Screen Time / Linear Authoritative Surface */
+.parent-anchor-nav {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.09);
+  padding: 2px 0 0;
+  margin-bottom: 14px;
+}
+
+.parent-anchor-nav::-webkit-scrollbar {
+  display: none;
+}
+
+.parent-anchor-btn {
+  position: relative;
+  flex: 0 0 auto;
+  min-height: 40px;
+  padding: 8px 12px;
+  background: transparent;
+  border: none;
+  color: #9AA6B8;
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: color 0.14s ease;
+}
+
+.parent-anchor-btn:hover,
+.parent-anchor-btn.active {
+  color: #F4F6FA;
+}
+
+.parent-anchor-btn.active::after {
+  content: '';
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: 0;
+  height: 2px;
+  border-radius: 2px 2px 0 0;
+  background: var(--v13-gold);
+}
+
+.parent-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.parent-kpi-card {
+  padding: 16px;
+  border-radius: 12px;
+  background: #10151E;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.parent-kpi-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #9AA6B8;
+}
+
+.parent-kpi-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.parent-kpi-value {
+  font-family: var(--font-mono);
+  font-size: 30px;
+  font-weight: 800;
+  line-height: 1.1;
+  color: #F4F6FA;
+  font-variant-numeric: tabular-nums;
+}
+
+.parent-kpi-value.is-alert {
+  color: #FB7185;
+}
+
+.parent-insights-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.parent-insight-card {
+  padding: 14px 16px;
+  border-radius: 11px;
+  background: #10151E;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-left: 2.5px solid var(--v13-gold);
+  color: #DCE3EE;
+  font-size: 13px;
+  line-height: 1.58;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.parent-insight-card.accent-teal {
+  border-left-color: #2DD4BF;
+}
+
+.parent-insight-card.accent-blue {
+  border-left-color: #38BDF8;
+}
+
+.parent-segmented {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 9px;
+  background: #0B0F17;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+}
+
+.parent-segmented-btn {
+  min-height: 36px;
+  padding: 5px 12px;
+  border-radius: 7px;
+  background: transparent;
+  border: 1px solid transparent;
+  color: #9AA6B8;
+  font-size: 12.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.parent-segmented-btn:hover {
+  color: #F4F6FA;
+}
+
+.parent-segmented-btn.active {
+  background: #20293A;
+  border-color: rgba(255, 255, 255, 0.10);
+  color: #F0CF8E;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10);
+}
+
+/* 6. Responsive Refinements & #295 Bug #9 Fixes (K416-GHOST Unclipped + Top-Safe TTS Toast) */
+@media (max-width: 899px) {
+  .login-hero-card {
+    max-width: 520px;
+    padding: 18px 16px;
+  }
+  .login-hero-grid {
+    grid-template-columns: 1fr;
+    gap: 16px;
+  }
+  .login-hero-terminal {
+    padding: 14px 14px;
+  }
+}
+
+@media (max-width: 768px) {
+  /* #295 Bug #9a: Keep K416-GHOST Lv.2 unclipped on Web mobile by hiding "战力" label on narrow phones */
+  .range3d-telemetry-plate > .range3d-pill:first-child {
+    flex-shrink: 0;
+    white-space: nowrap;
+    max-width: 148px;
+  }
+
+  :root[data-platform="wechat_mp"] .range3d-telemetry-plate > .range3d-pill:first-child {
+    max-width: 118px;
+  }
+
+  .range3d-telemetry-plate .telemetry-power-label {
+    display: none;
+  }
+
+  /* v13b: Sit cleanly +7px below .range3d-intel-banner (b=203px) & well above 4 drones (y=265px) — 0 overlap w/ prompt & options! */
+  .tts-fallback-toast {
+    top: calc(210px + env(safe-area-inset-top));
+    bottom: auto !important;
+    background: rgba(12, 17, 26, 0.94);
+    border: 1px solid rgba(56, 189, 248, 0.36);
+    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.48);
+  }
+
+  .parent-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .parent-kpi-value {
+    font-size: 24px;
+  }
+
+  .parent-insights-grid {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+
+  .parent-segmented-btn {
+    min-height: 40px;
+    padding: 6px 10px;
+  }
+
+  .v13-question-surface {
+    padding: 15px 14px;
+    gap: 11px;
+  }
+
+  .login-aux-grid,
+  .login-demo-strip {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 400px) {
+  .range3d-telemetry-plate > .range3d-pill,
+  .range3d-telemetry-plate .range3d-pill {
+    padding: 4px 5px;
+  }
+  .range3d-telemetry-plate > #btn-open-records {
+    padding: 4px 5px;
+  }
+}
+
+/* ==========================================================================
    === STARLIGHT ATELIER (Girls' Universe) ===
    《星穹手账 · 梦想咖啡与时尚学院》 Scoped Twilight-Plum + Lavender-Rose + Champagne Gold Theme
    100% Scoped under .starlight-app / [data-universe="starlight"] — Zero Conflict w/ Tactical Universe!
@@ -8947,6 +9721,349 @@ h1, h2, h3, h4 {
   .starlight-pet-bubble,
   .starlight-pin-slot.filled {
     animation: none;
+  }
+}
+
+/* ==========================================================================
+   === FLAGSHIP UI v13: STARLIGHT ATELIER — Warm Champagne Ivory Silk & Rose-Gold Editorial ===
+   Harmonizes seamlessly with the bright pastel 3D Dream Café · Zero side-effects on Boys / Global / Parent!
+   ========================================================================== */
+
+.starlight-app,
+[data-universe="starlight"] {
+  --sl-bg-base: #FAF5F1;
+  --sl-bg-inset: #F3EAE4;
+  --sl-bg-surface: #FFFDFB;
+  --sl-bg-elevated: #FFF8F4;
+  --sl-bg-hover: #F9EFEA;
+  --sl-glass: rgba(255, 251, 248, 0.88);
+  --sl-glass-strong: rgba(255, 251, 248, 0.95);
+  --sl-glass-mobile: rgba(255, 250, 246, 0.96);
+
+  --sl-border-hairline: rgba(186, 138, 152, 0.20);
+  --sl-border-strong: rgba(198, 138, 154, 0.36);
+  --sl-border-gold: rgba(202, 152, 78, 0.48);
+
+  --sl-text-primary: #2B1E34;
+  --sl-text-secondary: #6E5978;
+  --sl-text-muted: #8E7899;
+  --sl-text-ipa: #2563EB;
+
+  --sl-rose: #C86382;
+  --sl-rose-soft: #B65574;
+  --sl-rose-dim: rgba(200, 99, 130, 0.12);
+  --sl-gold: #B68236;
+  --sl-gold-dim: rgba(182, 130, 54, 0.14);
+  --sl-lavender: #7C5EB5;
+  --sl-lavender-dim: rgba(124, 94, 181, 0.12);
+  --sl-mint: #0F9D8A;
+  --sl-mint-dim: rgba(15, 157, 138, 0.12);
+  --sl-honey: #C97A18;
+  --sl-honey-dim: rgba(201, 122, 24, 0.12);
+  --sl-coral: #D94F70;
+
+  --sl-shadow-card: 0 10px 28px rgba(74, 42, 66, 0.11), inset 0 1px 0 rgba(255, 255, 255, 0.92);
+  --sl-shadow-drawer: 0 -10px 34px rgba(74, 42, 66, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.96);
+  --sl-shadow-btn-rose: 0 4px 14px rgba(200, 99, 130, 0.24);
+  --sl-shadow-btn-gold: 0 4px 14px rgba(182, 130, 54, 0.24);
+
+  /* Shared modal bridge (DailyFullPlan / ExamTournament / Curriculum harmonize with warm porcelain!) */
+  --bg-base: var(--sl-bg-base);
+  --bg-inset: var(--sl-bg-inset);
+  --bg-surface: var(--sl-bg-surface);
+  --bg-elevated: var(--sl-bg-elevated);
+  --bg-panel-hover: var(--sl-bg-hover);
+  --border-hairline: var(--sl-border-hairline);
+  --border-strong: var(--sl-border-strong);
+  --text-primary: var(--sl-text-primary);
+  --text-secondary: var(--sl-text-secondary);
+  --text-muted: var(--sl-text-muted);
+  --text-ipa: var(--sl-text-ipa);
+  --accent-amber: var(--sl-gold);
+  --accent-emerald: #059669;
+  --accent-teal: var(--sl-mint);
+
+  color: var(--sl-text-primary);
+  background-color: var(--sl-bg-base);
+  background-image: linear-gradient(180deg, #FDF8F5 0%, #F5ECE7 100%);
+}
+
+/* Keep Parent Dashboard Calm Authoritative Matte Carbon inside Starlight Universe */
+.starlight-app .parent-surface,
+[data-universe="starlight"] .parent-surface {
+  --bg-base: #090C11;
+  --bg-inset: #0C1018;
+  --bg-surface: #10151E;
+  --bg-elevated: #161D2A;
+  --bg-panel-hover: #1E2738;
+  --border-hairline: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.14);
+  --text-primary: #F4F6FA;
+  --text-secondary: #9AA6B8;
+  --text-muted: #647287;
+  --accent-amber: #E2B86B;
+  --accent-teal: #2DD4BF;
+  color: #F4F6FA;
+}
+
+.starlight-top-bar {
+  background: linear-gradient(180deg, rgba(255, 250, 246, 0.78) 0%, rgba(255, 250, 246, 0) 100%);
+}
+
+.starlight-pill-btn {
+  background: var(--sl-glass-strong);
+  border: 1px solid var(--sl-border-strong);
+  color: var(--sl-text-primary);
+  box-shadow: 0 4px 14px rgba(74, 42, 66, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.95);
+}
+
+.starlight-pill-btn:hover {
+  background: #FFFFFF;
+  border-color: var(--sl-rose);
+}
+
+.starlight-app .universe-switcher-pill.to-tactical {
+  background: linear-gradient(135deg, #1E2636 0%, #111622 100%);
+  border: 1px solid rgba(226, 184, 107, 0.56);
+  color: #F0CF8E;
+  box-shadow: 0 4px 12px rgba(24, 18, 36, 0.18);
+}
+
+.starlight-pet-bubble {
+  background: var(--sl-glass-strong);
+  border: 1px solid rgba(200, 140, 158, 0.34);
+  color: var(--sl-text-primary);
+  box-shadow: 0 10px 26px rgba(74, 42, 66, 0.12);
+}
+
+.starlight-pet-bubble-en {
+  color: #9A5B2C;
+}
+
+.starlight-bottom-dock {
+  background: var(--sl-glass);
+  border: 1px solid rgba(205, 152, 166, 0.34);
+  box-shadow: var(--sl-shadow-card);
+}
+
+.starlight-dock-btn {
+  background: linear-gradient(180deg, #FFFFFF 0%, #FDF6F2 100%);
+  border: 1px solid rgba(200, 145, 160, 0.26);
+  color: var(--sl-text-primary);
+  box-shadow: 0 2px 8px rgba(74, 42, 66, 0.06);
+}
+
+.starlight-dock-btn:hover {
+  background: #FFFFFF;
+  border-color: var(--sl-rose);
+}
+
+.starlight-dock-btn.primary-concert {
+  background: linear-gradient(135deg, #FBF0E4 0%, #FCEBF1 100%);
+  border-color: rgba(200, 130, 145, 0.52);
+  color: #6B2A43;
+}
+
+.starlight-dock-status {
+  color: var(--sl-text-secondary);
+}
+
+/* Warm Silk Wardrobe Drawer, 7-Tier Editorial Couture Cards & Pearl Ita-Bag */
+.starlight-drawer {
+  background: var(--sl-glass-strong);
+  border-top: 1.5px solid var(--sl-border-strong);
+  box-shadow: var(--sl-shadow-drawer);
+  color: var(--sl-text-primary);
+}
+
+.starlight-drawer-handle {
+  background: rgba(186, 138, 152, 0.42);
+}
+
+.starlight-subtabs {
+  background: var(--sl-bg-inset);
+  border: 1px solid var(--sl-border-hairline);
+}
+
+.starlight-subtab-btn {
+  color: var(--sl-text-secondary);
+}
+
+.starlight-subtab-btn.active {
+  background: #FFFFFF;
+  color: var(--sl-rose);
+  box-shadow: 0 2px 8px rgba(74, 42, 66, 0.08);
+}
+
+.starlight-couture-card {
+  background: var(--sl-tier-bg, #FFFFFF);
+  border: 1px solid var(--sl-tier-border, rgba(186, 138, 152, 0.26));
+  border-top: 3px solid var(--sl-tier-color, #94A3B8);
+  color: var(--sl-text-primary);
+  box-shadow: var(--sl-tier-glow, 0 4px 12px rgba(74, 42, 66, 0.06));
+}
+
+.starlight-tier-1 { --sl-tier-color: #94A3B8; --sl-tier-border: rgba(148, 163, 184, 0.34); --sl-tier-bg: #FFFFFF; --sl-tier-glow: 0 3px 10px rgba(74, 42, 66, 0.05); }
+.starlight-tier-2 { --sl-tier-color: #10B981; --sl-tier-border: rgba(16, 185, 129, 0.36); --sl-tier-bg: linear-gradient(155deg, #F4FDF9, #FFFFFF); --sl-tier-glow: 0 4px 12px rgba(16, 185, 129, 0.10); }
+.starlight-tier-3 { --sl-tier-color: #38BDF8; --sl-tier-border: rgba(56, 189, 248, 0.38); --sl-tier-bg: linear-gradient(155deg, #F2FAFF, #FFFFFF); --sl-tier-glow: 0 4px 12px rgba(56, 189, 248, 0.12); }
+.starlight-tier-4 { --sl-tier-color: #8B5CF6; --sl-tier-border: rgba(139, 92, 246, 0.36); --sl-tier-bg: linear-gradient(155deg, #F7F3FF, #FFFFFF); --sl-tier-glow: 0 4px 14px rgba(139, 92, 246, 0.12); }
+.starlight-tier-5 { --sl-tier-color: #D97706; --sl-tier-border: rgba(217, 119, 6, 0.42); --sl-tier-bg: linear-gradient(155deg, #FFFBF0, #FFFFFF); --sl-tier-glow: 0 4px 14px rgba(217, 119, 6, 0.14); }
+.starlight-tier-6 { --sl-tier-color: #E11D48; --sl-tier-border: rgba(225, 29, 72, 0.40); --sl-tier-bg: linear-gradient(155deg, #FFF2F5, #FFFFFF); --sl-tier-glow: 0 5px 16px rgba(225, 29, 72, 0.14); }
+
+.starlight-tier-7,
+.starlight-couture-dawn {
+  --sl-tier-color: #C9912E;
+  --sl-tier-border: rgba(201, 145, 46, 0.62);
+  --sl-tier-bg: linear-gradient(135deg, #FFF9E6 0%, #FDF0F5 52%, #EFF6FF 100%);
+  --sl-tier-glow: 0 6px 20px rgba(201, 145, 46, 0.22);
+}
+
+.starlight-couture-rose {
+  --sl-tier-color: #C86382;
+  --sl-tier-border: rgba(200, 99, 130, 0.62);
+  --sl-tier-bg: linear-gradient(135deg, #FDECF2 0%, #FFF7E6 52%, #F3EEFE 100%);
+  --sl-tier-glow: 0 6px 20px rgba(200, 99, 130, 0.22);
+}
+
+.starlight-itabag-frame {
+  background: linear-gradient(160deg, #F9ECEF 0%, #F3E4E8 100%);
+  border: 1.5px solid rgba(200, 130, 150, 0.45);
+  box-shadow: 0 8px 22px rgba(74, 42, 66, 0.10);
+}
+
+.starlight-itabag-header {
+  color: #9F3E60;
+}
+
+.starlight-itabag-window {
+  background-color: #FFFDFC;
+  background-image: radial-gradient(circle at 2px 2px, rgba(200, 140, 160, 0.16) 1px, transparent 0);
+  border-color: rgba(200, 130, 150, 0.38);
+}
+
+.starlight-pin-slot {
+  background: rgba(250, 242, 245, 0.72);
+  border-color: rgba(190, 140, 160, 0.35);
+  color: var(--sl-text-secondary);
+}
+
+.starlight-pin-slot.filled {
+  background: #FFFFFF;
+  border-color: rgba(198, 146, 86, 0.55);
+  color: var(--sl-text-primary);
+  box-shadow: 0 4px 12px rgba(74, 42, 66, 0.08);
+}
+
+/* Warm Champagne Silk Gameplay Modals & Gentle Amber Calibration */
+.starlight-play-backdrop {
+  background: rgba(43, 30, 52, 0.54);
+}
+
+.starlight-play-card {
+  background: linear-gradient(165deg, #FFFDFB 0%, #FAF3EE 100%);
+  border: 1px solid rgba(198, 138, 154, 0.40);
+  box-shadow: 0 24px 60px rgba(43, 30, 52, 0.26);
+  color: var(--sl-text-primary);
+}
+
+.starlight-order-ticket {
+  background: #FFF9F3;
+  border: 1px dashed rgba(182, 130, 54, 0.48);
+  color: var(--sl-text-primary);
+}
+
+.starlight-postcard-frame {
+  background: #FFFDFB;
+  border: 1px solid rgba(198, 138, 154, 0.34);
+  border-top: 4px solid transparent;
+  background-image:
+    linear-gradient(#FFFDFB, #FFFDFB),
+    repeating-linear-gradient(135deg, #D96B8A 0 10px, #FFFDFB 10px 16px, #60A5FA 16px 26px, #FFFDFB 26px 32px);
+  color: var(--sl-text-primary);
+}
+
+.starlight-concert-banner {
+  background: linear-gradient(135deg, #FDF1F5 0%, #F5F2FD 55%, #FFF8EE 100%);
+  border: 1px solid rgba(198, 138, 154, 0.42);
+  color: var(--sl-text-primary);
+}
+
+.starlight-option-btn {
+  background: #FFFFFF;
+  border: 1.5px solid rgba(186, 138, 152, 0.28);
+  color: var(--sl-text-primary);
+}
+
+.starlight-option-btn:hover:not(:disabled) {
+  background: #FFF8F4;
+  border-color: var(--sl-rose);
+}
+
+.starlight-option-btn.correct {
+  background: #ECFDF5;
+  border-color: #059669;
+  color: #065F46;
+}
+
+.starlight-option-btn.calibrate {
+  background: #FFFBEB;
+  border-color: #D97706;
+  color: #92400E;
+}
+
+.starlight-calibration-banner {
+  background: #FFFBF2;
+  border: 1px solid rgba(217, 119, 6, 0.42);
+  box-shadow: inset 4px 0 0 #D97706, 0 8px 22px rgba(74, 42, 66, 0.08);
+  color: var(--sl-text-primary);
+}
+
+.starlight-calibration-title {
+  color: #9A5B13;
+}
+
+.starlight-calibration-confirm {
+  background: linear-gradient(135deg, #C86382 0%, #C48F45 100%);
+  color: #FFFFFF;
+  box-shadow: var(--sl-shadow-btn-rose);
+}
+
+/* Mobile 0-Blur Warm Silk Backing & Balanced Single-Row Top Bar (Fixes v13b_15 Asymmetric 2-Row Wrap!) */
+@media (max-width: 768px), (pointer: coarse), (max-height: 520px) and (max-width: 960px) {
+  .starlight-bottom-dock,
+  .starlight-pet-bubble,
+  .starlight-drawer {
+    background: var(--sl-glass-mobile);
+  }
+  .starlight-play-backdrop {
+    background: rgba(43, 30, 52, 0.68);
+  }
+}
+
+@media (max-width: 768px) {
+  .starlight-top-bar {
+    flex-wrap: nowrap !important;
+    padding: max(8px, var(--safe-top)) 8px 6px;
+    gap: 4px;
+  }
+
+  .starlight-top-left,
+  .starlight-top-right {
+    flex-wrap: nowrap;
+    gap: 4px;
+  }
+
+  .starlight-top-bar .starlight-pill-btn,
+  .starlight-app .universe-switcher-pill {
+    min-height: 36px;
+    min-width: 0;
+    padding: 4px 7px !important;
+    font-size: 11px !important;
+  }
+
+  :root[data-platform="wechat_mp"] .starlight-top-bar {
+    padding-top: max(48px, calc(var(--wx-capsule-top) + var(--wx-capsule-height) + 6px));
+    padding-right: 8px;
   }
 }
 

@@ -33,6 +33,7 @@ import type {
   WrongBounty,
 } from '../types/game';
 import { SFX, speakEnglish, stopSpeech } from '../utils/sound';
+import { IconCrate, IconLock } from './UiIcons';
 import {
   computeOperatorStats,
   pickSmartVocab,
@@ -706,83 +707,126 @@ export function RaidMission({
   // ==================== BRIEFING VIEW ====================
   if (phase === 'briefing') {
     return (
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-        <div className="panel">
-          <div className="section-header">
-            <div>
-              <span className="tag tag-amber" style={{ marginBottom: 6 }}>
-                战前整备 · APEX EXTRACTION BRIEFING
-              </span>
-              <h1 style={{ fontSize: 26, marginTop: 4 }}>选择突围战区并检查战术配装</h1>
-            </div>
-            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-              <button
-                id="btn-deploy-raid"
-                type="button"
-                className="btn btn-primary btn-lg"
-                onClick={() => startRaid('2d')}
-              >
-                <Crosshair size={18} />
-                <span>极速实战突围（{sectorInfo.unitLabel}）· 推荐</span>
-              </button>
-              <button
-                id="btn-deploy-raid-3d"
-                type="button"
-                className="btn btn-secondary"
-                onClick={() => startRaid('3d')}
-              >
-                <Gamepad2 size={16} />
-                <span>3D 自由沙盒（休闲）</span>
-              </button>
-            </div>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: 12,
+            borderBottom: '1px solid rgba(255, 255, 255, 0.07)',
+            paddingBottom: 14,
+          }}
+        >
+          <div>
+            <span
+              className="tag"
+              style={{
+                background: 'rgba(226, 184, 107, 0.11)',
+                border: '1px solid rgba(226, 184, 107, 0.28)',
+                color: '#F0CF8E',
+                marginBottom: 6,
+              }}
+            >
+              战前整备 · APEX EXTRACTION BRIEFING
+            </span>
+            <h1 style={{ fontSize: 24, marginTop: 4, color: '#F4F6FA', letterSpacing: '-0.01em' }}>
+              选择突围战区并检查战术配装
+            </h1>
           </div>
+          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+            <button
+              id="btn-deploy-raid"
+              type="button"
+              className="btn btn-primary btn-lg"
+              onClick={() => startRaid('2d')}
+            >
+              <Crosshair size={18} />
+              <span>极速实战突围（{sectorInfo.unitLabel}）· 推荐</span>
+            </button>
+            <button
+              id="btn-deploy-raid-3d"
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => startRaid('3d')}
+            >
+              <Gamepad2 size={16} />
+              <span>3D 自由沙盒（休闲）</span>
+            </button>
+          </div>
+        </div>
 
-          <div className="grid-3" style={{ marginTop: 12 }}>
-            {SECTORS.map((sec) => {
-              const prog = state.sectorProgress[sec.id];
-              const active = sec.id === selectedSector;
-              return (
-                <button
-                  key={sec.id}
-                  id={`select-sector-${sec.id}`}
-                  type="button"
-                  className={`sector-card ${active ? 'featured' : ''}`}
-                  style={
-                    active
-                      ? { borderColor: 'var(--accent-amber)', background: 'rgba(229,169,60,0.08)' }
-                      : undefined
-                  }
-                  onClick={() => {
-                    SFX.click();
-                    setSelectedSector(sec.id);
+        <div className="grid-3" style={{ gap: 12 }}>
+          {SECTORS.map((sec) => {
+            const prog = state.sectorProgress[sec.id];
+            const active = sec.id === selectedSector;
+            return (
+              <button
+                key={sec.id}
+                id={`select-sector-${sec.id}`}
+                type="button"
+                className={`sector-card ${active ? 'featured' : ''}`}
+                style={
+                  active
+                    ? {
+                        borderColor: 'var(--v13-gold, #E2B86B)',
+                        background: 'rgba(226, 184, 107, 0.09)',
+                        boxShadow: 'inset 0 1px 0 rgba(255, 245, 215, 0.18), 0 8px 24px rgba(0, 0, 0, 0.34)',
+                      }
+                    : {
+                        borderColor: 'rgba(255, 255, 255, 0.07)',
+                        background: '#10151E',
+                      }
+                }
+                onClick={() => {
+                  SFX.click();
+                  setSelectedSector(sec.id);
+                }}
+              >
+                <div className="sector-code-row">
+                  <span className="sector-code" style={{ color: active ? '#F0CF8E' : '#9AA6B8' }}>
+                    {sec.code} · {sec.unitLabel}
+                  </span>
+                  <span
+                    className="tag"
+                    style={
+                      active
+                        ? {
+                            background: 'rgba(226, 184, 107, 0.14)',
+                            border: '1px solid rgba(226, 184, 107, 0.35)',
+                            color: '#F0CF8E',
+                          }
+                        : {
+                            background: 'rgba(255, 255, 255, 0.04)',
+                            border: '1px solid rgba(255, 255, 255, 0.08)',
+                            color: '#9AA6B8',
+                          }
+                    }
+                  >
+                    {sec.difficulty === 3 ? '绝密红区' : sec.difficulty === 2 ? '高危橙区' : '常规蓝区'}
+                  </span>
+                </div>
+                <div style={{ fontWeight: 700, fontSize: 15.5, color: active ? '#F4F6FA' : '#CBD4E1' }}>
+                  {sec.titleEn}
+                </div>
+                <div style={{ fontSize: 12.5, color: '#9AA6B8' }}>{sec.grammarTopic}</div>
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    fontSize: 11.5,
+                    color: '#647287',
+                    marginTop: 6,
+                    fontFamily: 'var(--font-mono)',
                   }}
                 >
-                  <div className="sector-code-row">
-                    <span className="sector-code">
-                      {sec.code} · {sec.unitLabel}
-                    </span>
-                    <span className={`tag ${sec.difficulty === 3 ? 'tag-crimson' : sec.difficulty === 2 ? 'tag-amber' : 'tag-cyan'}`}>
-                      {sec.difficulty === 3 ? '绝密红区' : sec.difficulty === 2 ? '高危橙区' : '常规蓝区'}
-                    </span>
-                  </div>
-                  <div style={{ fontWeight: 700, fontSize: 15 }}>{sec.titleEn}</div>
-                  <div style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>{sec.grammarTopic}</div>
-                  <div
-                    style={{
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      fontSize: 11.5,
-                      color: 'var(--text-muted)',
-                      marginTop: 4,
-                    }}
-                  >
-                    <span>已撤离：{prog.raidsCleared} 次</span>
-                    <span>最高命中：{prog.bestScore}%</span>
-                  </div>
-                </button>
-              );
-            })}
-          </div>
+                  <span>已撤离：{prog.raidsCleared} 次</span>
+                  <span style={{ color: active ? '#E2B86B' : '#9AA6B8' }}>最高命中：{prog.bestScore}%</span>
+                </div>
+              </button>
+            );
+          })}
         </div>
 
         <div className="grid-2">
@@ -808,25 +852,25 @@ export function RaidMission({
             <div className="grid-2" style={{ gap: 10 }}>
               <div className="panel-inset">
                 <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>护甲生命上限</div>
-                <div style={{ fontFamily: 'var(--font-mono)', fontSize: 20, fontWeight: 700, color: 'var(--accent-emerald)' }}>
+                <div style={{ fontFamily: 'var(--font-mono)', fontSize: 20, fontWeight: 700, color: '#F4F6FA' }}>
                   {stats.maxHp} HP
                 </div>
               </div>
               <div className="panel-inset">
                 <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>语义透视雷达</div>
-                <div style={{ fontFamily: 'var(--font-mono)', fontSize: 20, fontWeight: 700, color: 'var(--accent-cyan)' }}>
+                <div style={{ fontFamily: 'var(--font-mono)', fontSize: 20, fontWeight: 700, color: '#F4F6FA' }}>
                   {stats.scannerCharges} 次/局
                 </div>
               </div>
               <div className="panel-inset">
                 <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>安全箱无损保护</div>
-                <div style={{ fontFamily: 'var(--font-mono)', fontSize: 20, fontWeight: 700, color: 'var(--accent-amber)' }}>
+                <div style={{ fontFamily: 'var(--font-mono)', fontSize: 20, fontWeight: 700, color: '#E2B86B' }}>
                   {stats.safeBoxSlots} 格
                 </div>
               </div>
               <div className="panel-inset">
                 <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>大红爆率加成</div>
-                <div style={{ fontFamily: 'var(--font-mono)', fontSize: 20, fontWeight: 700, color: '#f43f5e' }}>
+                <div style={{ fontFamily: 'var(--font-mono)', fontSize: 20, fontWeight: 700, color: '#F4F6FA' }}>
                   +{stats.lootLuck}%
                 </div>
               </div>
@@ -861,25 +905,25 @@ export function RaidMission({
         <div className="grid-4" style={{ marginBottom: 18 }}>
           <div className="panel-inset" style={{ textAlign: 'center' }}>
             <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>撤离总估值</div>
-            <div style={{ fontFamily: 'var(--font-mono)', fontSize: 20, fontWeight: 700, color: 'var(--accent-amber)' }}>
+            <div style={{ fontFamily: 'var(--font-mono)', fontSize: 20, fontWeight: 700, color: '#F4F6FA' }}>
               {totalStashVal.toLocaleString()}
             </div>
           </div>
           <div className="panel-inset" style={{ textAlign: 'center' }}>
             <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>入账星盾币</div>
-            <div style={{ fontFamily: 'var(--font-mono)', fontSize: 20, fontWeight: 700, color: 'var(--accent-emerald)' }}>
+            <div style={{ fontFamily: 'var(--font-mono)', fontSize: 20, fontWeight: 700, color: '#E2B86B' }}>
               +{summaryData.coinsEarned.toLocaleString()}
             </div>
           </div>
           <div className="panel-inset" style={{ textAlign: 'center' }}>
             <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>排位星星</div>
-            <div style={{ fontFamily: 'var(--font-mono)', fontSize: 20, fontWeight: 700, color: '#facc15' }}>
-              +{summaryData.starsDelta} ★
+            <div style={{ fontFamily: 'var(--font-mono)', fontSize: 20, fontWeight: 700, color: '#E2B86B' }}>
+              +{summaryData.starsDelta} 星
             </div>
           </div>
           <div className="panel-inset" style={{ textAlign: 'center' }}>
             <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>带出物资数</div>
-            <div style={{ fontFamily: 'var(--font-mono)', fontSize: 20, fontWeight: 700, color: 'var(--accent-cyan)' }}>
+            <div style={{ fontFamily: 'var(--font-mono)', fontSize: 20, fontWeight: 700, color: '#F4F6FA' }}>
               {summaryData.securedLoot.length} 件
             </div>
           </div>
@@ -897,7 +941,10 @@ export function RaidMission({
                   return (
                     <div key={`${item.id}-${i}`} className="loot-chip" style={{ background: rm.bg }}>
                       <span>
-                        {item.icon} <strong style={{ color: rm.color }}>{item.name}</strong>
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                          <IconCrate size={13} color={rm.color} />
+                          <strong style={{ color: rm.color }}>{item.name}</strong>
+                        </span>
                       </span>
                       <span style={{ fontFamily: 'var(--font-mono)', fontSize: 12, color: rm.color }}>
                         {item.value.toLocaleString()}
@@ -1057,7 +1104,9 @@ export function RaidMission({
                   className="tag"
                   style={{ color: RARITY_META[lastDrop.rarity].color, background: RARITY_META[lastDrop.rarity].bg }}
                 >
-                  刚摸到：{lastDrop.icon} {lastDrop.name}
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                    <IconCrate size={12} /> 刚摸到：{lastDrop.name}
+                  </span>
                 </span>
               )}
             </div>
@@ -1104,7 +1153,7 @@ export function RaidMission({
                   const isCorrect = opt === currentRecon.zh;
                   const eliminated =
                     scannerActive && !isCorrect && idx % 2 === 0 && !reconFeedback;
-                  let cls = 'option-btn';
+                  let cls = 'v13-option-btn option-btn';
                   if (reconFeedback) {
                     if (isCorrect) cls += ' correct';
                     else if (reconFeedback.chosen === opt) cls += ' wrong';
@@ -1120,7 +1169,7 @@ export function RaidMission({
                       disabled={!!reconFeedback}
                       onClick={() => handleReconChoice(opt)}
                     >
-                      <span className="option-key">{String.fromCharCode(65 + idx)}</span>
+                      <span className="opt-keycap option-key">{String.fromCharCode(65 + idx)}</span>
                       <span>{opt}</span>
                     </button>
                   );
@@ -1223,7 +1272,7 @@ export function RaidMission({
                     !isAns &&
                     idx === (spellChoice.answerIndex + 1) % spellChoice.options.length &&
                     !spellFeedback;
-                  let cls = 'option-btn';
+                  let cls = 'v13-option-btn option-btn';
                   if (spellFeedback) {
                     if (isAns) cls += ' correct';
                     else if (spellFeedback.chosenIdx === idx) cls += ' wrong';
@@ -1239,7 +1288,7 @@ export function RaidMission({
                       disabled={!!spellFeedback}
                       onClick={() => handleSpellChoice(idx)}
                     >
-                      <span className="option-key">{String.fromCharCode(65 + idx)}</span>
+                      <span className="opt-keycap option-key">{String.fromCharCode(65 + idx)}</span>
                       <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 700, fontSize: 16 }}>
                         {opt}
                       </span>
@@ -1315,7 +1364,7 @@ export function RaidMission({
                   const isAns = idx === currentGrammar.answerIndex;
                   const eliminated =
                     scannerActive && !isAns && idx === (currentGrammar.answerIndex + 1) % 4 && !grammarFeedback;
-                  let cls = 'option-btn';
+                  let cls = 'v13-option-btn option-btn';
                   if (grammarFeedback) {
                     if (isAns) cls += ' correct';
                     else if (grammarFeedback.chosenIdx === idx) cls += ' wrong';
@@ -1331,7 +1380,7 @@ export function RaidMission({
                       disabled={!!grammarFeedback}
                       onClick={() => handleGrammarChoice(idx)}
                     >
-                      <span className="option-key">{String.fromCharCode(65 + idx)}</span>
+                      <span className="opt-keycap option-key">{String.fromCharCode(65 + idx)}</span>
                       <span>{opt}</span>
                     </button>
                   );
@@ -1400,7 +1449,7 @@ export function RaidMission({
                     {currentClozeBlank.options.map((opt, idx) => {
                       const res = clozeAnswers[currentClozeBlank.index];
                       const isAns = idx === currentClozeBlank.answerIndex;
-                      let cls = 'option-btn';
+                      let cls = 'v13-option-btn option-btn';
                       if (res) {
                         if (isAns) cls += ' correct';
                         else if (res.chosen === idx) cls += ' wrong';
@@ -1413,7 +1462,7 @@ export function RaidMission({
                           disabled={!!res || pendingMia}
                           onClick={() => handleClozeChoice(idx)}
                         >
-                          <span className="option-key">{String.fromCharCode(65 + idx)}</span>
+                          <span className="opt-keycap option-key">{String.fromCharCode(65 + idx)}</span>
                           <span>{opt}</span>
                         </button>
                       );
@@ -1540,7 +1589,7 @@ export function RaidMission({
               <div className="option-grid">
                 {currentReadingQ.options.map((opt, idx) => {
                   const isAns = idx === currentReadingQ.answerIndex;
-                  let cls = 'option-btn';
+                  let cls = 'v13-option-btn option-btn';
                   if (readingFeedback) {
                     if (isAns) cls += ' correct';
                     else if (readingFeedback.chosenIdx === idx) cls += ' wrong';
@@ -1553,7 +1602,7 @@ export function RaidMission({
                       disabled={!!readingFeedback}
                       onClick={() => handleReadingChoice(idx)}
                     >
-                      <span className="option-key">{String.fromCharCode(65 + idx)}</span>
+                      <span className="opt-keycap option-key">{String.fromCharCode(65 + idx)}</span>
                       <span>{opt}</span>
                     </button>
                   );
@@ -1711,11 +1760,17 @@ export function RaidMission({
                       }}
                     >
                       <div style={{ display: 'flex', alignItems: 'center', gap: 7, minWidth: 0 }}>
-                        <span>{item.icon}</span>
+                        <IconCrate size={14} color={rm.color} />
                         <div style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                           <div style={{ fontWeight: 700, fontSize: 12.5, color: rm.color }}>{item.name}</div>
-                          <div style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
-                            {isSafe ? '🔒 安全箱保护中' : rm.label}
+                          <div style={{ fontSize: 10.5, color: 'var(--text-muted)', display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                            {isSafe ? (
+                              <>
+                                <IconLock size={10} /> 安全箱保护中
+                              </>
+                            ) : (
+                              rm.label
+                            )}
                           </div>
                         </div>
                       </div>
