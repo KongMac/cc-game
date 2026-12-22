@@ -6611,6 +6611,1035 @@ h1, h2, h3, h4 {
 }
 
 /* ==========================================================================
+   === BOYS' TACTICAL UI v2 — AAA Precision-Machined Tactical HUD ===
+   Strictly scoped to Boys' Tactical UI (:not(.starlight-app):not(.global-app), :not(.parent-surface *))
+   Preserves 4px tall-phone zero-gap fill, >=40px mobile touch targets, and 0 mobile backdrop-filter blur!
+   ========================================================================== */
+
+/* 1. Precision-Machined Top Command Bar & Segmented Utility Rail */
+.app-shell:not(.starlight-app):not(.global-app) .top-hud {
+  background: linear-gradient(180deg, rgba(18, 26, 40, 0.96) 0%, rgba(10, 15, 24, 0.98) 100%);
+  border-bottom: 1px solid rgba(148, 175, 212, 0.18);
+  box-shadow: inset 0 1px 0 rgba(226, 238, 255, 0.08), 0 6px 20px rgba(4, 8, 16, 0.45);
+}
+
+.hud-nav {
+  background: transparent;
+  border: none;
+  padding: 0;
+  gap: 4px;
+}
+
+.hud-nav-btn {
+  position: relative;
+  padding: 8px 12px;
+  border-radius: 6px;
+  color: #8fa3bd;
+  font-family: var(--font-hud);
+  font-size: 12.5px;
+  letter-spacing: 0.03em;
+}
+
+.hud-nav-btn.active {
+  background: linear-gradient(180deg, rgba(229, 169, 60, 0.14) 0%, rgba(229, 169, 60, 0.04) 100%);
+  color: #fde68a;
+  box-shadow: none;
+}
+
+.hud-nav-btn.active::after {
+  content: '';
+  position: absolute;
+  left: 16%;
+  right: 16%;
+  bottom: -1px;
+  height: 2px;
+  border-radius: 2px 2px 0 0;
+  background: linear-gradient(90deg, transparent, #f6c453 25%, #f6c453 75%, transparent);
+}
+
+.hud-v-divider {
+  width: 1px;
+  height: 20px;
+  background: rgba(148, 175, 212, 0.18);
+  flex-shrink: 0;
+}
+
+/* Unified Obsidian-Titanium Utility Rail (replaces 4 disjoint floating squares) */
+.hud-icon-rail {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  background: rgba(12, 19, 31, 0.94);
+  border: 1px solid rgba(148, 175, 212, 0.22);
+  border-radius: 8px;
+  overflow: hidden;
+  box-shadow: inset 0 1px 0 rgba(226, 238, 255, 0.08);
+}
+
+.hud-icon-rail .hud-icon-btn {
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  border-right: 1px solid rgba(148, 175, 212, 0.12);
+}
+
+.hud-icon-rail .hud-icon-btn:last-child {
+  border-right: none;
+}
+
+.hud-icon-rail .hud-icon-btn:hover {
+  background: rgba(56, 189, 248, 0.12);
+  color: #f8fafc;
+}
+
+/* 2. Sculpted Floating Lobby Console & Fused Weapon Telemetry Plate */
+.range3d-telemetry-plate {
+  display: inline-flex;
+  align-items: stretch;
+  border-radius: 7px;
+  overflow: hidden;
+  background: linear-gradient(165deg, rgba(16, 24, 38, 0.92) 0%, rgba(10, 15, 24, 0.96) 100%);
+  border: 1px solid rgba(148, 175, 212, 0.28);
+  box-shadow: inset 0 1px 0 rgba(226, 238, 255, 0.12), 0 6px 18px rgba(4, 8, 16, 0.45);
+}
+
+.range3d-telemetry-plate > .range3d-pill {
+  border: none !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  padding: 5px 10px;
+}
+
+.range3d-telemetry-plate > #btn-open-records {
+  border-left: 1px solid rgba(148, 175, 212, 0.22) !important;
+  background: linear-gradient(180deg, rgba(45, 212, 138, 0.14), rgba(16, 64, 52, 0.24)) !important;
+  color: #6ee7b7;
+}
+
+.range3d-hud-actions {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: nowrap !important;
+  gap: 6px;
+}
+
+.range3d-hud-actions .btn-sm:not(.btn-primary) {
+  background: linear-gradient(175deg, rgba(22, 33, 50, 0.92) 0%, rgba(12, 19, 31, 0.96) 100%);
+  border: 1px solid rgba(148, 175, 212, 0.28);
+  box-shadow: inset 0 1px 0 rgba(226, 238, 255, 0.12), 0 4px 12px rgba(4, 8, 16, 0.42);
+}
+
+.range3d-hud-actions .btn.btn-primary {
+  background: linear-gradient(180deg, #fbd166 0%, #e5a324 58%, #c58012 100%) !important;
+  border: 1px solid rgba(254, 240, 138, 0.85);
+  color: #0b1120 !important;
+  font-weight: 900;
+  box-shadow: inset 0 1px 0 rgba(255, 251, 235, 0.55), 0 4px 16px rgba(229, 163, 36, 0.42);
+}
+
+.range3d-lobby-dock {
+  width: min(920px, calc(100% - 24px));
+  border-radius: 10px;
+  background: linear-gradient(178deg, rgba(19, 28, 43, 0.90) 0%, rgba(10, 15, 24, 0.95) 100%);
+  border: 1px solid rgba(148, 175, 212, 0.24);
+  box-shadow: inset 0 1px 0 rgba(226, 238, 255, 0.14), 0 18px 42px rgba(3, 7, 15, 0.68);
+  padding: 10px 12px;
+}
+
+.range3d-lobby-dock::before {
+  content: '';
+  position: absolute;
+  top: -1px;
+  left: 18px;
+  right: 18px;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, rgba(56, 189, 248, 0.72) 22%, rgba(246, 196, 83, 0.88) 50%, rgba(56, 189, 248, 0.72) 78%, transparent);
+  pointer-events: none;
+}
+
+.range3d-lobby-dock::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 10px;
+  background:
+    linear-gradient(#f6c453, #f6c453) top left / 10px 1.5px no-repeat,
+    linear-gradient(#f6c453, #f6c453) top left / 1.5px 10px no-repeat,
+    linear-gradient(#f6c453, #f6c453) top right / 10px 1.5px no-repeat,
+    linear-gradient(#f6c453, #f6c453) top right / 1.5px 10px no-repeat;
+  pointer-events: none;
+  opacity: 0.75;
+}
+
+@media (min-width: 769px) {
+  .lobby-eco-strip {
+    justify-content: space-between;
+    gap: 5px;
+  }
+  .lobby-eco-strip > button {
+    flex: 0 1 auto;
+    padding: 4px 8px;
+    font-size: 11px;
+    gap: 4px;
+  }
+}
+
+.range3d-mode-bar.five-modes .range3d-mode-pill {
+  background: linear-gradient(180deg, rgba(22, 32, 49, 0.90) 0%, rgba(13, 20, 32, 0.94) 100%);
+  border: 1px solid rgba(148, 175, 212, 0.20);
+  border-radius: 7px;
+  font-family: var(--font-hud);
+  letter-spacing: 0.02em;
+}
+
+.range3d-mode-bar.five-modes .range3d-mode-pill.active {
+  background: linear-gradient(180deg, rgba(34, 48, 72, 0.98) 0%, rgba(18, 27, 42, 0.98) 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 0 14px rgba(246, 196, 83, 0.24);
+}
+
+/* Bold 45-Degree Chamfered Metallic-Gold Primary Launch CTA */
+.btn-launch-aaa {
+  clip-path: polygon(0 7px, 7px 0, 100% 0, 100% calc(100% - 7px), calc(100% - 7px) 100%, 0 100%);
+  border-radius: 0 !important;
+  background: linear-gradient(180deg, #fbd166 0%, #e5a324 55%, #bf7b0f 100%) !important;
+  color: #0b1019 !important;
+  font-family: var(--font-hud);
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  text-shadow: 0 1px 0 rgba(255, 245, 210, 0.35);
+  box-shadow: inset 0 1px 0 rgba(255, 251, 235, 0.55), 0 6px 20px rgba(229, 163, 36, 0.38);
+}
+
+.btn-launch-aaa:active:not(:disabled) {
+  transform: scale(0.97) translateY(1px);
+  filter: brightness(1.06);
+}
+
+/* 3. Zero-Scroll-Trap AAA 3D Gunsmith Drawer */
+.range3d-armory-overlay {
+  padding: 10px 12px;
+  gap: 6px;
+  border-radius: 10px;
+  background: linear-gradient(178deg, rgba(16, 24, 38, 0.94) 0%, rgba(9, 14, 23, 0.97) 100%);
+  border: 1px solid rgba(229, 169, 60, 0.34);
+  box-shadow: inset 0 1px 0 rgba(254, 240, 138, 0.16), 0 -10px 32px rgba(3, 7, 15, 0.65);
+}
+
+@media (min-width: 769px) {
+  .range3d-armory-overlay {
+    max-height: min(56%, 355px);
+    overflow-y: auto;
+  }
+  .range3d-armory-detail {
+    gap: 8px;
+  }
+  .range3d-armory-desc {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 68ch;
+  }
+  #armory-weapon-reqs {
+    padding: 4px 8px !important;
+    gap: 4px !important;
+  }
+  .armory-skin-strip {
+    display: flex;
+    gap: 5px;
+  }
+  .armory-skin-pill {
+    padding: 3px 8px;
+    min-height: 28px;
+    font-size: 11px;
+  }
+  .armory-cat-pills {
+    gap: 5px;
+  }
+  .armory-cat-pill {
+    padding: 3px 9px;
+    min-height: 28px;
+    font-size: 11px;
+  }
+  .range3d-weapon-strip {
+    padding: 2px 2px 4px;
+    min-height: 80px;
+  }
+  .range3d-wp-tab {
+    flex: 0 0 154px;
+    min-height: 72px;
+    padding: 7px 9px;
+    background: linear-gradient(165deg, rgba(22, 32, 48, 0.94) 0%, rgba(12, 19, 31, 0.96) 100%);
+    border: 1px solid rgba(148, 175, 212, 0.22);
+    border-left: 3px solid rgba(148, 175, 212, 0.45);
+  }
+  .range3d-wp-tab.active {
+    background: linear-gradient(165deg, rgba(56, 42, 16, 0.62) 0%, rgba(18, 27, 42, 0.98) 100%);
+    box-shadow: inset 0 1px 0 rgba(254, 240, 138, 0.25), 0 0 14px rgba(229, 169, 60, 0.22);
+  }
+}
+
+/* 4. Precision AAA Combat HUD — Target-Lock Cards, Comms Banner & Optical Touch Rings */
+.range3d-intel-banner,
+.range3d-prompt-card {
+  border-radius: 8px;
+  background:
+    linear-gradient(#38bdf8, #38bdf8) top left / 10px 1.5px no-repeat,
+    linear-gradient(#38bdf8, #38bdf8) top left / 1.5px 10px no-repeat,
+    linear-gradient(#38bdf8, #38bdf8) top right / 10px 1.5px no-repeat,
+    linear-gradient(#38bdf8, #38bdf8) top right / 1.5px 10px no-repeat,
+    linear-gradient(#f59e0b, #f59e0b) bottom left / 10px 1.5px no-repeat,
+    linear-gradient(#f59e0b, #f59e0b) bottom left / 1.5px 10px no-repeat,
+    linear-gradient(#f59e0b, #f59e0b) bottom right / 10px 1.5px no-repeat,
+    linear-gradient(#f59e0b, #f59e0b) bottom right / 1.5px 10px no-repeat,
+    linear-gradient(178deg, rgba(16, 25, 40, 0.94) 0%, rgba(10, 16, 27, 0.96) 100%);
+  border: 1px solid rgba(148, 175, 212, 0.24);
+  box-shadow: inset 0 1px 0 rgba(226, 238, 255, 0.12), 0 10px 26px rgba(3, 7, 15, 0.56);
+}
+
+.range3d-fire-btn {
+  position: relative;
+  justify-content: flex-start;
+  text-align: left;
+  padding: 10px 12px;
+  min-height: 48px;
+  border-radius: 7px;
+  clip-path: polygon(0 6px, 6px 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%);
+  background: linear-gradient(172deg, rgba(21, 31, 48, 0.94) 0%, rgba(11, 17, 28, 0.97) 100%);
+  border: 1px solid rgba(148, 175, 212, 0.28);
+  border-left: 3px solid rgba(56, 189, 248, 0.68);
+  box-shadow: inset 0 1px 0 rgba(226, 238, 255, 0.12), 0 6px 16px rgba(3, 7, 15, 0.48);
+  color: #f1f5f9;
+  transition: transform 0.08s ease, border-color 0.12s ease, background 0.12s ease;
+}
+
+.range3d-fire-btn:active:not(:disabled) {
+  transform: scale(0.975) translateY(1px);
+  border-left-color: #facc15;
+}
+
+.range3d-fire-btn .kbd-key {
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  flex-shrink: 0;
+  border-radius: 4px;
+  background: rgba(56, 189, 248, 0.16);
+  border: 1px solid rgba(56, 189, 248, 0.48);
+  color: #7dd3fc;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.range3d-fire-btn.correct {
+  border-color: rgba(45, 212, 138, 0.85);
+  border-left-color: #2dd48a;
+  background: linear-gradient(165deg, rgba(16, 74, 56, 0.92), rgba(10, 32, 28, 0.96));
+}
+
+.range3d-fire-btn.wrong {
+  border-color: rgba(245, 158, 11, 0.85);
+  border-left-color: #f59e0b;
+  background: linear-gradient(165deg, rgba(66, 40, 14, 0.92), rgba(24, 18, 16, 0.96));
+}
+
+/* Precision Tactical Optical Joystick & Dual-Ring Luminous Trigger */
+.roam3d-joystick,
+.range3d-mobile-joy {
+  border: 1.5px solid rgba(125, 211, 252, 0.56);
+  background: radial-gradient(circle, rgba(10, 18, 30, 0.34) 48%, rgba(56, 189, 248, 0.14) 100%);
+  box-shadow:
+    inset 0 0 0 6px rgba(10, 17, 28, 0.42),
+    inset 0 0 0 7px rgba(125, 211, 252, 0.22),
+    0 6px 20px rgba(3, 7, 15, 0.48);
+}
+
+.roam3d-joy-knob {
+  background: radial-gradient(circle at 35% 30%, #2b3c56 0%, #121c2c 72%, #0a101b 100%);
+  border: 1.5px solid rgba(125, 211, 252, 0.85);
+  color: #bae6fd;
+  box-shadow: inset 0 1px 0 rgba(224, 242, 254, 0.35), 0 4px 12px rgba(3, 7, 15, 0.65);
+  letter-spacing: 0.04em;
+}
+
+.roam3d-fire-circle,
+.range3d-mobile-fire {
+  border: 2px solid rgba(251, 191, 36, 0.90);
+  background: radial-gradient(circle at 35% 28%, rgba(196, 120, 18, 0.90) 0%, rgba(112, 42, 16, 0.92) 65%, rgba(28, 16, 22, 0.96) 100%);
+  color: #fef3c7;
+  box-shadow:
+    inset 0 0 0 4px rgba(10, 15, 24, 0.52),
+    inset 0 0 0 5px rgba(253, 224, 71, 0.38),
+    0 8px 22px rgba(245, 158, 11, 0.36);
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.65);
+}
+
+.roam3d-fire-circle:active,
+.range3d-mobile-fire:active {
+  transform: scale(0.92);
+  border-color: #fef08a;
+  box-shadow:
+    inset 0 0 0 4px rgba(245, 158, 11, 0.35),
+    0 0 22px rgba(251, 191, 36, 0.62);
+}
+
+.roam3d-minimap {
+  border: 1.5px solid rgba(56, 189, 248, 0.45);
+  box-shadow: inset 0 0 0 1px rgba(226, 238, 255, 0.08), 0 6px 18px rgba(3, 7, 15, 0.55);
+}
+
+.roam3d-boss-bar {
+  border-radius: 7px;
+  background: linear-gradient(175deg, rgba(24, 18, 30, 0.94) 0%, rgba(11, 15, 24, 0.96) 100%);
+  border: 1px solid rgba(244, 63, 94, 0.48);
+  border-left: 3px solid #f43f5e;
+  box-shadow: inset 0 1px 0 rgba(253, 164, 175, 0.16), 0 8px 22px rgba(3, 7, 15, 0.55);
+}
+
+/* 5. Unified Obsidian-Titanium Panels & Modals (Boys' Secondary Pages ONLY — excludes Starlight, Global & Parent Surface) */
+.app-shell:not(.starlight-app):not(.global-app) .panel:not(.parent-surface *) {
+  background: linear-gradient(172deg, rgba(22, 31, 46, 0.94) 0%, rgba(12, 18, 28, 0.97) 100%);
+  border: 1px solid rgba(148, 175, 212, 0.18);
+  box-shadow: inset 0 1px 0 rgba(226, 238, 255, 0.08), 0 12px 28px rgba(3, 7, 15, 0.46);
+}
+
+.app-shell:not(.starlight-app):not(.global-app) .panel-inset:not(.parent-surface *) {
+  background: rgba(9, 14, 23, 0.88);
+  border: 1px solid rgba(148, 175, 212, 0.14);
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.36);
+}
+
+.app-shell:not(.starlight-app):not(.global-app) .wpicker-modal:not(.parent-surface) {
+  background: linear-gradient(176deg, #152032 0%, #0c1320 100%);
+  border: 1px solid rgba(229, 169, 60, 0.36);
+  box-shadow: inset 0 1px 0 rgba(254, 240, 138, 0.14), 0 22px 58px rgba(2, 6, 14, 0.78);
+}
+
+.app-shell:not(.starlight-app):not(.global-app) .option-btn:not(.parent-surface *) {
+  border-left: 3px solid rgba(148, 175, 212, 0.32);
+  background: linear-gradient(172deg, rgba(19, 28, 43, 0.92), rgba(11, 17, 27, 0.96));
+}
+
+.app-shell:not(.starlight-app):not(.global-app) .option-btn:not(.parent-surface *):hover:not(:disabled) {
+  border-color: rgba(229, 169, 60, 0.65);
+  border-left-color: #f6c453;
+}
+
+/* ==========================================================================
+   === AAA HOLOGRAPHIC TACTICAL GACHA CARD & COLLECTOR BINDER (.gacha-*) ===
+   100% Mission-Earned Keys · 5 Rarity Tiers (R / SR / SSR / UR / EX) · GPU-Only 3D Foil
+   ========================================================================== */
+
+@keyframes gachaFoilSweep {
+  0%, 100% {
+    transform: translateX(-70%) rotate(18deg);
+  }
+  50% {
+    transform: translateX(70%) rotate(18deg);
+  }
+}
+
+@keyframes gachaBeamRise {
+  0% {
+    opacity: 0.25;
+    transform: scaleX(0.55) scaleY(0.4);
+  }
+  55% {
+    opacity: 1;
+    transform: scaleX(1.12) scaleY(1);
+  }
+  100% {
+    opacity: 0.85;
+    transform: scaleX(1) scaleY(1);
+  }
+}
+
+@keyframes gachaKeyPulse {
+  0%, 100% {
+    opacity: 0.86;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.08);
+  }
+}
+
+@keyframes gachaCardRevealPop {
+  0% {
+    opacity: 0;
+    transform: perspective(860px) rotateY(180deg) scale(0.84);
+  }
+  65% {
+    opacity: 1;
+    transform: perspective(860px) rotateY(-8deg) scale(1.03);
+  }
+  100% {
+    opacity: 1;
+    transform: perspective(860px) rotateY(0deg) scale(1);
+  }
+}
+
+/* Radiant Gold-Violet Lobby Gacha Entry Pill */
+.lobby-gacha-pill {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 99px;
+  background: linear-gradient(135deg, rgba(96, 44, 138, 0.88) 0%, rgba(124, 68, 16, 0.90) 100%);
+  border: 1px solid rgba(250, 204, 21, 0.72);
+  color: #fef3c7;
+  font-size: 11.5px;
+  font-weight: 800;
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+  box-shadow: 0 0 14px rgba(250, 204, 21, 0.22), inset 0 1px 0 rgba(254, 249, 195, 0.28);
+  transition: transform 0.12s ease, filter 0.14s ease, border-color 0.14s ease;
+}
+
+.lobby-gacha-pill:hover {
+  border-color: #fef08a;
+  filter: brightness(1.08);
+  transform: translateY(-1px);
+}
+
+.lobby-gacha-pill:active {
+  transform: scale(0.96);
+}
+
+.gacha-key-badge,
+.lobby-gacha-pill .gacha-key-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 1px 6px;
+  border-radius: 99px;
+  background: rgba(11, 17, 29, 0.84);
+  border: 1px solid rgba(251, 191, 36, 0.58);
+  color: #fcd34d;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  animation: gachaKeyPulse 1.8s ease-in-out infinite;
+}
+
+.gacha-modal-backdrop,
+.gacha-inspect-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 94;
+  background: rgba(6, 10, 18, 0.86);
+  backdrop-filter: blur(8px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: max(14px, var(--safe-top)) 12px max(14px, var(--safe-bottom));
+}
+
+.gacha-inspect-backdrop {
+  z-index: 102;
+}
+
+.gacha-modal-card {
+  width: min(960px, 100%);
+  max-height: min(92dvh, 840px);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 18px;
+  border-radius: 14px;
+  background:
+    radial-gradient(ellipse 70% 35% at 50% 0%, rgba(246, 196, 83, 0.12), transparent 65%),
+    linear-gradient(176deg, #162135 0%, #0b111d 100%);
+  border: 1.5px solid rgba(229, 169, 60, 0.44);
+  box-shadow: inset 0 1px 0 rgba(254, 240, 138, 0.18), 0 26px 68px rgba(2, 6, 14, 0.82);
+  color: var(--text-primary);
+  contain: layout style;
+}
+
+.gacha-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.gacha-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 9px;
+  background: rgba(9, 14, 24, 0.92);
+  border: 1px solid rgba(148, 175, 212, 0.18);
+}
+
+.gacha-tab-btn {
+  min-height: 38px;
+  padding: 5px 14px;
+  border-radius: 7px;
+  font-family: var(--font-hud);
+  font-size: 12.5px;
+  font-weight: 800;
+  color: var(--text-secondary);
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.gacha-tab-btn.active {
+  background: linear-gradient(180deg, #f2be54 0%, #d49424 100%);
+  color: #0b1120;
+}
+
+.gacha-key-chip,
+.gacha-shard-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 99px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.gacha-key-chip {
+  background: rgba(229, 169, 60, 0.16);
+  border: 1px solid rgba(250, 204, 21, 0.56);
+  color: #fde68a;
+}
+
+.gacha-shard-chip {
+  background: rgba(192, 132, 252, 0.16);
+  border: 1px solid rgba(192, 132, 252, 0.48);
+  color: #e9d5ff;
+}
+
+.gacha-earn-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.gacha-earn-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 9px;
+  border-radius: 99px;
+  background: rgba(15, 24, 38, 0.90);
+  border: 1px solid rgba(56, 189, 248, 0.30);
+  color: #bae6fd;
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+/* Orbital Drop Stage & Light Pillar Beam */
+.gacha-stage {
+  position: relative;
+  min-height: 280px;
+  border-radius: 12px;
+  padding: 16px 12px;
+  background:
+    radial-gradient(ellipse 68% 58% at 50% 42%, rgba(56, 189, 248, 0.12), transparent 68%),
+    linear-gradient(180deg, #0b1220 0%, #0e1729 55%, #090e19 100%);
+  border: 1px solid rgba(148, 175, 212, 0.22);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  overflow: hidden;
+}
+
+.gacha-stage-beam {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 180px;
+  margin-left: -90px;
+  pointer-events: none;
+  background: linear-gradient(180deg, rgba(56, 189, 248, 0.55) 0%, rgba(56, 189, 248, 0.12) 68%, transparent 100%);
+  transform-origin: center top;
+  animation: gachaBeamRise 0.55s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.gacha-stage-beam.beam-R  { background: linear-gradient(180deg, rgba(56, 189, 248, 0.62) 0%, rgba(56, 189, 248, 0.12) 72%, transparent 100%); }
+.gacha-stage-beam.beam-SR { background: linear-gradient(180deg, rgba(192, 132, 252, 0.68) 0%, rgba(168, 85, 247, 0.14) 72%, transparent 100%); }
+.gacha-stage-beam.beam-SSR { background: linear-gradient(180deg, rgba(250, 204, 21, 0.78) 0%, rgba(245, 158, 11, 0.18) 74%, transparent 100%); }
+.gacha-stage-beam.beam-UR { background: linear-gradient(180deg, rgba(244, 63, 94, 0.82) 0%, rgba(245, 158, 11, 0.22) 75%, transparent 100%); }
+.gacha-stage-beam.beam-EX {
+  width: 240px;
+  margin-left: -120px;
+  background: linear-gradient(180deg, rgba(254, 240, 138, 0.88) 0%, rgba(244, 114, 182, 0.42) 38%, rgba(56, 189, 248, 0.24) 74%, transparent 100%);
+}
+
+.gacha-reveal-grid {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+}
+
+/* 3D Perspective Tilt + Iridescent Holographic Foil Card */
+.gacha-card-3d {
+  position: relative;
+  perspective: 860px;
+  transform-style: preserve-3d;
+  border-radius: 13px;
+  cursor: pointer;
+  touch-action: manipulation;
+  transform: perspective(860px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg));
+  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.2s ease;
+  overflow: hidden;
+}
+
+.gacha-card-3d.is-revealing {
+  animation: gachaCardRevealPop 0.48s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.gacha-card-inner {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  transform-style: preserve-3d;
+  transition: transform 0.52s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.gacha-card-3d.is-flipped .gacha-card-inner {
+  transform: rotateY(180deg);
+}
+
+.gacha-card-front,
+.gacha-card-back {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  border-radius: 13px;
+}
+
+.gacha-card-back {
+  transform: rotateY(180deg);
+}
+
+.gacha-card-foil {
+  position: absolute;
+  inset: -40% -75%;
+  pointer-events: none;
+  background:
+    radial-gradient(circle at var(--gx, 50%) var(--gy, 40%), rgba(255, 255, 255, 0.28), transparent 48%),
+    linear-gradient(112deg, transparent 34%, rgba(254, 249, 195, 0.24) 48%, rgba(125, 211, 252, 0.22) 54%, transparent 66%);
+  transform: translateX(-70%) rotate(18deg);
+  will-change: transform;
+  opacity: 0.72;
+}
+
+/* 5 Rarity Frames (R -> SR -> SSR -> UR -> EX Holographic Rainbow-Gold) */
+.gacha-rarity-R {
+  border: 1.5px solid rgba(56, 189, 248, 0.62);
+  background: linear-gradient(160deg, rgba(16, 48, 78, 0.92) 0%, #0d1524 100%);
+  box-shadow: 0 8px 22px rgba(56, 189, 248, 0.22), inset 0 1px 0 rgba(186, 230, 253, 0.30);
+}
+
+.gacha-rarity-SR {
+  border: 1.5px solid rgba(192, 132, 252, 0.72);
+  background: linear-gradient(160deg, rgba(58, 28, 96, 0.94) 0%, #101428 100%);
+  box-shadow: 0 10px 26px rgba(192, 132, 252, 0.30), inset 0 1px 0 rgba(233, 213, 255, 0.34);
+}
+
+.gacha-rarity-SSR {
+  border: 2px solid rgba(250, 204, 21, 0.88);
+  background: linear-gradient(155deg, rgba(108, 70, 12, 0.92) 0%, rgba(26, 22, 34, 0.98) 58%, #101522 100%);
+  box-shadow: 0 12px 32px rgba(250, 204, 21, 0.36), inset 0 1px 0 rgba(254, 249, 195, 0.50);
+}
+
+.gacha-rarity-SSR .gacha-card-foil {
+  animation: gachaFoilSweep 4.2s ease-in-out infinite;
+}
+
+.gacha-rarity-UR {
+  border: 2px solid rgba(251, 113, 133, 0.92);
+  background: linear-gradient(148deg, rgba(124, 18, 44, 0.94) 0%, rgba(74, 34, 14, 0.92) 48%, #12101d 100%);
+  box-shadow: 0 14px 36px rgba(244, 63, 94, 0.46), 0 0 18px rgba(245, 158, 11, 0.30), inset 0 1px 0 rgba(254, 205, 211, 0.48);
+}
+
+.gacha-rarity-UR .gacha-card-foil {
+  background:
+    radial-gradient(circle at var(--gx, 50%) var(--gy, 40%), rgba(254, 240, 138, 0.34), transparent 46%),
+    linear-gradient(112deg, transparent 34%, rgba(251, 191, 36, 0.30) 47%, rgba(251, 113, 133, 0.28) 56%, transparent 68%);
+  animation: gachaFoilSweep 3.4s ease-in-out infinite;
+}
+
+.gacha-rarity-EX {
+  border: 2px solid rgba(254, 240, 138, 0.96);
+  background:
+    linear-gradient(135deg, rgba(254, 240, 138, 0.28) 0%, rgba(244, 114, 182, 0.26) 32%, rgba(56, 189, 248, 0.26) 66%, rgba(192, 132, 252, 0.28) 100%),
+    linear-gradient(170deg, #1a1834 0%, #0d1222 100%);
+  box-shadow:
+    0 16px 42px rgba(250, 204, 21, 0.44),
+    0 0 26px rgba(244, 114, 182, 0.34),
+    0 0 14px rgba(56, 189, 248, 0.32),
+    inset 0 1px 0 rgba(255, 251, 235, 0.65);
+}
+
+.gacha-rarity-EX .gacha-card-foil {
+  background:
+    radial-gradient(circle at var(--gx, 50%) var(--gy, 40%), rgba(255, 255, 255, 0.40), transparent 45%),
+    linear-gradient(115deg, transparent 28%, rgba(254, 240, 138, 0.34) 42%, rgba(244, 114, 182, 0.30) 50%, rgba(125, 211, 252, 0.32) 58%, transparent 72%);
+  animation: gachaFoilSweep 2.9s ease-in-out infinite;
+  opacity: 0.92;
+}
+
+.gacha-draw-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  width: 100%;
+}
+
+.gacha-draw-btn {
+  min-height: 48px;
+  padding: 10px 16px;
+  font-family: var(--font-hud);
+  font-size: 14px;
+  font-weight: 900;
+  letter-spacing: 0.03em;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform 0.1s ease, filter 0.14s ease;
+}
+
+.gacha-draw-btn.draw-single {
+  border-radius: 9px;
+  background: linear-gradient(180deg, rgba(24, 52, 84, 0.96) 0%, rgba(14, 28, 48, 0.98) 100%);
+  border: 1.5px solid rgba(56, 189, 248, 0.68);
+  color: #e0f2fe;
+}
+
+.gacha-draw-btn.draw-five {
+  clip-path: polygon(0 7px, 7px 0, 100% 0, 100% calc(100% - 7px), calc(100% - 7px) 100%, 0 100%);
+  background: linear-gradient(135deg, #fde047 0%, #f59e0b 55%, #ec4899 100%);
+  border: none;
+  color: #0b1019;
+  box-shadow: 0 8px 24px rgba(245, 158, 11, 0.38);
+}
+
+.gacha-draw-btn:active:not(:disabled) {
+  transform: scale(0.97) translateY(1px);
+}
+
+.gacha-binder-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.gacha-binder-slot {
+  position: relative;
+  border-radius: 12px;
+  transition: transform 0.14s ease;
+}
+
+.gacha-binder-slot.locked {
+  opacity: 0.54;
+  filter: grayscale(0.75);
+}
+
+/* WeChat Capsule Safe Area for Gacha Modal */
+:root[data-platform="wechat_mp"] .gacha-modal-backdrop,
+:root[data-platform="wechat_mp"] .gacha-inspect-backdrop {
+  padding-top: max(16px, calc(var(--wx-capsule-top) + var(--wx-capsule-height) + 8px));
+}
+
+/* Mobile Responsive & 60fps Zero-Blur Guard for Boys' UI v2 & Holographic Gacha */
+@media (max-width: 768px), (pointer: coarse), (max-height: 520px) and (max-width: 960px) {
+  .gacha-modal-backdrop,
+  .gacha-inspect-backdrop {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    background: rgba(6, 10, 18, 0.92);
+  }
+}
+
+@media (max-width: 768px) {
+  .hud-v-divider {
+    display: none;
+  }
+
+  .top-hud .hud-stat-chip.hud-coin-chip {
+    min-height: 36px;
+    padding: 3px 6px;
+    border-radius: 8px;
+    background: rgba(16, 24, 38, 0.94);
+    border-color: rgba(229, 169, 60, 0.30);
+  }
+
+  .top-hud .universe-switcher-pill {
+    min-height: 40px;
+    border-radius: 8px;
+  }
+
+  .hud-icon-rail .hud-icon-btn {
+    width: 40px;
+    min-width: 40px;
+    height: 40px;
+    min-height: 40px;
+  }
+
+  .mobile-bottom-nav {
+    background: linear-gradient(180deg, #101826 0%, #090e18 100%);
+    border-top: 1px solid rgba(148, 175, 212, 0.22);
+    box-shadow: inset 0 1px 0 rgba(226, 238, 255, 0.07);
+  }
+
+  .mobile-nav-btn.active {
+    background: radial-gradient(ellipse 75% 65% at 50% 0%, rgba(229, 169, 60, 0.22), transparent 76%);
+    color: #fde68a;
+  }
+
+  .mobile-nav-btn.active::before {
+    left: 26%;
+    right: 26%;
+    height: 2.5px;
+    background: linear-gradient(90deg, #f59e0b, #fef08a, #f59e0b);
+    box-shadow: 0 2px 10px rgba(245, 158, 11, 0.55);
+  }
+
+  /* Keep Lobby Dock Ultra-Compact on Mobile so Unobstructed 3D Stays >=60% */
+  .range3d-lobby-dock {
+    width: calc(100% - 14px);
+    padding: 4px 7px 5px;
+    gap: 3px;
+  }
+
+  .lobby-eco-strip {
+    padding-right: 18px;
+    -webkit-mask-image: linear-gradient(to right, #000 0%, #000 88%, transparent 100%);
+    mask-image: linear-gradient(to right, #000 0%, #000 88%, transparent 100%);
+  }
+
+  /* P0-2: 2-row WeChat .top-hud already sits above y=104px, so .range3d-hud-top needs 0 redundant capsule padding */
+  :root[data-platform="wechat_mp"] .range3d-hud-top {
+    padding-right: 0 !important;
+  }
+
+  .range3d-telemetry-plate > .range3d-pill {
+    padding: 4px 7px;
+    font-size: 11px;
+  }
+
+  .range3d-telemetry-plate > #btn-open-records {
+    min-height: 40px !important;
+  }
+
+  .range3d-armory-overlay {
+    max-height: 46dvh !important;
+    padding: 8px 9px;
+    gap: 5px;
+  }
+
+  /* Re-assert compact mobile combat prompt & 2x2 target-lock dock so touch pads stay 0-overlap */
+  .range3d-intel-banner,
+  .range3d-prompt-card {
+    top: 90px;
+    width: calc(100% - 14px);
+    padding: 7px 10px;
+  }
+
+  .range3d-skills-row,
+  .range3d-combat-tools-row {
+    padding-right: 16px;
+    -webkit-mask-image: linear-gradient(to right, #000 0%, #000 88%, transparent 100%);
+    mask-image: linear-gradient(to right, #000 0%, #000 88%, transparent 100%);
+  }
+
+  .range3d-fire-btn {
+    min-height: 44px;
+    padding: 7px 9px;
+    gap: 6px;
+    font-size: 13.5px;
+  }
+
+  .range3d-fire-btn .kbd-key {
+    width: 20px;
+    height: 20px;
+    font-size: 10.5px;
+  }
+
+  .gacha-modal-card {
+    padding: 12px 12px;
+    gap: 10px;
+  }
+
+  .gacha-tab-btn {
+    min-height: 40px;
+    padding: 5px 10px;
+    font-size: 12px;
+  }
+
+  .gacha-binder-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .gacha-draw-actions {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 768px) and (max-height: 620px) {
+  .range3d-lobby-dock {
+    padding: 4px 6px 5px;
+    gap: 3px;
+  }
+  .range3d-intel-banner,
+  .range3d-prompt-card {
+    top: 82px;
+    padding: 5px 8px;
+  }
+  .range3d-fire-btn {
+    min-height: 40px;
+    padding: 6px 8px;
+    font-size: 13px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gacha-card-foil,
+  .gacha-stage-beam,
+  .gacha-key-badge,
+  .gacha-card-3d.is-revealing {
+    animation: none !important;
+    will-change: auto;
+  }
+  .gacha-card-3d {
+    transform: none !important;
+    transition: none !important;
+  }
+}
+
+/* ==========================================================================
    === STARLIGHT ATELIER (Girls' Universe) ===
    《星穹手账 · 梦想咖啡与时尚学院》 Scoped Twilight-Plum + Lavender-Rose + Champagne Gold Theme
    100% Scoped under .starlight-app / [data-universe="starlight"] — Zero Conflict w/ Tactical Universe!

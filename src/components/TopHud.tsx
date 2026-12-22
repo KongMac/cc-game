@@ -234,57 +234,61 @@ export function TopHud({
               <span className="hud-coin-short">{compactCoins}</span>
             </div>
 
-            {onSwitchToGlobal && (
+            <span className="hud-v-divider" aria-hidden="true" />
+
+            <div className="hud-icon-rail">
+              {onSwitchToGlobal && (
+                <button
+                  id="btn-switch-to-global"
+                  type="button"
+                  className="hud-icon-btn"
+                  onClick={onSwitchToGlobal}
+                  title="海外版 App · Global Edition (EN / 日本語 / 한국어 / 繁體中文)"
+                  aria-label="切换至海外版 App"
+                  style={{ color: '#38bdf8' }}
+                >
+                  <Globe size={15} />
+                </button>
+              )}
+
               <button
-                id="btn-switch-to-global"
+                id="btn-sound-toggle"
                 type="button"
                 className="hud-icon-btn"
-                onClick={onSwitchToGlobal}
-                title="海外版 App · Global Edition (EN / 日本語 / 한국어 / 繁體中文)"
-                aria-label="切换至海外版 App"
-                style={{ color: '#38bdf8' }}
+                onClick={onToggleSound}
+                title={state.soundEnabled ? '关闭音效' : '开启音效'}
+                aria-label={state.soundEnabled ? '关闭音效' : '开启音效'}
               >
-                <Globe size={15} />
+                {state.soundEnabled ? <Volume2 size={16} /> : <VolumeX size={16} />}
               </button>
-            )}
 
-            <button
-              id="btn-sound-toggle"
-              type="button"
-              className="hud-icon-btn"
-              onClick={onToggleSound}
-              title={state.soundEnabled ? '关闭音效' : '开启音效'}
-              aria-label={state.soundEnabled ? '关闭音效' : '开启音效'}
-            >
-              {state.soundEnabled ? <Volume2 size={16} /> : <VolumeX size={16} />}
-            </button>
+              <button
+                id="btn-parent-panel"
+                type="button"
+                className="hud-icon-btn"
+                onClick={() => onSelectTab('parent')}
+                title="系统终端设置"
+                aria-label="系统终端设置"
+                style={
+                  activeTab === 'parent'
+                    ? { borderColor: 'var(--accent-amber)', color: 'var(--accent-amber)' }
+                    : undefined
+                }
+              >
+                <Settings size={16} />
+              </button>
 
-            <button
-              id="btn-parent-panel"
-              type="button"
-              className="hud-icon-btn"
-              onClick={() => onSelectTab('parent')}
-              title="系统终端设置"
-              aria-label="系统终端设置"
-              style={
-                activeTab === 'parent'
-                  ? { borderColor: 'var(--accent-amber)', color: 'var(--accent-amber)' }
-                  : undefined
-              }
-            >
-              <Settings size={16} />
-            </button>
-
-            <button
-              id="btn-switch-account"
-              type="button"
-              className="hud-icon-btn"
-              onClick={onLogout}
-              title="切换干员账号"
-              aria-label="切换干员账号"
-            >
-              <LogOut size={15} />
-            </button>
+              <button
+                id="btn-switch-account"
+                type="button"
+                className="hud-icon-btn"
+                onClick={onLogout}
+                title="切换干员账号"
+                aria-label="切换干员账号"
+              >
+                <LogOut size={15} />
+              </button>
+            </div>
           </div>
         </div>
       </header>

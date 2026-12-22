@@ -1,0 +1,1922 @@
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import {
+  Award,
+  CheckCircle2,
+  Crown,
+  KeyRound,
+  Layers,
+  Lock,
+  Sparkles,
+  Star,
+  Swords,
+  Volume2,
+  X,
+  Zap,
+} from 'lucide-react';
+import {
+  GACHA_CATEGORY_META,
+  GACHA_KEY_SOURCES,
+  GACHA_RARITY_META,
+  GACHA_RARITY_ORDER,
+  GACHA_SHARDS_PER_KEY,
+  TACTICAL_GACHA_CARDS,
+  exchangeShardsForKey,
+  getGachaCollectionStats,
+  performGachaDraw,
+  setFeaturedGachaCard,
+  type GachaArtMotif,
+  type GachaCardCategory,
+  type GachaCardSpec,
+  type GachaDrawOutcome,
+  type GachaRarity,
+  type TacticalGachaState,
+} from '../data/tacticalGachaCards';
+import { SFX, speakEnglish, stopSpeech } from '../utils/sound';
+
+export interface TacticalGachaModalProps {
+  open: boolean;
+  onClose: () => void;
+  accountId: string;
+  gachaState: TacticalGachaState;
+  onUpdateGachaState: (next: TacticalGachaState, bonusCoins?: number) => void;
+  onGoEarnKeys: () => void;
+  speechRate?: number;
+}
+
+type GachaTab = 'draw' | 'binder';
+type DrawPhase = 'idle' | 'charging' | 'revealing';
+
+const SHOWCASE_EX_IDS = ['ex-holy-dawn', 'ex-crimson-blade', 'ex-apex-titan'] as const;
+
+const RARITY_BEAM_COLORS: Record<GachaRarity, { core: string; halo: string; label: string }> = {
+  R: { core: '#7dd3fc', halo: 'rgba(56, 189, 248, 0.55)', label: '精良蓝空投信号锁定' },
+  SR: { core: '#d8b4fe', halo: 'rgba(168, 85, 247, 0.62)', label: '史诗紫棱镜光柱降临！' },
+  SSR: { core: '#fef08a', halo: 'rgba(250, 204, 21, 0.72)', label: '耀星鎏金传说空投突破大气层！' },
+  UR: { core: '#fda4af', halo: 'rgba(244, 63, 94, 0.78)', label: '绝密绯红曜焰 · 最高警戒空投！' },
+  EX: {
+    core: '#fef9c3',
+    halo: 'rgba(250, 204, 21, 0.85)',
+    label: '✨ 星穹典藏 EX · 全息幻彩圣光降临！！',
+  },
+};
+
+// ============================================================================
+// BESPOKE LAYERED VECTOR ARTWORK FOR ALL 24 COLLECTIBLE CARD MOTIFS
+// ============================================================================
+
+function TacticalMotifArt({
+  motif,
+  primaryHex,
+  secondaryHex,
+  glowHex,
+  rarity,
+}: {
+  motif: GachaArtMotif;
+  primaryHex: string;
+  secondaryHex: string;
+  glowHex: string;
+  rarity: GachaRarity;
+}) {
+  const rawUid = useId();
+  const uid = rawUid.replace(/[^a-zA-Z0-9_-]/g, '');
+  const bgId = `bg-${uid}`;
+  const mainGradId = `mg-${uid}`;
+  const accentGradId = `ag-${uid}`;
+  const haloId = `hl-${uid}`;
+  const isHighTier = rarity === 'SSR' || rarity === 'UR' || rarity === 'EX';
+
+  const renderHeroShape = () => {
+    switch (motif) {
+      case 'holy_sword_dawn':
+        return (
+          <g>
+            {/* Radiant angelic feather wings */}
+            <path
+              d="M110 88 C78 66, 52 50, 28 36 C42 62, 54 78, 78 94 C54 88, 38 80, 22 72 C40 94, 64 106, 94 106 Z"
+              fill={`url(#${accentGradId})`}
+              opacity="0.88"
+            />
+            <path
+              d="M110 88 C142 66, 168 50, 192 36 C178 62, 166 78, 142 94 C166 88, 182 80, 198 72 C180 94, 156 106, 126 106 Z"
+              fill={`url(#${accentGradId})`}
+              opacity="0.88"
+            />
+            {/* Celestial halo ring */}
+            <circle cx="110" cy="84" r="46" fill="none" stroke={primaryHex} strokeWidth="1.4" strokeDasharray="6 4" opacity="0.7" />
+            {/* Heroic angled holy greatsword */}
+            <polygon points="110,14 121,34 117,114 103,114 99,34" fill={`url(#${mainGradId})`} stroke="#ffffff" strokeWidth="1.2" />
+            <line x1="110" y1="22" x2="110" y2="108" stroke="#ffffff" strokeWidth="2.2" opacity="0.92" />
+            {/* Sculpted crossguard & crystal core */}
+            <polygon points="74,112 110,104 146,112 136,121 110,117 84,121" fill={`url(#${mainGradId})`} stroke="#fffbeb" strokeWidth="1" />
+            <polygon points="110,104 118,113 110,122 102,113" fill={secondaryHex} stroke="#ffffff" strokeWidth="1.2" />
+            <rect x="106" y="121" width="8" height="24" rx="2" fill="#334155" stroke={primaryHex} strokeWidth="1" />
+            <polygon points="110,154 117,145 103,145" fill={primaryHex} />
+            {/* Floating starlight petals */}
+            <polygon points="48,30 51,37 58,40 51,43 48,50 45,43 38,40 45,37" fill="#fef08a" opacity="0.92" />
+            <polygon points="172,28 174,33 179,35 174,37 172,42 170,37 165,35 170,33" fill="#bae6fd" opacity="0.9" />
+          </g>
+        );
+
+      case 'crimson_blade_flare':
+        return (
+          <g>
+            {/* Molten slash crescent */}
+            <path d="M26 130 Q110 20 194 42 Q122 52 54 142 Z" fill={`url(#${accentGradId})`} opacity="0.34" />
+            {/* Jagged crimson aura wings */}
+            <polygon points="104,92 36,42 62,84 26,96 76,108" fill={primaryHex} opacity="0.72" />
+            <polygon points="116,92 184,42 158,84 194,96 144,108" fill={primaryHex} opacity="0.72" />
+            {/* Obsidian-crimson twin-edged demonic saber */}
+            <polygon points="148,18 160,26 98,122 86,114" fill="#1e1b2e" stroke={primaryHex} strokeWidth="1.8" />
+            <polygon points="150,21 156,26 102,114 96,110" fill={`url(#${mainGradId})`} opacity="0.92" />
+            <polygon points="74,104 112,126 104,134 68,112" fill={secondaryHex} stroke="#fecdd3" strokeWidth="1" />
+            <line x1="88" y1="122" x2="66" y2="148" stroke="#fda4af" strokeWidth="7" strokeLinecap="round" />
+            <circle cx="92" cy="116" r="5" fill="#fef08a" />
+            <circle cx="152" cy="40" r="3" fill="#fde047" />
+            <circle cx="62" cy="54" r="2.5" fill="#fb7185" />
+          </g>
+        );
+
+      case 'apex_titan_mech':
+        return (
+          <g>
+            {/* Celestial orbital halo behind titan */}
+            <ellipse cx="110" cy="86" rx="74" ry="26" fill="none" stroke={secondaryHex} strokeWidth="1.5" opacity="0.65" transform="rotate(-14 110 86)" />
+            <ellipse cx="110" cy="86" rx="74" ry="26" fill="none" stroke={primaryHex} strokeWidth="1.5" opacity="0.65" transform="rotate(14 110 86)" />
+            {/* Massive armored pauldrons */}
+            <polygon points="44,74 78,62 82,118 48,128 32,96" fill="#1e293b" stroke={primaryHex} strokeWidth="1.6" />
+            <polygon points="176,74 142,62 138,118 172,128 188,96" fill="#1e293b" stroke={primaryHex} strokeWidth="1.6" />
+            {/* Chest core armor */}
+            <polygon points="76,72 144,72 136,144 84,144" fill={`url(#${mainGradId})`} stroke="#e2e8f0" strokeWidth="1.3" />
+            <polygon points="110,94 126,108 110,124 94,108" fill={secondaryHex} stroke="#ffffff" strokeWidth="1.6" />
+            {/* Crowned Mech Head + V-crest */}
+            <polygon points="90,40 130,40 134,74 110,84 86,74" fill="#0f172a" stroke={primaryHex} strokeWidth="1.6" />
+            <polygon points="110,16 116,42 146,28 122,52 110,46 98,52 74,28 104,42" fill={secondaryHex} stroke="#ffffff" strokeWidth="1" />
+            <polygon points="95,56 125,56 120,65 100,65" fill="#38bdf8" />
+          </g>
+        );
+
+      case 'gauss_railgun':
+        return (
+          <g>
+            {/* Plasma energy discharge beam */}
+            <line x1="176" y1="74" x2="216" y2="74" stroke="#7dd3fc" strokeWidth="8" opacity="0.35" />
+            <line x1="176" y1="74" x2="216" y2="74" stroke="#ffffff" strokeWidth="2.6" />
+            {/* Twin electromagnetic rails */}
+            <rect x="78" y="61" width="102" height="9" rx="2" fill="#1e293b" stroke={primaryHex} strokeWidth="1.4" />
+            <rect x="78" y="79" width="102" height="9" rx="2" fill="#1e293b" stroke={primaryHex} strokeWidth="1.4" />
+            {/* Glowing plasma core between rails */}
+            <rect x="86" y="71" width="90" height="7" rx="2" fill={`url(#${mainGradId})`} />
+            {[96, 118, 140, 162].map((x) => (
+              <rect key={x} x={x} y="58" width="6" height="33" rx="1.5" fill={secondaryHex} opacity="0.88" />
+            ))}
+            {/* Heavy futuristic receiver & stock */}
+            <polygon points="24,84 82,60 92,98 62,102 52,126 36,126 44,102 22,104" fill="#0f172a" stroke={primaryHex} strokeWidth="1.6" />
+            <rect x="54" y="47" width="38" height="10" rx="3" fill="#0f172a" stroke="#7dd3fc" strokeWidth="1.4" />
+            <polygon points="98,92 118,92 114,122 94,118" fill="#1e293b" stroke={secondaryHex} strokeWidth="1.3" />
+          </g>
+        );
+
+      case 'skyhawk_bow':
+        return (
+          <g>
+            {/* Swept carbon compound limbs */}
+            <path d="M92 22 C148 36, 160 66, 152 84 C160 102, 148 132, 92 146" fill="none" stroke={`url(#${mainGradId})`} strokeWidth="7" strokeLinecap="round" />
+            <path d="M98 28 C140 42, 149 68, 142 84 C149 100, 140 126, 98 140" fill="none" stroke="#0f172a" strokeWidth="2.5" />
+            {/* Twin rotating cam pulleys */}
+            <circle cx="92" cy="24" r="9" fill="#0f172a" stroke={primaryHex} strokeWidth="2" />
+            <circle cx="92" cy="144" r="9" fill="#0f172a" stroke={primaryHex} strokeWidth="2" />
+            {/* Glowing energy bowstring */}
+            <polyline points="92,24 58,84 92,144" fill="none" stroke={secondaryHex} strokeWidth="2.4" />
+            {/* Nocked luminous carbon arrow + broadhead */}
+            <line x1="56" y1="84" x2="188" y2="84" stroke="#ffffff" strokeWidth="3.2" />
+            <polygon points="198,84 176,74 182,84 176,94" fill={primaryHex} stroke="#ffffff" strokeWidth="1" />
+            <polygon points="56,84 44,77 50,84 44,91" fill={secondaryHex} />
+            <line x1="152" y1="84" x2="176" y2="92" stroke="#94a3b8" strokeWidth="3" strokeLinecap="round" />
+          </g>
+        );
+
+      case 'crimson_commander':
+        return (
+          <g>
+            {/* Orbiting twin shield-pylon orbs */}
+            <circle cx="42" cy="64" r="11" fill={`url(#${accentGradId})`} stroke="#fef08a" strokeWidth="1.5" />
+            <circle cx="178" cy="64" r="11" fill={`url(#${accentGradId})`} stroke="#fef08a" strokeWidth="1.5" />
+            <line x1="53" y1="68" x2="82" y2="78" stroke={secondaryHex} strokeWidth="1.3" strokeDasharray="4 3" />
+            <line x1="167" y1="68" x2="138" y2="78" stroke={secondaryHex} strokeWidth="1.3" strokeDasharray="4 3" />
+            {/* Warlord cape & armored collar */}
+            <polygon points="44,148 76,94 144,94 176,148" fill="#450a0a" stroke={primaryHex} strokeWidth="1.6" />
+            <polygon points="68,104 110,92 152,104 142,138 78,138" fill="#18181b" stroke={secondaryHex} strokeWidth="1.6" />
+            {/* Gilded knight-ops warlord helmet */}
+            <polygon points="84,42 110,24 136,42 138,88 110,100 82,88" fill="#18181b" stroke={primaryHex} strokeWidth="1.8" />
+            <polygon points="90,58 110,66 130,58 126,70 110,76 94,70" fill={secondaryHex} />
+            <polygon points="110,18 118,36 110,44 102,36" fill={secondaryHex} />
+          </g>
+        );
+
+      case 'crimson_heart_relic':
+        return (
+          <g>
+            {/* Concentric golden containment gyro-rings */}
+            <circle cx="110" cy="84" r="56" fill="none" stroke={secondaryHex} strokeWidth="1.5" strokeDasharray="10 5" opacity="0.72" />
+            <ellipse cx="110" cy="84" rx="64" ry="22" fill="none" stroke={primaryHex} strokeWidth="1.6" transform="rotate(-24 110 84)" opacity="0.8" />
+            <ellipse cx="110" cy="84" rx="64" ry="22" fill="none" stroke={secondaryHex} strokeWidth="1.6" transform="rotate(24 110 84)" opacity="0.8" />
+            {/* Multi-faceted crimson relic crystal */}
+            <polygon points="110,26 146,66 132,126 110,144 88,126 74,66" fill={`url(#${mainGradId})`} stroke="#fecdd3" strokeWidth="1.8" />
+            <polygon points="110,26 128,70 110,144 92,70" fill="#ffffff" opacity="0.22" />
+            <polygon points="110,48 124,78 110,114 96,78" fill="#fef08a" opacity="0.75" />
+          </g>
+        );
+
+      case 'apex_main_tank':
+        return (
+          <g>
+            {/* Ground radar grid */}
+            <line x1="22" y1="136" x2="198" y2="136" stroke={secondaryHex} strokeWidth="1.4" opacity="0.5" />
+            {/* Main smoothbore cannon */}
+            <rect x="116" y="64" width="84" height="8" rx="2" fill={`url(#${mainGradId})`} stroke="#e2e8f0" strokeWidth="1" />
+            <rect x="150" y="61" width="16" height="14" rx="2" fill="#334155" stroke={primaryHex} strokeWidth="1.2" />
+            {/* Sloped reactive-armor turret */}
+            <polygon points="62,86 80,58 134,58 148,86" fill="#1e293b" stroke={primaryHex} strokeWidth="1.8" />
+            <rect x="88" y="48" width="22" height="10" rx="2" fill="#0f172a" stroke={secondaryHex} strokeWidth="1.3" />
+            {/* Armored hull */}
+            <polygon points="32,110 54,86 168,86 186,108 172,126 44,126" fill={`url(#${mainGradId})`} stroke="#f8fafc" strokeWidth="1.3" />
+            {/* Heavy tracks & road wheels */}
+            <rect x="42" y="114" width="134" height="20" rx="10" fill="#0f172a" stroke={secondaryHex} strokeWidth="1.8" />
+            {[58, 82, 106, 130, 154].map((cx) => (
+              <circle key={cx} cx={cx} cy="124" r="6" fill="#334155" stroke={primaryHex} strokeWidth="1.4" />
+            ))}
+          </g>
+        );
+
+      case 'thunder_gunship':
+        return (
+          <g>
+            {/* Spinning translucent main rotor disc */}
+            <ellipse cx="110" cy="40" rx="82" ry="7" fill={secondaryHex} opacity="0.28" />
+            <line x1="28" y1="40" x2="192" y2="40" stroke={primaryHex} strokeWidth="2.5" />
+            <rect x="106" y="40" width="8" height="18" fill="#64748b" />
+            {/* Tail boom & rear rotor */}
+            <polygon points="34,76 92,72 92,90 34,84" fill="#1e293b" stroke={primaryHex} strokeWidth="1.3" />
+            <polygon points="24,62 40,62 36,88 26,88" fill="#334155" stroke={primaryHex} strokeWidth="1.3" />
+            <circle cx="30" cy="70" r="10" fill="none" stroke={secondaryHex} strokeWidth="1.5" strokeDasharray="4 3" />
+            {/* Armored tandem fuselage & canopy */}
+            <polygon points="82,60 156,64 190,94 156,108 82,102" fill={`url(#${mainGradId})`} stroke="#f8fafc" strokeWidth="1.3" />
+            <polygon points="122,64 154,68 172,88 122,84" fill="#0f172a" stroke="#7dd3fc" strokeWidth="1.4" />
+            {/* Stub wing & rocket pods */}
+            <polygon points="94,90 138,94 134,112 96,108" fill="#0f172a" stroke={secondaryHex} strokeWidth="1.5" />
+            <line x1="168" y1="106" x2="196" y2="112" stroke="#fde047" strokeWidth="3.5" strokeLinecap="round" />
+          </g>
+        );
+
+      case 'knight_rifle':
+        return (
+          <g>
+            {/* Winged emblem halo */}
+            <path d="M52 46 Q110 22 168 46" fill="none" stroke={primaryHex} strokeWidth="1.4" opacity="0.6" />
+            {/* Gilded carbine body */}
+            <polygon points="24,84 58,72 152,72 156,92 66,94 46,116 30,114" fill={`url(#${mainGradId})`} stroke="#ffffff" strokeWidth="1.3" />
+            <rect x="152" y="76" width="44" height="7" rx="2" fill="#e2e8f0" stroke={secondaryHex} strokeWidth="1.2" />
+            <rect x="86" y="56" width="38" height="14" rx="3" fill="#0f172a" stroke={primaryHex} strokeWidth="1.5" />
+            <line x1="94" y1="63" x2="116" y2="63" stroke={secondaryHex} strokeWidth="2.2" />
+            <polygon points="108,92 126,92 132,126 114,128" fill="#1e293b" stroke={primaryHex} strokeWidth="1.5" />
+            {/* Glowing sword-crest side sigil */}
+            <polygon points="88,78 104,82 88,86 92,82" fill="#ffffff" />
+          </g>
+        );
+
+      case 'quantum_cube':
+        return (
+          <g>
+            {/* Outer isometric glowing tesseract */}
+            <polygon points="110,24 164,54 164,114 110,144 56,114 56,54" fill="none" stroke={primaryHex} strokeWidth="2" />
+            <polygon points="110,24 164,54 110,84 56,54" fill={primaryHex} opacity="0.22" />
+            <polygon points="56,54 110,84 110,144 56,114" fill={secondaryHex} opacity="0.26" />
+            <polygon points="164,54 110,84 110,144 164,114" fill={primaryHex} opacity="0.34" />
+            {/* Inner levitating energy cube */}
+            <polygon points="110,50 138,66 138,100 110,116 82,100 82,66" fill={`url(#${mainGradId})`} stroke="#ffffff" strokeWidth="1.5" />
+            <line x1="110" y1="50" x2="110" y2="116" stroke="#ffffff" strokeWidth="1.3" opacity="0.7" />
+            <polyline points="82,66 110,82 138,66" fill="none" stroke="#ffffff" strokeWidth="1.3" opacity="0.8" />
+          </g>
+        );
+
+      case 'starwolf_crest':
+        return (
+          <g>
+            {/* Armored crest shield */}
+            <polygon points="110,20 162,42 152,110 110,148 68,110 58,42" fill="#0f172a" stroke={primaryHex} strokeWidth="2.2" />
+            <polygon points="110,28 152,47 144,104 110,136 76,104 68,47" fill="none" stroke={secondaryHex} strokeWidth="1.2" opacity="0.7" />
+            {/* Geometric star-wolf head */}
+            <polygon points="84,54 96,40 104,58 116,58 124,40 136,54 130,86 110,114 90,86" fill={`url(#${mainGradId})`} stroke="#ffffff" strokeWidth="1.3" />
+            <polygon points="96,74 105,78 98,82" fill="#0f172a" />
+            <polygon points="124,74 115,78 122,82" fill="#0f172a" />
+            <polygon points="110,94 116,102 110,108 104,102" fill="#0f172a" />
+          </g>
+        );
+
+      case 'sonic_smg':
+        return (
+          <g>
+            {/* Concentric violet-cyan acoustic pulse waves */}
+            <path d="M164 60 A24 24 0 0 1 164 102" fill="none" stroke={secondaryHex} strokeWidth="2.4" />
+            <path d="M178 48 A36 36 0 0 1 178 114" fill="none" stroke={primaryHex} strokeWidth="2" opacity="0.72" />
+            <path d="M192 38 A48 48 0 0 1 192 124" fill="none" stroke={secondaryHex} strokeWidth="1.6" opacity="0.45" />
+            {/* Compact angled Vector-style futuristic SMG */}
+            <polygon points="34,76 74,64 148,66 154,84 118,92 108,128 88,126 94,94 58,96 42,118 28,114" fill={`url(#${mainGradId})`} stroke="#f8fafc" strokeWidth="1.4" />
+            <rect x="86" y="52" width="32" height="11" rx="2" fill="#0f172a" stroke={secondaryHex} strokeWidth="1.4" />
+            <line x1="120" y1="75" x2="146" y2="75" stroke="#ffffff" strokeWidth="2.5" />
+          </g>
+        );
+
+      case 'dragon_shotgun':
+        return (
+          <g>
+            {/* Incendiary flame fan */}
+            <polygon points="164,74 206,46 196,74 208,102 164,84" fill={`url(#${accentGradId})`} opacity="0.78" />
+            <polygon points="164,77 194,64 188,79 194,92" fill="#fef08a" opacity="0.88" />
+            {/* Heavy ribbed scattergun */}
+            <polygon points="24,94 64,72 162,70 164,88 74,94 42,118 24,114" fill="#1e293b" stroke={primaryHex} strokeWidth="1.8" />
+            <rect x="100" y="88" width="46" height="11" rx="3" fill={`url(#${mainGradId})`} />
+            {[112, 124, 136, 148].map((x) => (
+              <rect key={x} x={x} y="73" width="6" height="6" rx="1" fill="#fde047" />
+            ))}
+          </g>
+        );
+
+      case 'glacier_sniper':
+        return (
+          <g>
+            {/* Frost diamond crystalline accents */}
+            <polygon points="178,42 186,52 178,62 170,52" fill="#bae6fd" opacity="0.7" />
+            <polygon points="46,44 52,52 46,60 40,52" fill="#7dd3fc" opacity="0.65" />
+            {/* Long precision bolt sniper */}
+            <polygon points="18,86 64,74 134,74 138,90 74,94 52,116 32,114 20,104" fill={`url(#${mainGradId})`} stroke="#e0f2fe" strokeWidth="1.3" />
+            <rect x="134" y="77" width="66" height="6" rx="2" fill="#e0f2fe" stroke={primaryHex} strokeWidth="1.1" />
+            {/* Oversized telescopic optic */}
+            <rect x="74" y="54" width="54" height="12" rx="4" fill="#0f172a" stroke="#7dd3fc" strokeWidth="1.6" />
+            <circle cx="128" cy="60" r="6" fill="#38bdf8" opacity="0.85" />
+            <line x1="146" y1="84" x2="156" y2="112" stroke="#94a3b8" strokeWidth="2.5" />
+            <line x1="146" y1="84" x2="136" y2="112" stroke="#94a3b8" strokeWidth="2.5" />
+          </g>
+        );
+
+      case 'ghost_sniper':
+        return (
+          <g>
+            {/* Diagonal stealth targeting laser */}
+            <line x1="138" y1="66" x2="206" y2="48" stroke="#f43f5e" strokeWidth="1.8" opacity="0.85" />
+            {/* Hooded cloak silhouette */}
+            <path d="M56 148 Q64 76 110 30 Q156 76 164 148 Z" fill="#0f172a" stroke={primaryHex} strokeWidth="1.8" />
+            <path d="M84 56 Q110 38 136 56 L130 92 Q110 100 90 92 Z" fill="#1e293b" />
+            {/* Triple glowing emerald NVG goggles */}
+            <circle cx="98" cy="70" r="6" fill="#10b981" stroke="#a7f3d0" strokeWidth="1.5" />
+            <circle cx="122" cy="70" r="6" fill="#10b981" stroke="#a7f3d0" strokeWidth="1.5" />
+            <circle cx="110" cy="58" r="5" fill="#34d399" stroke="#d1fae5" strokeWidth="1.3" />
+          </g>
+        );
+
+      case 'exo_juggernaut':
+        return (
+          <g>
+            {/* Dual glowing back power vents */}
+            <rect x="46" y="42" width="18" height="36" rx="4" fill="#1e293b" stroke={secondaryHex} strokeWidth="1.8" />
+            <rect x="156" y="42" width="18" height="36" rx="4" fill="#1e293b" stroke={secondaryHex} strokeWidth="1.8" />
+            <rect x="50" y="50" width="10" height="20" rx="2" fill={secondaryHex} />
+            <rect x="160" y="50" width="10" height="20" rx="2" fill={secondaryHex} />
+            {/* Ultra-wide heavy juggernaut armor */}
+            <polygon points="48,80 172,80 162,146 58,146" fill={`url(#${mainGradId})`} stroke="#e2e8f0" strokeWidth="1.5" />
+            {/* Domed heavy helmet + glowing visor */}
+            <path d="M80 80 A30 30 0 0 1 140 80 Z" fill="#0f172a" stroke={primaryHex} strokeWidth="1.8" />
+            <rect x="88" y="64" width="44" height="10" rx="4" fill="#38bdf8" />
+            <circle cx="110" cy="112" r="14" fill="#0f172a" stroke={secondaryHex} strokeWidth="2.2" />
+            <circle cx="110" cy="112" r="6" fill={secondaryHex} />
+          </g>
+        );
+
+      case 'polar_icebreaker':
+        return (
+          <g>
+            {/* Aurora sky arc */}
+            <path d="M24 44 Q110 14 196 48" fill="none" stroke="#5eead4" strokeWidth="5" opacity="0.45" />
+            {/* Heavy armored snow cruiser */}
+            <polygon points="36,112 52,72 146,72 184,96 194,116 40,116" fill={`url(#${mainGradId})`} stroke="#e0f2fe" strokeWidth="1.6" />
+            <polygon points="118,78 144,78 164,94 118,94" fill="#0f172a" stroke="#7dd3fc" strokeWidth="1.3" />
+            <rect x="78" y="58" width="28" height="14" rx="2" fill="#1e293b" stroke={primaryHex} strokeWidth="1.4" />
+            <line x1="106" y1="64" x2="140" y2="60" stroke="#7dd3fc" strokeWidth="3.5" />
+            {/* 3 heavy polar wheels */}
+            {[64, 112, 158].map((cx) => (
+              <g key={cx}>
+                <circle cx={cx} cy="122" r="14" fill="#0f172a" stroke={primaryHex} strokeWidth="2.2" />
+                <circle cx={cx} cy="122" r="5" fill={secondaryHex} />
+              </g>
+            ))}
+          </g>
+        );
+
+      case 'falcon_rifle':
+        return (
+          <g>
+            <polygon points="24,84 62,74 146,74 150,90 66,94 44,118 28,116" fill={`url(#${mainGradId})`} stroke="#bae6fd" strokeWidth="1.3" />
+            <rect x="148" y="78" width="44" height="6" rx="2" fill="#cbd5e1" />
+            <rect x="82" y="60" width="30" height="12" rx="2" fill="#0f172a" stroke={secondaryHex} strokeWidth="1.4" />
+            <polygon points="104,90 120,90 124,124 108,126" fill="#1e293b" stroke={primaryHex} strokeWidth="1.4" />
+          </g>
+        );
+
+      case 'storm_handcannon':
+        return (
+          <g>
+            {/* Desert amber muzzle flash */}
+            <polygon points="168,66 196,52 186,68 198,84 168,74" fill={secondaryHex} opacity="0.82" />
+            {/* Sculpted polygonal flat-top heavy pistol */}
+            <polygon points="56,56 164,56 166,82 104,84 94,132 66,132 76,84 54,82" fill={`url(#${mainGradId})`} stroke="#fef3c7" strokeWidth="1.6" />
+            <rect x="64" y="62" width="88" height="8" rx="2" fill="#0f172a" opacity="0.45" />
+            <circle cx="156" cy="54" r="3" fill="#2dd48a" />
+          </g>
+        );
+
+      case 'shield_vanguard':
+        return (
+          <g>
+            {/* 3-panel beveled ballistic riot shield */}
+            <polygon points="64,26 156,26 164,46 160,136 110,152 60,136 56,46" fill="#1e293b" stroke={primaryHex} strokeWidth="2.2" />
+            <rect x="78" y="46" width="64" height="18" rx="4" fill={secondaryHex} stroke="#ffffff" strokeWidth="1.5" />
+            {/* Yellow-black tactical hazard chevrons */}
+            <polygon points="72,112 148,112 144,126 76,126" fill="#f59e0b" />
+            {[82, 102, 122].map((x) => (
+              <polygon key={x} points={`${x},112 ${x + 10},112 ${x + 4},126 ${x - 6},126`} fill="#0f172a" />
+            ))}
+          </g>
+        );
+
+      case 'recon_swarm':
+        return (
+          <g>
+            {[
+              { cx: 110, cy: 62, s: 1 },
+              { cx: 56, cy: 102, s: 0.72 },
+              { cx: 164, cy: 102, s: 0.72 },
+            ].map((d, i) => (
+              <g key={i} transform={`translate(${d.cx} ${d.cy}) scale(${d.s})`}>
+                <polygon points="-24,14 24,14 36,52 -36,52" fill={secondaryHex} opacity="0.16" />
+                <line x1="-26" y1="-12" x2="26" y2="12" stroke={primaryHex} strokeWidth="3.5" />
+                <line x1="26" y1="-12" x2="-26" y2="12" stroke={primaryHex} strokeWidth="3.5" />
+                <ellipse cx="-26" cy="-12" rx="12" ry="4" fill={secondaryHex} opacity="0.7" />
+                <ellipse cx="26" cy="-12" rx="12" ry="4" fill={secondaryHex} opacity="0.7" />
+                <ellipse cx="-26" cy="12" rx="12" ry="4" fill={secondaryHex} opacity="0.7" />
+                <ellipse cx="26" cy="12" rx="12" ry="4" fill={secondaryHex} opacity="0.7" />
+                <circle cx="0" cy="0" r="9" fill="#0f172a" stroke={primaryHex} strokeWidth="2" />
+                <circle cx="0" cy="0" r="4" fill="#f59e0b" />
+              </g>
+            ))}
+          </g>
+        );
+
+      case 'azure_dam_fortress':
+        return (
+          <g>
+            {/* Reservoir water & sloped concrete hydroelectric dam */}
+            <rect x="20" y="114" width="180" height="36" fill="#0e7490" opacity="0.65" />
+            <polygon points="24,116 56,48 164,48 196,116" fill="#334155" stroke={primaryHex} strokeWidth="1.6" />
+            {[74, 98, 122, 146].map((x) => (
+              <polygon key={x} points={`${x},54 ${x + 12},54 ${x + 18},116 ${x - 6},116`} fill={secondaryHex} opacity="0.58" />
+            ))}
+            <rect x="48" y="40" width="124" height="10" rx="2" fill={`url(#${mainGradId})`} />
+          </g>
+        );
+
+      case 'starport_beacon':
+      default:
+        return (
+          <g>
+            {/* Orbital uplink beam */}
+            <line x1="110" y1="12" x2="110" y2="146" stroke={primaryHex} strokeWidth="10" opacity="0.22" />
+            <line x1="110" y1="12" x2="110" y2="146" stroke="#ffffff" strokeWidth="2" opacity="0.85" />
+            {/* Launchpad gantry tower */}
+            <polygon points="88,144 98,42 122,42 132,144" fill="#1e293b" stroke={primaryHex} strokeWidth="1.8" />
+            <line x1="94" y1="74" x2="126" y2="74" stroke={secondaryHex} strokeWidth="2" />
+            <line x1="92" y1="106" x2="128" y2="106" stroke={secondaryHex} strokeWidth="2" />
+            <circle cx="110" cy="36" r="10" fill={`url(#${mainGradId})`} stroke="#ffffff" strokeWidth="1.5" />
+            <circle cx="110" cy="36" r="24" fill="none" stroke={primaryHex} strokeWidth="1.3" strokeDasharray="5 4" />
+          </g>
+        );
+    }
+  };
+
+  return (
+    <svg
+      viewBox="0 0 220 166"
+      width="100%"
+      height="100%"
+      style={{ display: 'block' }}
+      aria-hidden="true"
+    >
+      <defs>
+        <radialGradient id={bgId} cx="50%" cy="46%" r="65%">
+          <stop offset="0%" stopColor={glowHex} stopOpacity={isHighTier ? 0.36 : 0.22} />
+          <stop offset="58%" stopColor={primaryHex} stopOpacity="0.1" />
+          <stop offset="100%" stopColor="#090e1a" stopOpacity="0.96" />
+        </radialGradient>
+        <linearGradient id={mainGradId} x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stopColor={primaryHex} />
+          <stop offset="100%" stopColor={secondaryHex} />
+        </linearGradient>
+        <linearGradient id={accentGradId} x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stopColor={secondaryHex} />
+          <stop offset="50%" stopColor={glowHex} />
+          <stop offset="100%" stopColor={primaryHex} />
+        </linearGradient>
+        <radialGradient id={haloId} cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stopColor={glowHex} stopOpacity="0.6" />
+          <stop offset="100%" stopColor={glowHex} stopOpacity="0" />
+        </radialGradient>
+      </defs>
+
+      {/* Deep tactical obsidian-aurora backdrop */}
+      <rect x="0" y="0" width="220" height="166" fill={`url(#${bgId})`} />
+
+      {/* Subtle holographic geometric grid */}
+      <g stroke={primaryHex} strokeWidth="0.5" opacity="0.18">
+        <line x1="0" y1="42" x2="220" y2="42" />
+        <line x1="0" y1="84" x2="220" y2="84" />
+        <line x1="0" y1="126" x2="220" y2="126" />
+        <line x1="55" y1="0" x2="55" y2="166" />
+        <line x1="110" y1="0" x2="110" y2="166" />
+        <line x1="165" y1="0" x2="165" y2="166" />
+      </g>
+
+      {/* Center energy aura */}
+      <circle cx="110" cy="84" r={isHighTier ? 66 : 50} fill={`url(#${haloId})`} />
+
+      {/* Bespoke card vector artwork */}
+      {renderHeroShape()}
+
+      {/* Micro tactical corner reticles */}
+      <g stroke={primaryHex} strokeWidth="1.6" fill="none" opacity="0.72">
+        <polyline points="8,20 8,8 20,8" />
+        <polyline points="200,8 212,8 212,20" />
+        <polyline points="8,146 8,158 20,158" />
+        <polyline points="200,158 212,158 212,146" />
+      </g>
+
+      {/* Extra floating holographic diamond sparkles on SSR/UR/EX */}
+      {isHighTier && (
+        <g fill="#fef9c3" opacity="0.88">
+          <circle cx="28" cy="26" r="1.8" />
+          <circle cx="192" cy="30" r="2.1" />
+          <circle cx="34" cy="140" r="1.6" />
+          <circle cx="188" cy="134" r="1.9" />
+        </g>
+      )}
+    </svg>
+  );
+}
+
+// ============================================================================
+// INTERACTIVE 3D HOLOGRAPHIC CARD COMPONENT (EXPORTED FOR REUSE)
+// ============================================================================
+
+export interface TacticalCardFaceProps {
+  card: GachaCardSpec;
+  size?: 'sm' | 'md' | 'lg';
+  isNew?: boolean;
+  ownedCount?: number;
+  isFeatured?: boolean;
+  interactiveTilt?: boolean;
+  onClick?: () => void;
+  speechRate?: number;
+}
+
+export function TacticalCardFace({
+  card,
+  size = 'md',
+  isNew = false,
+  ownedCount,
+  isFeatured = false,
+  interactiveTilt = true,
+  onClick,
+  speechRate = 0.9,
+}: TacticalCardFaceProps) {
+  const rarityMeta = GACHA_RARITY_META[card.rarity];
+  const catMeta = GACHA_CATEGORY_META[card.category];
+  const [tilt, setTilt] = useState<{ rx: number; ry: number; gx: number; gy: number; active: boolean }>({
+    rx: 0,
+    ry: 0,
+    gx: 50,
+    gy: 35,
+    active: false,
+  });
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!interactiveTilt) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    const px = (e.clientX - rect.left) / rect.width;
+    const py = (e.clientY - rect.top) / rect.height;
+    const ry = (px - 0.5) * 16;
+    const rx = (0.5 - py) * 14;
+    setTilt({ rx, ry, gx: Math.round(px * 100), gy: Math.round(py * 100), active: true });
+  };
+
+  const handlePointerLeave = () => {
+    setTilt({ rx: 0, ry: 0, gx: 50, gy: 35, active: false });
+  };
+
+  const isCompact = size === 'sm';
+  const isHero = size === 'lg';
+  const artHeight = isHero ? 195 : isCompact ? 112 : 146;
+
+  return (
+    <div
+      role={onClick ? 'button' : undefined}
+      tabIndex={onClick ? 0 : undefined}
+      onClick={onClick}
+      onKeyDown={
+        onClick
+          ? (e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                onClick();
+              }
+            }
+          : undefined
+      }
+      onPointerMove={handlePointerMove}
+      onPointerLeave={handlePointerLeave}
+      className={`gacha-card-3d gacha-rarity-${card.rarity}`}
+      style={{
+        position: 'relative',
+        borderRadius: isHero ? 16 : 12,
+        padding: 2,
+        background: rarityMeta.borderGradient,
+        boxShadow:
+          card.rarity === 'EX'
+            ? `0 0 28px ${rarityMeta.glowColor}, 0 12px 30px rgba(0,0,0,0.58)`
+            : card.rarity === 'UR' || card.rarity === 'SSR'
+              ? `0 0 20px ${rarityMeta.glowColor}, 0 10px 24px rgba(0,0,0,0.52)`
+              : `0 6px 18px rgba(0,0,0,0.44)`,
+        transform: tilt.active
+          ? `perspective(860px) rotateX(${tilt.rx.toFixed(2)}deg) rotateY(${tilt.ry.toFixed(2)}deg) scale(1.02)`
+          : 'perspective(860px) rotateX(0deg) rotateY(0deg)',
+        transition: tilt.active ? 'transform 0.08s ease-out' : 'transform 0.28s ease',
+        cursor: onClick ? 'pointer' : 'default',
+        userSelect: 'none',
+        overflow: 'hidden',
+      }}
+    >
+      {/* Inner obsidian-titanium card frame */}
+      <div
+        style={{
+          position: 'relative',
+          borderRadius: isHero ? 14 : 10,
+          background: 'linear-gradient(168deg, #131c2e 0%, #0b111e 55%, #090e18 100%)',
+          padding: isHero ? '12px 13px' : isCompact ? '7px 8px' : '9px 10px',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: isHero ? 9 : isCompact ? 5 : 7,
+          overflow: 'hidden',
+        }}
+      >
+        {/* Dynamic holographic foil specular sheen */}
+        <div
+          className="gacha-card-foil"
+          style={{
+            position: 'absolute',
+            inset: 0,
+            pointerEvents: 'none',
+            background:
+              card.rarity === 'EX'
+                ? `radial-gradient(circle at ${tilt.gx}% ${tilt.gy}%, rgba(254, 249, 195, 0.34), rgba(244, 114, 182, 0.14) 36%, rgba(56, 189, 248, 0.12) 62%, transparent 78%)`
+                : `radial-gradient(circle at ${tilt.gx}% ${tilt.gy}%, ${rarityMeta.glowColor}, transparent 68%)`,
+            opacity: tilt.active ? 0.9 : card.rarity === 'EX' ? 0.55 : 0.26,
+            transition: 'opacity 0.2s ease',
+            zIndex: 3,
+          }}
+        />
+
+        {/* Top Meta Bar: Rarity Crest + Serial + Power */}
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 4,
+            position: 'relative',
+            zIndex: 2,
+          }}
+        >
+          <span
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 3,
+              padding: isCompact ? '2px 6px' : '2px 8px',
+              borderRadius: 6,
+              background: rarityMeta.badgeBg,
+              border: `1px solid ${rarityMeta.textColor}66`,
+              color: rarityMeta.textColor,
+              fontFamily: 'var(--font-mono)',
+              fontSize: isCompact ? 10 : 11,
+              fontWeight: 900,
+              letterSpacing: '0.03em',
+            }}
+          >
+            {card.rarity === 'EX' && <Crown size={10} />}
+            <span>{isCompact ? card.rarity : rarityMeta.shortTag}</span>
+          </span>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+            {isNew && (
+              <span
+                style={{
+                  padding: '1px 5px',
+                  borderRadius: 5,
+                  background: '#2dd48a',
+                  color: '#06281c',
+                  fontSize: 9.5,
+                  fontWeight: 900,
+                  fontFamily: 'var(--font-mono)',
+                }}
+              >
+                NEW
+              </span>
+            )}
+            {isFeatured && (
+              <span
+                style={{
+                  padding: '1px 5px',
+                  borderRadius: 5,
+                  background: 'rgba(250, 204, 21, 0.24)',
+                  color: '#fef08a',
+                  fontSize: 9.5,
+                  fontWeight: 800,
+                }}
+              >
+                ★ 王牌
+              </span>
+            )}
+            {ownedCount !== undefined && ownedCount > 1 && (
+              <span
+                style={{
+                  fontFamily: 'var(--font-mono)',
+                  fontSize: 10,
+                  fontWeight: 800,
+                  color: '#94a3b8',
+                }}
+              >
+                ×{ownedCount}
+              </span>
+            )}
+            <span
+              style={{
+                fontFamily: 'var(--font-mono)',
+                fontSize: isCompact ? 9.5 : 10.5,
+                color: '#94a3b8',
+                fontWeight: 700,
+              }}
+            >
+              NO.{card.serialNo}
+            </span>
+          </div>
+        </div>
+
+        {/* SVG Artwork Window */}
+        <div
+          style={{
+            position: 'relative',
+            width: '100%',
+            height: artHeight,
+            borderRadius: 9,
+            overflow: 'hidden',
+            border: `1px solid ${card.primaryHex}44`,
+            background: '#090e18',
+            zIndex: 1,
+          }}
+        >
+          <TacticalMotifArt
+            motif={card.artMotif}
+            primaryHex={card.primaryHex}
+            secondaryHex={card.secondaryHex}
+            glowHex={card.glowHex}
+            rarity={card.rarity}
+          />
+          <span
+            style={{
+              position: 'absolute',
+              left: 6,
+              bottom: 5,
+              padding: '1px 6px',
+              borderRadius: 5,
+              background: 'rgba(9, 14, 24, 0.84)',
+              border: '1px solid rgba(148, 163, 184, 0.28)',
+              fontSize: 9.5,
+              color: '#cbd5e1',
+              fontWeight: 700,
+            }}
+          >
+            {catMeta.icon} {catMeta.label}
+          </span>
+          <span
+            style={{
+              position: 'absolute',
+              right: 6,
+              bottom: 5,
+              padding: '1px 6px',
+              borderRadius: 5,
+              background: 'rgba(9, 14, 24, 0.84)',
+              border: `1px solid ${rarityMeta.textColor}44`,
+              fontFamily: 'var(--font-mono)',
+              fontSize: 10,
+              color: rarityMeta.textColor,
+              fontWeight: 800,
+            }}
+          >
+            ⚡{card.powerRating}
+          </span>
+        </div>
+
+        {/* Title Plaque */}
+        <div style={{ position: 'relative', zIndex: 2, minWidth: 0 }}>
+          <div
+            style={{
+              fontSize: isHero ? 17 : isCompact ? 12 : 13.5,
+              fontWeight: 900,
+              color: '#f8fafc',
+              whiteSpace: 'nowrap',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+            }}
+          >
+            {card.name}
+          </div>
+          <div
+            style={{
+              fontFamily: 'var(--font-mono)',
+              fontSize: isHero ? 11.5 : 9.5,
+              color: rarityMeta.textColor,
+              letterSpacing: '0.04em',
+              whiteSpace: 'nowrap',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              opacity: 0.92,
+            }}
+          >
+            {card.englishTitle}
+          </div>
+        </div>
+
+        {/* Compact ATK / DEF / TECH Stat Bars */}
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
+            gap: isCompact ? 4 : 6,
+            position: 'relative',
+            zIndex: 2,
+          }}
+        >
+          {[
+            { label: 'ATK', val: card.statAtk, col: card.primaryHex },
+            { label: 'DEF', val: card.statDef, col: card.secondaryHex },
+            { label: 'TECH', val: card.statTech, col: rarityMeta.textColor },
+          ].map((st) => (
+            <div key={st.label} style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  fontFamily: 'var(--font-mono)',
+                  fontSize: isCompact ? 9 : 10,
+                  color: '#94a3b8',
+                  fontVariantNumeric: 'tabular-nums',
+                }}
+              >
+                <span>{st.label}</span>
+                <strong style={{ color: '#e2e8f0' }}>{st.val}</strong>
+              </div>
+              <div
+                style={{
+                  height: isCompact ? 3.5 : 4.5,
+                  borderRadius: 99,
+                  background: 'rgba(148, 163, 184, 0.2)',
+                  overflow: 'hidden',
+                }}
+              >
+                <div
+                  style={{
+                    width: `${Math.min(100, st.val)}%`,
+                    height: '100%',
+                    borderRadius: 99,
+                    background: st.col,
+                  }}
+                />
+              </div>
+            </div>
+          ))}
+        </div>
+
+        {/* Hero Inspector Extra Lore + Audio English Motto */}
+        {isHero && (
+          <div
+            style={{
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 6,
+              paddingTop: 6,
+              borderTop: '1px solid rgba(148, 163, 184, 0.18)',
+              position: 'relative',
+              zIndex: 2,
+            }}
+          >
+            <div style={{ fontSize: 12.2, color: '#cbd5e1', lineHeight: 1.5 }}>{card.flavorLine}</div>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              style={{
+                minHeight: 40,
+                justifyContent: 'space-between',
+                textAlign: 'left',
+                color: '#7dd3fc',
+                padding: '6px 10px',
+              }}
+              onClick={(e) => {
+                e.stopPropagation();
+                speakEnglish(card.englishMotto, speechRate);
+              }}
+            >
+              <span style={{ fontStyle: 'italic', fontSize: 12 }}>“{card.englishMotto}”</span>
+              <Volume2 size={14} style={{ flexShrink: 0 }} />
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ============================================================================
+// MAIN HOLOGRAPHIC GACHA & 24-CARD COLLECTOR BINDER MODAL
+// ============================================================================
+
+export function TacticalGachaModal(props: TacticalGachaModalProps) {
+  if (!props.open) return null;
+  return <TacticalGachaSession key={`gacha-${props.accountId}`} {...props} />;
+}
+
+function TacticalGachaSession({
+  onClose,
+  accountId,
+  gachaState,
+  onUpdateGachaState,
+  onGoEarnKeys,
+  speechRate = 0.9,
+}: TacticalGachaModalProps) {
+  const [activeTab, setActiveTab] = useState<GachaTab>('draw');
+  const [drawPhase, setDrawPhase] = useState<DrawPhase>('idle');
+  const [currentOutcome, setCurrentOutcome] = useState<GachaDrawOutcome | null>(null);
+  const [flippedIndices, setFlippedIndices] = useState<number[]>([]);
+  const [noKeyBanner, setNoKeyBanner] = useState('');
+  const [toastMsg, setToastMsg] = useState('');
+  const [showcaseIdx, setShowcaseIdx] = useState(0);
+  const [rarityFilter, setRarityFilter] = useState<GachaRarity | 'ALL'>('ALL');
+  const [categoryFilter, setCategoryFilter] = useState<GachaCardCategory | 'ALL'>('ALL');
+  const [inspectedCard, setInspectedCard] = useState<GachaCardSpec | null>(null);
+
+  const timersRef = useRef<number[]>([]);
+
+  const clearAllTimers = useCallback(() => {
+    for (const id of timersRef.current) {
+      window.clearTimeout(id);
+    }
+    timersRef.current = [];
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      clearAllTimers();
+      stopSpeech();
+    };
+  }, [clearAllTimers]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        if (inspectedCard) {
+          setInspectedCard(null);
+        } else {
+          clearAllTimers();
+          stopSpeech();
+          onClose();
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [clearAllTimers, inspectedCard, onClose]);
+
+  const stats = useMemo(() => getGachaCollectionStats(gachaState), [gachaState]);
+
+  const showcaseCards = useMemo(
+    () =>
+      SHOWCASE_EX_IDS.map((id) => TACTICAL_GACHA_CARDS.find((c) => c.id === id)).filter(
+        (c): c is GachaCardSpec => Boolean(c)
+      ),
+    []
+  );
+  const activeShowcase = showcaseCards[showcaseIdx % Math.max(1, showcaseCards.length)] || TACTICAL_GACHA_CARDS[0];
+
+  const showToast = useCallback((msg: string) => {
+    setToastMsg(msg);
+    const id = window.setTimeout(() => {
+      setToastMsg((prev) => (prev === msg ? '' : prev));
+    }, 2800);
+    timersRef.current.push(id);
+  }, []);
+
+  const revealAllCardsNow = useCallback(
+    (outcome: GachaDrawOutcome) => {
+      clearAllTimers();
+      setDrawPhase('revealing');
+      setFlippedIndices(outcome.pulls.map((_, i) => i));
+      SFX.gachaReveal(outcome.highestRarity);
+    },
+    [clearAllTimers]
+  );
+
+  const handleDraw = useCallback(
+    (count: 1 | 5) => {
+      if (drawPhase === 'charging') return;
+      if (gachaState.keys < count) {
+        SFX.ricochet();
+        setNoKeyBanner(
+          count === 5
+            ? `五连空投需要 5 枚星穹密匙（当前 ${gachaState.keys} 枚）！完成靶场/沙盒闯关或三步补给即可免费赢取密匙！`
+            : '星穹密匙待补充！完成 1 局靶场/沙盒闯关或三步补给，立即空投密匙！'
+        );
+        return;
+      }
+
+      setNoKeyBanner('');
+      clearAllTimers();
+      stopSpeech();
+
+      const outcome = performGachaDraw(accountId, count);
+      if (!outcome.ok) {
+        setNoKeyBanner(outcome.reason || '星穹密匙待补充！完成 1 局闯关行动即可免费获得密匙。');
+        return;
+      }
+
+      onUpdateGachaState(outcome.nextState, outcome.totalBonusCoins);
+      setCurrentOutcome(outcome);
+      setFlippedIndices([]);
+      setDrawPhase('charging');
+      SFX.gachaCharge();
+
+      // 0.55s Orbital Charge Light Pillar → Staggered 3D Card-Flip Reveal
+      const tCharge = window.setTimeout(() => {
+        setDrawPhase('revealing');
+        outcome.pulls.forEach((entry, i) => {
+          const delay = count === 1 ? 80 : 120 + i * 190;
+          const tFlip = window.setTimeout(() => {
+            setFlippedIndices((prev) => (prev.includes(i) ? prev : [...prev, i]));
+            SFX.gachaFlip();
+            if (i === outcome.pulls.length - 1 || entry.card.rarity === 'EX' || entry.card.rarity === 'UR') {
+              const tRev = window.setTimeout(() => {
+                SFX.gachaReveal(entry.card.rarity);
+              }, 110);
+              timersRef.current.push(tRev);
+            }
+          }, delay);
+          timersRef.current.push(tFlip);
+        });
+      }, 550);
+      timersRef.current.push(tCharge);
+    },
+    [accountId, clearAllTimers, drawPhase, gachaState.keys, onUpdateGachaState]
+  );
+
+  const handleExchangeShards = () => {
+    const res = exchangeShardsForKey(accountId);
+    if (!res.ok) {
+      SFX.ricochet();
+      showToast(res.reason || `集齐 ${GACHA_SHARDS_PER_KEY} 星芒碎片即可兑换 +1 密匙`);
+      return;
+    }
+    SFX.pickup('legendary');
+    onUpdateGachaState(res.nextState);
+    setNoKeyBanner('');
+    showToast('已用 100 星芒碎片兑换 +1 枚星穹密匙！');
+  };
+
+  const handleSetFeatured = (card: GachaCardSpec) => {
+    SFX.click();
+    const next = setFeaturedGachaCard(accountId, card.id);
+    onUpdateGachaState(next);
+    showToast(`已将「${card.name}」设为大厅王牌展示卡！`);
+  };
+
+  const filteredBinderCards = useMemo(() => {
+    return TACTICAL_GACHA_CARDS.filter((c) => {
+      if (rarityFilter !== 'ALL' && c.rarity !== rarityFilter) return false;
+      if (categoryFilter !== 'ALL' && c.category !== categoryFilter) return false;
+      return true;
+    });
+  }, [categoryFilter, rarityFilter]);
+
+  const allRevealed =
+    currentOutcome !== null && flippedIndices.length >= currentOutcome.pulls.length;
+
+  return (
+    <div
+      id="tactical-gacha-modal"
+      className="wpicker-backdrop gacha-modal-backdrop"
+      onClick={() => {
+        clearAllTimers();
+        stopSpeech();
+        onClose();
+      }}
+    >
+      <div
+        className="wpicker-modal gacha-modal-card"
+        style={{
+          width: 'min(960px, 100%)',
+          maxHeight: 'min(93dvh, 860px)',
+          background: 'linear-gradient(168deg, #111829 0%, #0b101d 100%)',
+          borderColor: 'rgba(250, 204, 21, 0.5)',
+          boxShadow: '0 24px 64px rgba(0, 0, 0, 0.78)',
+        }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Header */}
+        <div className="wpicker-header">
+          <div style={{ minWidth: 0 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+              <span
+                className="tag"
+                style={{
+                  background: 'linear-gradient(135deg, rgba(250, 204, 21, 0.24), rgba(168, 85, 247, 0.24))',
+                  color: '#fef08a',
+                  border: '1px solid rgba(250, 204, 21, 0.45)',
+                }}
+              >
+                <Sparkles size={11} /> 星穹英雄卡池 · 全靠战功免费赢取
+              </span>
+              <span className="tag tag-cyan" style={{ fontFamily: 'var(--font-mono)' }}>
+                图鉴 {stats.ownedUniqueCount}/{stats.totalCards} ({stats.completionPct}%)
+              </span>
+            </div>
+            <h2 style={{ fontSize: 18.5, color: '#f8fafc', marginTop: 5 }}>
+              王牌军械盲盒 · 24 张全息典藏图鉴
+            </h2>
+          </div>
+
+          <button
+            id="btn-close-gacha-modal"
+            type="button"
+            className="hud-icon-btn"
+            style={{ minWidth: 42, minHeight: 42 }}
+            onClick={() => {
+              clearAllTimers();
+              stopSpeech();
+              onClose();
+            }}
+            aria-label="关闭空投抽卡中心"
+          >
+            <X size={16} />
+          </button>
+        </div>
+
+        {/* Resource & Tab Strip */}
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: 8,
+            padding: '8px 11px',
+            borderRadius: 10,
+            background: '#131c2e',
+            border: '1px solid rgba(148, 163, 184, 0.2)',
+            flexShrink: 0,
+          }}
+        >
+          {/* 2 Tabs */}
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            <button
+              id="gacha-tab-draw"
+              type="button"
+              className={`btn btn-sm ${activeTab === 'draw' ? 'btn-primary' : 'btn-secondary'}`}
+              style={{ minHeight: 40 }}
+              onClick={() => {
+                SFX.click();
+                setActiveTab('draw');
+              }}
+            >
+              <Sparkles size={14} /> 抽卡空投台
+            </button>
+            <button
+              id="gacha-tab-binder"
+              type="button"
+              className={`btn btn-sm ${activeTab === 'binder' ? 'btn-emerald' : 'btn-secondary'}`}
+              style={{ minHeight: 40 }}
+              onClick={() => {
+                SFX.click();
+                setActiveTab('binder');
+              }}
+            >
+              <Layers size={14} /> 王牌图鉴 ({stats.ownedUniqueCount}/{stats.totalCards})
+            </button>
+          </div>
+
+          {/* Live Keys, Shards & Pity Counter */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontSize: 12.2 }}>
+            <span
+              id="gacha-key-balance"
+              className="tag tag-amber"
+              style={{ fontFamily: 'var(--font-mono)', fontWeight: 900, fontSize: 12 }}
+            >
+              <KeyRound size={12} /> 星穹密匙 {gachaState.keys}
+            </span>
+            <span
+              className="tag"
+              style={{
+                fontFamily: 'var(--font-mono)',
+                color: '#d8b4fe',
+                background: 'rgba(168, 85, 247, 0.16)',
+              }}
+            >
+              ✨ 星芒碎片 {gachaState.starShards}
+            </span>
+            <span
+              style={{
+                fontFamily: 'var(--font-mono)',
+                fontSize: 11.5,
+                color: '#94a3b8',
+              }}
+            >
+              距必出 SSR+ 还差 <strong style={{ color: '#fef08a' }}>{stats.pullsToSsrPity}</strong> 抽
+            </span>
+          </div>
+        </div>
+
+        {/* Status Toast */}
+        {toastMsg && (
+          <div
+            className="range3d-killfeed ok"
+            style={{ width: '100%', justifyContent: 'center', padding: '7px 12px', flexShrink: 0 }}
+          >
+            <CheckCircle2 size={14} /> {toastMsg}
+          </div>
+        )}
+
+        {/* Scrollable Content Body */}
+        <div
+          style={{
+            flex: 1,
+            minHeight: 0,
+            overflowY: 'auto',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 12,
+            paddingRight: 2,
+          }}
+        >
+          {/* ==================== TAB 1: DRAW STAGE & REVEAL CEREMONY ==================== */}
+          {activeTab === 'draw' && (
+            <>
+              {/* PHASE: CHARGING ORBITAL DROP BEAM (0.55s) */}
+              {drawPhase === 'charging' && currentOutcome && (
+                <div
+                  className={`panel-inset gacha-stage gacha-stage-beam beam-${currentOutcome.highestRarity}`}
+                  style={{
+                    minHeight: 340,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: 16,
+                    position: 'relative',
+                    overflow: 'hidden',
+                    background: `radial-gradient(circle at 50% 50%, ${RARITY_BEAM_COLORS[currentOutcome.highestRarity].halo}, #090e1a 72%)`,
+                    borderColor: RARITY_BEAM_COLORS[currentOutcome.highestRarity].core,
+                  }}
+                >
+                  {/* Vertical Orbital Light Pillar */}
+                  <div
+                    style={{
+                      position: 'absolute',
+                      top: 0,
+                      bottom: 0,
+                      left: '50%',
+                      width: currentOutcome.highestRarity === 'EX' ? 110 : 68,
+                      transform: 'translateX(-50%)',
+                      background: `linear-gradient(180deg, transparent 0%, ${RARITY_BEAM_COLORS[currentOutcome.highestRarity].core} 50%, transparent 100%)`,
+                      opacity: 0.72,
+                      pointerEvents: 'none',
+                    }}
+                  />
+                  <Sparkles size={46} color={RARITY_BEAM_COLORS[currentOutcome.highestRarity].core} />
+                  <div
+                    style={{
+                      fontSize: 18,
+                      fontWeight: 900,
+                      color: '#ffffff',
+                      textAlign: 'center',
+                      position: 'relative',
+                      zIndex: 2,
+                    }}
+                  >
+                    {RARITY_BEAM_COLORS[currentOutcome.highestRarity].label}
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    style={{ minHeight: 40, position: 'relative', zIndex: 2 }}
+                    onClick={() => revealAllCardsNow(currentOutcome)}
+                  >
+                    跳过充能动画 →
+                  </button>
+                </div>
+              )}
+
+              {/* PHASE: 3D CARD-FLIP REVEAL */}
+              {drawPhase === 'revealing' && currentOutcome && (
+                <div
+                  className="panel-inset"
+                  style={{
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 12,
+                    borderColor: GACHA_RARITY_META[currentOutcome.highestRarity].textColor,
+                    background: 'linear-gradient(165deg, rgba(20, 30, 52, 0.96), rgba(10, 15, 28, 0.98))',
+                  }}
+                >
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      flexWrap: 'wrap',
+                      gap: 8,
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
+                      <span
+                        className="tag"
+                        style={{
+                          background: GACHA_RARITY_META[currentOutcome.highestRarity].badgeBg,
+                          color: GACHA_RARITY_META[currentOutcome.highestRarity].textColor,
+                          fontWeight: 900,
+                        }}
+                      >
+                        <Award size={12} /> 最高斩获：{GACHA_RARITY_META[currentOutcome.highestRarity].label}
+                      </span>
+                      {currentOutcome.totalShardsGained > 0 && (
+                        <span className="tag" style={{ color: '#d8b4fe' }}>
+                          重复转化 +{currentOutcome.totalShardsGained} 星芒碎片
+                        </span>
+                      )}
+                      {currentOutcome.totalBonusCoins > 0 && (
+                        <span className="tag tag-amber">
+                          +{currentOutcome.totalBonusCoins.toLocaleString()} 星盾币
+                        </span>
+                      )}
+                    </div>
+
+                    {!allRevealed && (
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        style={{ minHeight: 38 }}
+                        onClick={() => revealAllCardsNow(currentOutcome)}
+                      >
+                        一键全翻
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Pulled Cards Grid (1 large hero OR 5-card holographic spread) */}
+                  <div
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns:
+                        currentOutcome.pulls.length === 1
+                          ? 'minmax(0, 310px)'
+                          : 'repeat(auto-fit, minmax(162px, 1fr))',
+                      justifyContent: 'center',
+                      gap: 10,
+                    }}
+                  >
+                    {currentOutcome.pulls.map((entry, idx) => {
+                      const isFlipped = flippedIndices.includes(idx);
+                      const rMeta = GACHA_RARITY_META[entry.card.rarity];
+
+                      if (!isFlipped) {
+                        return (
+                          <button
+                            key={`back-${idx}`}
+                            type="button"
+                            onClick={() => {
+                              setFlippedIndices((prev) => (prev.includes(idx) ? prev : [...prev, idx]));
+                              SFX.gachaFlip();
+                              SFX.gachaReveal(entry.card.rarity);
+                            }}
+                            style={{
+                              minHeight: currentOutcome.pulls.length === 1 ? 300 : 210,
+                              borderRadius: 12,
+                              background: 'linear-gradient(155deg, #1b2740 0%, #0d1424 100%)',
+                              border: `2px solid ${rMeta.textColor}88`,
+                              display: 'flex',
+                              flexDirection: 'column',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              gap: 8,
+                              cursor: 'pointer',
+                              color: rMeta.textColor,
+                            }}
+                          >
+                            <Sparkles size={26} />
+                            <strong style={{ fontFamily: 'var(--font-mono)', fontSize: 13 }}>
+                              APEX DROP
+                            </strong>
+                            <span style={{ fontSize: 11, color: '#94a3b8' }}>点击翻开全息卡</span>
+                          </button>
+                        );
+                      }
+
+                      return (
+                        <div key={`pull-${idx}-${entry.card.id}`} style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                          <TacticalCardFace
+                            card={entry.card}
+                            size={currentOutcome.pulls.length === 1 ? 'lg' : 'sm'}
+                            isNew={entry.isNew}
+                            ownedCount={entry.newCount}
+                            isFeatured={gachaState.featuredCardId === entry.card.id}
+                            speechRate={speechRate}
+                            onClick={() => {
+                              SFX.click();
+                              setInspectedCard(entry.card);
+                            }}
+                          />
+                          {!entry.isNew && (
+                            <div
+                              style={{
+                                fontSize: 10.5,
+                                textAlign: 'center',
+                                color: '#d8b4fe',
+                                fontFamily: 'var(--font-mono)',
+                              }}
+                            >
+                              重复 +{entry.shardsGained} 碎片 · +{entry.bonusCoinsGained} 币
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {/* Post-Reveal Action Bar */}
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, justifyContent: 'center', paddingTop: 4 }}>
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      style={{ minHeight: 44, padding: '8px 16px' }}
+                      onClick={() => handleDraw(1)}
+                    >
+                      <KeyRound size={14} /> 再抽 1 次（剩余 {gachaState.keys} 密匙）
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-emerald btn-sm"
+                      style={{ minHeight: 44, padding: '8px 16px' }}
+                      onClick={() => handleDraw(5)}
+                    >
+                      <Sparkles size={14} /> 五连空投（5 密匙 · 必出 SR+）
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      style={{ minHeight: 44 }}
+                      onClick={() => {
+                        SFX.click();
+                        setDrawPhase('idle');
+                      }}
+                    >
+                      返回空投台
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* PHASE: IDLE SPOTLIGHT BANNER */}
+              {drawPhase === 'idle' && (
+                <div
+                  className="panel-inset"
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))',
+                    gap: 14,
+                    alignItems: 'center',
+                    background:
+                      'linear-gradient(145deg, rgba(30, 41, 68, 0.88) 0%, rgba(12, 18, 32, 0.98) 70%)',
+                    borderColor: 'rgba(250, 204, 21, 0.36)',
+                  }}
+                >
+                  {/* Left: Interactive 3D EX Showcase Card */}
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8, maxWidth: 295, width: '100%', margin: '0 auto' }}>
+                    <TacticalCardFace
+                      card={activeShowcase}
+                      size="md"
+                      isFeatured={gachaState.featuredCardId === activeShowcase.id}
+                      ownedCount={gachaState.ownedCardCounts[activeShowcase.id]}
+                      speechRate={speechRate}
+                      onClick={() => {
+                        SFX.click();
+                        setInspectedCard(activeShowcase);
+                      }}
+                    />
+                    <div style={{ display: 'flex', justifyContent: 'center', gap: 6 }}>
+                      {showcaseCards.map((sc, i) => (
+                        <button
+                          key={sc.id}
+                          type="button"
+                          className={`btn btn-sm ${i === showcaseIdx ? 'btn-primary' : 'btn-secondary'}`}
+                          style={{ minHeight: 40, fontSize: 11.5, padding: '4px 10px' }}
+                          onClick={() => {
+                            SFX.click();
+                            setShowcaseIdx(i);
+                          }}
+                        >
+                          EX-{i + 1}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Right: Mission-Earned Key Sources + Draw CTAs */}
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 11 }}>
+                    <div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                        <span className="tag tag-amber">
+                          <Crown size={11} /> 典藏 EX 概率 UP
+                        </span>
+                        <span className="tag tag-emerald">5 抽必出 SR+ · 10 抽必出 SSR+</span>
+                      </div>
+                      <h3 style={{ fontSize: 17.5, color: '#f8fafc', marginTop: 6 }}>
+                        完成任意闯关行动，免费赢取星穹密匙！
+                      </h3>
+                      <div style={{ fontSize: 12, color: '#94a3b8', marginTop: 3 }}>
+                        爆率公示：EX 2.5% · UR 6.5% · SSR 15% · SR 30% · R 46%（重复卡自动转化星芒碎片 + 星盾币）
+                      </div>
+                    </div>
+
+                    {/* 4 Free Mission-Earned Key Source Chips */}
+                    <div
+                      style={{
+                        display: 'grid',
+                        gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))',
+                        gap: 6,
+                      }}
+                    >
+                      {GACHA_KEY_SOURCES.map((src) => (
+                        <div
+                          key={src.id}
+                          style={{
+                            padding: '7px 9px',
+                            borderRadius: 8,
+                            background: 'rgba(11, 17, 30, 0.84)',
+                            border: '1px solid rgba(56, 189, 248, 0.24)',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            gap: 5,
+                            fontSize: 11.5,
+                          }}
+                        >
+                          <span style={{ color: '#e2e8f0' }}>
+                            {src.icon} {src.label}
+                          </span>
+                          <strong style={{ color: '#fde047', fontFamily: 'var(--font-mono)', flexShrink: 0 }}>
+                            {src.rewardText}
+                          </strong>
+                        </div>
+                      ))}
+                    </div>
+
+                    {/* Draw Action Buttons */}
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                      <button
+                        id="btn-gacha-draw-1"
+                        type="button"
+                        className="btn btn-primary"
+                        style={{
+                          flex: '1 1 150px',
+                          minHeight: 48,
+                          fontWeight: 900,
+                          fontSize: 14,
+                        }}
+                        onClick={() => handleDraw(1)}
+                      >
+                        <KeyRound size={15} /> 单抽空投 (1 密匙)
+                      </button>
+                      <button
+                        id="btn-gacha-draw-5"
+                        type="button"
+                        className="btn btn-emerald"
+                        style={{
+                          flex: '1 1 180px',
+                          minHeight: 48,
+                          fontWeight: 900,
+                          fontSize: 14,
+                          background: 'linear-gradient(135deg, #facc15 0%, #f59e0b 55%, #ec4899 100%)',
+                          color: '#0b0e17',
+                        }}
+                        onClick={() => handleDraw(5)}
+                      >
+                        <Sparkles size={15} /> 五连空投 (5 密匙 · 必SR+)
+                      </button>
+                    </div>
+
+                    {/* Shard Exchange Quick Pill when >= 100 shards */}
+                    {gachaState.starShards >= GACHA_SHARDS_PER_KEY && (
+                      <button
+                        id="btn-gacha-exchange-shard"
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        style={{
+                          minHeight: 42,
+                          borderColor: 'rgba(192, 132, 252, 0.55)',
+                          color: '#e9d5ff',
+                        }}
+                        onClick={handleExchangeShards}
+                      >
+                        <Zap size={14} /> 消耗 {GACHA_SHARDS_PER_KEY} 星芒碎片兑换 +1 星穹密匙（当前 {gachaState.starShards}）
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* Motivating Zero-Key Prompt Banner */}
+              {(noKeyBanner || gachaState.keys === 0) && drawPhase !== 'charging' && (
+                <div
+                  id="gacha-earn-keys-banner"
+                  className="panel-inset"
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    flexWrap: 'wrap',
+                    gap: 10,
+                    background: 'rgba(21, 32, 50, 0.94)',
+                    borderColor: 'rgba(245, 158, 11, 0.52)',
+                    borderLeft: '4px solid #f59e0b',
+                  }}
+                >
+                  <div style={{ flex: '1 1 240px', fontSize: 12.8, color: '#fef3c7', lineHeight: 1.5 }}>
+                    <strong>
+                      {noKeyBanner || '星穹密匙待补充！完成 1 局靶场/沙盒闯关或三步补给，立即空投密匙！'}
+                    </strong>
+                  </div>
+                  <button
+                    id="btn-gacha-go-earn"
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    style={{ minHeight: 42, padding: '8px 14px', fontWeight: 800 }}
+                    onClick={() => {
+                      SFX.click();
+                      clearAllTimers();
+                      stopSpeech();
+                      onGoEarnKeys();
+                    }}
+                  >
+                    <Swords size={14} /> 去闯关赢密匙
+                  </button>
+                </div>
+              )}
+            </>
+          )}
+
+          {/* ==================== TAB 2: 24-CARD HOLOGRAPHIC COLLECTOR BINDER ==================== */}
+          {activeTab === 'binder' && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              {/* Rarity Filter + Shard Exchange Bar */}
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  flexWrap: 'wrap',
+                  gap: 8,
+                }}
+              >
+                <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className={`btn btn-sm ${rarityFilter === 'ALL' ? 'btn-primary' : 'btn-secondary'}`}
+                    style={{ minHeight: 40 }}
+                    onClick={() => setRarityFilter('ALL')}
+                  >
+                    全部 ({stats.ownedUniqueCount}/{stats.totalCards})
+                  </button>
+                  {GACHA_RARITY_ORDER.map((r) => (
+                    <button
+                      key={r}
+                      type="button"
+                      className={`btn btn-sm ${rarityFilter === r ? 'btn-primary' : 'btn-secondary'}`}
+                      style={{
+                        minHeight: 40,
+                        fontFamily: 'var(--font-mono)',
+                        color: rarityFilter === r ? undefined : GACHA_RARITY_META[r].textColor,
+                      }}
+                      onClick={() => setRarityFilter(r)}
+                    >
+                      {r} ({stats.byRarity[r].owned}/{stats.byRarity[r].total})
+                    </button>
+                  ))}
+                </div>
+
+                <button
+                  id="btn-gacha-binder-exchange"
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  style={{
+                    minHeight: 40,
+                    borderColor:
+                      gachaState.starShards >= GACHA_SHARDS_PER_KEY
+                        ? 'rgba(192, 132, 252, 0.65)'
+                        : undefined,
+                  }}
+                  disabled={gachaState.starShards < GACHA_SHARDS_PER_KEY}
+                  onClick={handleExchangeShards}
+                >
+                  ✨ 碎片换密匙 ({gachaState.starShards}/{GACHA_SHARDS_PER_KEY})
+                </button>
+              </div>
+
+              {/* Category Filter Strip */}
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className={`btn btn-sm ${categoryFilter === 'ALL' ? 'btn-emerald' : 'btn-secondary'}`}
+                  style={{ minHeight: 40, fontSize: 11.5 }}
+                  onClick={() => setCategoryFilter('ALL')}
+                >
+                  全部类型
+                </button>
+                {(Object.keys(GACHA_CATEGORY_META) as GachaCardCategory[]).map((cat) => (
+                  <button
+                    key={cat}
+                    type="button"
+                    className={`btn btn-sm ${categoryFilter === cat ? 'btn-emerald' : 'btn-secondary'}`}
+                    style={{ minHeight: 40, fontSize: 11.5 }}
+                    onClick={() => setCategoryFilter(cat)}
+                  >
+                    {GACHA_CATEGORY_META[cat].icon} {GACHA_CATEGORY_META[cat].label}
+                  </button>
+                ))}
+              </div>
+
+              {/* 24-Card Collector Grid */}
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fill, minmax(168px, 1fr))',
+                  gap: 10,
+                }}
+              >
+                {filteredBinderCards.map((card) => {
+                  const count = gachaState.ownedCardCounts[card.id] || 0;
+                  const owned = count > 0;
+                  const rMeta = GACHA_RARITY_META[card.rarity];
+                  const catMeta = GACHA_CATEGORY_META[card.category];
+
+                  if (!owned) {
+                    return (
+                      <div
+                        key={card.id}
+                        style={{
+                          borderRadius: 12,
+                          padding: '10px 9px',
+                          background: 'rgba(13, 19, 32, 0.85)',
+                          border: `1px dashed ${rMeta.textColor}44`,
+                          display: 'flex',
+                          flexDirection: 'column',
+                          justifyContent: 'space-between',
+                          gap: 8,
+                          minHeight: 204,
+                          opacity: 0.78,
+                        }}
+                      >
+                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10.5, fontFamily: 'var(--font-mono)' }}>
+                          <span style={{ color: rMeta.textColor, fontWeight: 800 }}>{card.rarity}</span>
+                          <span style={{ color: '#64748b' }}>NO.{card.serialNo}</span>
+                        </div>
+                        <div
+                          style={{
+                            flex: 1,
+                            display: 'flex',
+                            flexDirection: 'column',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            gap: 6,
+                            borderRadius: 8,
+                            background: 'rgba(9, 14, 24, 0.7)',
+                            color: '#64748b',
+                          }}
+                        >
+                          <Lock size={22} color={`${rMeta.textColor}88`} />
+                          <span style={{ fontSize: 11 }}>
+                            {catMeta.icon} {catMeta.label}
+                          </span>
+                        </div>
+                        <div style={{ textAlign: 'center', fontSize: 11.5, color: '#94a3b8', fontWeight: 700 }}>
+                          ??? · 空投解锁
+                        </div>
+                      </div>
+                    );
+                  }
+
+                  return (
+                    <TacticalCardFace
+                      key={card.id}
+                      card={card}
+                      size="sm"
+                      ownedCount={count}
+                      isFeatured={gachaState.featuredCardId === card.id}
+                      speechRate={speechRate}
+                      onClick={() => {
+                        SFX.click();
+                        setInspectedCard(card);
+                      }}
+                    />
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* ==================== FULL-SIZE 3D TILT CARD INSPECTOR OVERLAY ==================== */}
+        {inspectedCard && (
+          <div
+            style={{
+              position: 'fixed',
+              inset: 0,
+              zIndex: 120,
+              background: 'rgba(6, 10, 18, 0.88)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              padding: 16,
+            }}
+            onClick={() => setInspectedCard(null)}
+          >
+            <div
+              style={{
+                width: 'min(360px, 100%)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 10,
+              }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <TacticalCardFace
+                card={inspectedCard}
+                size="lg"
+                ownedCount={gachaState.ownedCardCounts[inspectedCard.id]}
+                isFeatured={gachaState.featuredCardId === inspectedCard.id}
+                speechRate={speechRate}
+              />
+
+              <div style={{ display: 'flex', gap: 8 }}>
+                {(gachaState.ownedCardCounts[inspectedCard.id] || 0) > 0 && (
+                  <button
+                    id="btn-gacha-set-featured"
+                    type="button"
+                    className="btn btn-primary"
+                    style={{ flex: 1, minHeight: 44 }}
+                    disabled={gachaState.featuredCardId === inspectedCard.id}
+                    onClick={() => handleSetFeatured(inspectedCard)}
+                  >
+                    <Star size={15} />
+                    {gachaState.featuredCardId === inspectedCard.id ? '已设为大厅王牌卡' : '设为大厅王牌卡'}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  style={{ minHeight: 44, padding: '0 16px' }}
+                  onClick={() => setInspectedCard(null)}
+                >
+                  关闭
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

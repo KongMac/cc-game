@@ -1879,6 +1879,483 @@ export const SFX = {
       });
     });
   },
+
+  /** Tactical Gacha Orbital Drop-Pod Charge: electromagnetic power-up sweep + metallic lock-in */
+  gachaCharge(): void {
+    withAudioCtx((ctx) => {
+      // Rising orbital capacitor turbine & sub-bass tension swell
+      playShapedTone(ctx, {
+        type: 'sawtooth',
+        startFreq: 95,
+        endFreq: 620,
+        duration: 0.45,
+        volume: 0.145,
+        attack: 0.03,
+        filterType: 'lowpass',
+        filterFreq: 360,
+        filterEndFreq: 2400,
+        filterQ: 2.6,
+        swell: true,
+        peakRatio: 0.86,
+      });
+      playShapedTone(ctx, {
+        type: 'sine',
+        startFreq: 62,
+        endFreq: 165,
+        duration: 0.44,
+        volume: 0.19,
+        attack: 0.03,
+        swell: true,
+        peakRatio: 0.88,
+      });
+      playShapedTone(ctx, {
+        type: 'sine',
+        startFreq: 440,
+        endFreq: 1760,
+        duration: 0.44,
+        volume: 0.08,
+        attack: 0.03,
+        swell: true,
+        peakRatio: 0.9,
+      });
+      // Atmospheric orbital light-pillar air rush
+      playSweptNoise(ctx, {
+        duration: 0.46,
+        filterType: 'bandpass',
+        startFreq: 450,
+        endFreq: 3600,
+        q: 2.2,
+        volume: 0.12,
+        attack: 0.03,
+        swell: true,
+        midRatio: 0.82,
+      });
+
+      // Dramatic hydraulic clamp slam + metallic latch tension lock-in
+      playShapedTone(ctx, {
+        type: 'triangle',
+        startFreq: 220,
+        endFreq: 58,
+        duration: 0.085,
+        volume: 0.21,
+        attack: 0.003,
+        delay: 0.44,
+      });
+      playShapedTone(ctx, {
+        type: 'square',
+        startFreq: 1850,
+        endFreq: 860,
+        duration: 0.028,
+        volume: 0.095,
+        attack: 0.002,
+        delay: 0.445,
+      });
+      playSweptNoise(ctx, {
+        duration: 0.022,
+        filterType: 'highpass',
+        startFreq: 3800,
+        q: 2.2,
+        volume: 0.14,
+        attack: 0.002,
+        delay: 0.445,
+      });
+      playShapedTone(ctx, {
+        type: 'sine',
+        startFreq: 1318.51,
+        duration: 0.13,
+        volume: 0.095,
+        attack: 0.005,
+        delay: 0.46,
+      });
+    });
+  },
+
+  /** Tactical Gacha Holographic Card Flip: silky foil air whoosh + iridescent glint */
+  gachaFlip(): void {
+    withAudioCtx((ctx) => {
+      // Silky luminous card-edge air swoosh
+      playSweptNoise(ctx, {
+        duration: 0.2,
+        filterType: 'bandpass',
+        startFreq: 1100,
+        midFreq: 4600,
+        endFreq: 1900,
+        midRatio: 0.45,
+        q: 2.5,
+        volume: 0.145,
+        attack: 0.012,
+        swell: true,
+      });
+      // Crisp holographic foil micro-snap
+      playSweptNoise(ctx, {
+        duration: 0.018,
+        filterType: 'highpass',
+        startFreq: 4800,
+        q: 2.4,
+        volume: 0.09,
+        attack: 0.002,
+        delay: 0.035,
+      });
+      // Refractive crystalline foil glint sweep
+      playShapedTone(ctx, {
+        type: 'sine',
+        startFreq: 1046.5,
+        endFreq: 2093.0,
+        duration: 0.14,
+        volume: 0.075,
+        attack: 0.006,
+        delay: 0.025,
+      });
+      playShapedTone(ctx, {
+        type: 'triangle',
+        startFreq: 1567.98,
+        endFreq: 2637.02,
+        duration: 0.13,
+        volume: 0.045,
+        attack: 0.006,
+        delay: 0.045,
+        detune: 7,
+      });
+    });
+  },
+
+  /** Tactical Gacha Rarity Reveal: 5 ascending sound signatures (R → SR → SSR → UR → EX) */
+  gachaReveal(rarity: 'R' | 'SR' | 'SSR' | 'UR' | 'EX'): void {
+    withAudioCtx((ctx) => {
+      if (rarity === 'R') {
+        // R (精良蓝): crisp optic lock ping + clean tactical two-note chime
+        playSweptNoise(ctx, {
+          duration: 0.018,
+          filterType: 'highpass',
+          startFreq: 3600,
+          q: 2.0,
+          volume: 0.08,
+          attack: 0.002,
+        });
+        playShapedTone(ctx, {
+          type: 'sine',
+          startFreq: 659.25,
+          duration: 0.18,
+          volume: 0.135,
+          attack: 0.005,
+        });
+        playShapedTone(ctx, {
+          type: 'triangle',
+          startFreq: 987.77,
+          duration: 0.28,
+          volume: 0.125,
+          attack: 0.006,
+          delay: 0.075,
+        });
+        playShapedTone(ctx, {
+          type: 'sine',
+          startFreq: 1318.51,
+          duration: 0.24,
+          volume: 0.07,
+          attack: 0.006,
+          delay: 0.13,
+        });
+        return;
+      }
+
+      if (rarity === 'SR') {
+        // SR (史诗紫): prism shimmer swoosh + ascending crystal synth triad
+        playSweptNoise(ctx, {
+          duration: 0.16,
+          filterType: 'bandpass',
+          startFreq: 1800,
+          endFreq: 5200,
+          q: 2.8,
+          volume: 0.085,
+          attack: 0.012,
+          swell: true,
+        });
+        const triad = [
+          { freq: 587.33, delay: 0.0, dur: 0.22, vol: 0.12 },
+          { freq: 739.99, delay: 0.065, dur: 0.24, vol: 0.12 },
+          { freq: 880.0, delay: 0.13, dur: 0.28, vol: 0.125 },
+          { freq: 1174.66, delay: 0.195, dur: 0.4, vol: 0.13 },
+        ];
+        triad.forEach((n) => {
+          playShapedTone(ctx, {
+            type: 'triangle',
+            startFreq: n.freq,
+            duration: n.dur,
+            volume: n.vol,
+            attack: 0.006,
+            delay: n.delay,
+          });
+          playShapedTone(ctx, {
+            type: 'sine',
+            startFreq: n.freq,
+            duration: n.dur * 0.94,
+            volume: n.vol * 0.55,
+            attack: 0.008,
+            delay: n.delay,
+            detune: 6,
+          });
+        });
+        playShapedTone(ctx, {
+          type: 'sine',
+          startFreq: 1760.0,
+          duration: 0.34,
+          volume: 0.07,
+          attack: 0.008,
+          delay: 0.22,
+        });
+        return;
+      }
+
+      if (rarity === 'SSR') {
+        // SSR (传说鎏金): starburst punch + golden flourish into triumphant C-major-9th chord
+        playShapedTone(ctx, {
+          type: 'sine',
+          startFreq: 145,
+          endFreq: 48,
+          duration: 0.24,
+          volume: 0.21,
+          attack: 0.005,
+        });
+        playSweptNoise(ctx, {
+          duration: 0.26,
+          filterType: 'bandpass',
+          startFreq: 2000,
+          endFreq: 6200,
+          q: 2.6,
+          volume: 0.095,
+          attack: 0.018,
+          swell: true,
+        });
+        const flourish = [
+          { freq: 523.25, delay: 0.0 },
+          { freq: 783.99, delay: 0.07 },
+          { freq: 1046.5, delay: 0.14 },
+        ];
+        flourish.forEach((n) => {
+          playShapedTone(ctx, {
+            type: 'triangle',
+            startFreq: n.freq,
+            duration: 0.16,
+            volume: 0.125,
+            attack: 0.005,
+            delay: n.delay,
+          });
+        });
+        playShapedTone(ctx, {
+          type: 'triangle',
+          startFreq: 130.81,
+          duration: 0.72,
+          volume: 0.15,
+          attack: 0.018,
+          delay: 0.19,
+        });
+        const goldChord = [523.25, 659.25, 783.99, 987.77, 1174.66];
+        goldChord.forEach((freq, idx) => {
+          playShapedTone(ctx, {
+            type: 'triangle',
+            startFreq: freq,
+            duration: 0.68,
+            volume: 0.095 - idx * 0.006,
+            attack: 0.014,
+            delay: 0.19 + idx * 0.014,
+          });
+          playShapedTone(ctx, {
+            type: 'sine',
+            startFreq: freq,
+            duration: 0.7,
+            volume: 0.06,
+            attack: 0.016,
+            delay: 0.19 + idx * 0.014,
+            detune: 5,
+          });
+        });
+        playShapedTone(ctx, {
+          type: 'sine',
+          startFreq: 1567.98,
+          duration: 0.52,
+          volume: 0.08,
+          attack: 0.012,
+          delay: 0.3,
+        });
+        return;
+      }
+
+      if (rarity === 'UR') {
+        // UR (绝密绯红): seismic crimson bass-impact + plasma shimmer + noble power chord
+        playShapedTone(ctx, {
+          type: 'sine',
+          startFreq: 132,
+          endFreq: 26,
+          duration: 0.62,
+          volume: 0.3,
+          attack: 0.005,
+        });
+        playShapedTone(ctx, {
+          type: 'sawtooth',
+          startFreq: 96,
+          endFreq: 28,
+          duration: 0.5,
+          volume: 0.18,
+          attack: 0.006,
+          filterType: 'lowpass',
+          filterFreq: 420,
+          filterEndFreq: 90,
+        });
+        playSweptNoise(ctx, {
+          duration: 0.42,
+          filterType: 'lowpass',
+          startFreq: 1600,
+          endFreq: 200,
+          q: 0.85,
+          volume: 0.2,
+          attack: 0.005,
+        });
+        playSweptNoise(ctx, {
+          duration: 0.34,
+          filterType: 'bandpass',
+          startFreq: 3200,
+          midFreq: 6800,
+          endFreq: 2400,
+          midRatio: 0.44,
+          q: 3.2,
+          volume: 0.11,
+          attack: 0.015,
+          delay: 0.03,
+          swell: true,
+        });
+
+        const crimsonChord = [293.66, 440.0, 587.33, 739.99, 880.0, 1318.51];
+        crimsonChord.forEach((freq, idx) => {
+          playShapedTone(ctx, {
+            type: idx < 3 ? 'triangle' : 'sine',
+            startFreq: freq,
+            duration: 0.86,
+            volume: 0.095 - idx * 0.007,
+            attack: 0.02,
+            delay: 0.1 + idx * 0.016,
+          });
+          playShapedTone(ctx, {
+            type: 'sine',
+            startFreq: freq,
+            duration: 0.82,
+            volume: 0.052,
+            attack: 0.022,
+            delay: 0.1 + idx * 0.016,
+            detune: 6,
+          });
+        });
+
+        const shimmerCascade = [1174.66, 1479.98, 1760.0, 2349.32];
+        shimmerCascade.forEach((freq, idx) => {
+          playShapedTone(ctx, {
+            type: 'sine',
+            startFreq: freq,
+            duration: 0.46,
+            volume: 0.072 - idx * 0.006,
+            attack: 0.008,
+            delay: 0.22 + idx * 0.075,
+          });
+        });
+        return;
+      }
+
+      // EX (星穹典藏 · 全息幻彩): monumental orbital bass-drop + 3-octave celestial cascade + radiant EX fanfare
+      playShapedTone(ctx, {
+        type: 'sine',
+        startFreq: 140,
+        endFreq: 28,
+        duration: 0.72,
+        volume: 0.3,
+        attack: 0.006,
+      });
+      playShapedTone(ctx, {
+        type: 'sawtooth',
+        startFreq: 110,
+        endFreq: 55,
+        duration: 0.65,
+        volume: 0.15,
+        attack: 0.01,
+        filterType: 'lowpass',
+        filterFreq: 380,
+        filterEndFreq: 110,
+      });
+      playSweptNoise(ctx, {
+        duration: 0.55,
+        filterType: 'bandpass',
+        startFreq: 1600,
+        midFreq: 7200,
+        endFreq: 3200,
+        midRatio: 0.48,
+        q: 2.8,
+        volume: 0.115,
+        attack: 0.02,
+        swell: true,
+      });
+
+      // 3-octave ascending celestial crystal harp cascade
+      const exCascade = [
+        261.63, 392.0, 493.88, 587.33, 659.25, 783.99, 987.77, 1174.66, 1318.51, 1567.98, 2093.0,
+      ];
+      exCascade.forEach((freq, i) => {
+        playShapedTone(ctx, {
+          type: i < 5 ? 'triangle' : 'sine',
+          startFreq: freq,
+          duration: 0.56,
+          volume: 0.068 - i * 0.002,
+          attack: 0.006,
+          delay: 0.04 + i * 0.036,
+          detune: i % 2 === 0 ? 4 : -4,
+        });
+      });
+
+      // Monumental multi-octave radiant EX fanfare chord
+      const exChordVoices: Array<{ freq: number; type: OscillatorType; vol: number; detune: number }> = [
+        { freq: 130.81, type: 'triangle', vol: 0.115, detune: 0 },
+        { freq: 196.0, type: 'triangle', vol: 0.085, detune: -3 },
+        { freq: 261.63, type: 'triangle', vol: 0.08, detune: 3 },
+        { freq: 329.63, type: 'sine', vol: 0.072, detune: -5 },
+        { freq: 392.0, type: 'triangle', vol: 0.075, detune: 5 },
+        { freq: 523.25, type: 'triangle', vol: 0.082, detune: -4 },
+        { freq: 659.25, type: 'sine', vol: 0.074, detune: 5 },
+        { freq: 783.99, type: 'triangle', vol: 0.072, detune: -5 },
+        { freq: 987.77, type: 'sine', vol: 0.065, detune: 4 },
+        { freq: 1174.66, type: 'sine', vol: 0.062, detune: -4 },
+        { freq: 1567.98, type: 'sine', vol: 0.058, detune: 6 },
+      ];
+      exChordVoices.forEach((v, idx) => {
+        playShapedTone(ctx, {
+          type: v.type,
+          startFreq: v.freq,
+          duration: 1.12,
+          volume: v.vol,
+          attack: 0.045,
+          delay: 0.34 + idx * 0.012,
+          detune: v.detune,
+          swell: true,
+          peakRatio: 0.28,
+        });
+      });
+
+      // Soaring twin celestial starlight crown chimes
+      playShapedTone(ctx, {
+        type: 'sine',
+        startFreq: 2093.0,
+        duration: 0.85,
+        volume: 0.07,
+        attack: 0.012,
+        delay: 0.58,
+      });
+      playShapedTone(ctx, {
+        type: 'sine',
+        startFreq: 2637.02,
+        duration: 0.8,
+        volume: 0.058,
+        attack: 0.014,
+        delay: 0.72,
+        detune: 5,
+      });
+    });
+  },
 };
 
 export interface DialogueTurn {

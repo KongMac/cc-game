@@ -111,6 +111,11 @@ import {
   type TacticalEcosystemSave,
   type TacticalGadgetId,
 } from '../data/tacticalEcosystem';
+import {
+  GACHA_RARITY_META,
+  getGachaCardById,
+  type TacticalGachaState,
+} from '../data/tacticalGachaCards';
 import { VOCAB_LIST } from '../data/vocab';
 import {
   TacticalRange3D,
@@ -151,6 +156,9 @@ const GadgetStudyDockModal = lazy(() =>
 const ExamTournamentModal = lazy(() =>
   import('./ExamTournamentModal').then((m) => ({ default: m.ExamTournamentModal }))
 );
+const TacticalGachaModal = lazy(() =>
+  import('./TacticalGachaModal').then((m) => ({ default: m.TacticalGachaModal }))
+);
 
 interface WordBreakthroughProps {
   accountId: string;
@@ -165,6 +173,8 @@ interface WordBreakthroughProps {
   tournamentEvals: TournamentPhaseEvaluation[];
   pendingWrongWords: PendingWrongWordItem[];
   combatDifficulty: CombatDifficultyId;
+  gachaState: TacticalGachaState;
+  onUpdateGachaState: (next: TacticalGachaState, bonusCoins?: number) => void;
   openDailyPlanTrigger?: number;
   initialSector?: SectorId;
   onSelectSector?: (sector: SectorId) => void;
@@ -363,6 +373,8 @@ export function WordBreakthrough({
   tournamentEvals,
   pendingWrongWords,
   combatDifficulty,
+  gachaState,
+  onUpdateGachaState,
   openDailyPlanTrigger = 0,
   initialSector = 'U1',
   onSelectSector,
@@ -408,6 +420,7 @@ export function WordBreakthrough({
   const [dismissedDailyPlanTrigger, setDismissedDailyPlanTrigger] = useState(0);
   const [showEnvModal, setShowEnvModal] = useState(false);
   const [showTournamentModal, setShowTournamentModal] = useState(false);
+  const [showGachaModal, setShowGachaModal] = useState(false);
   const [gadgetDockTab, setGadgetDockTab] = useState<null | 'gadgets' | 'study' | 'parent_drops'>(null);
 
   const isDailyPlanOpen =
@@ -2098,6 +2111,7 @@ export function WordBreakthrough({
         isDailyPlanOpen ||
         showEnvModal ||
         showTournamentModal ||
+        showGachaModal ||
         Boolean(gadgetDockTab)
       ) {
         return;
@@ -2477,37 +2491,53 @@ export function WordBreakthrough({
           {/* ULTRA-CLEAN TOP HUD */}
           <div className="range3d-hud-top">
             <div className="range3d-hud-cluster">
-              <span
-                className="range3d-pill"
-                style={{
-                  borderColor: combatPower.skin.color,
-                  color: combatPower.skin.color,
-                }}
-              >
-                <strong>{activeRangeWeapon.code}</strong>
-                <span style={{ opacity: 0.85, fontSize: 11 }}>
-                  {phase === 'map' && showArsenal && !previewOwned
-                    ? 'Lv.1 · 未解锁'
-                    : `Lv.${state.weaponLevels?.[activeRangeWeapon.id] || 1}`}
-                </span>
-              </span>
               {phase === 'map' && !showArsenal ? (
-                <button
-                  id="btn-open-records"
-                  type="button"
-                  className="range3d-pill emerald"
-                  style={{ cursor: 'pointer' }}
-                  onClick={() => {
-                    SFX.click();
-                    setShowRecordModal(true);
-                  }}
-                  title="查看个人本地存档、靶场校准战力与通关记录"
-                >
-                  <Zap size={12} /> 战力 +{combatPower.totalDamageBonusPct}%
-                  <History size={11} style={{ opacity: 0.8 }} />
-                </button>
+                <div className="range3d-telemetry-plate">
+                  <span
+                    className="range3d-pill"
+                    style={{
+                      borderColor: combatPower.skin.color,
+                      color: combatPower.skin.color,
+                    }}
+                  >
+                    <strong>{activeRangeWeapon.code}</strong>
+                    <span style={{ opacity: 0.85, fontSize: 11 }}>
+                      Lv.{state.weaponLevels?.[activeRangeWeapon.id] || 1}
+                    </span>
+                  </span>
+                  <button
+                    id="btn-open-records"
+                    type="button"
+                    className="range3d-pill emerald"
+                    style={{ cursor: 'pointer' }}
+                    onClick={() => {
+                      SFX.click();
+                      setShowRecordModal(true);
+                    }}
+                    title="查看个人本地存档、靶场校准战力与通关记录"
+                  >
+                    <Zap size={12} /> 战力 +{combatPower.totalDamageBonusPct}%
+                    <History size={11} style={{ opacity: 0.8 }} />
+                  </button>
+                </div>
               ) : (
-                <span className="range3d-pill muted">{phaseTitleMap[phase]}</span>
+                <>
+                  <span
+                    className="range3d-pill"
+                    style={{
+                      borderColor: combatPower.skin.color,
+                      color: combatPower.skin.color,
+                    }}
+                  >
+                    <strong>{activeRangeWeapon.code}</strong>
+                    <span style={{ opacity: 0.85, fontSize: 11 }}>
+                      {phase === 'map' && showArsenal && !previewOwned
+                        ? 'Lv.1 · 未解锁'
+                        : `Lv.${state.weaponLevels?.[activeRangeWeapon.id] || 1}`}
+                    </span>
+                  </span>
+                  <span className="range3d-pill muted">{phaseTitleMap[phase]}</span>
+                </>
               )}
               {phase !== 'map' && phase !== 'summary' && phase !== 'extract_decision' && (
                 <span
@@ -2548,9 +2578,40 @@ export function WordBreakthrough({
                   {lobbyHeadshots > 0 ? ` · 爆头 ×${lobbyHeadshots}` : ''}
                 </span>
               )}
+              {phase === 'map' &&
+                !showArsenal &&
+                gachaState.featuredCardId &&
+                (() => {
+                  const card = getGachaCardById(gachaState.featuredCardId);
+                  if (!card) return null;
+                  const meta = GACHA_RARITY_META[card.rarity];
+                  return (
+                    <button
+                      id="btn-lobby-featured-card"
+                      type="button"
+                      className="range3d-pill"
+                      style={{
+                        cursor: 'pointer',
+                        borderColor: card.glowHex,
+                        color: '#fef3c7',
+                        background: 'rgba(20, 18, 38, 0.88)',
+                      }}
+                      onClick={() => {
+                        SFX.click();
+                        setShowGachaModal(true);
+                      }}
+                      title={`大厅王牌展示：${meta.shortTag} · ${card.name}（点击打开王牌图鉴）`}
+                    >
+                      <Sparkles size={11} style={{ color: card.glowHex }} />
+                      <span>
+                        {meta.shortTag} · {card.name.slice(0, 6)}
+                      </span>
+                    </button>
+                  );
+                })()}
             </div>
 
-            <div className="range3d-hud-cluster">
+            <div className="range3d-hud-cluster range3d-hud-actions">
               {(phase === 'map' && !showArsenal) || phase === 'snipe' ? (
                 <button
                   id="btn-toggle-ads"
@@ -2707,6 +2768,25 @@ export function WordBreakthrough({
                   <span>
                     赛季闯关 {tournamentEvals.filter((e) => e.completed).length}/5
                   </span>
+                </button>
+
+                <button
+                  id="btn-open-tactical-gacha"
+                  type="button"
+                  className={`lobby-gacha-pill ${gachaState.keys > 0 ? 'has-keys' : ''}`}
+                  onClick={() => {
+                    SFX.click();
+                    setShowGachaModal(true);
+                  }}
+                  title={
+                    gachaState.featuredCardId
+                      ? `王牌卡池抽卡 · 当前展示：${getGachaCardById(gachaState.featuredCardId)?.name || '王牌卡'}`
+                      : '星穹王牌空投抽卡 · 完成闯关行动即可免费赢取星穹密匙'
+                  }
+                >
+                  <Sparkles size={12} />
+                  <span>空投抽卡</span>
+                  <span className="gacha-key-badge">🔑 {gachaState.keys}</span>
                 </button>
 
                 <button
@@ -2918,7 +2998,7 @@ export function WordBreakthrough({
                   <button
                     id="btn-wb-random-5"
                     type="button"
-                    className="btn btn-primary"
+                    className="btn btn-primary btn-launch-aaa"
                     onClick={() => {
                       if (gameMode === 'roam') {
                         launchCampaignStage(
@@ -2981,8 +3061,11 @@ export function WordBreakthrough({
             {armoryTab === 'weapons' && (
               <>
                 <div className="range3d-armory-detail">
-                  <div>
+                  <div style={{ minWidth: 0, flex: '1 1 260px' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                      <strong style={{ fontSize: 15.5, color: '#f8fafc' }}>
+                        {activeRangeWeapon.name}
+                      </strong>
                       <span
                         className="tag"
                         style={{
@@ -3017,10 +3100,7 @@ export function WordBreakthrough({
                           : ''}
                       </span>
                     </div>
-                    <div style={{ fontSize: 17, fontWeight: 800, marginTop: 3 }}>
-                      {activeRangeWeapon.name}
-                    </div>
-                    <div className="range3d-armory-desc" style={{ fontSize: 12, color: '#cbd5e1' }}>
+                    <div className="range3d-armory-desc" style={{ fontSize: 11.5, color: '#cbd5e1', marginTop: 2 }}>
                       {previewSkinOwned
                         ? `${activeRangeWeapon.passiveTitle}：${activeRangeWeapon.passiveDesc}`
                         : `皮肤途径：${previewSkinSpec.unlockTrack} · ${previewSkinSpec.trialDesc}`}
@@ -5056,6 +5136,27 @@ export function WordBreakthrough({
               else setShowDailyPlanModal(true);
             }}
             onWrongWordsCleared={onWrongWordsCleared}
+          />
+        )}
+
+        {showGachaModal && (
+          <TacticalGachaModal
+            open={showGachaModal}
+            onClose={() => setShowGachaModal(false)}
+            accountId={accountId}
+            gachaState={gachaState}
+            onUpdateGachaState={onUpdateGachaState}
+            speechRate={state.speechRate}
+            onGoEarnKeys={() => {
+              setShowGachaModal(false);
+              if (fuelStatus.level === 'refuel_needed') {
+                setGadgetDockTab('study');
+              } else if (gameMode === 'roam') {
+                launchCampaignStage(activeStage);
+              } else {
+                launchRandomFive(true);
+              }
+            }}
           />
         )}
       </Suspense>

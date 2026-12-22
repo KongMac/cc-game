@@ -100,6 +100,11 @@ import {
   type TacticalEcosystemSave,
   type TacticalGadgetId,
 } from './data/tacticalEcosystem';
+import {
+  grantGachaKeys,
+  loadGachaState,
+  type TacticalGachaState,
+} from './data/tacticalGachaCards';
 import type { RoamArenaResult } from './game3d/TacticalRoamArena3D';
 import { applyPlatformDocumentAttributes } from './platform/platformBridge';
 import type {
@@ -244,6 +249,9 @@ export function App() {
   );
   const [subscriptionState, setSubscriptionState] = useState<ParentSubscriptionState>(() =>
     loadSubscriptionState(accountId || 'default')
+  );
+  const [gachaState, setGachaState] = useState<TacticalGachaState>(() =>
+    loadGachaState(accountId || 'default')
   );
 
   // Default landing tab: Step 1 Word Breakthrough (5-word squads for Unit 1-8!)
@@ -400,6 +408,16 @@ export function App() {
     [accountId, showToast]
   );
 
+  const awardMissionGachaKey = useCallback(
+    (amount: number, sourceLabel: string): number => {
+      if (!accountId || amount <= 0) return 0;
+      const res = grantGachaKeys(accountId, amount, sourceLabel);
+      setGachaState(res.nextState);
+      return res.granted;
+    },
+    [accountId]
+  );
+
   const handleLogin = (acc: string, preferredUniverse?: GameUniverse) => {
     setActiveAccountId(acc);
     setAccountId(acc);
@@ -416,6 +434,7 @@ export function App() {
     setEnvPrefs(loadBattlefieldEnvPrefs(acc));
     setTournamentState(loadTournamentState(acc));
     setSubscriptionState(loadSubscriptionState(acc));
+    setGachaState(loadGachaState(acc));
     eyeCareElapsedRef.current = 0;
     setEyeCareVisible(false);
     setActiveTab('vocab');
@@ -423,8 +442,8 @@ export function App() {
       nextUniverse === 'starlight'
         ? `欢迎来到星穹手账，${acc.toUpperCase()}！3D 梦想咖啡馆已开灯！`
         : acc === 'test'
-          ? '已进入测试账号 · 默认直达第一单元 5 词突围'
-          : `欢迎归队，干员 ${acc.toUpperCase()}！先过单词关！`
+          ? '已进入测试账号 · 默认直达第一星区 5 词突围'
+          : `欢迎归队，干员 ${acc.toUpperCase()}！立刻空降星区！`
     );
   };
 
@@ -619,6 +638,7 @@ export function App() {
       return next;
     });
     setEco((prev) => ({ ...prev, sortiesSinceLastStudy: 0 }));
+    let gachaKeyBonus = 0;
     if (accountId) {
       const vocabPts = Math.min(20, Math.round((payload.firstTryPct / 100) * 20));
       setTournamentState(
@@ -629,11 +649,14 @@ export function App() {
           tournamentState.examConfig.mixFinalExamInUnitTests
         )
       );
+      if (payload.firstTryPct >= 60) {
+        gachaKeyBonus = awardMissionGachaKey(1, '3D 靶场突围');
+      }
     }
     showToast(
-      `词汇突围结算：+${payload.coinsEarned.toLocaleString()} 星盾币${
+      `靶场突围结算：+${payload.coinsEarned.toLocaleString()} 星盾币${
         payload.starsDelta > 0 ? ` & 排位 +${payload.starsDelta}★` : ''
-      }`
+      }${gachaKeyBonus > 0 ? ` · 🔑 星穹密匙 +${gachaKeyBonus}` : ''}`
     );
   };
 
@@ -1038,12 +1061,16 @@ export function App() {
       );
       setTournamentState(updatedTournament);
     }
+    let gachaKeyBonus = 0;
+    if (!res.medevacFailed && (res.stageCleared || res.bossDefeated)) {
+      gachaKeyBonus = awardMissionGachaKey(1, `沙盒第 ${stage} 关通关`);
+    }
     showToast(
       res.medevacFailed
         ? `医疗紧急撤离！本局破解 ${res.cratesOpened} 箱 · +${creditedCoins.toLocaleString()} 星盾币`
         : res.bossDefeated
-          ? `击杀战区 BOSS！入账 +${creditedCoins.toLocaleString()} 星盾币${earnedNetherite ? ' + 星钛合金 ×1' : ''}，赛季闯关进度已同步！`
-          : `安全撤离！破解 ${res.cratesOpened}/${res.totalCrates} 箱 · +${creditedCoins.toLocaleString()} 星盾币`
+          ? `击杀战区 BOSS！入账 +${creditedCoins.toLocaleString()} 星盾币${earnedNetherite ? ' + 星钛合金 ×1' : ''}${gachaKeyBonus > 0 ? ` · 🔑 星穹密匙 +${gachaKeyBonus}` : ''}，赛季闯关进度已同步！`
+          : `安全撤离！破解 ${res.cratesOpened}/${res.totalCrates} 箱 · +${creditedCoins.toLocaleString()} 星盾币${gachaKeyBonus > 0 ? ` · 🔑 星穹密匙 +${gachaKeyBonus}` : ''}`
     );
   };
 
@@ -1071,10 +1098,15 @@ export function App() {
           havocCoins: prev.havocCoins + Math.min(250, wordIds.length * 50),
         };
       });
+      const keyBonus = awardMissionGachaKey(1, '暗影悬赏清零');
       SFX.extractSuccess();
-      showToast(`暗影悬赏校准完成！已清零 ${wordIds.length} 个悬赏目标并同步至赛季闯关！`);
+      showToast(
+        `暗影悬赏校准完成！已清零 ${wordIds.length} 个悬赏目标${
+          keyBonus > 0 ? ` · 🔑 星穹密匙 +${keyBonus}` : ''
+        }！`
+      );
     },
-    [accountId, showToast]
+    [accountId, awardMissionGachaKey, showToast]
   );
 
   const handleTournamentConfigChange = useCallback(
@@ -1243,14 +1275,15 @@ export function App() {
       }));
 
       const targetSpec = payload.targetGadgetId ? getGadgetSpec(payload.targetGadgetId) : null;
+      const keyBonus = awardMissionGachaKey(1, '三步战备补给');
       SFX.extractSuccess();
       showToast(
         targetSpec
-          ? `三步战备学习完成（${payload.correctCount}/${payload.totalCount}）！战备燃料已满 · 「${targetSpec.name}」+${targetSpec.restockPerStudy} · +400 币！`
-          : `三步战备学习完成（${payload.correctCount}/${payload.totalCount}）！战备燃料已满 · 手雷/烟雾补给 +1 · +400 币！`
+          ? `三步战备充能完成（${payload.correctCount}/${payload.totalCount}）！燃料已满 · 「${targetSpec.name}」+${targetSpec.restockPerStudy} · +400 币${keyBonus > 0 ? ` · 🔑 星穹密匙 +${keyBonus}` : ''}！`
+          : `三步战备充能完成（${payload.correctCount}/${payload.totalCount}）！燃料已满 · 手雷/烟雾补给 +1 · +400 币${keyBonus > 0 ? ` · 🔑 星穹密匙 +${keyBonus}` : ''}！`
       );
     },
-    [showToast]
+    [awardMissionGachaKey, showToast]
   );
 
   const handleClaimParentDrop = useCallback(
@@ -1382,9 +1415,14 @@ export function App() {
       };
     });
 
+    const keyBonus = awardMissionGachaKey(2, '今日 6 项行动满勤');
     SFX.parentAirdrop();
-    showToast('今日 6 项行动满勤达成！空投 +1,500 星盾币 + 全战术道具补给 +1 + 燃料加满！');
-  }, [regionProfile.dailyFullRewardClaimedDate, showToast]);
+    showToast(
+      `今日 6 项行动满勤达成！空投 +1,500 星盾币 + 全战术道具补给 +1 + 燃料加满${
+        keyBonus > 0 ? ` · 🔑 星穹密匙 +${keyBonus}` : ''
+      }！`
+    );
+  }, [regionProfile.dailyFullRewardClaimedDate, awardMissionGachaKey, showToast]);
 
   const handleRecordSortie = useCallback(() => {
     setEco((prev) => ({
@@ -1638,6 +1676,13 @@ export function App() {
             tournamentEvals={tournamentEvals}
             pendingWrongWords={pendingWrongWords}
             combatDifficulty={tournamentState.examConfig.combatDifficulty}
+            gachaState={gachaState}
+            onUpdateGachaState={(next, bonusCoins) => {
+              setGachaState(next);
+              if (bonusCoins && bonusCoins > 0) {
+                setState((prev) => ({ ...prev, havocCoins: prev.havocCoins + bonusCoins }));
+              }
+            }}
             openDailyPlanTrigger={dailyPlanOpenKey}
             initialSector={activeSector}
             onSelectSector={(sec) => setActiveSector(sec)}
