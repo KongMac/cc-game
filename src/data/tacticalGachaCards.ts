@@ -69,6 +69,8 @@ export interface GachaCardSpec {
   statTech: number;
 }
 
+export type TacticalGachaCard = GachaCardSpec;
+
 export interface TacticalGachaState {
   accountId: string;
   keys: number;
@@ -102,6 +104,14 @@ export interface GachaDrawOutcome {
   totalShardsGained: number;
   totalBonusCoins: number;
   nextState: TacticalGachaState;
+}
+
+export interface DeterministicForgeOutcome {
+  card: TacticalGachaCard;
+  isNew: boolean;
+  shardsGained: number;
+  nextState: TacticalGachaState;
+  remainingUnowned: number;
 }
 
 export interface GachaKeyGrantResult {
@@ -138,6 +148,7 @@ export const GACHA_STORAGE_PREFIX = 'apex_tactical_gacha_v1_';
 export const GACHA_SR_PITY_THRESHOLD = 5;
 export const GACHA_SSR_PITY_THRESHOLD = 10;
 export const GACHA_SHARDS_PER_KEY = 100;
+export const GACHA_FULL_COLLECTION_SHARDS = 30;
 export const GACHA_DAILY_KEY_CAP = 12;
 export const GACHA_MAX_HELD_KEYS = 99;
 
@@ -695,8 +706,8 @@ export function getGachaCardById(cardId: string | null | undefined): GachaCardSp
   return CARD_BY_ID.get(cardId) || null;
 }
 
-function getTodayDateKey(): string {
-  const now = new Date();
+function getTodayDateKey(nowMs?: number): string {
+  const now = typeof nowMs === 'number' && Number.isFinite(nowMs) ? new Date(nowMs) : new Date();
   const y = now.getFullYear();
   const m = String(now.getMonth() + 1).padStart(2, '0');
   const d = String(now.getDate()).padStart(2, '0');
@@ -714,8 +725,14 @@ function gachaStorageKey(accountId: string): string {
 export function createInitialGachaState(accountId: string): TacticalGachaState {
   const safeId = sanitizeAccountId(accountId);
   // Strict mission-earned invariant: `aaa` & all new accounts start strictly at 0 keys.
-  // Only the `test` preview account starts with 2 demo keys on first init.
-  const initialKeys = safeId === 'test' ? 2 : 0;
+  // Only `test` (2 demo keys) and `guest_mp` (1 guest trial forge key) start with demo keys on first init.
+  const initialKeys = safeId === 'test' ? 2 : safeId === 'guest_mp' ? 1 : 0;
+  const initialSource =
+    safeId === 'test'
+      ? '体验账号初始试抽密匙'
+      : safeId === 'guest_mp'
+        ? '游客试练初始铸造密匙'
+        : '';
   return {
     accountId: safeId,
     keys: initialKeys,
@@ -727,7 +744,7 @@ export function createInitialGachaState(accountId: string): TacticalGachaState {
     starShards: 0,
     featuredCardId: null,
     recentPullIds: [],
-    lastKeySource: initialKeys > 0 ? '体验账号初始试抽密匙' : '',
+    lastKeySource: initialSource,
     dailyMissionKeysEarned: 0,
     lastKeyDate: getTodayDateKey(),
   };
@@ -1107,5 +1124,107 @@ export function getGachaCollectionStats(state: TacticalGachaState): GachaCollect
     pullsToSrPity: Math.max(1, GACHA_SR_PITY_THRESHOLD - state.pitySrCounter),
     pullsToSsrPity: Math.max(1, GACHA_SSR_PITY_THRESHOLD - state.pitySsrCounter),
     featuredCard: getGachaCardById(state.featuredCardId),
+  };
+}
+
+// ============================================================================
+// WECHAT MINI-PROGRAM DETERMINISTIC COLLECTION FORGING (ZERO RANDOMNESS)
+// - Strictly consumes 1 Starlight Key to deterministically unlock either the
+//   chosen unowned card (`preferredCardId`) or the next unowned card along
+//   the ascending rarity ladder (R → SR → SSR → UR → EX).
+// - When all 24 cards are already collected, awards +30 Starlight Shards.
+// ============================================================================
+
+const DETERMINISTIC_FORGE_ORDER: TacticalGachaCard[] = [...TACTICAL_GACHA_CARDS].sort(
+  (a, b) =>
+    GACHA_RARITY_META[a.rarity].order - GACHA_RARITY_META[b.rarity].order ||
+    a.serialNo.localeCompare(b.serialNo)
+);
+
+/**
+ * Returns the exact next unowned card that `forgeDeterministicCard` will unlock
+ * (prioritizing `preferredCardId` if specified and unowned, otherwise advancing
+ * deterministically along the R → SR → SSR → UR → EX progression ladder).
+ * Returns `null` when all 24 cards have already been collected.
+ */
+export function getNextDeterministicForgeCard(
+  state: TacticalGachaState,
+  preferredCardId?: string
+): TacticalGachaCard | null {
+  const owned = state.ownedCardCounts || {};
+  if (preferredCardId) {
+    const preferred = CARD_BY_ID.get(preferredCardId);
+    if (preferred && !(owned[preferred.id] > 0)) {
+      return preferred;
+    }
+  }
+  for (const card of DETERMINISTIC_FORGE_ORDER) {
+    if (!(owned[card.id] > 0)) {
+      return card;
+    }
+  }
+  return null;
+}
+
+/**
+ * 100% deterministic collection forge for WeChat Mini-Program learning mode.
+ * Consumes 1 key; zero Math.random() calls; auto-persists to localStorage.
+ * Returns `null` when `state.keys < 1`.
+ */
+export function forgeDeterministicCard(
+  state: TacticalGachaState,
+  preferredCardId?: string,
+  nowMs?: number
+): DeterministicForgeOutcome | null {
+  if (!state || state.keys < 1) {
+    return null;
+  }
+
+  const nextOwned: Record<string, number> = { ...(state.ownedCardCounts || {}) };
+  const nextUnowned = getNextDeterministicForgeCard(state, preferredCardId);
+
+  let forgedCard: TacticalGachaCard;
+  let isNew: boolean;
+  let shardsGained: number;
+
+  if (nextUnowned) {
+    forgedCard = nextUnowned;
+    isNew = true;
+    shardsGained = 0;
+    nextOwned[forgedCard.id] = (nextOwned[forgedCard.id] || 0) + 1;
+  } else {
+    const preferredOwned = preferredCardId ? CARD_BY_ID.get(preferredCardId) : undefined;
+    forgedCard = preferredOwned || TACTICAL_GACHA_CARDS[0];
+    isNew = false;
+    shardsGained = GACHA_FULL_COLLECTION_SHARDS;
+    nextOwned[forgedCard.id] = (nextOwned[forgedCard.id] || 0) + 1;
+  }
+
+  let remainingUnowned = 0;
+  for (const card of TACTICAL_GACHA_CARDS) {
+    if (!(nextOwned[card.id] > 0)) {
+      remainingUnowned += 1;
+    }
+  }
+
+  const nextState: TacticalGachaState = {
+    ...state,
+    keys: Math.max(0, state.keys - 1),
+    ownedCardCounts: nextOwned,
+    totalDraws: state.totalDraws + 1,
+    starShards: state.starShards + shardsGained,
+    featuredCardId: state.featuredCardId || forgedCard.id,
+    recentPullIds: [forgedCard.id, ...(state.recentPullIds || [])].slice(0, 10),
+    lastKeyDate: getTodayDateKey(nowMs),
+  };
+
+  saveGachaState(nextState.accountId, nextState);
+
+  return {
+    card: forgedCard,
+    isNew,
+    shardsGained,
+    nextState,
+    remainingUnowned,
   };
 }

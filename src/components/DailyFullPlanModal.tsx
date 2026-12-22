@@ -31,6 +31,7 @@ import {
   type StudyMode,
 } from '../data/regionCurriculumMap';
 import type { NavTab, PlayerState } from '../types/game';
+import { isWeChatMpLearningMode, sanitizeTacticalCopyForMp } from '../utils/mpCompliance';
 import { SFX } from '../utils/sound';
 
 export interface DailyFullPlanModalProps {
@@ -145,7 +146,7 @@ function formatChildTierTag(gradeLabel: string, stageBand: MatchedRegionCurricul
 }
 
 function sanitizeChildPlanCopy(raw: string): string {
-  return raw
+  const base = raw
     .replace(/期末考试\s*\+?\s*国际高中突击|期末\s*\+?\s*国际高中突击|期末考试|期末/g, '赛季巅峰冲榜')
     .replace(/国际高中/g, '巅峰星区')
     .replace(/本地真题|过往真题|海淀真题|海淀卷|真题/g, '星域特训情报')
@@ -161,6 +162,13 @@ function sanitizeChildPlanCopy(raw: string): string {
     .replace(/作文|写作/g, '战地电报')
     .replace(/复习/g, '弹道复盘')
     .replace(/预习/g, '前哨侦察');
+  if (!isWeChatMpLearningMode()) return base;
+  return sanitizeTacticalCopyForMp(
+    base
+      .replace(/赛季巅峰冲榜|极速冲榜|冲榜/g, '高效词汇强化节奏')
+      .replace(/赛季闯关/g, '词汇情景强化')
+      .replace(/暗影悬赏/g, '难点词汇巩固')
+  );
 }
 
 export function DailyFullPlanModal({
@@ -174,6 +182,7 @@ export function DailyFullPlanModal({
   onClaimDailyFullReward,
   onClose,
 }: DailyFullPlanModalProps) {
+  const mpLearning = isWeChatMpLearningMode();
   const [goalDraft, setGoalDraft] = useState<string | null>(null);
   const [daysDraft, setDaysDraft] = useState<string | null>(null);
   const [showSampleExam, setShowSampleExam] = useState(false);
@@ -623,12 +632,14 @@ export function DailyFullPlanModal({
                       color: !isSprint ? '#2dd48a' : '#eef2f6',
                     }}
                   >
-                    <Compass size={16} /> 常规巡航模式
+                    <Compass size={16} /> {mpLearning ? '每日均衡记忆节奏' : '常规巡航模式'}
                   </span>
                   {!isSprint && <span className="tag tag-emerald">当前生效</span>}
                 </div>
                 <span style={{ fontSize: 12.2, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
-                  每天 25–35 分钟六维均衡巡航（词弹 10 · 构装 5 · 声呐/密文/解译各 3 · 电报 1），稳步攀升星域段位。
+                  {mpLearning
+                    ? '每天 25–35 分钟六维均衡记忆（词核 10 · 构装 5 · 声呐/密文/解译各 3 · 表达 1），轻松积累地道表达。'
+                    : '每天 25–35 分钟六维均衡巡航（词弹 10 · 构装 5 · 声呐/密文/解译各 3 · 电报 1），稳步攀升星域段位。'}
                 </span>
               </button>
 
@@ -664,12 +675,16 @@ export function DailyFullPlanModal({
                       color: isSprint ? '#e5a93c' : '#eef2f6',
                     }}
                   >
-                    <Flame size={16} /> 极速冲榜模式
+                    <Flame size={16} /> {mpLearning ? '高效词汇强化节奏' : '极速冲榜模式'}
                   </span>
-                  {isSprint && <span className="tag tag-amber">极速冲榜中</span>}
+                  {isSprint && (
+                    <span className="tag tag-amber">{mpLearning ? '高效强化中' : '极速冲榜中'}</span>
+                  )}
                 </div>
                 <span style={{ fontSize: 12.2, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
-                  高能冲段加速：六维任务加倍（词弹 20 · 构装 10 · 声呐/密文/解译各 6 · 电报 1）+ 优先补齐前置能量与清零暗影悬赏！
+                  {mpLearning
+                    ? '高效词汇强化：六维记忆加量（词核 20 · 构装 10 · 声呐/密文/解译各 6 · 表达 1）+ 优先巩固高频难点词！'
+                    : '高能冲段加速：六维任务加倍（词弹 20 · 构装 10 · 声呐/密文/解译各 6 · 电报 1）+ 优先补齐前置能量与清零暗影悬赏！'}
                 </span>
               </button>
             </div>
@@ -700,7 +715,7 @@ export function DailyFullPlanModal({
                   <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
                     <CalendarClock size={15} color="var(--accent-amber)" />
                     <strong style={{ fontSize: 13.5, color: '#fde68a' }}>
-                      赛季倒计时与冲榜目标
+                      {mpLearning ? '阶段计划天数与词汇目标' : '赛季倒计时与冲榜目标'}
                     </strong>
                     <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
                       {SPRINT_DAY_PRESETS.map((d) => (
@@ -724,7 +739,7 @@ export function DailyFullPlanModal({
                       htmlFor="sprint-days-input"
                       style={{ fontSize: 12, color: 'var(--text-secondary)' }}
                     >
-                      倒计时
+                      {mpLearning ? '计划天数' : '倒计时'}
                     </label>
                     <input
                       id="sprint-days-input"
@@ -763,7 +778,7 @@ export function DailyFullPlanModal({
                     onKeyDown={(e) => {
                       if (e.key === 'Enter') handleCommitSprintConfig();
                     }}
-                    placeholder="例如：30天赛季巅峰冲榜"
+                    placeholder={mpLearning ? '例如：30天高效词汇强化计划' : '例如：30天赛季巅峰冲榜'}
                     style={{
                       flex: '1 1 220px',
                       minWidth: 0,
@@ -827,7 +842,9 @@ export function DailyFullPlanModal({
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                 <strong style={{ fontSize: 14.5, color: '#f8fafc' }}>
-                  今日六维星域任务（词弹 · 构装 · 声呐 · 密文 · 解译 · 电报）
+                  {mpLearning
+                    ? '今日六维词汇记忆清单（词核 · 构装 · 声呐 · 密文 · 解译 · 表达）'
+                    : '今日六维星域任务（词弹 · 构装 · 声呐 · 密文 · 解译 · 电报）'}
                 </strong>
                 <span
                   className={`tag ${plan.allDone ? 'tag-emerald' : 'tag-amber'}`}
@@ -847,7 +864,7 @@ export function DailyFullPlanModal({
                 }}
               >
                 <Clock size={13} color="var(--accent-cyan)" />
-                今日在线行动 {todayActiveMinutes} 分钟
+                {mpLearning ? `今日专注记忆 ${todayActiveMinutes} 分钟` : `今日在线行动 ${todayActiveMinutes} 分钟`}
               </span>
             </div>
 
@@ -869,6 +886,10 @@ export function DailyFullPlanModal({
                 const meta = SKILL_META[item.id];
                 const Icon = meta.icon;
                 const pct = Math.min(100, Math.round((item.current / Math.max(1, item.target)) * 100));
+                const cardLabel = mpLearning ? sanitizeTacticalCopyForMp(meta.label) : meta.label;
+                const cardBadge = mpLearning ? sanitizeTacticalCopyForMp(meta.badge) : meta.badge;
+                const cardSubtitle = mpLearning ? sanitizeTacticalCopyForMp(meta.subtitle) : meta.subtitle;
+                const cardActionLabel = mpLearning ? sanitizeTacticalCopyForMp(meta.actionLabel) : meta.actionLabel;
 
                 return (
                   <div
@@ -924,7 +945,7 @@ export function DailyFullPlanModal({
                                 lineHeight: 1.25,
                               }}
                             >
-                              {meta.label}
+                              {cardLabel}
                             </div>
                           </div>
                         </div>
@@ -943,7 +964,7 @@ export function DailyFullPlanModal({
                               fontFamily: 'var(--font-mono)',
                             }}
                           >
-                            {meta.badge}
+                            {cardBadge}
                           </span>
                         )}
                       </div>
@@ -955,7 +976,7 @@ export function DailyFullPlanModal({
                           lineHeight: 1.45,
                         }}
                       >
-                        {meta.subtitle}
+                        {cardSubtitle}
                       </div>
                     </div>
 
@@ -999,7 +1020,13 @@ export function DailyFullPlanModal({
                         style={{ width: '100%', minHeight: 40, justifyContent: 'center', fontSize: 12.2 }}
                         onClick={() => handleJump(item.targetTab)}
                       >
-                        {item.done ? '继续出击 →' : `出击行动 · ${meta.actionLabel} →`}
+                        {item.done
+                          ? mpLearning
+                            ? '继续强化 →'
+                            : '继续出击 →'
+                          : mpLearning
+                            ? `开始强化 · ${cardActionLabel} →`
+                            : `出击行动 · ${cardActionLabel} →`}
                       </button>
                     </div>
                   </div>

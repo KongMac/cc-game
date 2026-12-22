@@ -21,7 +21,9 @@ import {
   GACHA_SHARDS_PER_KEY,
   TACTICAL_GACHA_CARDS,
   exchangeShardsForKey,
+  forgeDeterministicCard,
   getGachaCollectionStats,
+  getNextDeterministicForgeCard,
   performGachaDraw,
   setFeaturedGachaCard,
   type GachaArtMotif,
@@ -31,6 +33,10 @@ import {
   type GachaRarity,
   type TacticalGachaState,
 } from '../data/tacticalGachaCards';
+import {
+  applyMpCopySanitization,
+  isWeChatMpLearningMode,
+} from '../utils/mpCompliance';
 import { SFX, speakEnglish, stopSpeech } from '../utils/sound';
 
 export interface TacticalGachaModalProps {
@@ -41,6 +47,7 @@ export interface TacticalGachaModalProps {
   onUpdateGachaState: (next: TacticalGachaState, bonusCoins?: number) => void;
   onGoEarnKeys: () => void;
   speechRate?: number;
+  mpLearningMode?: boolean;
 }
 
 type GachaTab = 'draw' | 'binder';
@@ -48,15 +55,81 @@ type DrawPhase = 'idle' | 'charging' | 'revealing';
 
 const SHOWCASE_EX_IDS = ['ex-holy-dawn', 'ex-crimson-blade', 'ex-apex-titan'] as const;
 
-const RARITY_BEAM_COLORS: Record<GachaRarity, { core: string; halo: string; label: string }> = {
-  R: { core: '#7dd3fc', halo: 'rgba(56, 189, 248, 0.55)', label: '精良蓝空投信号锁定' },
-  SR: { core: '#d8b4fe', halo: 'rgba(168, 85, 247, 0.62)', label: '史诗紫棱镜光柱降临！' },
-  SSR: { core: '#fef08a', halo: 'rgba(250, 204, 21, 0.72)', label: '耀星鎏金传说空投突破大气层！' },
-  UR: { core: '#fda4af', halo: 'rgba(244, 63, 94, 0.78)', label: '绝密绯红曜焰 · 最高警戒空投！' },
+const MP_CATEGORY_LABELS: Record<GachaCardCategory, string> = {
+  operator: '星域领航员',
+  weapon: '星能装备',
+  vehicle: '星际载具',
+  relic: '绝密藏品',
+};
+
+const MP_SAFE_MOTIF_MAP: Partial<Record<GachaArtMotif, GachaArtMotif>> = {
+  falcon_rifle: 'quantum_cube',
+  knight_rifle: 'holy_sword_dawn',
+  sonic_smg: 'starport_beacon',
+  dragon_shotgun: 'crimson_heart_relic',
+  glacier_sniper: 'starwolf_crest',
+  ghost_sniper: 'recon_swarm',
+  storm_handcannon: 'crimson_heart_relic',
+  gauss_railgun: 'starport_beacon',
+  apex_main_tank: 'exo_juggernaut',
+  thunder_gunship: 'recon_swarm',
+};
+
+function resolveMpSafeMotif(motif: GachaArtMotif, mpLearningMode: boolean): GachaArtMotif {
+  if (!mpLearningMode) return motif;
+  const mapped = MP_SAFE_MOTIF_MAP[motif];
+  if (mapped) return mapped;
+  if (/(rifle|smg|shotgun|sniper|handcannon|pistol|gun|railgun|tank)/i.test(motif)) {
+    return 'quantum_cube';
+  }
+  return motif;
+}
+
+function sanitizeCardTextForMp(text: string): string {
+  return applyMpCopySanitization(text)
+    .replace(/\bK-416\b/g, 'S-01')
+    .replace(/\bK-437\b/g, 'S-07')
+    .replace(/\bV-45\b/g, 'P-45')
+    .replace(/\bSG-870\b/g, 'E-87')
+    .replace(/\bAW-98\b/g, 'L-98')
+    .replace(/\bDE-50\b/g, 'C-50')
+    .replace(/\bAK-47X?\b/g, 'S-09')
+    .replace(/\bGAUSS-X\b/g, 'NOVA-X')
+    .replace(/冲锋枪|霰弹枪|散弹枪|突击步枪|步枪|重狙|狙击枪|手炮|手枪|磁轨炮|炮|军械/g, '星能解码器')
+    .replace(/武装直升机|主战坦克|战机/g, '星际载具')
+    .replace(/狙击官/g, '侦察官')
+    .replace(/战术总指挥/g, '星域总领航');
+}
+
+function sanitizeCardEnglishTitleForMp(title: string): string {
+  return title
+    .replace(/\bK-416\b/gi, 'S-01')
+    .replace(/\bK-437\b/gi, 'S-07')
+    .replace(/\bV-45\b/gi, 'P-45')
+    .replace(/\bSG-870\b/gi, 'E-87')
+    .replace(/\bAW-98\b/gi, 'L-98')
+    .replace(/\bDE-50\b/gi, 'C-50')
+    .replace(/\bAK-47X?\b/gi, 'S-09')
+    .replace(/\bGAUSS-X\b/gi, 'NOVA-X')
+    .replace(/\b(CARBINE|RIFLE)\b/gi, 'PRISM DECODER')
+    .replace(/\b(SMG|SHOTGUN)\b/gi, 'PULSE EMITTER')
+    .replace(/\b(SNIPER|MARKSMAN)\b/gi, 'OPTIC SCOUT')
+    .replace(/\b(HANDCANNON|MAGNUM|PISTOL)\b/gi, 'STAR CORE')
+    .replace(/\bORBITAL RAIL\b/gi, 'ORBITAL PRISM')
+    .replace(/\b(GUNSHIP|BATTLE TANK)\b/gi, 'STAR CRUISER')
+    .replace(/\bGUN\b/gi, 'EMITTER');
+}
+
+const RARITY_BEAM_COLORS: Record<GachaRarity, { core: string; halo: string; label: string; mpLabel: string }> = {
+  R: { core: '#7dd3fc', halo: 'rgba(56, 189, 248, 0.55)', label: '精良蓝空投信号锁定', mpLabel: '精良蓝星能矩阵充能完成' },
+  SR: { core: '#d8b4fe', halo: 'rgba(168, 85, 247, 0.62)', label: '史诗紫棱镜光柱降临！', mpLabel: '史诗紫棱镜星芒铸造中！' },
+  SSR: { core: '#fef08a', halo: 'rgba(250, 204, 21, 0.72)', label: '耀星鎏金传说空投突破大气层！', mpLabel: '耀星鎏金典藏卡星能凝聚！' },
+  UR: { core: '#fda4af', halo: 'rgba(244, 63, 94, 0.78)', label: '绝密绯红曜焰 · 最高警戒空投！', mpLabel: '绝密绯红典藏卡共振铸造！' },
   EX: {
     core: '#fef9c3',
     halo: 'rgba(250, 204, 21, 0.85)',
     label: '✨ 星穹典藏 EX · 全息幻彩圣光降临！！',
+    mpLabel: '✨ 星穹典藏 EX · 全息幻彩圣光铸造完成！！',
   },
 };
 
@@ -584,6 +657,7 @@ export interface TacticalCardFaceProps {
   interactiveTilt?: boolean;
   onClick?: () => void;
   speechRate?: number;
+  mpLearningMode?: boolean;
 }
 
 export function TacticalCardFace({
@@ -595,9 +669,17 @@ export function TacticalCardFace({
   interactiveTilt = true,
   onClick,
   speechRate = 0.9,
+  mpLearningMode = false,
 }: TacticalCardFaceProps) {
   const rarityMeta = GACHA_RARITY_META[card.rarity];
   const catMeta = GACHA_CATEGORY_META[card.category];
+  const displayName = mpLearningMode ? sanitizeCardTextForMp(card.name) : card.name;
+  const displayEnglishTitle = mpLearningMode
+    ? sanitizeCardEnglishTitleForMp(card.englishTitle)
+    : card.englishTitle;
+  const displayMotif = resolveMpSafeMotif(card.artMotif, mpLearningMode);
+  const displayCatLabel = mpLearningMode ? MP_CATEGORY_LABELS[card.category] : catMeta.label;
+  const displayFlavor = mpLearningMode ? sanitizeCardTextForMp(card.flavorLine) : card.flavorLine;
   const [tilt, setTilt] = useState<{ rx: number; ry: number; gx: number; gy: number; active: boolean }>({
     rx: 0,
     ry: 0,
@@ -793,7 +875,7 @@ export function TacticalCardFace({
           }}
         >
           <TacticalMotifArt
-            motif={card.artMotif}
+            motif={displayMotif}
             primaryHex={card.primaryHex}
             secondaryHex={card.secondaryHex}
             glowHex={card.glowHex}
@@ -813,7 +895,7 @@ export function TacticalCardFace({
               fontWeight: 700,
             }}
           >
-            {catMeta.icon} {catMeta.label}
+            {catMeta.icon} {displayCatLabel}
           </span>
           <span
             style={{
@@ -846,7 +928,7 @@ export function TacticalCardFace({
               textOverflow: 'ellipsis',
             }}
           >
-            {card.name}
+            {displayName}
           </div>
           <div
             style={{
@@ -860,7 +942,7 @@ export function TacticalCardFace({
               opacity: 0.92,
             }}
           >
-            {card.englishTitle}
+            {displayEnglishTitle}
           </div>
         </div>
 
@@ -927,7 +1009,7 @@ export function TacticalCardFace({
               zIndex: 2,
             }}
           >
-            <div style={{ fontSize: 12.2, color: '#cbd5e1', lineHeight: 1.5 }}>{card.flavorLine}</div>
+            <div style={{ fontSize: 12.2, color: '#cbd5e1', lineHeight: 1.5 }}>{displayFlavor}</div>
             <button
               type="button"
               className="btn btn-secondary btn-sm"
@@ -969,7 +1051,9 @@ function TacticalGachaSession({
   onUpdateGachaState,
   onGoEarnKeys,
   speechRate = 0.9,
+  mpLearningMode,
 }: TacticalGachaModalProps) {
+  const mpMode = mpLearningMode ?? isWeChatMpLearningMode();
   const [activeTab, setActiveTab] = useState<GachaTab>('draw');
   const [drawPhase, setDrawPhase] = useState<DrawPhase>('idle');
   const [currentOutcome, setCurrentOutcome] = useState<GachaDrawOutcome | null>(null);
@@ -1015,6 +1099,11 @@ function TacticalGachaSession({
   }, [clearAllTimers, inspectedCard, onClose]);
 
   const stats = useMemo(() => getGachaCollectionStats(gachaState), [gachaState]);
+  const remainingUnowned = Math.max(0, stats.totalCards - stats.ownedUniqueCount);
+  const nextForgeCard = useMemo(
+    () => (mpMode ? getNextDeterministicForgeCard(gachaState) : null),
+    [gachaState, mpMode]
+  );
 
   const showcaseCards = useMemo(
     () =>
@@ -1023,7 +1112,10 @@ function TacticalGachaSession({
       ),
     []
   );
-  const activeShowcase = showcaseCards[showcaseIdx % Math.max(1, showcaseCards.length)] || TACTICAL_GACHA_CARDS[0];
+  const activeShowcase =
+    (mpMode && nextForgeCard) ||
+    showcaseCards[showcaseIdx % Math.max(1, showcaseCards.length)] ||
+    TACTICAL_GACHA_CARDS[0];
 
   const showToast = useCallback((msg: string) => {
     setToastMsg(msg);
@@ -1043,8 +1135,87 @@ function TacticalGachaSession({
     [clearAllTimers]
   );
 
+  const launchCeremony = useCallback(
+    (outcome: GachaDrawOutcome) => {
+      setCurrentOutcome(outcome);
+      setFlippedIndices([]);
+      setDrawPhase('charging');
+      SFX.gachaCharge();
+
+      // 0.55s Orbital Charge Light Pillar → Staggered 3D Card-Flip Reveal
+      const tCharge = window.setTimeout(() => {
+        setDrawPhase('revealing');
+        outcome.pulls.forEach((entry, i) => {
+          const delay = outcome.pulls.length === 1 ? 80 : 120 + i * 190;
+          const tFlip = window.setTimeout(() => {
+            setFlippedIndices((prev) => (prev.includes(i) ? prev : [...prev, i]));
+            SFX.gachaFlip();
+            if (i === outcome.pulls.length - 1 || entry.card.rarity === 'EX' || entry.card.rarity === 'UR') {
+              const tRev = window.setTimeout(() => {
+                SFX.gachaReveal(entry.card.rarity);
+              }, 110);
+              timersRef.current.push(tRev);
+            }
+          }, delay);
+          timersRef.current.push(tFlip);
+        });
+      }, 550);
+      timersRef.current.push(tCharge);
+    },
+    []
+  );
+
+  const handleDeterministicForge = useCallback(
+    (preferredCardId?: string) => {
+      if (drawPhase === 'charging') return;
+      if (gachaState.keys < 1) {
+        SFX.ricochet();
+        setInspectedCard(null);
+        setActiveTab('draw');
+        setNoKeyBanner('星穹密匙待补充！完成 1 局星能词阵或三步补给，立即获得密匙铸造新典藏卡！');
+        return;
+      }
+
+      setNoKeyBanner('');
+      setInspectedCard(null);
+      setActiveTab('draw');
+      clearAllTimers();
+      stopSpeech();
+
+      const forged = forgeDeterministicCard(gachaState, preferredCardId);
+      if (!forged) {
+        setNoKeyBanner('星穹密匙待补充！完成 1 局词汇记忆任务即可免费获得密匙。');
+        return;
+      }
+
+      onUpdateGachaState(forged.nextState, 0);
+      const outcome: GachaDrawOutcome = {
+        ok: true,
+        pulls: [
+          {
+            card: forged.card,
+            isNew: forged.isNew,
+            newCount: forged.nextState.ownedCardCounts[forged.card.id] || 1,
+            shardsGained: forged.shardsGained,
+            bonusCoinsGained: 0,
+          },
+        ],
+        highestRarity: forged.card.rarity,
+        totalShardsGained: forged.shardsGained,
+        totalBonusCoins: 0,
+        nextState: forged.nextState,
+      };
+      launchCeremony(outcome);
+    },
+    [clearAllTimers, drawPhase, gachaState, launchCeremony, onUpdateGachaState]
+  );
+
   const handleDraw = useCallback(
     (count: 1 | 5) => {
+      if (mpMode) {
+        handleDeterministicForge();
+        return;
+      }
       if (drawPhase === 'charging') return;
       if (gachaState.keys < count) {
         SFX.ricochet();
@@ -1067,32 +1238,9 @@ function TacticalGachaSession({
       }
 
       onUpdateGachaState(outcome.nextState, outcome.totalBonusCoins);
-      setCurrentOutcome(outcome);
-      setFlippedIndices([]);
-      setDrawPhase('charging');
-      SFX.gachaCharge();
-
-      // 0.55s Orbital Charge Light Pillar → Staggered 3D Card-Flip Reveal
-      const tCharge = window.setTimeout(() => {
-        setDrawPhase('revealing');
-        outcome.pulls.forEach((entry, i) => {
-          const delay = count === 1 ? 80 : 120 + i * 190;
-          const tFlip = window.setTimeout(() => {
-            setFlippedIndices((prev) => (prev.includes(i) ? prev : [...prev, i]));
-            SFX.gachaFlip();
-            if (i === outcome.pulls.length - 1 || entry.card.rarity === 'EX' || entry.card.rarity === 'UR') {
-              const tRev = window.setTimeout(() => {
-                SFX.gachaReveal(entry.card.rarity);
-              }, 110);
-              timersRef.current.push(tRev);
-            }
-          }, delay);
-          timersRef.current.push(tFlip);
-        });
-      }, 550);
-      timersRef.current.push(tCharge);
+      launchCeremony(outcome);
     },
-    [accountId, clearAllTimers, drawPhase, gachaState.keys, onUpdateGachaState]
+    [accountId, clearAllTimers, drawPhase, gachaState.keys, handleDeterministicForge, launchCeremony, mpMode, onUpdateGachaState]
   );
 
   const handleExchangeShards = () => {
@@ -1112,7 +1260,8 @@ function TacticalGachaSession({
     SFX.click();
     const next = setFeaturedGachaCard(accountId, card.id);
     onUpdateGachaState(next);
-    showToast(`已将「${card.name}」设为大厅王牌展示卡！`);
+    const labelName = mpMode ? sanitizeCardTextForMp(card.name) : card.name;
+    showToast(`已将「${labelName}」设为大厅王牌展示卡！`);
   };
 
   const filteredBinderCards = useMemo(() => {
@@ -1142,7 +1291,7 @@ function TacticalGachaSession({
           width: 'min(960px, 100%)',
           maxHeight: 'min(93dvh, 860px)',
           background: 'linear-gradient(168deg, #111829 0%, #0b101d 100%)',
-          borderColor: 'rgba(250, 204, 21, 0.5)',
+          borderColor: mpMode ? 'rgba(56, 189, 248, 0.5)' : 'rgba(250, 204, 21, 0.5)',
           boxShadow: '0 24px 64px rgba(0, 0, 0, 0.78)',
         }}
         onClick={(e) => e.stopPropagation()}
@@ -1151,22 +1300,28 @@ function TacticalGachaSession({
         <div className="wpicker-header">
           <div style={{ minWidth: 0 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-              <span
-                className="tag"
-                style={{
-                  background: 'linear-gradient(135deg, rgba(250, 204, 21, 0.24), rgba(168, 85, 247, 0.24))',
-                  color: '#fef08a',
-                  border: '1px solid rgba(250, 204, 21, 0.45)',
-                }}
-              >
-                <Sparkles size={11} /> 星穹英雄卡池 · 全靠战功免费赢取
-              </span>
+              {mpMode ? (
+                <span className="mp-scifi-badge">
+                  <Sparkles size={11} /> 100% 确定性成就铸造 · 0 随机
+                </span>
+              ) : (
+                <span
+                  className="tag"
+                  style={{
+                    background: 'linear-gradient(135deg, rgba(250, 204, 21, 0.24), rgba(168, 85, 247, 0.24))',
+                    color: '#fef08a',
+                    border: '1px solid rgba(250, 204, 21, 0.45)',
+                  }}
+                >
+                  <Sparkles size={11} /> 星穹英雄卡池 · 全靠战功免费赢取
+                </span>
+              )}
               <span className="tag tag-cyan" style={{ fontFamily: 'var(--font-mono)' }}>
                 图鉴 {stats.ownedUniqueCount}/{stats.totalCards} ({stats.completionPct}%)
               </span>
             </div>
             <h2 style={{ fontSize: 18.5, color: '#f8fafc', marginTop: 5 }}>
-              王牌军械盲盒 · 24 张全息典藏图鉴
+              {mpMode ? '星穹典藏图鉴馆 · 成就铸造' : '王牌军械盲盒 · 24 张全息典藏图鉴'}
             </h2>
           </div>
 
@@ -1180,7 +1335,7 @@ function TacticalGachaSession({
               stopSpeech();
               onClose();
             }}
-            aria-label="关闭空投抽卡中心"
+            aria-label={mpMode ? '关闭星穹典藏图鉴馆' : '关闭空投抽卡中心'}
           >
             <X size={16} />
           </button>
@@ -1213,7 +1368,7 @@ function TacticalGachaSession({
                 setActiveTab('draw');
               }}
             >
-              <Sparkles size={14} /> 抽卡空投台
+              <Sparkles size={14} /> {mpMode ? '成就铸造台' : '抽卡空投台'}
             </button>
             <button
               id="gacha-tab-binder"
@@ -1225,11 +1380,11 @@ function TacticalGachaSession({
                 setActiveTab('binder');
               }}
             >
-              <Layers size={14} /> 王牌图鉴 ({stats.ownedUniqueCount}/{stats.totalCards})
+              <Layers size={14} /> {mpMode ? '典藏图鉴' : '王牌图鉴'} ({stats.ownedUniqueCount}/{stats.totalCards})
             </button>
           </div>
 
-          {/* Live Keys, Shards & Pity Counter */}
+          {/* Live Keys, Shards & Progress/Pity Counter */}
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontSize: 12.2 }}>
             <span
               id="gacha-key-balance"
@@ -1248,15 +1403,33 @@ function TacticalGachaSession({
             >
               ✨ 星芒碎片 {gachaState.starShards}
             </span>
-            <span
-              style={{
-                fontFamily: 'var(--font-mono)',
-                fontSize: 11.5,
-                color: '#94a3b8',
-              }}
-            >
-              距必出 SSR+ 还差 <strong style={{ color: '#fef08a' }}>{stats.pullsToSsrPity}</strong> 抽
-            </span>
+            {mpMode ? (
+              <span
+                style={{
+                  fontFamily: 'var(--font-mono)',
+                  fontSize: 11.5,
+                  color: '#7dd3fc',
+                }}
+              >
+                {remainingUnowned > 0 ? (
+                  <>
+                    剩余待铸造 <strong style={{ color: '#fef08a' }}>{remainingUnowned}</strong> 张
+                  </>
+                ) : (
+                  <strong style={{ color: '#2dd48a' }}>24 张全图鉴已集齐 ✓</strong>
+                )}
+              </span>
+            ) : (
+              <span
+                style={{
+                  fontFamily: 'var(--font-mono)',
+                  fontSize: 11.5,
+                  color: '#94a3b8',
+                }}
+              >
+                距必出 SSR+ 还差 <strong style={{ color: '#fef08a' }}>{stats.pullsToSsrPity}</strong> 抽
+              </span>
+            )}
           </div>
         </div>
 
@@ -1282,7 +1455,7 @@ function TacticalGachaSession({
             paddingRight: 2,
           }}
         >
-          {/* ==================== TAB 1: DRAW STAGE & REVEAL CEREMONY ==================== */}
+          {/* ==================== TAB 1: DRAW / DETERMINISTIC FORGE STAGE & CEREMONY ==================== */}
           {activeTab === 'draw' && (
             <>
               {/* PHASE: CHARGING ORBITAL DROP BEAM (0.55s) */}
@@ -1327,7 +1500,9 @@ function TacticalGachaSession({
                       zIndex: 2,
                     }}
                   >
-                    {RARITY_BEAM_COLORS[currentOutcome.highestRarity].label}
+                    {mpMode
+                      ? RARITY_BEAM_COLORS[currentOutcome.highestRarity].mpLabel
+                      : RARITY_BEAM_COLORS[currentOutcome.highestRarity].label}
                   </div>
                   <button
                     type="button"
@@ -1370,14 +1545,14 @@ function TacticalGachaSession({
                           fontWeight: 900,
                         }}
                       >
-                        <Award size={12} /> 最高斩获：{GACHA_RARITY_META[currentOutcome.highestRarity].label}
+                        <Award size={12} /> {mpMode ? '铸造解锁' : '最高斩获'}：{GACHA_RARITY_META[currentOutcome.highestRarity].label}
                       </span>
                       {currentOutcome.totalShardsGained > 0 && (
                         <span className="tag" style={{ color: '#d8b4fe' }}>
-                          重复转化 +{currentOutcome.totalShardsGained} 星芒碎片
+                          {mpMode ? `星芒结晶 +${currentOutcome.totalShardsGained} 碎片` : `重复转化 +${currentOutcome.totalShardsGained} 星芒碎片`}
                         </span>
                       )}
-                      {currentOutcome.totalBonusCoins > 0 && (
+                      {!mpMode && currentOutcome.totalBonusCoins > 0 && (
                         <span className="tag tag-amber">
                           +{currentOutcome.totalBonusCoins.toLocaleString()} 星盾币
                         </span>
@@ -1396,7 +1571,7 @@ function TacticalGachaSession({
                     )}
                   </div>
 
-                  {/* Pulled Cards Grid (1 large hero OR 5-card holographic spread) */}
+                  {/* Pulled / Forged Cards Grid */}
                   <div
                     style={{
                       display: 'grid',
@@ -1438,7 +1613,7 @@ function TacticalGachaSession({
                           >
                             <Sparkles size={26} />
                             <strong style={{ fontFamily: 'var(--font-mono)', fontSize: 13 }}>
-                              APEX DROP
+                              {mpMode ? 'STAR FORGE' : 'APEX DROP'}
                             </strong>
                             <span style={{ fontSize: 11, color: '#94a3b8' }}>点击翻开全息卡</span>
                           </button>
@@ -1454,6 +1629,7 @@ function TacticalGachaSession({
                             ownedCount={entry.newCount}
                             isFeatured={gachaState.featuredCardId === entry.card.id}
                             speechRate={speechRate}
+                            mpLearningMode={mpMode}
                             onClick={() => {
                               SFX.click();
                               setInspectedCard(entry.card);
@@ -1468,7 +1644,9 @@ function TacticalGachaSession({
                                 fontFamily: 'var(--font-mono)',
                               }}
                             >
-                              重复 +{entry.shardsGained} 碎片 · +{entry.bonusCoinsGained} 币
+                              {mpMode
+                                ? `全图鉴回馈 +${entry.shardsGained} 星芒碎片`
+                                : `重复 +${entry.shardsGained} 碎片 · +${entry.bonusCoinsGained} 币`}
                             </div>
                           )}
                         </div>
@@ -1478,33 +1656,71 @@ function TacticalGachaSession({
 
                   {/* Post-Reveal Action Bar */}
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, justifyContent: 'center', paddingTop: 4 }}>
-                    <button
-                      type="button"
-                      className="btn btn-primary btn-sm"
-                      style={{ minHeight: 44, padding: '8px 16px' }}
-                      onClick={() => handleDraw(1)}
-                    >
-                      <KeyRound size={14} /> 再抽 1 次（剩余 {gachaState.keys} 密匙）
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-emerald btn-sm"
-                      style={{ minHeight: 44, padding: '8px 16px' }}
-                      onClick={() => handleDraw(5)}
-                    >
-                      <Sparkles size={14} /> 五连空投（5 密匙 · 必出 SR+）
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-secondary btn-sm"
-                      style={{ minHeight: 44 }}
-                      onClick={() => {
-                        SFX.click();
-                        setDrawPhase('idle');
-                      }}
-                    >
-                      返回空投台
-                    </button>
+                    {mpMode ? (
+                      <>
+                        <button
+                          type="button"
+                          className="btn gacha-forge-btn"
+                          style={{ minHeight: 44, padding: '8px 18px' }}
+                          onClick={() => handleDeterministicForge()}
+                        >
+                          <Sparkles size={15} /> 继续铸造下一张典藏卡（剩余 {gachaState.keys} 密匙）
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-emerald btn-sm"
+                          style={{ minHeight: 44 }}
+                          onClick={() => {
+                            SFX.click();
+                            setActiveTab('binder');
+                            setDrawPhase('idle');
+                          }}
+                        >
+                          <Layers size={14} /> 去图鉴定向铸造
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          style={{ minHeight: 44 }}
+                          onClick={() => {
+                            SFX.click();
+                            setDrawPhase('idle');
+                          }}
+                        >
+                          返回铸造台
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-sm"
+                          style={{ minHeight: 44, padding: '8px 16px' }}
+                          onClick={() => handleDraw(1)}
+                        >
+                          <KeyRound size={14} /> 再抽 1 次（剩余 {gachaState.keys} 密匙）
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-emerald btn-sm"
+                          style={{ minHeight: 44, padding: '8px 16px' }}
+                          onClick={() => handleDraw(5)}
+                        >
+                          <Sparkles size={14} /> 五连空投（5 密匙 · 必出 SR+）
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          style={{ minHeight: 44 }}
+                          onClick={() => {
+                            SFX.click();
+                            setDrawPhase('idle');
+                          }}
+                        >
+                          返回空投台
+                        </button>
+                      </>
+                    )}
                   </div>
                 </div>
               )}
@@ -1520,54 +1736,77 @@ function TacticalGachaSession({
                     alignItems: 'center',
                     background:
                       'linear-gradient(145deg, rgba(30, 41, 68, 0.88) 0%, rgba(12, 18, 32, 0.98) 70%)',
-                    borderColor: 'rgba(250, 204, 21, 0.36)',
+                    borderColor: mpMode ? 'rgba(56, 189, 248, 0.42)' : 'rgba(250, 204, 21, 0.36)',
                   }}
                 >
-                  {/* Left: Interactive 3D EX Showcase Card */}
+                  {/* Left: Interactive 3D Showcase / Next Deterministic Forge Card */}
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 8, maxWidth: 295, width: '100%', margin: '0 auto' }}>
+                    {mpMode && nextForgeCard && (
+                      <div style={{ textAlign: 'center', fontSize: 11.5, fontWeight: 800, color: '#7dd3fc' }}>
+                        下一张确定铸造目标 · NO.{nextForgeCard.serialNo}
+                      </div>
+                    )}
                     <TacticalCardFace
                       card={activeShowcase}
                       size="md"
                       isFeatured={gachaState.featuredCardId === activeShowcase.id}
                       ownedCount={gachaState.ownedCardCounts[activeShowcase.id]}
                       speechRate={speechRate}
+                      mpLearningMode={mpMode}
                       onClick={() => {
                         SFX.click();
                         setInspectedCard(activeShowcase);
                       }}
                     />
-                    <div style={{ display: 'flex', justifyContent: 'center', gap: 6 }}>
-                      {showcaseCards.map((sc, i) => (
-                        <button
-                          key={sc.id}
-                          type="button"
-                          className={`btn btn-sm ${i === showcaseIdx ? 'btn-primary' : 'btn-secondary'}`}
-                          style={{ minHeight: 40, fontSize: 11.5, padding: '4px 10px' }}
-                          onClick={() => {
-                            SFX.click();
-                            setShowcaseIdx(i);
-                          }}
-                        >
-                          EX-{i + 1}
-                        </button>
-                      ))}
-                    </div>
+                    {!mpMode && (
+                      <div style={{ display: 'flex', justifyContent: 'center', gap: 6 }}>
+                        {showcaseCards.map((sc, i) => (
+                          <button
+                            key={sc.id}
+                            type="button"
+                            className={`btn btn-sm ${i === showcaseIdx ? 'btn-primary' : 'btn-secondary'}`}
+                            style={{ minHeight: 40, fontSize: 11.5, padding: '4px 10px' }}
+                            onClick={() => {
+                              SFX.click();
+                              setShowcaseIdx(i);
+                            }}
+                          >
+                            EX-{i + 1}
+                          </button>
+                        ))}
+                      </div>
+                    )}
                   </div>
 
-                  {/* Right: Mission-Earned Key Sources + Draw CTAs */}
+                  {/* Right: Mission-Earned Key Sources + Forge / Draw CTAs */}
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 11 }}>
                     <div>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                        <span className="tag tag-amber">
-                          <Crown size={11} /> 典藏 EX 概率 UP
-                        </span>
-                        <span className="tag tag-emerald">5 抽必出 SR+ · 10 抽必出 SSR+</span>
+                        {mpMode ? (
+                          <>
+                            <span className="mp-scifi-badge">
+                              <Crown size={11} /> 100% 确定解锁新典藏卡
+                            </span>
+                            <span className="tag tag-emerald">点击图鉴任意卡片可定向铸造</span>
+                          </>
+                        ) : (
+                          <>
+                            <span className="tag tag-amber">
+                              <Crown size={11} /> 典藏 EX 概率 UP
+                            </span>
+                            <span className="tag tag-emerald">5 抽必出 SR+ · 10 抽必出 SSR+</span>
+                          </>
+                        )}
                       </div>
                       <h3 style={{ fontSize: 17.5, color: '#f8fafc', marginTop: 6 }}>
-                        完成任意闯关行动，免费赢取星穹密匙！
+                        {mpMode
+                          ? '完成情景词汇训练任务，免费赢得星穹密匙！'
+                          : '完成任意闯关行动，免费赢取星穹密匙！'}
                       </h3>
                       <div style={{ fontSize: 12, color: '#94a3b8', marginTop: 3 }}>
-                        爆率公示：EX 2.5% · UR 6.5% · SSR 15% · SR 30% · R 46%（重复卡自动转化星芒碎片 + 星盾币）
+                        {mpMode
+                          ? '每消耗 1 枚星穹密匙即可按序确定解锁 1 张全新全息典藏卡，也可前往「典藏图鉴」任选心仪卡片定向铸造。'
+                          : '爆率公示：EX 2.5% · UR 6.5% · SSR 15% · SR 30% · R 46%（重复卡自动转化星芒碎片 + 星盾币）'}
                       </div>
                     </div>
 
@@ -1595,7 +1834,7 @@ function TacticalGachaSession({
                           }}
                         >
                           <span style={{ color: '#e2e8f0' }}>
-                            {src.icon} {src.label}
+                            {src.icon} {mpMode ? sanitizeCardTextForMp(src.label) : src.label}
                           </span>
                           <strong style={{ color: '#fde047', fontFamily: 'var(--font-mono)', flexShrink: 0 }}>
                             {src.rewardText}
@@ -1604,39 +1843,61 @@ function TacticalGachaSession({
                       ))}
                     </div>
 
-                    {/* Draw Action Buttons */}
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-                      <button
-                        id="btn-gacha-draw-1"
-                        type="button"
-                        className="btn btn-primary"
-                        style={{
-                          flex: '1 1 150px',
-                          minHeight: 48,
-                          fontWeight: 900,
-                          fontSize: 14,
-                        }}
-                        onClick={() => handleDraw(1)}
-                      >
-                        <KeyRound size={15} /> 单抽空投 (1 密匙)
-                      </button>
-                      <button
-                        id="btn-gacha-draw-5"
-                        type="button"
-                        className="btn btn-emerald"
-                        style={{
-                          flex: '1 1 180px',
-                          minHeight: 48,
-                          fontWeight: 900,
-                          fontSize: 14,
-                          background: 'linear-gradient(135deg, #facc15 0%, #f59e0b 55%, #ec4899 100%)',
-                          color: '#0b0e17',
-                        }}
-                        onClick={() => handleDraw(5)}
-                      >
-                        <Sparkles size={15} /> 五连空投 (5 密匙 · 必SR+)
-                      </button>
-                    </div>
+                    {/* Forge (MP) OR Draw (Web) Action Buttons */}
+                    {mpMode ? (
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                        <button
+                          id="btn-gacha-draw-1"
+                          type="button"
+                          className="btn gacha-forge-btn"
+                          style={{
+                            flex: '1 1 240px',
+                            minHeight: 48,
+                            fontWeight: 900,
+                            fontSize: 14,
+                          }}
+                          onClick={() => handleDeterministicForge()}
+                        >
+                          <Sparkles size={16} />
+                          {nextForgeCard
+                            ? '✨ 确定铸造下一张典藏卡（1 密匙 · 100% 必得新卡）'
+                            : '✨ 成就铸造星芒结晶（1 密匙 · +30 星芒碎片）'}
+                        </button>
+                      </div>
+                    ) : (
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                        <button
+                          id="btn-gacha-draw-1"
+                          type="button"
+                          className="btn btn-primary"
+                          style={{
+                            flex: '1 1 150px',
+                            minHeight: 48,
+                            fontWeight: 900,
+                            fontSize: 14,
+                          }}
+                          onClick={() => handleDraw(1)}
+                        >
+                          <KeyRound size={15} /> 单抽空投 (1 密匙)
+                        </button>
+                        <button
+                          id="btn-gacha-draw-5"
+                          type="button"
+                          className="btn btn-emerald"
+                          style={{
+                            flex: '1 1 180px',
+                            minHeight: 48,
+                            fontWeight: 900,
+                            fontSize: 14,
+                            background: 'linear-gradient(135deg, #facc15 0%, #f59e0b 55%, #ec4899 100%)',
+                            color: '#0b0e17',
+                          }}
+                          onClick={() => handleDraw(5)}
+                        >
+                          <Sparkles size={15} /> 五连空投 (5 密匙 · 必SR+)
+                        </button>
+                      </div>
+                    )}
 
                     {/* Shard Exchange Quick Pill when >= 100 shards */}
                     {gachaState.starShards >= GACHA_SHARDS_PER_KEY && (
@@ -1676,7 +1937,10 @@ function TacticalGachaSession({
                 >
                   <div style={{ flex: '1 1 240px', fontSize: 12.8, color: '#fef3c7', lineHeight: 1.5 }}>
                     <strong>
-                      {noKeyBanner || '星穹密匙待补充！完成 1 局靶场/沙盒闯关或三步补给，立即空投密匙！'}
+                      {noKeyBanner ||
+                        (mpMode
+                          ? '星穹密匙待补充！完成 1 局星能词阵或三步补给，立即获得密匙铸造典藏卡！'
+                          : '星穹密匙待补充！完成 1 局靶场/沙盒闯关或三步补给，立即空投密匙！')}
                     </strong>
                   </div>
                   <button
@@ -1691,7 +1955,7 @@ function TacticalGachaSession({
                       onGoEarnKeys();
                     }}
                   >
-                    <Swords size={14} /> 去闯关赢密匙
+                    <Swords size={14} /> {mpMode ? '去星能词阵赢密匙' : '去闯关赢密匙'}
                   </button>
                 </div>
               )}
@@ -1773,7 +2037,8 @@ function TacticalGachaSession({
                     style={{ minHeight: 40, fontSize: 11.5 }}
                     onClick={() => setCategoryFilter(cat)}
                   >
-                    {GACHA_CATEGORY_META[cat].icon} {GACHA_CATEGORY_META[cat].label}
+                    {GACHA_CATEGORY_META[cat].icon}{' '}
+                    {mpMode ? MP_CATEGORY_LABELS[cat] : GACHA_CATEGORY_META[cat].label}
                   </button>
                 ))}
               </div>
@@ -1791,11 +2056,34 @@ function TacticalGachaSession({
                   const owned = count > 0;
                   const rMeta = GACHA_RARITY_META[card.rarity];
                   const catMeta = GACHA_CATEGORY_META[card.category];
+                  const cardDisplayName = mpMode ? sanitizeCardTextForMp(card.name) : card.name;
+                  const catDisplayLabel = mpMode ? MP_CATEGORY_LABELS[card.category] : catMeta.label;
 
                   if (!owned) {
                     return (
                       <div
                         key={card.id}
+                        role={mpMode ? 'button' : undefined}
+                        tabIndex={mpMode ? 0 : undefined}
+                        onClick={
+                          mpMode
+                            ? () => {
+                                SFX.click();
+                                setInspectedCard(card);
+                              }
+                            : undefined
+                        }
+                        onKeyDown={
+                          mpMode
+                            ? (e) => {
+                                if (e.key === 'Enter' || e.key === ' ') {
+                                  e.preventDefault();
+                                  SFX.click();
+                                  setInspectedCard(card);
+                                }
+                              }
+                            : undefined
+                        }
                         style={{
                           borderRadius: 12,
                           padding: '10px 9px',
@@ -1806,7 +2094,8 @@ function TacticalGachaSession({
                           justifyContent: 'space-between',
                           gap: 8,
                           minHeight: 204,
-                          opacity: 0.78,
+                          opacity: mpMode ? 0.94 : 0.78,
+                          cursor: mpMode ? 'pointer' : 'default',
                         }}
                       >
                         <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10.5, fontFamily: 'var(--font-mono)' }}>
@@ -1824,16 +2113,38 @@ function TacticalGachaSession({
                             borderRadius: 8,
                             background: 'rgba(9, 14, 24, 0.7)',
                             color: '#64748b',
+                            padding: '8px 6px',
+                            textAlign: 'center',
                           }}
                         >
                           <Lock size={22} color={`${rMeta.textColor}88`} />
                           <span style={{ fontSize: 11 }}>
-                            {catMeta.icon} {catMeta.label}
+                            {catMeta.icon} {catDisplayLabel}
                           </span>
+                          {mpMode && (
+                            <span style={{ fontSize: 11, color: '#cbd5e1', fontWeight: 700, lineHeight: 1.3 }}>
+                              {cardDisplayName}
+                            </span>
+                          )}
                         </div>
-                        <div style={{ textAlign: 'center', fontSize: 11.5, color: '#94a3b8', fontWeight: 700 }}>
-                          ??? · 空投解锁
-                        </div>
+                        {mpMode ? (
+                          <button
+                            id={`btn-binder-forge-${card.id}`}
+                            type="button"
+                            className="gacha-binder-forge-chip"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              SFX.click();
+                              setInspectedCard(card);
+                            }}
+                          >
+                            🎯 定向铸造（1 密匙）
+                          </button>
+                        ) : (
+                          <div style={{ textAlign: 'center', fontSize: 11.5, color: '#94a3b8', fontWeight: 700 }}>
+                            ??? · 空投解锁
+                          </div>
+                        )}
                       </div>
                     );
                   }
@@ -1846,6 +2157,7 @@ function TacticalGachaSession({
                       ownedCount={count}
                       isFeatured={gachaState.featuredCardId === card.id}
                       speechRate={speechRate}
+                      mpLearningMode={mpMode}
                       onClick={() => {
                         SFX.click();
                         setInspectedCard(card);
@@ -1888,10 +2200,11 @@ function TacticalGachaSession({
                 ownedCount={gachaState.ownedCardCounts[inspectedCard.id]}
                 isFeatured={gachaState.featuredCardId === inspectedCard.id}
                 speechRate={speechRate}
+                mpLearningMode={mpMode}
               />
 
               <div style={{ display: 'flex', gap: 8 }}>
-                {(gachaState.ownedCardCounts[inspectedCard.id] || 0) > 0 && (
+                {(gachaState.ownedCardCounts[inspectedCard.id] || 0) > 0 ? (
                   <button
                     id="btn-gacha-set-featured"
                     type="button"
@@ -1903,7 +2216,17 @@ function TacticalGachaSession({
                     <Star size={15} />
                     {gachaState.featuredCardId === inspectedCard.id ? '已设为大厅王牌卡' : '设为大厅王牌卡'}
                   </button>
-                )}
+                ) : mpMode ? (
+                  <button
+                    id="btn-gacha-targeted-forge"
+                    type="button"
+                    className="btn gacha-forge-btn"
+                    style={{ flex: 1, minHeight: 44 }}
+                    onClick={() => handleDeterministicForge(inspectedCard.id)}
+                  >
+                    🎯 定向铸造此卡（1 密匙）
+                  </button>
+                ) : null}
                 <button
                   type="button"
                   className="btn btn-secondary"

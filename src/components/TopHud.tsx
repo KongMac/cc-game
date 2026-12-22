@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { getPlatformBadgeLabel, isWeChatMiniProgram } from '../platform/platformBridge';
 import type { NavTab, PlayerState } from '../types/game';
+import { isWeChatMpFreeReviewMode, isWeChatMpLearningMode } from '../utils/mpCompliance';
 import { getTodayKey } from '../utils/storage';
 
 interface TopHudProps {
@@ -59,6 +60,8 @@ export function TopHud({
 }: TopHudProps) {
   const pendingBounties = state.wrongBounties.filter((b) => !b.defeated).length;
   const inWeChatMp = isWeChatMiniProgram();
+  const mpLearning = isWeChatMpLearningMode();
+  const mpFreeReview = isWeChatMpFreeReviewMode();
 
   const resolvedDimsDone: boolean[] = (() => {
     if (Array.isArray(dailyDimsDone) && dailyDimsDone.length === 6) {
@@ -91,13 +94,21 @@ export function TopHud({
     shortLabel: string;
     icon: typeof Target;
     badge?: number;
-  }[] = [
-    { id: 'vocab', label: '3D 靶场', shortLabel: '靶场', icon: Target },
-    { id: 'ops', label: '声呐破译', shortLabel: '声呐', icon: Headphones },
-    { id: 'raid', label: '密文突围', shortLabel: '破译', icon: Crosshair },
-    { id: 'writing', label: '战地电报', shortLabel: '电报', icon: PenTool },
-    { id: 'bounty', label: '悬赏档案', shortLabel: '档案', icon: ShieldAlert, badge: pendingBounties },
-  ];
+  }[] = mpLearning
+    ? [
+        { id: 'vocab', label: '星能词阵', shortLabel: '词阵', icon: Target },
+        { id: 'ops', label: '声呐破译', shortLabel: '声呐', icon: Headphones },
+        { id: 'raid', label: '密文解译', shortLabel: '解译', icon: Crosshair },
+        { id: 'writing', label: '情景表达', shortLabel: '表达', icon: PenTool },
+        { id: 'bounty', label: '图鉴档案', shortLabel: '档案', icon: ShieldAlert, badge: pendingBounties },
+      ]
+    : [
+        { id: 'vocab', label: '3D 靶场', shortLabel: '靶场', icon: Target },
+        { id: 'ops', label: '声呐破译', shortLabel: '声呐', icon: Headphones },
+        { id: 'raid', label: '密文突围', shortLabel: '破译', icon: Crosshair },
+        { id: 'writing', label: '战地电报', shortLabel: '电报', icon: PenTool },
+        { id: 'bounty', label: '悬赏档案', shortLabel: '档案', icon: ShieldAlert, badge: pendingBounties },
+      ];
 
   const compactCoins =
     state.havocCoins >= 10000
@@ -118,10 +129,11 @@ export function TopHud({
             >
               <img src="./assets/operator-avatar.jpg" alt="Operator Emblem" className="brand-emblem" />
               <div className="brand-text-wrap">
-                <div className="brand-title">苍穹 3D 靶场</div>
+                <div className="brand-title">{mpLearning ? '星能词阵' : '苍穹 3D 靶场'}</div>
                 <div className="brand-sub" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <span>APEX LEXICON</span>
-                  {inWeChatMp && (
+                  <span>{mpLearning ? 'STARLEX STUDIO' : 'APEX LEXICON'}</span>
+                  {mpLearning && <span className="mp-scifi-badge">星能工具</span>}
+                  {inWeChatMp && !mpLearning && (
                     <span
                       style={{
                         fontSize: 9.5,
@@ -170,7 +182,11 @@ export function TopHud({
                 type="button"
                 className="universe-switcher-pill to-starlight"
                 onClick={onSwitchToStarlight}
-                title="一键切换到女生治愈宇宙：星穹手账 · 梦想咖啡与时尚学院（赛季进度完全共享）"
+                title={
+                  mpLearning
+                    ? '切换到星穹手账 · 英语情景梦想馆（进度共享）'
+                    : '一键切换到女生治愈宇宙：星穹手账 · 梦想咖啡与时尚学院（赛季进度完全共享）'
+                }
                 aria-label="切换至星穹手账"
               >
                 <Sparkles size={13} />
@@ -184,8 +200,12 @@ export function TopHud({
               type="button"
               className={`skill-ring-chip ${resolvedDimCount >= 6 ? 'all-done' : ''}`}
               onClick={() => (onOpenDailyPlan ? onOpenDailyPlan() : onSelectTab('vocab'))}
-              title={`今日星域行动进度：${resolvedDimCount}/6（词弹·构装·声呐·密文·情报·电报）`}
-              aria-label={`今日星域行动进度 ${resolvedDimCount}/6`}
+              title={
+                mpLearning
+                  ? `今日 6 维词阵进度：${resolvedDimCount}/6（词核·构装·声呐·密文·解译·表达）`
+                  : `今日星域行动进度：${resolvedDimCount}/6（词弹·构装·声呐·密文·情报·电报）`
+              }
+              aria-label={`今日行动进度 ${resolvedDimCount}/6`}
               style={{ padding: '2px 4px', minHeight: 36 }}
             >
               <span className="skill-ring-mini" aria-hidden="true">
@@ -227,7 +247,13 @@ export function TopHud({
 
             <div
               className="hud-stat-chip hud-coin-chip"
-              title={isSessionActive ? '星盾币（实战中）' : '星盾币'}
+              title={
+                mpLearning
+                  ? '星能点（用于典藏铸造与基地解锁）'
+                  : isSessionActive
+                    ? '星盾币（实战中）'
+                    : '星盾币'
+              }
             >
               <Coins size={13} />
               <span className="hud-coin-full">{state.havocCoins.toLocaleString()}</span>
@@ -237,7 +263,7 @@ export function TopHud({
             <span className="hud-v-divider" aria-hidden="true" />
 
             <div className="hud-icon-rail">
-              {onSwitchToGlobal && (
+              {onSwitchToGlobal && !mpFreeReview && (
                 <button
                   id="btn-switch-to-global"
                   type="button"

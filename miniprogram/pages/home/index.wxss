@@ -1,0 +1,382 @@
+.home-shell {
+  padding-top: 24rpx;
+}
+
+.home-hero {
+  background: linear-gradient(150deg, rgba(56, 189, 248, 0.14) 0%, #131b29 55%, rgba(45, 212, 138, 0.08) 100%);
+  border-color: rgba(56, 189, 248, 0.3);
+}
+
+.hero-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20rpx;
+}
+
+.hero-brand {
+  flex: 1;
+  min-width: 0;
+}
+
+.hero-title {
+  margin-top: 14rpx;
+  font-size: 36rpx;
+  font-weight: 800;
+  color: #f8fafc;
+}
+
+.hero-subtitle {
+  margin-top: 8rpx;
+  font-size: 23rpx;
+  color: #94a3b8;
+  line-height: 1.45;
+}
+
+.progress-ring {
+  width: 132rpx;
+  height: 132rpx;
+  border-radius: 999rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.progress-ring-inner {
+  width: 106rpx;
+  height: 106rpx;
+  border-radius: 999rpx;
+  background-color: #0e1522;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.ring-num {
+  font-size: 32rpx;
+  font-weight: 800;
+  color: #2dd48a;
+  line-height: 1.1;
+}
+
+.ring-unit {
+  font-size: 19rpx;
+  color: #94a3b8;
+  margin-top: 2rpx;
+}
+
+.stats-strip {
+  margin-top: 22rpx;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 12rpx;
+}
+
+.stat-pill {
+  padding: 14rpx 8rpx;
+  border-radius: 14rpx;
+  background-color: rgba(11, 17, 27, 0.65);
+  border: 2rpx solid rgba(255, 255, 255, 0.06);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4rpx;
+}
+
+.stat-val {
+  font-size: 28rpx;
+  font-weight: 800;
+  color: #f8fafc;
+}
+
+.stat-lbl {
+  font-size: 20rpx;
+  color: #94a3b8;
+}
+
+.quiz-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 18rpx;
+}
+
+.quiz-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+}
+
+.quiz-title {
+  font-size: 30rpx;
+  font-weight: 800;
+  color: #f8fafc;
+}
+
+.quiz-round-tag {
+  font-size: 21rpx;
+  color: #94a3b8;
+  padding: 4rpx 12rpx;
+  border-radius: 999rpx;
+  background-color: rgba(255, 255, 255, 0.06);
+}
+
+.quiz-step {
+  font-size: 24rpx;
+  font-weight: 700;
+  color: #38bdf8;
+}
+
+.word-stage {
+  padding: 24rpx 20rpx;
+  border-radius: 16rpx;
+  background-color: #0e1522;
+  border: 2rpx solid rgba(56, 189, 248, 0.22);
+  text-align: center;
+  margin-bottom: 20rpx;
+}
+
+.word-main {
+  font-size: 48rpx;
+  font-weight: 800;
+  color: #f8fafc;
+  letter-spacing: 1rpx;
+}
+
+.word-meta {
+  margin-top: 10rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 18rpx;
+  flex-wrap: wrap;
+}
+
+.word-ipa {
+  font-size: 26rpx;
+  color: #7dd3fc;
+}
+
+.word-syl {
+  font-size: 23rpx;
+  color: #e5a93c;
+  background-color: rgba(229, 169, 60, 0.14);
+  padding: 4rpx 14rpx;
+  border-radius: 999rpx;
+}
+
+.options-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14rpx;
+}
+
+.opt-btn {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+  padding: 22rpx 24rpx;
+  border-radius: 14rpx;
+  background-color: #192334;
+  border: 2rpx solid rgba(255, 255, 255, 0.1);
+}
+
+.opt-btn--correct {
+  background-color: rgba(45, 212, 138, 0.16);
+  border-color: #2dd48a;
+}
+
+.opt-btn--wrong {
+  background-color: rgba(245, 176, 65, 0.16);
+  border-color: #f5b041;
+}
+
+.opt-btn--dim {
+  opacity: 0.55;
+}
+
+.opt-key {
+  width: 44rpx;
+  height: 44rpx;
+  line-height: 44rpx;
+  text-align: center;
+  border-radius: 10rpx;
+  background-color: rgba(255, 255, 255, 0.08);
+  color: #7dd3fc;
+  font-size: 24rpx;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+
+.opt-text {
+  font-size: 27rpx;
+  color: #eef2f6;
+  font-weight: 600;
+}
+
+.feedback-box {
+  margin-top: 20rpx;
+  padding: 22rpx;
+  border-radius: 16rpx;
+}
+
+.feedback-box--ok {
+  background-color: rgba(45, 212, 138, 0.1);
+  border: 2rpx solid rgba(45, 212, 138, 0.34);
+}
+
+.feedback-box--calibrate {
+  background-color: #152032;
+  border: 2rpx solid rgba(245, 176, 65, 0.45);
+  border-left: 8rpx solid #f5b041;
+}
+
+.feedback-title {
+  font-size: 27rpx;
+  font-weight: 800;
+}
+
+.feedback-answer {
+  margin-top: 8rpx;
+  font-size: 26rpx;
+  font-weight: 700;
+  color: #fef08a;
+}
+
+.feedback-example {
+  margin-top: 10rpx;
+  font-size: 25rpx;
+  color: #f8fafc;
+  line-height: 1.5;
+}
+
+.feedback-zh {
+  margin-top: 4rpx;
+  font-size: 23rpx;
+  color: #94a3b8;
+  line-height: 1.5;
+}
+
+.next-btn {
+  margin-top: 18rpx;
+}
+
+.round-summary {
+  padding: 18rpx 10rpx 6rpx;
+  text-align: center;
+}
+
+.summary-score {
+  font-size: 64rpx;
+  font-weight: 800;
+  color: #2dd48a;
+}
+
+.summary-caption {
+  margin-top: 8rpx;
+  font-size: 28rpx;
+  font-weight: 700;
+  color: #f8fafc;
+}
+
+.summary-tip {
+  margin-top: 10rpx;
+  font-size: 23rpx;
+  color: #94a3b8;
+  line-height: 1.55;
+}
+
+.entry-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 18rpx;
+}
+
+.entry-title {
+  font-size: 29rpx;
+  font-weight: 800;
+  color: #f8fafc;
+}
+
+.entry-sub {
+  font-size: 22rpx;
+  color: #2dd48a;
+}
+
+.entry-list {
+  display: flex;
+  flex-direction: column;
+  gap: 16rpx;
+}
+
+.entry-item {
+  display: flex;
+  align-items: center;
+  gap: 18rpx;
+  padding: 22rpx 20rpx;
+  border-radius: 16rpx;
+  background-color: #0f1726;
+  border: 2rpx solid rgba(255, 255, 255, 0.08);
+}
+
+.entry-item--cyan {
+  border-color: rgba(56, 189, 248, 0.36);
+  background: linear-gradient(135deg, rgba(56, 189, 248, 0.12) 0%, #0f1726 70%);
+}
+
+.entry-item--rose {
+  border-color: rgba(244, 114, 182, 0.36);
+  background: linear-gradient(135deg, rgba(244, 114, 182, 0.12) 0%, #0f1726 70%);
+}
+
+.entry-item--emerald {
+  border-color: rgba(45, 212, 138, 0.34);
+  background: linear-gradient(135deg, rgba(45, 212, 138, 0.1) 0%, #0f1726 70%);
+}
+
+.entry-icon {
+  width: 68rpx;
+  height: 68rpx;
+  border-radius: 16rpx;
+  background-color: rgba(255, 255, 255, 0.07);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 34rpx;
+  flex-shrink: 0;
+}
+
+.entry-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.entry-name {
+  font-size: 28rpx;
+  font-weight: 700;
+  color: #f8fafc;
+}
+
+.entry-desc {
+  margin-top: 6rpx;
+  font-size: 22rpx;
+  color: #94a3b8;
+  line-height: 1.4;
+}
+
+.entry-arrow {
+  font-size: 38rpx;
+  color: #94a3b8;
+  padding-left: 8rpx;
+}
+
+.home-footer {
+  text-align: center;
+  font-size: 21rpx;
+  color: #64748b;
+  padding: 6rpx 16rpx 16rpx;
+  line-height: 1.5;
+}

@@ -79,12 +79,166 @@ import {
   type TankRig3D,
 } from './tacticalVehicles3D';
 import {
+  getMpSafeBlasterInfo,
+  isWeChatMpLearningMode,
+  sanitizeTacticalCopyForMp,
+  type MpSafeBlasterInfo,
+} from '../utils/mpCompliance';
+import {
   animateWeaponCosmetics3D,
   applyWeaponCosmetics3D,
   buildTacticalWeapon3D,
   disposeBuiltWeapon3D,
   type BuiltWeapon3D,
 } from './weapons3d';
+
+function buildSciFiStarlightDecoder3D(blaster: MpSafeBlasterInfo): BuiltWeapon3D {
+  const root = new THREE.Group();
+  root.name = `mp_scifi_decoder_${blaster.id}`;
+
+  const accentColor = new THREE.Color(blaster.accentHex || '#38bdf8');
+  const coreColor = new THREE.Color(blaster.coreHex || '#f5c85c');
+
+  const hullMat = new THREE.MeshStandardMaterial({
+    color: 0x1e3554,
+    roughness: 0.28,
+    metalness: 0.62,
+  });
+  const ivoryMat = new THREE.MeshStandardMaterial({
+    color: 0xe6effa,
+    roughness: 0.26,
+    metalness: 0.25,
+  });
+  const goldTrimMat = new THREE.MeshStandardMaterial({
+    color: 0xf5c85c,
+    roughness: 0.24,
+    metalness: 0.82,
+  });
+  const coreMat = new THREE.MeshStandardMaterial({
+    color: coreColor,
+    emissive: coreColor,
+    emissiveIntensity: 1.35,
+    roughness: 0.14,
+    metalness: 0.2,
+  });
+  const holoMat = new THREE.MeshBasicMaterial({
+    color: accentColor,
+    transparent: true,
+    opacity: 0.86,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const gloveMat = new THREE.MeshStandardMaterial({
+    color: 0x243b5e,
+    roughness: 0.62,
+    metalness: 0.2,
+  });
+
+  const mainBody = new THREE.Mesh(new RoundedBoxGeometry(0.115, 0.105, 0.44, 3, 0.036), hullMat);
+  mainBody.position.set(0, 0.01, -0.06);
+  root.add(mainBody);
+
+  for (const sx of [-0.062, 0.062]) {
+    const wing = new THREE.Mesh(new RoundedBoxGeometry(0.022, 0.072, 0.36, 2, 0.01), ivoryMat);
+    wing.position.set(sx, 0.014, -0.1);
+    root.add(wing);
+
+    const goldStripe = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.014, 0.34), goldTrimMat);
+    goldStripe.position.set(sx * 1.14, 0.024, -0.14);
+    root.add(goldStripe);
+  }
+
+  const upperArc = new THREE.Mesh(new RoundedBoxGeometry(0.056, 0.024, 0.44, 2, 0.01), ivoryMat);
+  upperArc.position.set(0, 0.076, -0.34);
+  root.add(upperArc);
+  const lowerArc = new THREE.Mesh(new RoundedBoxGeometry(0.058, 0.026, 0.42, 2, 0.01), hullMat);
+  lowerArc.position.set(0, -0.054, -0.33);
+  root.add(lowerArc);
+
+  const rearCap = new THREE.Mesh(new THREE.SphereGeometry(0.062, 14, 10), goldTrimMat);
+  rearCap.scale.set(0.92, 0.86, 1.1);
+  rearCap.position.set(0, 0.01, 0.16);
+  root.add(rearCap);
+
+  const boltGroup = new THREE.Group();
+  boltGroup.position.set(0, 0.012, -0.3);
+  const crystalCore = new THREE.Mesh(new THREE.OctahedronGeometry(0.044, 0), coreMat);
+  crystalCore.scale.set(0.95, 0.95, 1.55);
+  boltGroup.add(crystalCore);
+  const crystalHalo = new THREE.Mesh(new THREE.TorusGeometry(0.056, 0.008, 8, 20), holoMat);
+  crystalHalo.rotation.y = Math.PI / 2;
+  boltGroup.add(crystalHalo);
+  root.add(boltGroup);
+
+  const railCoils: THREE.Mesh[] = [];
+  const ringConfigs: Array<[number, number]> = [
+    [-0.22, 0.064],
+    [-0.38, 0.056],
+    [-0.54, 0.048],
+  ];
+  for (let i = 0; i < ringConfigs.length; i++) {
+    const [rz, rr] = ringConfigs[i];
+    const ring = new THREE.Mesh(
+      new THREE.TorusGeometry(rr, 0.009, 8, 22),
+      i === 1 ? goldTrimMat : holoMat
+    );
+    ring.position.set(0, 0.012, rz);
+    root.add(ring);
+    railCoils.push(ring);
+  }
+
+  const reticleGlow = new THREE.Mesh(new THREE.TorusGeometry(0.036, 0.006, 8, 22), holoMat);
+  reticleGlow.position.set(0, 0.132, -0.14);
+  root.add(reticleGlow);
+  const lensCenter = new THREE.Mesh(new THREE.SphereGeometry(0.008, 8, 6), coreMat);
+  lensCenter.position.set(0, 0.132, -0.14);
+  root.add(lensCenter);
+
+  const magGroup = new THREE.Group();
+  const cell = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.024, 0.11, 10), coreMat);
+  cell.position.set(0, -0.075, -0.04);
+  cell.rotation.x = 0.2;
+  magGroup.add(cell);
+  root.add(magGroup);
+
+  const handsGroup = new THREE.Group();
+  const rightGrip = new THREE.Mesh(new RoundedBoxGeometry(0.068, 0.085, 0.11, 2, 0.024), gloveMat);
+  rightGrip.position.set(0.015, -0.085, 0.08);
+  handsGroup.add(rightGrip);
+  const leftSupport = new THREE.Mesh(new RoundedBoxGeometry(0.072, 0.068, 0.12, 2, 0.022), gloveMat);
+  leftSupport.position.set(-0.045, -0.068, -0.22);
+  handsGroup.add(leftSupport);
+  const cuffRing = new THREE.Mesh(new THREE.TorusGeometry(0.045, 0.008, 6, 16), goldTrimMat);
+  cuffRing.position.set(0.015, -0.095, 0.14);
+  handsGroup.add(cuffRing);
+  root.add(handsGroup);
+
+  const muzzlePoint = new THREE.Object3D();
+  muzzlePoint.position.set(0, 0.012, -0.62);
+  root.add(muzzlePoint);
+
+  const ejectPoint = new THREE.Object3D();
+  ejectPoint.position.set(0.06, 0.02, -0.08);
+  root.add(ejectPoint);
+
+  const laserOrigin = new THREE.Object3D();
+  laserOrigin.position.set(0, 0.012, -0.58);
+  root.add(laserOrigin);
+
+  return {
+    root,
+    boltGroup,
+    magGroup,
+    muzzlePoint,
+    ejectPoint,
+    laserOrigin,
+    handsGroup,
+    adsOffset: new THREE.Vector3(0, -0.145, -0.44),
+    hipOffset: new THREE.Vector3(0.24, -0.24, -0.56),
+    railCoils,
+    reticleGlow,
+  };
+}
 
 export interface RoamArenaResult {
   stageKey: string;
@@ -417,6 +571,7 @@ export function TacticalRoamArena3D({
   onCompleteRoam,
   onAbort,
 }: TacticalRoamArena3DProps) {
+  const mpLearning = isWeChatMpLearningMode();
   const hostRef = useRef<HTMLDivElement | null>(null);
   const minimapRef = useRef<HTMLCanvasElement | null>(null);
   const joyKnobRef = useRef<HTMLDivElement | null>(null);
@@ -778,7 +933,11 @@ export function TacticalRoamArena3D({
 
   const showToast = useCallback(
     (title: string, sub: string, tone: 'gold' | 'cyan' | 'danger' = 'gold', ms = 1750) => {
-      setCallout({ title, sub, tone });
+      setCallout({
+        title: sanitizeTacticalCopyForMp(title),
+        sub: sanitizeTacticalCopyForMp(sub),
+        tone,
+      });
       if (calloutTimerRef.current) window.clearTimeout(calloutTimerRef.current);
       calloutTimerRef.current = window.setTimeout(() => setCallout(null), ms);
     },
@@ -786,7 +945,7 @@ export function TacticalRoamArena3D({
   );
 
   const flashDmgPopup = useCallback((text: string, tone: 'normal' | 'crit' | 'shield' = 'normal') => {
-    setDmgPopup({ text, tone });
+    setDmgPopup({ text: sanitizeTacticalCopyForMp(text), tone });
     if (dmgPopupTimerRef.current) window.clearTimeout(dmgPopupTimerRef.current);
     dmgPopupTimerRef.current = window.setTimeout(() => setDmgPopup(null), 580);
   }, []);
@@ -1224,21 +1383,24 @@ export function TacticalRoamArena3D({
       isMobile: isTouch,
     });
 
-    const muzzleFlashLight = new THREE.PointLight(0xffb84d, 0, 8, 1.8);
+    const mpMode = isWeChatMpLearningMode();
+    const muzzleFlashLight = new THREE.PointLight(mpMode ? 0x38bdf8 : 0xffb84d, 0, 8, 1.8);
     muzzleFlashLight.position.set(0.2, -0.05, -1.0);
     camera.add(muzzleFlashLight);
 
-    // First-person PBR Weapon with Equipped Delta Skin, 3D Charm, Spray & Excalibur Visuals!
+    // First-person PBR Weapon (or Sci-Fi Starlight Energy Decoder in WeChat MP learning mode!)
     const weaponRig = new THREE.Group();
     camera.add(weaponRig);
-    const builtWeapon: BuiltWeapon3D = buildTacticalWeapon3D(
-      weaponRef.current.modelVariant || weaponRef.current.archetype
-    );
-    applyWeaponCosmetics3D(builtWeapon, {
-      skinSpec: skinRef.current,
-      charmId: charmRef.current,
-      sprayId: sprayRef.current,
-    });
+    const builtWeapon: BuiltWeapon3D = mpMode
+      ? buildSciFiStarlightDecoder3D(getMpSafeBlasterInfo(weaponRef.current.id))
+      : buildTacticalWeapon3D(weaponRef.current.modelVariant || weaponRef.current.archetype);
+    if (!mpMode) {
+      applyWeaponCosmetics3D(builtWeapon, {
+        skinSpec: skinRef.current,
+        charmId: charmRef.current,
+        sprayId: sprayRef.current,
+      });
+    }
     builtWeaponRef.current = builtWeapon;
     weaponRig.add(builtWeapon.root);
 
@@ -1857,7 +2019,13 @@ export function TacticalRoamArena3D({
         );
       } else if (!viaGadgetLabel) {
         showToast(
-          isCritKill ? 'HEADSHOT · 一枪爆头!' : enemy.isElite ? '击毙重装精英!' : '击毙巡逻敌军!',
+          isCritKill
+            ? mpMode
+              ? '精准共振 · 能量满格!'
+              : 'HEADSHOT · 一枪爆头!'
+            : enemy.isElite
+              ? '击毙重装精英!'
+              : '击毙巡逻敌军!',
           enemy.isElite ? `+${reward} 星盾币 · 护甲 +6` : `+${reward} 星盾币`,
           isCritKill || enemy.isElite ? 'gold' : 'cyan',
           1100
@@ -2287,8 +2455,12 @@ export function TacticalRoamArena3D({
       }
 
       const target = findAimedTarget(ndcX, ndcY) || (ndcX !== 0 || ndcY !== 0 ? findAimedTarget(0, 0) : null);
-      const tracerHex =
-        ammoBoostRef.current > 0
+      const mpBlaster = mpMode ? getMpSafeBlasterInfo(wp.id) : null;
+      const tracerHex = mpMode
+        ? ammoBoostRef.current > 0
+          ? 0xf5c85c
+          : parseInt((mpBlaster?.accentHex || '#38bdf8').replace('#', ''), 16) || 0x38bdf8
+        : ammoBoostRef.current > 0
           ? 0x38bdf8
           : isDragonShotgun
             ? 0xf97316
@@ -2307,9 +2479,14 @@ export function TacticalRoamArena3D({
             Math.max(0.15, centerPoint.y + Math.sin(ang) * r * 0.65),
             centerPoint.z + Math.sin(ang) * r * 0.35
           );
-          spawnTracer(tmpMuzzle, pelletEnd, p % 2 === 0 ? 0xf97316 : 0xfde047, p === 0);
+          spawnTracer(
+            tmpMuzzle,
+            pelletEnd,
+            mpMode ? (p % 2 === 0 ? 0x38bdf8 : 0xf5c85c) : p % 2 === 0 ? 0xf97316 : 0xfde047,
+            p === 0
+          );
         }
-        spawnSparks(centerPoint, 0xf97316, 22);
+        spawnSparks(centerPoint, mpMode ? 0x38bdf8 : 0xf97316, 22);
       };
 
       if (target && target.enemy.alive) {
@@ -2321,7 +2498,7 @@ export function TacticalRoamArena3D({
             tmpMuzzle,
             point,
             isShieldHit ? 0x38bdf8 : isHead ? 0xfde047 : tracerHex,
-            ammoBoostRef.current > 0 || isK437Blade
+            mpMode || ammoBoostRef.current > 0 || isK437Blade
           );
         }
 
@@ -2332,7 +2509,17 @@ export function TacticalRoamArena3D({
         } else {
           spawnSparks(
             point,
-            isK437Blade ? (isHead ? 0xfef08a : 0xfb7185) : isHead ? 0xfde047 : 0xff9248,
+            mpMode
+              ? isHead
+                ? 0xf5c85c
+                : 0x38bdf8
+              : isK437Blade
+                ? isHead
+                  ? 0xfef08a
+                  : 0xfb7185
+                : isHead
+                  ? 0xfde047
+                  : 0xff9248,
             isHead ? 28 : isK437Blade ? 22 : 16
           );
         }
@@ -2373,10 +2560,16 @@ export function TacticalRoamArena3D({
         let dmgTone: 'normal' | 'crit' | 'shield' = isHead ? 'crit' : 'normal';
         let popupLabel = isHead
           ? isVehicle
-            ? `弱点暴击 -${finalDmg}!`
-            : `爆头 -${finalDmg}!`
+            ? mpMode
+              ? `精准共振 -${finalDmg}!`
+              : `弱点暴击 -${finalDmg}!`
+            : mpMode
+              ? `精准共振 -${finalDmg}!`
+              : `爆头 -${finalDmg}!`
           : isDragonShotgun
-            ? `龙息齐射 -${finalDmg}`
+            ? mpMode
+              ? `扇阵脉冲 -${finalDmg}`
+              : `龙息齐射 -${finalDmg}`
             : `-${finalDmg}`;
         let shieldBlocked = false;
 
@@ -2385,7 +2578,9 @@ export function TacticalRoamArena3D({
           finalDmg = Math.max(3, Math.round(finalDmg * penRatio));
           dmgTone = 'shield';
           shieldBlocked = true;
-          popupLabel = `防爆盾弹开 -${finalDmg}（瞄头部/侧翼或手雷破盾!）`;
+          popupLabel = mpMode
+            ? `护盾偏转 -${finalDmg}（瞄核心或星能球破盾!）`
+            : `防爆盾弹开 -${finalDmg}（瞄头部/侧翼或手雷破盾!）`;
         } else if (enemy.isBoss && enemy.shieldLayers > 0) {
           // Hard Boss Shield Gating scaled by parent combatDifficulty (K437 Blade +20% bonus shield pen!)
           const baseChip = diffTuning.bossShieldChipRatio;
@@ -3448,7 +3643,7 @@ export function TacticalRoamArena3D({
                 id="roam-ammo-pill"
                 className={`roam3d-ammo-pill ${ammo === 0 ? 'empty' : ammo <= 10 ? 'low' : ''}`}
               >
-                <Zap size={12} /> 弹药 {ammo}/{ammoCfg.max}
+                <Zap size={12} /> {mpLearning ? '能量槽' : '弹药'} {ammo}/{ammoCfg.max}
               </span>
               <span className={`range3d-pill ${openedCount >= minCratesRequired ? 'emerald' : 'hot'}`}>
                 <Package size={12} /> {openedCount}/{minCratesRequired}
@@ -3460,17 +3655,17 @@ export function TacticalRoamArena3D({
               )}
               {stageDmgBoostPct > 0 && (
                 <span className="range3d-pill hot">
-                  火力+{stageDmgBoostPct}%
+                  {mpLearning ? '星能' : '火力'}+{stageDmgBoostPct}%
                 </span>
               )}
               {smokeSec > 0 && (
                 <span className="range3d-pill">
-                  <Cloud size={12} /> 烟幕隐身 {smokeSec}s
+                  <Cloud size={12} /> {mpLearning ? '星雾隐匿' : '烟幕隐身'} {smokeSec}s
                 </span>
               )}
               {reconSec > 0 && (
                 <span className="range3d-pill emerald">
-                  <Radar size={12} /> 弱点+35% ({reconSec}s)
+                  <Radar size={12} /> {mpLearning ? '共振' : '弱点'}+35% ({reconSec}s)
                 </span>
               )}
               {stimSec > 0 && (
@@ -3481,13 +3676,15 @@ export function TacticalRoamArena3D({
             </div>
             <div className="roam3d-stat-row">
               <span className="range3d-pill muted">
-                <span className="roam3d-wp-code">{stageDef.shortTitle} · {stageTheme.badge} · </span>
-                击杀 {kills} · +{bagCoins.toLocaleString()}币
+                <span className="roam3d-wp-code">
+                  {stageDef.shortTitle} · {sanitizeTacticalCopyForMp(stageTheme.badge)} ·{' '}
+                </span>
+                {mpLearning ? '净化' : '击杀'} {kills} · +{bagCoins.toLocaleString()}币
                 {reinforcementsSpawned ? ' · 增援已至' : ''}
               </span>
               {aircraftAliveCount > 0 && (
                 <span className="range3d-pill danger">
-                  <Plane size={11} /> 空中战机 ×{aircraftAliveCount}
+                  <Plane size={11} /> {mpLearning ? '星域无人机' : '空中战机'} ×{aircraftAliveCount}
                 </span>
               )}
             </div>
@@ -3516,14 +3713,23 @@ export function TacticalRoamArena3D({
         <div className={`roam3d-boss-bar ${bossHud.stunned ? 'stunned' : ''}`}>
           <div className="boss-bar-top">
             <span className="boss-bar-name">
-              <Skull size={12} /> {stageTheme.hasTank ? `${stageDef.bossName} · 主战坦克` : stageDef.bossName}
+              <Skull size={12} />{' '}
+              {stageTheme.hasTank
+                ? `${stageDef.bossName} · ${mpLearning ? '星能机甲核心' : '主战坦克'}`
+                : stageDef.bossName}
             </span>
             <span className="boss-bar-shield">
               {bossHud.stunned
-                ? '⚡ 破盾虚弱！火力全开 2.2×'
+                ? mpLearning
+                  ? '⚡ 护盾瓦解！星能共振 2.2×'
+                  : '⚡ 破盾虚弱！火力全开 2.2×'
                 : bossHud.shieldLayers > 0
-                  ? `🛡 护盾 ${bossHud.shieldLayers}/${bossHud.maxShieldLayers}（开黄/红破盾箱或电磁C4！）`
-                  : '护盾已碎 · 集火击杀！'}
+                  ? mpLearning
+                    ? `🛡 护盾 ${bossHud.shieldLayers}/${bossHud.maxShieldLayers}（开启能量补给箱或脉冲干扰！）`
+                    : `🛡 护盾 ${bossHud.shieldLayers}/${bossHud.maxShieldLayers}（开黄/红破盾箱或电磁C4！）`
+                  : mpLearning
+                    ? '护盾已碎 · 集中脉冲净化！'
+                    : '护盾已碎 · 集火击杀！'}
             </span>
           </div>
           <div className="boss-bar-track">
@@ -3535,7 +3741,9 @@ export function TacticalRoamArena3D({
       {/* AUTO-FADING MOBILE TOUCH GUIDE */}
       {showMobileGuide && activeCrateIdx === null && !callout && (
         <div className="roam3d-mobile-tip">
-          左手走动 · 右屏滑屏瞄准 · 弹药有限！开宝箱补弹破盾 + 点下方战术道具 · 击杀 BOSS 且开够 {minCratesRequired} 箱撤离！
+          {mpLearning
+            ? `左手走动 · 右屏滑屏校准 · 开启能量补给箱充能破盾 + 点下方星能组件 · 净化领主并解锁 ${minCratesRequired} 个补给箱撤离！`
+            : `左手走动 · 右屏滑屏瞄准 · 弹药有限！开宝箱补弹破盾 + 点下方战术道具 · 击杀 BOSS 且开够 ${minCratesRequired} 箱撤离！`}
         </div>
       )}
 
@@ -3563,9 +3771,9 @@ export function TacticalRoamArena3D({
             <Lock size={16} />
             <span>
               <span className="roam3d-kbd-prefix">[F] </span>
-              打开{CRATE_SUPPLY_META[nearbyCrate.supplyType].name}（
-              {CRATE_SUPPLY_META[nearbyCrate.supplyType].lockLabel} ·{' '}
-              {CRATE_SUPPLY_META[nearbyCrate.supplyType].effectTag}）
+              打开{sanitizeTacticalCopyForMp(CRATE_SUPPLY_META[nearbyCrate.supplyType].name)}（
+              {sanitizeTacticalCopyForMp(CRATE_SUPPLY_META[nearbyCrate.supplyType].lockLabel)} ·{' '}
+              {sanitizeTacticalCopyForMp(CRATE_SUPPLY_META[nearbyCrate.supplyType].effectTag)}）
             </span>
           </button>
         </div>
@@ -3581,7 +3789,10 @@ export function TacticalRoamArena3D({
           >
             <PlaneTakeoff size={16} />
             <span>
-              <span className="roam3d-kbd-prefix">[F] </span>呼叫直升机安全撤离（+{bagCoins.toLocaleString()}币 + 500 实地撤离奖）
+              <span className="roam3d-kbd-prefix">[F] </span>
+              {mpLearning
+                ? `启动跃迁光门安全撤离（+${bagCoins.toLocaleString()}币 + 500 实地撤离奖）`
+                : `呼叫直升机安全撤离（+${bagCoins.toLocaleString()}币 + 500 实地撤离奖）`}
             </span>
           </button>
         </div>
@@ -3596,10 +3807,10 @@ export function TacticalRoamArena3D({
             <Lock size={14} />
             <span>
               撤离未解锁：
-              {!bossHud.defeated ? '需先击杀 BOSS' : ''}
+              {!bossHud.defeated ? (mpLearning ? '需先净化领主' : '需先击杀 BOSS') : ''}
               {!bossHud.defeated && openedCount < minCratesRequired ? ' · ' : ''}
               {openedCount < minCratesRequired
-                ? `还需破解 ${minCratesRequired - openedCount} 个宝箱 (${openedCount}/${minCratesRequired})`
+                ? `还需解码 ${minCratesRequired - openedCount} 个${mpLearning ? '能量补给箱' : '宝箱'} (${openedCount}/${minCratesRequired})`
                 : ''}
             </span>
           </div>
@@ -3654,12 +3865,14 @@ export function TacticalRoamArena3D({
                   e.stopPropagation();
                   triggerGadget(spec.id);
                 }}
-                title={`${spec.name} [${meta.key}] · ${spec.effectDesc}`}
-                aria-label={`${spec.name}（剩余 ${stock}）`}
+                title={`${sanitizeTacticalCopyForMp(spec.name)} [${meta.key}] · ${sanitizeTacticalCopyForMp(spec.effectDesc)}`}
+                aria-label={`${sanitizeTacticalCopyForMp(spec.name)}（剩余 ${stock}）`}
               >
                 <span className="roam3d-gadget-key">{meta.key}</span>
                 <GadgetIcon size={16} color={stock > 0 || activeSec > 0 ? spec.color : '#64748b'} />
-                <span className="roam3d-gadget-label">{meta.shortLabel}</span>
+                <span className="roam3d-gadget-label">
+                  {sanitizeTacticalCopyForMp(meta.shortLabel)}
+                </span>
                 <span className="roam3d-gadget-count">
                   {activeSec > 0 ? `${activeSec}s` : cd > 0 ? `${cd}s` : stock}
                 </span>
@@ -3697,7 +3910,7 @@ export function TacticalRoamArena3D({
                 SFX.click();
                 setAdsActive((v) => !v);
               }}
-              aria-label="全息开镜瞄准"
+              aria-label={mpLearning ? '全息光学聚焦' : '全息开镜瞄准'}
             >
               <Focus size={19} />
             </button>
@@ -3720,15 +3933,17 @@ export function TacticalRoamArena3D({
                   fireFnRef.current?.();
                 }, intervalMs);
               }}
-              aria-label="开火射击（按住可拖动瞄准）"
+              aria-label={mpLearning ? '发射星能脉冲（按住可拖动校准）' : '开火射击（按住可拖动瞄准）'}
             >
               <Crosshair size={24} />
-              <span>{ammo === 0 ? '补弹' : '开火'}</span>
+              <span>{ammo === 0 ? (mpLearning ? '充能' : '补弹') : mpLearning ? '发射脉冲' : '开火'}</span>
             </button>
           </div>
 
           <div className="roam3d-desktop-hint">
-            WASD 走动 · 拖动瞄准 · 右键开镜 · 点击/空格开火 · [G/V/X/C/B] 战术道具 · [F] 开箱补弹破盾 · 击杀 BOSS 且开满 {minCratesRequired} 箱撤离
+            {mpLearning
+              ? `WASD 走动 · 拖动校准 · 右键聚焦 · 点击/空格发射脉冲 · [G/V/X/C/B] 星能组件 · [F] 解码补给箱充能破盾 · 净化领主并解锁 ${minCratesRequired} 箱撤离`
+              : `WASD 走动 · 拖动瞄准 · 右键开镜 · 点击/空格开火 · [G/V/X/C/B] 战术道具 · [F] 开箱补弹破盾 · 击杀 BOSS 且开满 ${minCratesRequired} 箱撤离`}
           </div>
         </>
       )}
@@ -3740,10 +3955,10 @@ export function TacticalRoamArena3D({
             <div className="roam3d-quiz-head">
               <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
                 <span className={`tag ${CRATE_SUPPLY_META[activeCrate.supplyType].tagClass}`}>
-                  {CRATE_SUPPLY_META[activeCrate.supplyType].name} · {activeCrate.task.codename}
+                  {sanitizeTacticalCopyForMp(CRATE_SUPPLY_META[activeCrate.supplyType].name)} · {activeCrate.task.codename}
                 </span>
                 <span style={{ fontFamily: 'var(--font-mono)', fontSize: 11.5, color: '#a7f3d0' }}>
-                  {CRATE_SUPPLY_META[activeCrate.supplyType].effectTag}
+                  {sanitizeTacticalCopyForMp(CRATE_SUPPLY_META[activeCrate.supplyType].effectTag)}
                 </span>
               </div>
               <button

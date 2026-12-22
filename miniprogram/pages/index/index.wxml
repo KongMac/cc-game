@@ -9,22 +9,20 @@
 
   <view wx:if="{{loadError}}" class="page-shell fallback-shell">
     <view class="tactical-card tactical-card--amber">
-      <view class="badge-pill badge-pill--amber">APEX LEXICON · 连接诊断</view>
-      <view class="fallback-title">3D 词境突围加载受阻</view>
+      <view class="badge-pill badge-pill--amber">星穹词域助手 · 连接提示</view>
+      <view class="fallback-title">互动学习页面加载受阻</view>
       <view class="fallback-desc">
-        当前 WebView 暂时无法打开目标页面。若您正在微信开发者工具中调试，请确认已勾选「详情 → 本地设置 → 不校验合法域名、web-view（业务域名）」，或已在微信公众平台配置正式业务域名。
+        当前网络或业务域名尚未就绪，您可点击下方重新加载，或先返回首页使用原生「5 词速练」与每日学习打卡本。
       </view>
-      <view class="url-box">
-        <text class="url-label">当前目标地址：</text>
-        <text class="url-value" selectable="true">{{webUrl}}</text>
-      </view>
-      <view class="error-detail" wx:if="{{errorDetail}}">诊断信息：{{errorDetail}}</view>
+      <view class="error-detail" wx:if="{{errorDetail}}">提示信息：{{errorDetail}}</view>
     </view>
 
     <view class="action-stack">
-      <button class="btn-primary" bindtap="onRetryLoad">重新加载 3D 词境突围</button>
-      <button class="btn-emerald" bindtap="onOpenReportPreview">查看原生「每日 6 维全科战报」</button>
-      <button class="btn-ghost" bindtap="onOpenPayPreview">体验家长专属收银台（沙箱）</button>
+      <button class="btn-primary" bindtap="onRetryLoad">重新加载互动页面</button>
+      <button class="btn-emerald" bindtap="onBackHome">返回首页 · 5 词原生速练</button>
+      <button class="btn-ghost" bindtap="onOpenReportPreview">查看今日学习打卡本</button>
     </view>
   </view>
+
+  <privacy-popup />
 </view>

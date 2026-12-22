@@ -1,155 +1,156 @@
 <view class="page-shell">
-  <!-- 家长专属与未成年人保护承诺横幅 -->
-  <view class="tactical-card tactical-card--emerald pledge-banner">
+  <!-- 模式 1：首版纯免费过审安全模式（reviewSafeFreeMode === true） -->
+  <view wx:if="{{reviewSafeFreeMode}}" class="tactical-card tactical-card--emerald pledge-banner">
     <view class="pledge-top">
-      <text class="badge-pill badge-pill--emerald">🛡️ 未成年人保护</text>
-      <text class="badge-pill {{isLiveMerchantReady ? 'badge-pill--cyan' : 'badge-pill--amber'}}">
-        {{isLiveMerchantReady ? '微信官方支付已就绪' : '沙箱体验模式 · 0 扣款'}}
-      </text>
+      <text class="badge-pill badge-pill--emerald">🛡️ 公益免费开放</text>
+      <text class="badge-pill badge-pill--cyan">星穹词域助手</text>
     </view>
-    <view class="pledge-title">家长专属确认 · 绝不强制付费 · 未成年人保护</view>
+    <view class="pledge-title">全部核心学习功能免费开放</view>
     <view class="pledge-desc">
-      全学段 K1–K12 教材、5 大核心模式与全部枪械学习解锁永久免费。本页面仅面向学生家长或法定监护人，绝不向未成年人弹窗诱导付费。
-    </view>
-  </view>
-
-  <!-- 订单明细卡片 -->
-  <view class="tactical-card order-card">
-    <view class="section-header">
-      <text class="section-title">订单确认清单</text>
-      <text class="order-id">单号 {{order.orderId}}</text>
-    </view>
-
-    <view class="order-main">
-      <view class="order-plan-name">{{order.planName}}</view>
-      <view class="order-price-wrap">
-        <text class="order-currency">¥</text>
-        <text class="order-amount">{{order.amountYuan}}</text>
-      </view>
-    </view>
-
-    <view class="order-desc" wx:if="{{order.description}}">{{order.description}}</view>
-
-    <view class="meta-rows">
-      <view class="meta-row">
-        <text class="meta-key">绑定学员档案</text>
-        <text class="meta-val">{{order.accountId}}</text>
-      </view>
-      <view class="meta-row">
-        <text class="meta-key">权益方案编号</text>
-        <text class="meta-val">{{order.planId}}</text>
-      </view>
-      <view class="meta-row">
-        <text class="meta-key">当前运行端</text>
-        <text class="meta-val">{{platformLabel}}</text>
-      </view>
-      <view class="meta-row">
-        <text class="meta-key">结算通道</text>
-        <text class="meta-val {{isLiveMerchantReady ? 'text-cyan' : 'text-amber'}}">
-          {{isLiveMerchantReady ? '微信支付 (wx.requestPayment)' : '家长沙箱体验支付（未接入真实扣款）'}}
-        </text>
-      </view>
-    </view>
-  </view>
-
-  <!-- 情况 A：iOS 微信小程序虚拟支付合规指引（严守苹果与微信 iOS 运营规范） -->
-  <view wx:if="{{isIOS}}" class="tactical-card tactical-card--amber ios-policy-card">
-    <view class="badge-pill badge-pill--amber">iOS 端合规提示</view>
-    <view class="ios-title">由于相关规范，iOS 端暂不支持直接购买虚拟服务</view>
-    <view class="ios-desc">
-      依据苹果 App Store 及微信平台关于 iOS 端微信小程序虚拟商品的运营规范，本页面已自动停用 iOS 端微信直接支付入口，保障账号与平台合规。
-    </view>
-    <view class="ios-points">
-      <view class="ios-point">• 核心全学段 K1–K12 词汇/语法/听力/完形/阅读/写作永久免费畅学，不受任何影响。</view>
-      <view class="ios-point">• 如需了解家长可选督学增值工具，请家长在桌面浏览器或 Android 端进入家长中心查看。</view>
+      当前微信小程序版本已免费开放原生「5 词速练」、情景词汇记忆、3D 星能词境、星穹手账英语梦想馆与每日学习打卡本，无需任何付费即可完整使用。
     </view>
     <view class="action-group">
-      <button class="btn-primary" bindtap="onReturnGame">返回继续免费学习</button>
-      <button class="btn-ghost" bindtap="onCopyParentWebUrl">复制 Web 家长中心链接</button>
+      <button class="btn-emerald" bindtap="onReturnHome">返回首页继续练习</button>
     </view>
   </view>
 
-  <!-- 情况 B：支付成功回执 -->
-  <view wx:elif="{{payState === 'success'}}" class="tactical-card tactical-card--emerald success-card">
-    <view class="badge-pill badge-pill--emerald">✅ 家长确认成功</view>
-    <view class="success-title">
-      {{lastPayMode === 'live' ? '微信支付已完成' : '沙箱体验开通已完成（未扣款）'}}
-    </view>
-    <view class="success-desc">
-      已为您生成确认回执，点击下方按钮返回游戏后将自动同步并解锁对应家长督学权益。
-    </view>
-    <view class="meta-rows">
-      <view class="meta-row">
-        <text class="meta-key">交易流水号</text>
-        <text class="meta-val">{{transactionId}}</text>
-      </view>
-      <view class="meta-row">
-        <text class="meta-key">结算模式</text>
-        <text class="meta-val">{{lastPayMode === 'live' ? '正式微信支付' : '沙箱模拟体验 (¥0 实付)'}}</text>
-      </view>
-    </view>
-    <view class="action-group">
-      <button class="btn-emerald" bindtap="onReturnGame">返回游戏并同步权益</button>
-    </view>
-  </view>
-
-  <!-- 情况 C：非 iOS 端家长身份验证 + 标准支付 / 沙箱体验流 -->
+  <!-- 模式 2：二期正式开通商户后（reviewSafeFreeMode === false） -->
   <view wx:else>
-    <view class="tactical-card verify-card">
-      <view class="section-header">
-        <text class="section-title">家长监护人二次确认</text>
-        <text class="badge-pill {{parentVerified ? 'badge-pill--emerald' : 'badge-pill--amber'}}">
-          {{parentVerified ? '已通过验证' : '待验证'}}
-        </text>
+    <!-- 情况 A：iOS 端中性合规提示（严格禁止外部网页导流或复制链接提示） -->
+    <view wx:if="{{isIOS}}" class="tactical-card tactical-card--amber ios-policy-card">
+      <view class="badge-pill badge-pill--amber">服务提示</view>
+      <view class="ios-title">当前系统暂不支持此项服务</view>
+      <view class="ios-desc">
+        由于相关规范，当前系统暂不支持此项服务。所有核心情景词汇记忆与日常练习功能均免费开放，不受任何影响。
+      </view>
+      <view class="action-group">
+        <button class="btn-primary" bindtap="onReturnHome">返回继续免费练习</button>
+      </view>
+    </view>
+
+    <!-- 情况 B：尚未配置正式微信商户通道 -->
+    <view wx:elif="{{!isLiveMerchantReady}}" class="tactical-card tactical-card--emerald">
+      <view class="badge-pill badge-pill--emerald">服务说明</view>
+      <view class="ios-title">增值服务暂未开放，核心功能免费使用</view>
+      <view class="ios-desc">
+        当前版本全部词汇记忆、听说练习与打卡记录功能均免费开放。
+      </view>
+      <view class="action-group">
+        <button class="btn-emerald" bindtap="onReturnHome">返回首页继续练习</button>
+      </view>
+    </view>
+
+    <!-- 情况 C：正式微信支付完成回执 -->
+    <view wx:elif="{{payState === 'success'}}" class="tactical-card tactical-card--emerald success-card">
+      <view class="badge-pill badge-pill--emerald">✅ 确认成功</view>
+      <view class="success-title">微信支付已完成</view>
+      <view class="success-desc">
+        已为您生成确认回执，返回页面后将自动同步对应工具权益。
+      </view>
+      <view class="meta-rows">
+        <view class="meta-row">
+          <text class="meta-key">交易流水号</text>
+          <text class="meta-val">{{transactionId}}</text>
+        </view>
+      </view>
+      <view class="action-group">
+        <button class="btn-emerald" bindtap="onReturnHome">返回并同步权益</button>
+      </view>
+    </view>
+
+    <!-- 情况 D：非 iOS 端且已绑定真实微信支付商户号时的家长二次确认流 -->
+    <view wx:else>
+      <view class="tactical-card tactical-card--emerald pledge-banner">
+        <view class="pledge-top">
+          <text class="badge-pill badge-pill--emerald">🛡️ 未成年人保护</text>
+          <text class="badge-pill badge-pill--cyan">家长专属确认</text>
+        </view>
+        <view class="pledge-title">家长专属确认 · 绝不强制付费</view>
+        <view class="pledge-desc">
+          核心情景词汇记忆、每日打卡与基础情景模式均永久免费。本页面仅面向家长或法定监护人自愿操作。
+        </view>
       </view>
 
-      <view class="math-gate">
-        <view class="math-prompt">请家长轻点正确答案完成监护验证：{{mathChallenge.question}}</view>
-        <view class="math-options">
-          <view
-            wx:for="{{mathChallenge.options}}"
-            wx:key="*this"
-            class="math-option {{selectedMathAnswer === item ? (parentVerified ? 'math-option--ok' : 'math-option--err') : ''}}"
-            data-val="{{item}}"
-            bindtap="onPickMathAnswer"
-          >
-            {{item}}
+      <view class="tactical-card order-card">
+        <view class="section-header">
+          <text class="section-title">服务确认清单</text>
+          <text class="order-id">单号 {{order.orderId}}</text>
+        </view>
+
+        <view class="order-main">
+          <view class="order-plan-name">{{order.planName}}</view>
+          <view class="order-price-wrap">
+            <text class="order-currency">¥</text>
+            <text class="order-amount">{{order.amountYuan}}</text>
+          </view>
+        </view>
+
+        <view class="order-desc" wx:if="{{order.description}}">{{order.description}}</view>
+
+        <view class="meta-rows">
+          <view class="meta-row">
+            <text class="meta-key">服务编号</text>
+            <text class="meta-val">{{order.planId}}</text>
+          </view>
+          <view class="meta-row">
+            <text class="meta-key">结算通道</text>
+            <text class="meta-val text-cyan">微信支付</text>
           </view>
         </view>
       </view>
 
-      <view class="consent-row" bindtap="onToggleConsent">
-        <view class="consent-box {{consentChecked ? 'consent-box--checked' : ''}}">
-          <text wx:if="{{consentChecked}}" class="consent-check">✓</text>
+      <view class="tactical-card verify-card">
+        <view class="section-header">
+          <text class="section-title">家长监护人二次确认</text>
+          <text class="badge-pill {{parentVerified ? 'badge-pill--emerald' : 'badge-pill--amber'}}">
+            {{parentVerified ? '已通过验证' : '待验证'}}
+          </text>
         </view>
-        <text class="consent-text">
-          我确认本人是学生家长/监护人，已知悉核心学习永久免费，本次操作完全出于自愿。
-        </text>
+
+        <view class="math-gate">
+          <view class="math-prompt">请家长轻点正确答案完成监护验证：{{mathChallenge.question}}</view>
+          <view class="math-options">
+            <view
+              wx:for="{{mathChallenge.options}}"
+              wx:key="*this"
+              class="math-option {{selectedMathAnswer === item ? (parentVerified ? 'math-option--ok' : 'math-option--err') : ''}}"
+              data-val="{{item}}"
+              bindtap="onPickMathAnswer"
+            >
+              {{item}}
+            </view>
+          </view>
+        </view>
+
+        <view class="consent-row" bindtap="onToggleConsent">
+          <view class="consent-box {{consentChecked ? 'consent-box--checked' : ''}}">
+            <text wx:if="{{consentChecked}}" class="consent-check">✓</text>
+          </view>
+          <text class="consent-text">
+            我确认本人是成年监护人，已知悉核心功能永久免费，本次操作完全出于自愿。
+          </text>
+        </view>
       </view>
-    </view>
 
-    <view wx:if="{{statusNotice}}" class="notice-bar">{{statusNotice}}</view>
+      <view wx:if="{{statusNotice}}" class="notice-bar">{{statusNotice}}</view>
 
-    <view class="action-group">
-      <button
-        class="{{isLiveMerchantReady ? 'btn-emerald' : 'btn-primary'}}"
-        disabled="{{!canSubmit || submitting}}"
-        loading="{{submitting}}"
-        bindtap="onSubmitPayment"
-      >
-        {{isLiveMerchantReady ? ('家长确认 · 微信支付 ¥' + order.amountYuan) : ('家长确认 · 沙箱体验开通（不扣款）')}}
-      </button>
-      <button class="btn-ghost" bindtap="onCancelPay">暂不开通，返回继续免费学习</button>
-    </view>
-
-    <view class="footnote">
-      {{isLiveMerchantReady
-        ? '点击支付将调用微信官方 wx.requestPayment 加密收银台。'
-        : '当前尚未在 app.js 绑定真实微信支付商户号或云开发下单函数，点击后将执行安全的沙箱模拟回执流程，不会产生任何资金扣款。'}}
+      <view class="action-group">
+        <button
+          class="btn-emerald"
+          disabled="{{!canSubmit || submitting}}"
+          loading="{{submitting}}"
+          bindtap="onSubmitPayment"
+        >
+          家长确认 · 微信支付 ¥{{order.amountYuan}}
+        </button>
+        <button class="btn-ghost" bindtap="onCancelPay">暂不开通，返回继续免费练习</button>
+      </view>
     </view>
   </view>
 
   <view class="footnote">
-    合规声明：本应用（苍穹行动 · 战术词域 × 星穹手账）为独立研发的英语同步学习辅助工具，与人民教育出版社、外语教学与研究出版社、译林出版社等教材出版机构无官方授权或从属关系；全部例句、情景对话与专项训练题均为贴合新课标与各省市考情风向的原创及改编内容。
+    合规声明：星穹词域助手为独立研发的情景词汇记忆与听说辅助工具，全部词汇卡片、例句与情景互动内容均为原创编写。
   </view>
+
+  <privacy-popup />
 </view>

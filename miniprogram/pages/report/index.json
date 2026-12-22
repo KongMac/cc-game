@@ -1,6 +1,9 @@
 {
-  "navigationBarTitleText": "每日 6 维全科战报",
+  "navigationBarTitleText": "今日学习打卡本",
   "navigationBarBackgroundColor": "#0b111b",
   "navigationBarTextStyle": "white",
-  "backgroundColor": "#0b111b"
+  "backgroundColor": "#0b111b",
+  "usingComponents": {
+    "privacy-popup": "/components/privacy-popup/index"
+  }
 }

@@ -103,6 +103,7 @@ import {
 import {
   grantGachaKeys,
   loadGachaState,
+  saveGachaState,
   type TacticalGachaState,
 } from './data/tacticalGachaCards';
 import type { RoamArenaResult } from './game3d/TacticalRoamArena3D';
@@ -118,6 +119,12 @@ import type {
   WeaponSkinId,
   WrongBounty,
 } from './types/game';
+import {
+  isGuestAutoEntryRequested,
+  isWeChatMpFreeReviewMode,
+  isWeChatMpLearningMode,
+  sanitizeTacticalCopyForMp,
+} from './utils/mpCompliance';
 import { setGlobalSoundEnabled, SFX } from './utils/sound';
 import {
   addRankStars,
@@ -208,6 +215,28 @@ function saveUniversePref(accountId: string, universe: GameUniverse): void {
   }
 }
 
+const GUEST_MP_ACCOUNT_ID = 'guest_mp';
+
+function ensureGuestMpGachaStarterKey(acc: string): TacticalGachaState {
+  const loaded = loadGachaState(acc);
+  if (
+    acc === GUEST_MP_ACCOUNT_ID &&
+    loaded.keys === 0 &&
+    loaded.totalKeysEarned === 0 &&
+    loaded.totalDraws === 0
+  ) {
+    const next: TacticalGachaState = {
+      ...loaded,
+      keys: 1,
+      totalKeysEarned: 1,
+      lastKeySource: '星穹游客体验礼',
+    };
+    saveGachaState(acc, next);
+    return next;
+  }
+  return loaded;
+}
+
 function resolveInitialAccount(): string | null {
   try {
     const params = new URLSearchParams(window.location.search);
@@ -215,6 +244,10 @@ function resolveInitialAccount(): string | null {
     if (qAcc) {
       setActiveAccountId(qAcc);
       return qAcc;
+    }
+    if (isGuestAutoEntryRequested()) {
+      setActiveAccountId(GUEST_MP_ACCOUNT_ID);
+      return GUEST_MP_ACCOUNT_ID;
     }
   } catch {
     // ignore
@@ -251,7 +284,7 @@ export function App() {
     loadSubscriptionState(accountId || 'default')
   );
   const [gachaState, setGachaState] = useState<TacticalGachaState>(() =>
-    loadGachaState(accountId || 'default')
+    ensureGuestMpGachaStarterKey(accountId || 'default')
   );
 
   // Default landing tab: Step 1 Word Breakthrough (5-word squads for Unit 1-8!)
@@ -267,11 +300,13 @@ export function App() {
   const [eyeCareCounting, setEyeCareCounting] = useState(false);
   const [eyeCareSecondsLeft, setEyeCareSecondsLeft] = useState(20);
   const [toast, setToast] = useState<string>('');
+  const [ttsFallbackNotice, setTtsFallbackNotice] = useState<string>('');
   const [isSessionActive, setIsSessionActive] = useState(true);
   const lastActivityRef = useRef<number>(0);
   const pendingActiveSecRef = useRef<number>(0);
   const eyeCareElapsedRef = useRef<number>(0);
   const eyeCareTimerRef = useRef<number | null>(null);
+  const ttsFallbackTimerRef = useRef<number | null>(null);
   const inActiveCombatRef = useRef<boolean>(false);
   const subscriptionRef = useRef<ParentSubscriptionState>(subscriptionState);
   const isSessionActiveRef = useRef<boolean>(true);
@@ -288,6 +323,30 @@ export function App() {
   // Sync WeChat Mini-Program / native App platform attributes & capsule safe-area CSS vars once
   useEffect(() => {
     applyPlatformDocumentAttributes();
+  }, []);
+
+  // Listen for Android WeChat XWeb silent-TTS fallback cue & show lightweight 3.8s non-blocking pill
+  useEffect(() => {
+    const onTtsFallback = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ text?: string }>).detail;
+      const snippet = detail?.text ? detail.text.trim().slice(0, 28) : '';
+      setTtsFallbackNotice(snippet ? `🔊 音标辅助朗读：${snippet}` : '🔊 音标辅助朗读已开启');
+      if (ttsFallbackTimerRef.current) {
+        window.clearTimeout(ttsFallbackTimerRef.current);
+      }
+      ttsFallbackTimerRef.current = window.setTimeout(() => {
+        setTtsFallbackNotice('');
+        ttsFallbackTimerRef.current = null;
+      }, 3800);
+    };
+    window.addEventListener('apex-tts-fallback', onTtsFallback);
+    return () => {
+      window.removeEventListener('apex-tts-fallback', onTtsFallback);
+      if (ttsFallbackTimerRef.current) {
+        window.clearTimeout(ttsFallbackTimerRef.current);
+        ttsFallbackTimerRef.current = null;
+      }
+    };
   }, []);
 
   const matchedRegion = useMemo(
@@ -317,9 +376,10 @@ export function App() {
   );
 
   const showToast = useCallback((msg: string) => {
-    setToast(msg);
+    const safeMsg = isWeChatMpLearningMode() ? sanitizeTacticalCopyForMp(msg) : msg;
+    setToast(safeMsg);
     setTimeout(() => {
-      setToast((prev) => (prev === msg ? '' : prev));
+      setToast((prev) => (prev === safeMsg ? '' : prev));
     }, 3400);
   }, []);
 
@@ -434,17 +494,23 @@ export function App() {
     setEnvPrefs(loadBattlefieldEnvPrefs(acc));
     setTournamentState(loadTournamentState(acc));
     setSubscriptionState(loadSubscriptionState(acc));
-    setGachaState(loadGachaState(acc));
+    setGachaState(ensureGuestMpGachaStarterKey(acc));
     eyeCareElapsedRef.current = 0;
     setEyeCareVisible(false);
     setActiveTab('vocab');
     showToast(
-      nextUniverse === 'starlight'
-        ? `欢迎来到星穹手账，${acc.toUpperCase()}！3D 梦想咖啡馆已开灯！`
-        : acc === 'test'
-          ? '已进入测试账号 · 默认直达第一星区 5 词突围'
-          : `欢迎归队，干员 ${acc.toUpperCase()}！立刻空降星区！`
+      acc === GUEST_MP_ACCOUNT_ID
+        ? '欢迎进入免登游客体验！已赠 1 枚星穹密匙，可立即体验 3D 词阵与典藏图鉴铸造！'
+        : nextUniverse === 'starlight'
+          ? `欢迎来到星穹手账，${acc.toUpperCase()}！3D 梦想咖啡馆已开灯！`
+          : acc === 'test'
+            ? '已进入测试账号 · 默认直达第一星区 5 词突围'
+            : `欢迎归队，干员 ${acc.toUpperCase()}！立刻空降星区！`
     );
+  };
+
+  const handleGuestTrial = (preferredUniverse?: GameUniverse) => {
+    handleLogin(GUEST_MP_ACCOUNT_ID, preferredUniverse);
   };
 
   const handleLogout = () => {
@@ -1480,7 +1546,9 @@ export function App() {
     }
   };
 
-  if (edition === 'global') {
+  const mpFreeReview = isWeChatMpFreeReviewMode();
+
+  if (edition === 'global' && !mpFreeReview) {
     return (
       <Suspense
         fallback={
@@ -1512,68 +1580,76 @@ export function App() {
     return (
       <LoginGate
         onLogin={handleLogin}
+        onGuestTrial={handleGuestTrial}
         initialUniverse={universe}
-        onSwitchToGlobal={() => handleSwitchEdition('global')}
+        onSwitchToGlobal={mpFreeReview ? undefined : () => handleSwitchEdition('global')}
       />
     );
   }
 
   if (universe === 'starlight') {
     return (
-      <Suspense
-        fallback={
-          <div
-            style={{
-              minHeight: '100vh',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              background: '#151126',
-              color: '#fbcfe8',
-              fontWeight: 700,
+      <>
+        <Suspense
+          fallback={
+            <div
+              style={{
+                minHeight: '100vh',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                background: '#151126',
+                color: '#fbcfe8',
+                fontWeight: 700,
+              }}
+            >
+              ✨ 正在点亮《星穹手账 · 梦想咖啡与时尚学院》3D 场景...
+            </div>
+          }
+        >
+          <StarlightAtelierApp
+            accountId={accountId}
+            state={state}
+            eco={eco}
+            curriculum={curriculum}
+            regionProfile={regionProfile}
+            matchedRegion={matchedRegion}
+            tournamentState={tournamentState}
+            tournamentEvals={tournamentEvals}
+            pendingWrongWords={pendingWrongWords}
+            onUpdateState={(patch) => setState((prev) => ({ ...prev, ...patch }))}
+            onUpdateEco={setEco}
+            onUpdateCurriculum={setCurriculum}
+            onUpdateRegionProfile={setRegionProfile}
+            onRecordAnswer={handleRecordAnswer}
+            onWrongWordsCleared={handleWrongWordsCleared}
+            onTournamentStateChange={setTournamentState}
+            onTournamentConfigChange={handleTournamentConfigChange}
+            onClaimDailyFullReward={handleClaimDailyFullReward}
+            onSubscriptionChange={setSubscriptionState}
+            onImportState={handleImportState}
+            onResetProgress={() => {
+              const fresh =
+                accountId === 'test'
+                  ? createDemoTestState()
+                  : createInitialPlayerState(accountId.toUpperCase());
+              setState(fresh);
+              setEco((prev) => ({
+                ...DEFAULT_ECOSYSTEM_SAVE,
+                parentDrops: prev.parentDrops,
+              }));
+              setCosmetics({ ...DEFAULT_COSMETICS_SAVE });
+              showToast('已重置当前账号的游戏与学习存档');
             }}
-          >
-            ✨ 正在点亮《星穹手账 · 梦想咖啡与时尚学院》3D 场景...
+            onSwitchUniverse={() => handleSwitchUniverse('tactical')}
+          />
+        </Suspense>
+        {ttsFallbackNotice && (
+          <div id="tts-fallback-toast" className="tts-fallback-toast" role="status" aria-live="polite">
+            {ttsFallbackNotice}
           </div>
-        }
-      >
-        <StarlightAtelierApp
-          accountId={accountId}
-          state={state}
-          eco={eco}
-          curriculum={curriculum}
-          regionProfile={regionProfile}
-          matchedRegion={matchedRegion}
-          tournamentState={tournamentState}
-          tournamentEvals={tournamentEvals}
-          pendingWrongWords={pendingWrongWords}
-          onUpdateState={(patch) => setState((prev) => ({ ...prev, ...patch }))}
-          onUpdateEco={setEco}
-          onUpdateCurriculum={setCurriculum}
-          onUpdateRegionProfile={setRegionProfile}
-          onRecordAnswer={handleRecordAnswer}
-          onWrongWordsCleared={handleWrongWordsCleared}
-          onTournamentStateChange={setTournamentState}
-          onTournamentConfigChange={handleTournamentConfigChange}
-          onClaimDailyFullReward={handleClaimDailyFullReward}
-          onSubscriptionChange={setSubscriptionState}
-          onImportState={handleImportState}
-          onResetProgress={() => {
-            const fresh =
-              accountId === 'test'
-                ? createDemoTestState()
-                : createInitialPlayerState(accountId.toUpperCase());
-            setState(fresh);
-            setEco((prev) => ({
-              ...DEFAULT_ECOSYSTEM_SAVE,
-              parentDrops: prev.parentDrops,
-            }));
-            setCosmetics({ ...DEFAULT_COSMETICS_SAVE });
-            showToast('已重置当前账号的游戏与学习存档');
-          }}
-          onSwitchUniverse={() => handleSwitchUniverse('tactical')}
-        />
-      </Suspense>
+        )}
+      </>
     );
   }
 
@@ -1600,7 +1676,7 @@ export function App() {
           setDailyPlanOpenKey((k) => k + 1);
         }}
         onSwitchToStarlight={() => handleSwitchUniverse('starlight')}
-        onSwitchToGlobal={() => handleSwitchEdition('global')}
+        onSwitchToGlobal={mpFreeReview ? undefined : () => handleSwitchEdition('global')}
       />
 
       {/* Psychology Council 20-Min Non-Blocking Inter-Round Eye-Care Cooldown Card (STRICTLY hidden during combat/quiz!) */}
@@ -1636,6 +1712,12 @@ export function App() {
               稍后
             </button>
           </div>
+        </div>
+      )}
+
+      {ttsFallbackNotice && (
+        <div id="tts-fallback-toast" className="tts-fallback-toast" role="status" aria-live="polite">
+          {ttsFallbackNotice}
         </div>
       )}
 

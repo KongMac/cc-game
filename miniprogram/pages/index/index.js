@@ -16,13 +16,26 @@ Page({
       });
     }
 
-    const extraParams = {};
+    const extraParams = {
+      mp_mode: 'learning',
+    };
+    if (options && options.mode) {
+      extraParams.mp_mode = options.mode === 'learning' ? 'learning' : options.mode;
+    }
+    if (options && options.universe) {
+      extraParams.universe = options.universe;
+    }
+    if (options && options.guest) {
+      extraParams.guest = options.guest;
+    }
     if (options && options.fromShare) {
       extraParams.fromShare = options.fromShare;
     }
     if (options && options.tab) {
       extraParams.tab = options.tab;
     }
+
+    this._launchParams = extraParams;
 
     this.setData({
       webUrl: app.buildWebViewUrl(extraParams),
@@ -32,19 +45,24 @@ Page({
   },
 
   onShow() {
-    // 消费家长支付页回传的结果，并附带回调参数刷新 WebView
+    if (app.globalData.reviewSafeFreeMode) {
+      return;
+    }
+    // 消费正式商户支付页回传的结果，并附带回调参数刷新 WebView
     const payResult = app.globalData.pendingPayResult;
     if (payResult && payResult.orderId) {
       app.globalData.pendingPayResult = null;
-      const nextUrl = app.buildWebViewUrl({
-        payStatus: payResult.status || 'success',
-        payOrderId: payResult.orderId,
-        payPlanId: payResult.planId || '',
-        payMode: payResult.mode || 'sandbox',
-        payTxId: payResult.transactionId || '',
-        payTs: String(payResult.timestamp || Date.now()),
-        tab: payResult.returnTab || 'parent',
-      });
+      const nextUrl = app.buildWebViewUrl(
+        Object.assign({}, this._launchParams || {}, {
+          payStatus: payResult.status || 'success',
+          payOrderId: payResult.orderId,
+          payPlanId: payResult.planId || '',
+          payMode: payResult.mode || 'live',
+          payTxId: payResult.transactionId || '',
+          payTs: String(payResult.timestamp || Date.now()),
+          tab: payResult.returnTab || 'parent',
+        }),
+      );
       this.setData({
         webUrl: nextUrl,
         loadError: false,
@@ -54,7 +72,6 @@ Page({
 
   /**
    * 接收来自 Web 端 `wx.miniProgram.postMessage` 的结构化消息队列
-   * 注意：微信会在分享、后退、组件销毁等时机批量回调 data 数组
    */
   onWebMessage(event) {
     const messages = (event && event.detail && event.detail.data) || [];
@@ -69,7 +86,7 @@ Page({
 
       if (msg.type === 'sync_summary') {
         const current = app.globalData.latestSummary || {};
-        const nextSummary = Object.assign({}, current, {
+        app.globalData.latestSummary = Object.assign({}, current, {
           studentName: msg.studentName || current.studentName,
           gradeLabel: msg.gradeLabel || current.gradeLabel,
           streakDays:
@@ -88,7 +105,6 @@ Page({
               : current.estimatedScore,
           shareTitle: msg.shareTitle || current.shareTitle,
         });
-        app.globalData.latestSummary = nextSummary;
       } else if (msg.type === 'share_report' && msg.report) {
         app.globalData.latestReport = msg.report;
         const report = msg.report;
@@ -98,7 +114,7 @@ Page({
             : 0;
         const dynamicTitle =
           msg.title ||
-          `🎯 ${report.studentName || '特战学员'}今日战报：打卡${report.streakDays || 1}天，攻克${report.todayMasteredWords || 0}词（6维达标${completed}/6）`;
+          `星穹词域助手｜今日学习打卡 ${report.todayMasteredWords || 0} 词，连续 ${report.streakDays || 1} 天`;
 
         app.globalData.latestSummary = Object.assign({}, app.globalData.latestSummary, {
           studentName: report.studentName || app.globalData.latestSummary.studentName,
@@ -128,8 +144,8 @@ Page({
   onWebError(event) {
     const detail =
       (event && event.detail && (event.detail.errMsg || JSON.stringify(event.detail))) ||
-      'WebView 加载失败，请检查网络连接或业务域名配置';
-    console.warn('[ApexLexicon MP] web-view error:', detail);
+      '互动页面加载失败，请检查网络连接';
+    console.warn('[StarlightMP] web-view error:', detail);
     this.setData({
       loadError: true,
       errorDetail: detail,
@@ -140,8 +156,19 @@ Page({
     this.setData({
       loadError: false,
       errorDetail: '',
-      webUrl: app.buildWebViewUrl({ retryTs: String(Date.now()) }),
+      webUrl: app.buildWebViewUrl(
+        Object.assign({}, this._launchParams || {}, { retryTs: String(Date.now()) }),
+      ),
     });
+  },
+
+  onBackHome() {
+    const pages = getCurrentPages();
+    if (pages && pages.length > 1) {
+      wx.navigateBack({ delta: 1 });
+    } else {
+      wx.reLaunch({ url: '/pages/home/index' });
+    }
   },
 
   onOpenReportPreview() {
@@ -150,42 +177,25 @@ Page({
     });
   },
 
-  onOpenPayPreview() {
-    wx.navigateTo({
-      url:
-        '/pages/pay/index?orderId=AL-SANDBOX-PREVIEW&planId=semester_pass&planName=' +
-        encodeURIComponent('全学期提分季卡') +
-        '&amountYuan=49.90&mode=sandbox',
-    });
-  },
-
   buildDynamicShareTitle() {
     const summary = app.globalData.latestSummary || {};
     if (summary.todayMasteredWords > 0 || summary.streakDays > 0) {
-      const namePrefix = summary.studentName ? `${summary.studentName}` : '特战学员';
-      const dimPart =
-        summary.completedDimensionsCount > 0
-          ? `，6维达标${summary.completedDimensionsCount}/6`
-          : '';
-      return `🎯 ${namePrefix}词境突围战报：连续打卡${summary.streakDays || 1}天，今日攻克${summary.todayMasteredWords || 0}词${dimPart}`;
+      return `星穹词域助手｜连续打卡 ${summary.streakDays || 1} 天，今日练习 ${summary.todayMasteredWords || 0} 词`;
     }
-    return (
-      summary.shareTitle ||
-      '苍穹行动·战术词域｜3D趣味闯关学英语，K1–K12全学段免费畅学'
-    );
+    return '星穹词域助手｜情景词汇记忆与听说训练工具';
   },
 
   onShareAppMessage() {
     return {
       title: this.buildDynamicShareTitle(),
-      path: '/pages/index/index?fromShare=1',
+      path: '/pages/home/index',
     };
   },
 
   onShareTimeline() {
     return {
       title: this.buildDynamicShareTitle(),
-      query: 'fromTimeline=1',
+      query: 'from=timeline',
     };
   },
 });

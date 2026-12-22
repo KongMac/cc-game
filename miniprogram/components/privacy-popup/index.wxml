@@ -1,0 +1,22 @@
+<view wx:if="{{visible}}" class="privacy-mask" catchtouchmove="noop">
+  <view class="privacy-dialog">
+    <view class="privacy-badge">🛡️ 隐私保护提示</view>
+    <view class="privacy-title">用户隐私保护指引</view>
+    <view class="privacy-body">
+      欢迎使用「星穹词域助手」。在您使用复制学习打卡文字、保存本地练习记录等功能前，请仔细阅读
+      <text class="privacy-link" bindtap="onOpenPrivacyContract">{{privacyContractName}}</text>
+      。我们将严格遵循最小必要原则保护您的个人信息与未成年人使用安全。
+    </view>
+    <view class="privacy-actions">
+      <button class="privacy-btn privacy-btn--cancel" bindtap="onDisagree">暂不同意</button>
+      <button
+        id="agree-privacy-btn"
+        class="privacy-btn privacy-btn--agree"
+        open-type="agreePrivacyAuthorization"
+        bindagreeprivacyauthorization="onAgree"
+      >
+        同意并继续
+      </button>
+    </view>
+  </view>
+</view>

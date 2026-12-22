@@ -1,20 +1,20 @@
 <view class="page-shell">
-  <!-- 主战报海报式卡片 -->
+  <!-- 主学习打卡卡片 -->
   <view class="tactical-card report-hero">
     <view class="hero-top">
-      <text class="badge-pill badge-pill--amber">APEX LEXICON · 每日战报</text>
+      <text class="badge-pill badge-pill--amber">星穹词域助手 · 学习打卡本</text>
       <text class="date-tag">{{report.dateKey}}</text>
     </view>
 
     <view class="student-row">
       <view class="student-avatar">{{avatarChar}}</view>
       <view class="student-meta">
-        <view class="student-name">{{report.studentName}} · 每日 6 维全科战报</view>
+        <view class="student-name">{{report.studentName}} · 每日学习打卡记录</view>
         <view class="student-sub">{{curriculumSubtitle}}</view>
       </view>
     </view>
 
-    <!-- 四大核心学习 KPI -->
+    <!-- 四大核心练习指标 -->
     <view class="kpi-grid">
       <view class="kpi-tile">
         <view class="kpi-value text-amber">{{report.streakDays}}<text class="kpi-unit">天</text></view>
@@ -22,15 +22,15 @@
       </view>
       <view class="kpi-tile">
         <view class="kpi-value text-cyan">{{report.todayMasteredWords}}<text class="kpi-unit">词</text></view>
-        <view class="kpi-label">今日攻克词汇</view>
+        <view class="kpi-label">今日练习词汇</view>
       </view>
       <view class="kpi-tile">
         <view class="kpi-value text-emerald">{{report.completedDimensionsCount}}<text class="kpi-unit">/6</text></view>
-        <view class="kpi-label">6 维达标</view>
+        <view class="kpi-label">6 维打卡</view>
       </view>
       <view class="kpi-tile">
-        <view class="kpi-value">{{report.estimatedScore}}<text class="kpi-unit">分</text></view>
-        <view class="kpi-label">考场估分</view>
+        <view class="kpi-value">{{report.estimatedScore}}<text class="kpi-unit">%</text></view>
+        <view class="kpi-label">练习准确率</view>
       </view>
     </view>
   </view>
@@ -38,8 +38,8 @@
   <!-- 6 维能力矩阵 -->
   <view class="tactical-card">
     <view class="matrix-header">
-      <text class="matrix-title">六维英语实战能力评估</text>
-      <text class="matrix-sub">听说读写全科同步</text>
+      <text class="matrix-title">六维英语能力记录</text>
+      <text class="matrix-sub">听说读写均衡巩固</text>
     </view>
 
     <view class="dim-grid">
@@ -50,7 +50,7 @@
             <text class="dim-label">{{item.label}}</text>
           </view>
           <text class="dim-status {{item.completed ? 'dim-status--ok' : 'dim-status--todo'}}">
-            {{item.completed ? '已达标' : '冲刺中'}}
+            {{item.completed ? '已达标' : '练习中'}}
           </text>
         </view>
 
@@ -71,27 +71,29 @@
 
   <!-- 亮点点评与高情商家长夸奖建议 -->
   <view class="tactical-card tactical-card--emerald highlight-card">
-    <view class="highlight-title">💡 今日学习亮点点评</view>
+    <view class="highlight-title">💡 今日学习小结</view>
     <view class="highlight-body">{{report.highlightText}}</view>
 
     <view class="praise-box">
-      <view class="praise-title">🌿 今日 1 句高情商亲子夸奖建议</view>
+      <view class="praise-title">🌿 今日 1 句亲子鼓励参考</view>
       <view class="praise-body">“{{report.praiseScript}}”</view>
     </view>
 
     <view class="pledge-footer">
-      <text class="pledge-tag">🛡️ 家长伴学见证 · K1–K12 核心全学段学习永久免费</text>
+      <text class="pledge-tag">🛡️ 星穹词域助手 · 核心情景词汇记忆功能免费开放</text>
     </view>
   </view>
 
-  <!-- 一键微信分享操作区 -->
+  <!-- 自然分享与复制操作区（0 诱导分享奖励） -->
   <view class="share-actions">
     <button class="btn-emerald share-btn" open-type="share">
-      📤 一键转发战报到微信家庭群
+      📤 分享今日学习打卡记录
     </button>
     <view class="secondary-row">
-      <button class="btn-ghost half-btn" bindtap="onCopyTextReport">复制文字战报</button>
-      <button class="btn-primary half-btn" bindtap="onBackToGame">进入 3D 词境突围</button>
+      <button class="btn-ghost half-btn" bindtap="onCopyTextReport">复制文字打卡</button>
+      <button class="btn-primary half-btn" bindtap="onBackToHome">返回首页速练</button>
     </view>
   </view>
+
+  <privacy-popup />
 </view>

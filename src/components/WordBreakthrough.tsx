@@ -134,9 +134,85 @@ import type {
   WeaponSkinId,
   WrongBounty,
 } from '../types/game';
+import {
+  getMpSafeBlasterInfo,
+  isWeChatMpLearningMode,
+  sanitizeTacticalCopyForMp,
+} from '../utils/mpCompliance';
 import { SFX, speakEnglish } from '../utils/sound';
 import { getTodayKey } from '../utils/storage';
 import { splitSyllables } from '../utils/syllables';
+
+const MP_SAFE_CATEGORY_MAP: Record<WeaponCategory, { label: string; icon: string }> = {
+  突击步枪: { label: '棱镜脉冲', icon: '💎' },
+  冲锋枪: { label: '声波谐振', icon: '⚡' },
+  霰弹枪: { label: '散射光束', icon: '✨' },
+  轻机枪: { label: '持续星能', icon: '🌟' },
+  精准射手: { label: '逻辑聚焦', icon: '🎯' },
+  狙击步枪: { label: '光学晶镜', icon: '🔭' },
+  手枪副武: { label: '便携脉冲', icon: '🛡️' },
+  实验特战: { label: '星域星仪', icon: '🏹' },
+};
+
+const MP_SAFE_MODE_MAP: Record<
+  PlayMode3D,
+  { label: string; shortLabel: string; ctaLabel: string; hint: string }
+> = {
+  roam: {
+    label: '星能自由探索',
+    shortLabel: '星能探索',
+    ctaLabel: '进入星能探索',
+    hint: '3D 开放星域探索 · 解码能量补给箱 · 净化领主通关',
+  },
+  range: {
+    label: '星能词阵台',
+    shortLabel: '星能词阵',
+    ctaLabel: '进星能词阵台',
+    hint: '3D 星能词阵精准共振 · 听辨/拼写/语境四段式记忆强化',
+  },
+  siege: {
+    label: '全域星盾防线',
+    shortLabel: '星盾防线',
+    ctaLabel: '启动星盾防线',
+    hint: '拦截星域干扰无人机 · 连续共振守护基地护盾',
+  },
+  tower: {
+    label: '星辉能量突破',
+    shortLabel: '星辉突破',
+    ctaLabel: '启动星辉突破',
+    hint: '蓄能激发全息星弧 · 快速突破星域能量矩阵',
+  },
+  extraction: {
+    label: '星库秘境寻宝',
+    shortLabel: '星库寻宝',
+    ctaLabel: '进入星库寻宝',
+    hint: '层层破译星库光门 · 收集珍藏星辉徽章安全撤离',
+  },
+};
+
+const MP_SAFE_GADGET_CHIP: Record<TacticalGadgetId, string> = {
+  frag_grenade: '脉冲波',
+  smoke_grenade: '星雾盾',
+  recon_arrow: '声呐波',
+  combat_stim: '充能针',
+  emp_c4: '干扰核',
+};
+
+function formatUnlockCheckForMp(text: string): string {
+  if (!text) return text;
+  let result = text;
+  for (const w of TACTICAL_WEAPONS) {
+    const safeName = getMpSafeBlasterInfo(w.id).name;
+    const baseName = w.name.split(' ')[0];
+    if (w.code && result.includes(w.code)) {
+      result = result.replaceAll(w.code, safeName);
+    }
+    if (baseName && baseName.length >= 3 && result.includes(baseName)) {
+      result = result.replaceAll(baseName, safeName);
+    }
+  }
+  return sanitizeTacticalCopyForMp(result);
+}
 
 const TacticalRoamArena3D = lazy(() =>
   import('../game3d/TacticalRoamArena3D').then((m) => ({ default: m.TacticalRoamArena3D }))
@@ -399,6 +475,7 @@ export function WordBreakthrough({
   onRecordRangeScore,
   onJumpToNextStage,
 }: WordBreakthroughProps) {
+  const mpLearning = isWeChatMpLearningMode();
   const [sector, setSector] = useState<SectorId>(initialSector);
   const [gameMode, setGameMode] = useState<PlayMode3D>('roam');
   const [phase, setPhase] = useState<SquadPhase>('map');
@@ -589,7 +666,11 @@ export function WordBreakthrough({
 
   const showCallout = useCallback(
     (title: string, sub: string, tone: 'gold' | 'cyan' | 'danger', ms = 1450) => {
-      setKillstreakBanner({ title, sub, tone });
+      setKillstreakBanner({
+        title: sanitizeTacticalCopyForMp(title),
+        sub: sanitizeTacticalCopyForMp(sub),
+        tone,
+      });
       if (streakTimerRef.current) window.clearTimeout(streakTimerRef.current);
       streakTimerRef.current = window.setTimeout(() => setKillstreakBanner(null), ms);
     },
@@ -598,6 +679,25 @@ export function WordBreakthrough({
 
   const triggerKillstreak = useCallback(
     (nextCombo: number, isHeadshot?: boolean) => {
+      if (mpLearning) {
+        if (nextCombo >= 5) {
+          showCallout('STAR ACE · 五连共振!', '星能超频 +50% 星盾币', 'gold', 1350);
+        } else if (nextCombo === 4) {
+          showCallout('QUADRA SYNC · 四连共振!', '星能光束全开', 'gold', 1350);
+        } else if (nextCombo === 3) {
+          showCallout('TRIPLE SYNC · 星能超频!', '连击激活 +50% 赏金加成', 'gold', 1350);
+        } else if (nextCombo === 2) {
+          showCallout(
+            'DOUBLE SYNC · 双连共振!',
+            isHeadshot ? '精准共振 ×2' : '节奏火热',
+            'cyan',
+            1350
+          );
+        } else if (isHeadshot) {
+          showCallout('精准共振 ×2!', '锁定核心节点 ×2 赏金', 'gold', 1350);
+        }
+        return;
+      }
       if (nextCombo >= 5) {
         showCallout('ACE · 超神清场!', '黄金超频 +50% 星盾币', 'gold', 1350);
       } else if (nextCombo === 4) {
@@ -615,7 +715,7 @@ export function WordBreakthrough({
         showCallout('HEADSHOT · 爆头双倍!', '精准击中弱点 ×2 赏金', 'gold', 1350);
       }
     },
-    [showCallout]
+    [mpLearning, showCallout]
   );
 
   const emitRangeShot = useCallback(
@@ -1358,13 +1458,23 @@ export function WordBreakthrough({
     // Only replay slow English audio when the prompt itself is English (en2zh); NEVER leak zh2en/context answers!
     if (phase === 'snipe' && currentSnipeDir === 'en2zh' && currentSnipeWord) {
       speakEnglish(currentSnipeWord.word, 0.72);
-      showCallout('子弹时间 · SLOW-MO!', '敌方减速 70% · 清晰慢速重播读音', 'cyan', 2200);
+      showCallout(
+        mpLearning ? '缓时力场 · SLOW-MO!' : '子弹时间 · SLOW-MO!',
+        '敌方减速 70% · 清晰慢速重播读音',
+        'cyan',
+        2200
+      );
     } else {
-      showCallout('子弹时间 · SLOW-MO!', '敌方与倒计时减速 70% · 冷静锁定目标', 'cyan', 2200);
+      showCallout(
+        mpLearning ? '缓时力场 · SLOW-MO!' : '子弹时间 · SLOW-MO!',
+        '敌方与倒计时减速 70% · 冷静锁定目标',
+        'cyan',
+        2200
+      );
     }
     if (slowMoTimerRef.current) window.clearTimeout(slowMoTimerRef.current);
     slowMoTimerRef.current = window.setTimeout(() => setSlowMoActive(false), 6500);
-  }, [slowMoCharges, slowMoActive, phase, currentSnipeDir, currentSnipeWord, showCallout]);
+  }, [slowMoCharges, slowMoActive, phase, currentSnipeDir, currentSnipeWord, mpLearning, showCallout]);
 
   // Mode 4: MOBA Tower Clash — [R] Sky-Splitting 3D Orbital Ultimate!
   const activateOrbitalUlt = useCallback(() => {
@@ -2219,43 +2329,81 @@ export function WordBreakthrough({
     return showHintLevel === 0 ? 100 : showHintLevel === 1 ? 75 : 50;
   }, [phase, currentSpellWord, spellFeedback, showHintLevel]);
 
+  const activeMpBlaster = mpLearning ? getMpSafeBlasterInfo(activeRangeWeapon.id) : null;
+  const equippedMpBlaster = mpLearning ? getMpSafeBlasterInfo(equippedWeapon.id) : null;
+  const activeModeLabel = mpLearning ? MP_SAFE_MODE_MAP[gameMode].label : activeGameMeta.label;
+  const activeModeCta = mpLearning ? MP_SAFE_MODE_MAP[gameMode].ctaLabel : activeGameMeta.ctaLabel;
+  const activeModeHint = mpLearning ? MP_SAFE_MODE_MAP[gameMode].hint : activeGameMeta.hint;
+
   const phaseTitleMap: Record<SquadPhase, string> = {
-    map: showArsenal ? '3D 军械改枪台 · 360° 实景检视' : `${activeGameMeta.label} · 待命`,
-    roam_arena: '3D 自由战场 · 击敌开箱摸金',
-    brief: `1/4 · 3D 装弹建档 (${briefIdx + 1}/${squadWords.length})`,
+    map: showArsenal
+      ? mpLearning
+        ? '3D 星能校准台 · 360° 全息检视'
+        : '3D 军械改枪台 · 360° 实景检视'
+      : `${activeModeLabel} · 待命`,
+    roam_arena: mpLearning ? '3D 星能词境 · 探索解码补给' : '3D 自由战场 · 击敌开箱摸金',
+    brief: mpLearning
+      ? `1/4 · 3D 词阵建档 (${briefIdx + 1}/${squadWords.length})`
+      : `1/4 · 3D 装弹建档 (${briefIdx + 1}/${squadWords.length})`,
     snipe:
       gameMode === 'siege'
         ? `2/4 · 拦截俯冲无人机 (${snipeIdx + 1}/${snipeQueue.length})`
         : gameMode === 'extraction'
-          ? `2/4 · 金库伏击战 (${snipeIdx + 1}/${snipeQueue.length})`
+          ? mpLearning
+            ? `2/4 · 星库信号破译 (${snipeIdx + 1}/${snipeQueue.length})`
+            : `2/4 · 金库伏击战 (${snipeIdx + 1}/${snipeQueue.length})`
           : gameMode === 'tower'
-            ? `2/4 · 清剿机甲兵线 (${snipeIdx + 1}/${snipeQueue.length})`
-            : `2/4 · 3D 实弹清靶 (${snipeIdx + 1}/${snipeQueue.length})`,
+            ? mpLearning
+              ? `2/4 · 净化机甲矩阵 (${snipeIdx + 1}/${snipeQueue.length})`
+              : `2/4 · 清剿机甲兵线 (${snipeIdx + 1}/${snipeQueue.length})`
+            : mpLearning
+              ? `2/4 · 3D 星能精准共振 (${snipeIdx + 1}/${snipeQueue.length})`
+              : `2/4 · 3D 实弹清靶 (${snipeIdx + 1}/${snipeQueue.length})`,
     spell:
       gameMode === 'siege'
-        ? `3/4 · 穿甲拼写选配 · 击坠母舰 (${spellIdx + 1}/${spellQueue.length})`
+        ? mpLearning
+          ? `3/4 · 拼写能量选配 · 净化母舰 (${spellIdx + 1}/${spellQueue.length})`
+          : `3/4 · 穿甲拼写选配 · 击坠母舰 (${spellIdx + 1}/${spellQueue.length})`
         : gameMode === 'extraction'
           ? `3/4 · 精准拼写选配 · 破译金库 (${spellIdx + 1}/${spellQueue.length})`
           : gameMode === 'tower'
-            ? `3/4 · 穿甲拼写选配 · 强攻敌塔 (${spellIdx + 1}/${spellQueue.length})`
+            ? mpLearning
+              ? `3/4 · 拼写能量选配 · 突破星塔 (${spellIdx + 1}/${spellQueue.length})`
+              : `3/4 · 穿甲拼写选配 · 强攻敌塔 (${spellIdx + 1}/${spellQueue.length})`
             : `3/4 · 精准拼写选配 · 重甲核心 (${spellIdx + 1}/${spellQueue.length})`,
     context:
       gameMode === 'extraction'
         ? `4/4 · 50M 撤离掩护 (${contextIdx + 1}/${squadWords.length})`
         : gameMode === 'tower'
-          ? `4/4 · 50M 推塔总攻 (${contextIdx + 1}/${squadWords.length})`
-          : `4/4 · 50M 狙击 (${contextIdx + 1}/${squadWords.length})`,
-    extract_decision: `${VAULT_TIERS[Math.min(2, vaultTier)].tag} · 金库已爆开！`,
+          ? mpLearning
+            ? `4/4 · 50M 能量总解 (${contextIdx + 1}/${squadWords.length})`
+            : `4/4 · 50M 推塔总攻 (${contextIdx + 1}/${squadWords.length})`
+          : mpLearning
+            ? `4/4 · 50M 光学共振 (${contextIdx + 1}/${squadWords.length})`
+            : `4/4 · 50M 狙击 (${contextIdx + 1}/${squadWords.length})`,
+    extract_decision: mpLearning
+      ? `${VAULT_TIERS[Math.min(2, vaultTier)].tag} · 星库光门已开启！`
+      : `${VAULT_TIERS[Math.min(2, vaultTier)].tag} · 金库已爆开！`,
     summary:
       gameMode === 'roam'
-        ? '3D 自由战场安全撤离'
+        ? mpLearning
+          ? '3D 星能探索安全撤离'
+          : '3D 自由战场安全撤离'
         : gameMode === 'siege'
-          ? '基地防空守卫成功'
+          ? mpLearning
+            ? '星盾防线守护成功'
+            : '基地防空守卫成功'
           : gameMode === 'extraction'
-            ? '苍穹大红撤离成功'
+            ? mpLearning
+              ? '星库秘境探索成功'
+              : '苍穹大红撤离成功'
             : gameMode === 'tower'
-              ? '苍鹰推塔 VICTORY'
-              : '3D 靶场突围完成',
+              ? mpLearning
+                ? '星辉突破 VICTORY'
+                : '苍鹰推塔 VICTORY'
+              : mpLearning
+                ? '3D 星能词阵完成'
+                : '3D 靶场突围完成',
   };
 
   const previewWeaponUnlock = evaluateGearUnlock(state, activeRangeWeapon.id);
@@ -2500,11 +2648,16 @@ export function WordBreakthrough({
                       color: combatPower.skin.color,
                     }}
                   >
-                    <strong>{activeRangeWeapon.code}</strong>
+                    <strong>{activeMpBlaster ? activeMpBlaster.name.slice(0, 6) : activeRangeWeapon.code}</strong>
                     <span style={{ opacity: 0.85, fontSize: 11 }}>
                       Lv.{state.weaponLevels?.[activeRangeWeapon.id] || 1}
                     </span>
                   </span>
+                  {mpLearning && (
+                    <span className="mp-scifi-badge" id="mp-scifi-mode-badge">
+                      ⚡ 星能词阵
+                    </span>
+                  )}
                   <button
                     id="btn-open-records"
                     type="button"
@@ -2514,9 +2667,13 @@ export function WordBreakthrough({
                       SFX.click();
                       setShowRecordModal(true);
                     }}
-                    title="查看个人本地存档、靶场校准战力与通关记录"
+                    title={
+                      mpLearning
+                        ? '查看个人本地存档、星能词阵星力与通关记录'
+                        : '查看个人本地存档、靶场校准战力与通关记录'
+                    }
                   >
-                    <Zap size={12} /> 战力 +{combatPower.totalDamageBonusPct}%
+                    <Zap size={12} /> {mpLearning ? '星力' : '战力'} +{combatPower.totalDamageBonusPct}%
                     <History size={11} style={{ opacity: 0.8 }} />
                   </button>
                 </div>
@@ -2529,7 +2686,7 @@ export function WordBreakthrough({
                       color: combatPower.skin.color,
                     }}
                   >
-                    <strong>{activeRangeWeapon.code}</strong>
+                    <strong>{activeMpBlaster ? activeMpBlaster.name.slice(0, 6) : activeRangeWeapon.code}</strong>
                     <span style={{ opacity: 0.85, fontSize: 11 }}>
                       {phase === 'map' && showArsenal && !previewOwned
                         ? 'Lv.1 · 未解锁'
@@ -2542,14 +2699,18 @@ export function WordBreakthrough({
               {phase !== 'map' && phase !== 'summary' && phase !== 'extract_decision' && (
                 <span
                   className={`range3d-pill ${operatorArmor <= 1 ? 'danger' : 'emerald'}`}
-                  title="干员战术护甲（超时或打错目标会被敌方激光反击）"
+                  title={
+                    mpLearning
+                      ? '护盾能量（超时或选错会衰减护盾）'
+                      : '干员战术护甲（超时或打错目标会被敌方激光反击）'
+                  }
                 >
                   <Shield size={13} /> {operatorArmor}/3
                 </span>
               )}
               {phase !== 'map' && phase !== 'summary' && gameMode === 'siege' && (
                 <span className={`range3d-pill ${baseHp <= 40 ? 'danger' : ''}`}>
-                  <Radar size={13} /> 基地 {baseHp}%
+                  <Radar size={13} /> {mpLearning ? '星盾' : '基地'} {baseHp}%
                 </span>
               )}
               {phase !== 'map' && phase !== 'summary' && gameMode === 'extraction' && (
@@ -2560,22 +2721,34 @@ export function WordBreakthrough({
               {phase !== 'map' && phase !== 'summary' && gameMode === 'tower' && (
                 <>
                   <span className={`range3d-pill ${towerHpPct <= 30 ? 'emerald' : 'danger'}`}>
-                    <Swords size={13} /> {towerHpPct === 0 ? '敌塔已摧毁' : `敌塔 ${towerHpPct}%`}
+                    <Swords size={13} />{' '}
+                    {towerHpPct === 0
+                      ? mpLearning
+                        ? '矩阵已净化'
+                        : '敌塔已摧毁'
+                      : `${mpLearning ? '矩阵' : '敌塔'} ${towerHpPct}%`}
                   </span>
                   <span className={`range3d-pill ${ultCharge >= 100 ? 'hot' : ''}`}>
-                    <Rocket size={13} /> 大招 {ultCharge}%
+                    <Rocket size={13} /> {mpLearning ? '星能充能' : '大招'} {ultCharge}%
                   </span>
                 </>
               )}
               {combo >= 2 && (
                 <span className="range3d-pill hot">
-                  <Flame size={13} /> {combo >= 3 ? `${combo}连杀 · 超频` : `${combo} 连杀`}
+                  <Flame size={13} />{' '}
+                  {mpLearning
+                    ? combo >= 3
+                      ? `${combo}连共振 · 超频`
+                      : `${combo} 连共振`
+                    : combo >= 3
+                      ? `${combo}连杀 · 超频`
+                      : `${combo} 连杀`}
                 </span>
               )}
               {phase === 'map' && !showArsenal && lobbyHits > 0 && (
                 <span className="range3d-pill emerald">
-                  命中 ×{lobbyHits}
-                  {lobbyHeadshots > 0 ? ` · 爆头 ×${lobbyHeadshots}` : ''}
+                  {mpLearning ? '共振' : '命中'} ×{lobbyHits}
+                  {lobbyHeadshots > 0 ? ` · ${mpLearning ? '精准共振' : '爆头'} ×${lobbyHeadshots}` : ''}
                 </span>
               )}
               {phase === 'map' &&
@@ -2585,6 +2758,7 @@ export function WordBreakthrough({
                   const card = getGachaCardById(gachaState.featuredCardId);
                   if (!card) return null;
                   const meta = GACHA_RARITY_META[card.rarity];
+                  const cardName = mpLearning ? sanitizeTacticalCopyForMp(card.name) : card.name;
                   return (
                     <button
                       id="btn-lobby-featured-card"
@@ -2600,11 +2774,15 @@ export function WordBreakthrough({
                         SFX.click();
                         setShowGachaModal(true);
                       }}
-                      title={`大厅王牌展示：${meta.shortTag} · ${card.name}（点击打开王牌图鉴）`}
+                      title={
+                        mpLearning
+                          ? `大厅典藏展示：${meta.shortTag} · ${cardName}（点击打开星穹典藏图鉴馆）`
+                          : `大厅王牌展示：${meta.shortTag} · ${card.name}（点击打开王牌图鉴）`
+                      }
                     >
                       <Sparkles size={11} style={{ color: card.glowHex }} />
                       <span>
-                        {meta.shortTag} · {card.name.slice(0, 6)}
+                        {meta.shortTag} · {cardName.slice(0, 6)}
                       </span>
                     </button>
                   );
@@ -2622,7 +2800,14 @@ export function WordBreakthrough({
                     setAdsActive((v) => !v);
                   }}
                 >
-                  <Focus size={13} /> {adsActive ? '退出开镜' : '开镜'}
+                  <Focus size={13} />{' '}
+                  {mpLearning
+                    ? adsActive
+                      ? '退出聚焦'
+                      : '光学聚焦'
+                    : adsActive
+                      ? '退出开镜'
+                      : '开镜'}
                 </button>
               ) : null}
 
@@ -2644,7 +2829,14 @@ export function WordBreakthrough({
                     setShowArsenal((v) => !v);
                   }}
                 >
-                  <Palette size={13} /> {showArsenal ? '返回战场' : '3D 换枪/皮肤'}
+                  <Palette size={13} />{' '}
+                  {mpLearning
+                    ? showArsenal
+                      ? '返回星域'
+                      : '星能器校准'
+                    : showArsenal
+                      ? '返回战场'
+                      : '3D 换枪/皮肤'}
                 </button>
               )}
 
@@ -2779,13 +2971,17 @@ export function WordBreakthrough({
                     setShowGachaModal(true);
                   }}
                   title={
-                    gachaState.featuredCardId
-                      ? `王牌卡池抽卡 · 当前展示：${getGachaCardById(gachaState.featuredCardId)?.name || '王牌卡'}`
-                      : '星穹王牌空投抽卡 · 完成闯关行动即可免费赢取星穹密匙'
+                    mpLearning
+                      ? gachaState.featuredCardId
+                        ? `星穹典藏图鉴馆 · 当前展示：${sanitizeTacticalCopyForMp(getGachaCardById(gachaState.featuredCardId)?.name || '典藏卡')}`
+                        : '星穹典藏图鉴馆 · 完成闯关行动即可 100% 确定铸造新卡'
+                      : gachaState.featuredCardId
+                        ? `王牌卡池抽卡 · 当前展示：${getGachaCardById(gachaState.featuredCardId)?.name || '王牌卡'}`
+                        : '星穹王牌空投抽卡 · 完成闯关行动即可免费赢取星穹密匙'
                   }
                 >
                   <Sparkles size={12} />
-                  <span>空投抽卡</span>
+                  <span>{mpLearning ? '典藏铸造' : '空投抽卡'}</span>
                   <span className="gacha-key-badge">🔑 {gachaState.keys}</span>
                 </button>
 
@@ -2818,6 +3014,8 @@ export function WordBreakthrough({
                           : m.id === 'extraction'
                             ? Gem
                             : Swords;
+                  const dispLabel = mpLearning ? MP_SAFE_MODE_MAP[m.id].label : m.label;
+                  const dispShort = mpLearning ? MP_SAFE_MODE_MAP[m.id].shortLabel : m.shortLabel;
                   return (
                     <button
                       key={m.id}
@@ -2840,8 +3038,8 @@ export function WordBreakthrough({
                       }}
                     >
                       <ModeIcon size={14} style={active ? { color: m.accent } : undefined} />
-                      <span className="mode-label-full">{m.label}</span>
-                      <span className="mode-label-short">{m.shortLabel}</span>
+                      <span className="mode-label-full">{dispLabel}</span>
+                      <span className="mode-label-short">{dispShort}</span>
                     </button>
                   );
                 })}
@@ -2902,7 +3100,9 @@ export function WordBreakthrough({
                                 : rec?.cleared
                                   ? '已通'
                                   : st.stage === 5
-                                    ? '大红'
+                                    ? mpLearning
+                                      ? '领主'
+                                      : '大红'
                                     : skinInfo.tierLabel.slice(0, 2)}
                           </span>
                         </button>
@@ -2923,9 +3123,9 @@ export function WordBreakthrough({
                           border: `1px solid ${stageTheme.accentColor}55`,
                         }}
                       >
-                        {stageTheme.badge}
+                        {sanitizeTacticalCopyForMp(stageTheme.badge)}
                       </span>
-                      <strong>{activeStageDef.title}</strong> · {activeStageDef.knowledgeFocus}
+                      <strong>{activeStageDef.title}</strong> · {sanitizeTacticalCopyForMp(activeStageDef.knowledgeFocus)}
                       {activeStageDef.reviewPrevStage ? `（战前先温故第 ${activeStageDef.reviewPrevStage} 关）` : ''}
                     </span>
                     {claimableStage && (
@@ -2949,8 +3149,8 @@ export function WordBreakthrough({
                 </>
               ) : (
                 <div className="range3d-mode-caption">
-                  {activeGameMeta.hint} · 当前最高 <strong>{state.rangeBestScore || 0}</strong> 分（
-                  {combatPower.rangeTier.label} → 实战伤害 +{combatPower.rangeTier.damageBonusPct}%）
+                  {activeModeHint} · 当前最高 <strong>{state.rangeBestScore || 0}</strong> 分（
+                  {combatPower.rangeTier.label} → {mpLearning ? '共振星力' : '实战伤害'} +{combatPower.rangeTier.damageBonusPct}%）
                 </div>
               )}
 
@@ -3018,11 +3218,15 @@ export function WordBreakthrough({
                         ? attemptedStageKeys[activeStageDef.key]
                           ? `再战第 ${activeStage} 关（需答3题）`
                           : activeStage === 5
-                            ? `迎战第 5 关总 BOSS`
-                            : `空降第 ${activeStage} 关 (${activeStageDef.crateCount}箱)`
+                            ? mpLearning
+                              ? `挑战第 5 关星域领主`
+                              : `迎战第 5 关总 BOSS`
+                            : mpLearning
+                              ? `进入第 ${activeStage} 关 (${activeStageDef.crateCount}箱)`
+                              : `空降第 ${activeStage} 关 (${activeStageDef.crateCount}箱)`
                         : selectedIds.length > 0
-                          ? `${activeGameMeta.ctaLabel} (${selectedIds.length}词)`
-                          : `${activeGameMeta.ctaLabel} · 5词`}
+                          ? `${activeModeCta} (${selectedIds.length}词)`
+                          : `${activeModeCta} · 5词`}
                     </span>
                   </button>
                 </div>
@@ -3037,10 +3241,25 @@ export function WordBreakthrough({
             <div className="armory-subtabs">
               {(
                 [
-                  { id: 'weapons', label: `名枪库 (${TACTICAL_WEAPONS.length})` },
-                  { id: 'skins', label: `稀有皮肤 · 圣光剑影 (${DELTA_SKINS.length})` },
+                  {
+                    id: 'weapons',
+                    label: mpLearning
+                      ? `星能器库 (${TACTICAL_WEAPONS.length})`
+                      : `名枪库 (${TACTICAL_WEAPONS.length})`,
+                  },
+                  {
+                    id: 'skins',
+                    label: mpLearning
+                      ? `星能涂装 · 圣光星辉 (${DELTA_SKINS.length})`
+                      : `稀有皮肤 · 圣光剑影 (${DELTA_SKINS.length})`,
+                  },
                   { id: 'charms', label: `3D 挂件 · 星狼徽章 (${WEAPON_CHARMS.length})` },
-                  { id: 'sprays', label: `战术喷涂 (${WEAPON_SPRAYS.length})` },
+                  {
+                    id: 'sprays',
+                    label: mpLearning
+                      ? `全息纹章 (${WEAPON_SPRAYS.length})`
+                      : `战术喷涂 (${WEAPON_SPRAYS.length})`,
+                  },
                 ] as const
               ).map((tab) => (
                 <button
@@ -3064,7 +3283,7 @@ export function WordBreakthrough({
                   <div style={{ minWidth: 0, flex: '1 1 260px' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                       <strong style={{ fontSize: 15.5, color: '#f8fafc' }}>
-                        {activeRangeWeapon.name}
+                        {activeMpBlaster ? activeMpBlaster.name : activeRangeWeapon.name}
                       </strong>
                       <span
                         className="tag"
@@ -3073,18 +3292,26 @@ export function WordBreakthrough({
                           background: RARITY_META[activeRangeWeapon.rarity].bg,
                         }}
                       >
-                        {RARITY_META[activeRangeWeapon.rarity].label} · {activeRangeWeapon.code} Lv.{state.weaponLevels?.[activeRangeWeapon.id] || 1}
+                        {RARITY_META[activeRangeWeapon.rarity].label} ·{' '}
+                        {activeMpBlaster ? activeMpBlaster.id.toUpperCase().slice(0, 10) : activeRangeWeapon.code} Lv.{state.weaponLevels?.[activeRangeWeapon.id] || 1}
                       </span>
                       <span
                         className="tag"
                         style={{
-                          color: activeRangeWeapon.accentColor,
-                          background: `${activeRangeWeapon.accentColor}22`,
-                          border: `1px solid ${activeRangeWeapon.accentColor}55`,
+                          color: activeMpBlaster ? activeMpBlaster.accentHex : activeRangeWeapon.accentColor,
+                          background: `${activeMpBlaster ? activeMpBlaster.accentHex : activeRangeWeapon.accentColor}22`,
+                          border: `1px solid ${activeMpBlaster ? activeMpBlaster.accentHex : activeRangeWeapon.accentColor}55`,
                         }}
-                        title={activeRangeWeapon.passiveDesc}
+                        title={
+                          activeMpBlaster
+                            ? activeMpBlaster.subtitle
+                            : activeRangeWeapon.passiveDesc
+                        }
                       >
-                        {activeRangeWeapon.category} · {activeRangeWeapon.innovationTag}
+                        {mpLearning
+                          ? MP_SAFE_CATEGORY_MAP[activeRangeWeapon.category].label
+                          : activeRangeWeapon.category}{' '}
+                        · {sanitizeTacticalCopyForMp(activeRangeWeapon.innovationTag)}
                       </span>
                       <span
                         className="tag"
@@ -3094,16 +3321,18 @@ export function WordBreakthrough({
                           border: `1px solid ${COSMETIC_RARITY_META[previewDeltaSkinSpec.rarity].border}`,
                         }}
                       >
-                        {previewDeltaSkinSpec.name}
+                        {sanitizeTacticalCopyForMp(previewDeltaSkinSpec.name)}
                         {previewDeltaSkinSpec.damageBonusPct > 0
-                          ? ` · 伤+${previewDeltaSkinSpec.damageBonusPct}% 甲+${previewDeltaSkinSpec.armorBonus}`
+                          ? ` · ${mpLearning ? '星力' : '伤'}+${previewDeltaSkinSpec.damageBonusPct}% ${mpLearning ? '护盾' : '甲'}+${previewDeltaSkinSpec.armorBonus}`
                           : ''}
                       </span>
                     </div>
                     <div className="range3d-armory-desc" style={{ fontSize: 11.5, color: '#cbd5e1', marginTop: 2 }}>
                       {previewSkinOwned
-                        ? `${activeRangeWeapon.passiveTitle}：${activeRangeWeapon.passiveDesc}`
-                        : `皮肤途径：${previewSkinSpec.unlockTrack} · ${previewSkinSpec.trialDesc}`}
+                        ? activeMpBlaster
+                          ? `${activeMpBlaster.subtitle} · ${sanitizeTacticalCopyForMp(activeRangeWeapon.passiveDesc)}`
+                          : `${activeRangeWeapon.passiveTitle}：${activeRangeWeapon.passiveDesc}`
+                        : `皮肤途径：${sanitizeTacticalCopyForMp(previewSkinSpec.unlockTrack)} · ${sanitizeTacticalCopyForMp(previewSkinSpec.trialDesc)}`}
                     </div>
                   </div>
 
@@ -3122,7 +3351,7 @@ export function WordBreakthrough({
                         emitRangeShot(-2, true);
                       }}
                     >
-                      <Volume2 size={14} /> 试射
+                      <Volume2 size={14} /> {mpLearning ? '脉冲试演' : '试射'}
                     </button>
 
                     {/* Legacy Stage Skin Action Button */}
@@ -3173,7 +3402,7 @@ export function WordBreakthrough({
                     {/* Weapon Action Button */}
                     {previewEquipped ? (
                       <button type="button" className="btn btn-emerald btn-sm" disabled>
-                        <Check size={14} /> 主枪已装
+                        <Check size={14} /> {mpLearning ? '星能器已装' : '主枪已装'}
                       </button>
                     ) : previewOwned ? (
                       <button
@@ -3185,7 +3414,7 @@ export function WordBreakthrough({
                           onBuyOrEquipWeapon(activeRangeWeapon.id);
                         }}
                       >
-                        装备主枪
+                        {mpLearning ? '装备星能器' : '装备主枪'}
                       </button>
                     ) : (
                       <button
@@ -3242,17 +3471,21 @@ export function WordBreakthrough({
                                 border: `1px solid ${chk.key === 'coins' ? 'rgba(245,158,11,0.4)' : 'rgba(244,63,94,0.4)'}`,
                               }
                         }
-                        title={chk.detail}
+                        title={mpLearning ? formatUnlockCheckForMp(chk.detail) : chk.detail}
                       >
                         {chk.met ? '✓ ' : ''}
-                        {chk.label}
+                        {mpLearning ? formatUnlockCheckForMp(chk.label) : chk.label}
                       </span>
                     ))}
                   </div>
                 )}
 
                 {/* 3D PBR WEAPON SKIN SELECTOR STRIP (Default / Silver / Purple / Gold / Red) */}
-                <div className="armory-skin-strip" role="radiogroup" aria-label="切换 3D 武器皮肤涂装">
+                <div
+                  className="armory-skin-strip"
+                  role="radiogroup"
+                  aria-label={mpLearning ? '切换 3D 星能器涂装' : '切换 3D 武器皮肤涂装'}
+                >
                   {WEAPON_SKINS.map((skin) => {
                     const skinGate = evaluateSkinUnlockGate(state, skin.id);
                     const owned = skinGate.owned;
@@ -3296,7 +3529,11 @@ export function WordBreakthrough({
                 </div>
 
                 {/* 8-CATEGORY 苍穹 32-WEAPON FILTER STRIP */}
-                <div className="armory-cat-pills" role="tablist" aria-label="按枪械大类筛选 32 把名枪">
+                <div
+                  className="armory-cat-pills"
+                  role="tablist"
+                  aria-label={mpLearning ? '按星能类型筛选 32 套星能解码器' : '按枪械大类筛选 32 把名枪'}
+                >
                   <button
                     id="armory-cat-all"
                     type="button"
@@ -3314,6 +3551,7 @@ export function WordBreakthrough({
                   {WEAPON_CATEGORIES.map((cat) => {
                     const count = TACTICAL_WEAPONS.filter((w) => w.category === cat.id).length;
                     const active = weaponCategoryFilter === cat.id;
+                    const safeCat = mpLearning ? MP_SAFE_CATEGORY_MAP[cat.id] : null;
                     return (
                       <button
                         key={cat.id}
@@ -3330,7 +3568,7 @@ export function WordBreakthrough({
                         }}
                       >
                         <span>
-                          {cat.icon} {cat.label}
+                          {safeCat ? safeCat.icon : cat.icon} {safeCat ? safeCat.label : cat.label}
                         </span>
                         <span className="armory-cat-count">{count}</span>
                       </button>
@@ -3344,13 +3582,19 @@ export function WordBreakthrough({
                     const owned = wpUnlock.owned;
                     const equipped = state.equippedGear.weapon === wp.id;
                     const active = activeRangeWeapon.id === wp.id;
+                    const wpBlaster = mpLearning ? getMpSafeBlasterInfo(wp.id) : null;
+                    const wpShortName = wpBlaster ? wpBlaster.name : wp.name.split(' ')[0];
                     return (
                       <button
                         key={wp.id}
                         id={`arsenal-wp-${wp.id}`}
                         type="button"
                         className={`range3d-wp-tab ${active ? 'active' : ''}`}
-                        style={active ? { borderColor: wp.accentColor } : undefined}
+                        style={
+                          active
+                            ? { borderColor: wpBlaster ? wpBlaster.accentHex : wp.accentColor }
+                            : undefined
+                        }
                         onClick={() => {
                           SFX.weaponInspectClick();
                           setPreviewWeaponId(wp.id);
@@ -3358,7 +3602,7 @@ export function WordBreakthrough({
                       >
                         <div className="wp-tab-top">
                           <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 800, fontSize: 12 }}>
-                            {wp.code}
+                            {wpBlaster ? wpBlaster.id.slice(5, 11).toUpperCase() : wp.code}
                           </span>
                           <span
                             style={{
@@ -3393,10 +3637,12 @@ export function WordBreakthrough({
                           }}
                         >
                           {owned
-                            ? wp.name.split(' ')[0]
+                            ? wpShortName
                             : wpUnlock.canUnlock
-                              ? `${wp.name.split(' ')[0]} · 条件达成`
-                              : wpUnlock.missingChecks[0]?.label || wp.name.split(' ')[0]}
+                              ? `${wpShortName} · 条件达成`
+                              : (mpLearning && wpUnlock.missingChecks[0]?.label
+                                  ? formatUnlockCheckForMp(wpUnlock.missingChecks[0].label)
+                                  : wpUnlock.missingChecks[0]?.label) || wpShortName}
                         </div>
                       </button>
                     );
@@ -3548,13 +3794,16 @@ export function WordBreakthrough({
                       </strong>
                     </div>
                     <div style={{ fontSize: 12, color: '#cbd5e1', marginTop: 3 }}>
-                      {previewCharmSpec.subtitle}（实时挂载在 3D 枪身侧导轨上晃动）
+                      {sanitizeTacticalCopyForMp(previewCharmSpec.subtitle)}
+                      {mpLearning
+                        ? '（实时挂载在 3D 星能器侧导轨上）'
+                        : '（实时挂载在 3D 枪身侧导轨上晃动）'}
                     </div>
                   </div>
                   <div>
                     {previewCharmEquipped ? (
                       <button type="button" className="btn btn-emerald btn-sm" disabled>
-                        <Check size={13} /> 已挂在枪身
+                        <Check size={13} /> {mpLearning ? '已挂装' : '已挂在枪身'}
                       </button>
                     ) : previewCharmEval.unlocked ? (
                       <button
@@ -3654,7 +3903,10 @@ export function WordBreakthrough({
                       </strong>
                     </div>
                     <div style={{ fontSize: 12, color: '#cbd5e1', marginTop: 3 }}>
-                      {previewSpraySpec.subtitle}（实时喷涂在 3D 枪身机匣与护木表面）
+                      {sanitizeTacticalCopyForMp(previewSpraySpec.subtitle)}
+                      {mpLearning
+                        ? '（实时映照在 3D 星能器晶核外壳）'
+                        : '（实时喷涂在 3D 枪身机匣与护木表面）'}
                     </div>
                   </div>
                   <div>
@@ -3934,7 +4186,8 @@ export function WordBreakthrough({
                 >
                   <Zap size={13} />
                   <span>
-                    <span className="kbd-hint">[Q] </span>EMP 排雷 ({empCharges})
+                    <span className="kbd-hint">[Q] </span>
+                    {mpLearning ? 'EMP 净扰' : 'EMP 排雷'} ({empCharges})
                   </span>
                 </button>
                 <button
@@ -3947,7 +4200,13 @@ export function WordBreakthrough({
                   <Timer size={13} />
                   <span>
                     <span className="kbd-hint">[E] </span>
-                    {slowMoActive ? '子弹时间中' : `子弹时间 (${slowMoCharges})`}
+                    {mpLearning
+                      ? slowMoActive
+                        ? '缓时力场中'
+                        : `缓时力场 (${slowMoCharges})`
+                      : slowMoActive
+                        ? '子弹时间中'
+                        : `子弹时间 (${slowMoCharges})`}
                   </span>
                 </button>
                 {gameMode === 'tower' && (
@@ -3961,7 +4220,11 @@ export function WordBreakthrough({
                     <Rocket size={13} />
                     <span>
                       <span className="kbd-hint">[R] </span>
-                      {ultCharge >= 100 ? '天基核爆 READY!' : `大招 ${ultCharge}%`}
+                      {ultCharge >= 100
+                        ? mpLearning
+                          ? '星穹光束 READY!'
+                          : '天基核爆 READY!'
+                        : `${mpLearning ? '星能充能' : '大招'} ${ultCharge}%`}
                     </span>
                   </button>
                 )}
@@ -3978,10 +4241,10 @@ export function WordBreakthrough({
                         color: qty > 0 ? g.color : '#64748b',
                         opacity: qty > 0 ? 1 : 0.65,
                       }}
-                      title={`${g.name}：${g.tagline}`}
+                      title={`${sanitizeTacticalCopyForMp(g.name)}：${sanitizeTacticalCopyForMp(g.tagline)}`}
                       onClick={() => triggerCombatRangeGadget(g.id)}
                     >
-                      {g.name.slice(0, 2)} ×{qty}
+                      {mpLearning ? MP_SAFE_GADGET_CHIP[g.id] : g.name.slice(0, 2)} ×{qty}
                     </button>
                   );
                 })}
@@ -4223,7 +4486,9 @@ export function WordBreakthrough({
           <>
             <div className="range3d-intel-banner">
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, justifyContent: 'center', flexWrap: 'wrap' }}>
-                <span className="tag tag-cyan">50M 狙击情报锁定 ({contextIdx + 1}/{squadWords.length})</span>
+                <span className="tag tag-cyan">
+                  {mpLearning ? '50M 光学情报锁定' : '50M 狙击情报锁定'} ({contextIdx + 1}/{squadWords.length})
+                </span>
                 {contextFeedback && (
                   <button
                     type="button"
@@ -4262,7 +4527,13 @@ export function WordBreakthrough({
                 >
                   {contextFeedback.ok ? (
                     <span>
-                      {contextFeedback.headshot ? '50M 爆头双倍狙杀！' : '50M 一枪狙杀！'}
+                      {mpLearning
+                        ? contextFeedback.headshot
+                          ? '50M 精准共振 ×2！'
+                          : '50M 脉冲锁定！'
+                        : contextFeedback.headshot
+                          ? '50M 爆头双倍狙杀！'
+                          : '50M 一枪狙杀！'}
                       <strong>{contextFeedback.correctWord.word}</strong>
                       {contextFeedback.coinsDelta ? ` +${contextFeedback.coinsDelta} 币` : ''}
                     </span>
@@ -4319,7 +4590,8 @@ export function WordBreakthrough({
                 >
                   <Zap size={13} />
                   <span>
-                    <span className="kbd-hint">[Q] </span>EMP 排雷 ({empCharges})
+                    <span className="kbd-hint">[Q] </span>
+                    {mpLearning ? 'EMP 净扰' : 'EMP 排雷'} ({empCharges})
                   </span>
                 </button>
                 <button
@@ -4331,7 +4603,13 @@ export function WordBreakthrough({
                   <Timer size={13} />
                   <span>
                     <span className="kbd-hint">[E] </span>
-                    {slowMoActive ? '子弹时间中' : `子弹时间 (${slowMoCharges})`}
+                    {mpLearning
+                      ? slowMoActive
+                        ? '缓时力场中'
+                        : `缓时力场 (${slowMoCharges})`
+                      : slowMoActive
+                        ? '子弹时间中'
+                        : `子弹时间 (${slowMoCharges})`}
                   </span>
                 </button>
                 {gameMode === 'tower' && (
@@ -4345,7 +4623,11 @@ export function WordBreakthrough({
                     <Rocket size={13} />
                     <span>
                       <span className="kbd-hint">[R] </span>
-                      {ultCharge >= 100 ? '天基核爆 READY!' : `大招 ${ultCharge}%`}
+                      {ultCharge >= 100
+                        ? mpLearning
+                          ? '星穹光束 READY!'
+                          : '天基核爆 READY!'
+                        : `${mpLearning ? '星能充能' : '大招'} ${ultCharge}%`}
                     </span>
                   </button>
                 )}
@@ -4362,10 +4644,10 @@ export function WordBreakthrough({
                         color: qty > 0 ? g.color : '#64748b',
                         opacity: qty > 0 ? 1 : 0.65,
                       }}
-                      title={`${g.name}：${g.tagline}`}
+                      title={`${sanitizeTacticalCopyForMp(g.name)}：${sanitizeTacticalCopyForMp(g.tagline)}`}
                       onClick={() => triggerCombatRangeGadget(g.id)}
                     >
-                      {g.name.slice(0, 2)} ×{qty}
+                      {mpLearning ? MP_SAFE_GADGET_CHIP[g.id] : g.name.slice(0, 2)} ×{qty}
                     </button>
                   );
                 })}
@@ -4473,7 +4755,7 @@ export function WordBreakthrough({
                     ? lastRoamResult.medevacFailed
                       ? `紧急医疗撤离 · ${activeRoamStageDef.title}`
                       : lastRoamResult.bossDefeated
-                        ? `击杀 BOSS 通关 · ${activeRoamStageDef.title}`
+                        ? `${mpLearning ? '净化领主通关' : '击杀 BOSS 通关'} · ${activeRoamStageDef.title}`
                         : `安全撤离 · ${activeRoamStageDef.title}`
                     : `${phaseTitleMap.summary} · ${squadTitle}`}
                 </strong>
@@ -4492,7 +4774,7 @@ export function WordBreakthrough({
                       首击正确率：{lastRoamResult.firstTryPct}%
                     </span>
                     <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 800, color: '#fda4af' }}>
-                      击毙敌军 ×{lastRoamResult.enemiesDefeated}
+                      {mpLearning ? '净化目标' : '击毙敌军'} ×{lastRoamResult.enemiesDefeated}
                     </span>
                     <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 800, color: '#fde047' }}>
                       战绩分：{lastRoamResult.score}
@@ -4508,30 +4790,34 @@ export function WordBreakthrough({
                     </span>
                     {lastRangeScore > 0 && (
                       <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 800, color: '#fde047' }}>
-                        校准分 {lastRangeScore}（实战伤害 +{combatPower.rangeTier.damageBonusPct}%）
+                        校准分 {lastRangeScore}（{mpLearning ? '共振星力' : '实战伤害'} +{combatPower.rangeTier.damageBonusPct}%）
                       </span>
                     )}
                   </>
                 )}
                 {gameMode === 'siege' && (
                   <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 800, color: '#7dd3fc' }}>
-                    基地耐久：{baseHp}%{baseHp >= 80 ? ' (完美守城 +250币)' : ''}
+                    {mpLearning ? '星盾耐久' : '基地耐久'}：{baseHp}%{baseHp >= 80 ? ' (完美守护 +250币)' : ''}
                   </span>
                 )}
                 {gameMode === 'tower' && (
                   <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 800, color: '#d8b4fe' }}>
-                    {towerHpPct === 0 ? '敌塔摧毁 (+2星 +300币)' : `敌塔剩余 ${towerHpPct}%`}
-                    {ultUsedCount > 0 ? ` · 轨道炮 ×${ultUsedCount}` : ''}
+                    {towerHpPct === 0
+                      ? mpLearning
+                        ? '矩阵净化 (+2星 +300币)'
+                        : '敌塔摧毁 (+2星 +300币)'
+                      : `${mpLearning ? '矩阵剩余' : '敌塔剩余'} ${towerHpPct}%`}
+                    {ultUsedCount > 0 ? ` · ${mpLearning ? '星能光束' : '轨道炮'} ×${ultUsedCount}` : ''}
                   </span>
                 )}
                 {(gameMode === 'roam' || gameMode === 'extraction') && extractionRelics.length > 0 && (
                   <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 800, color: '#fde047' }}>
-                    大红珍宝：{extractionRelics.join(' / ')}
+                    {mpLearning ? '典藏珍宝' : '大红珍宝'}：{extractionRelics.join(' / ')}
                   </span>
                 )}
                 {headshotCount > 0 && (
                   <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 800, color: '#fde047' }}>
-                    爆头 ×{headshotCount}
+                    {mpLearning ? '精准共振' : '爆头'} ×{headshotCount}
                   </span>
                 )}
                 <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 800, color: 'var(--accent-amber)' }}>
@@ -4626,7 +4912,8 @@ export function WordBreakthrough({
                         setVaultBreached(false);
                       }}
                     >
-                      <RotateCcw size={14} /> 返回战区大厅 / 换枪换皮
+                      <RotateCcw size={14} />{' '}
+                      {mpLearning ? '返回星域大厅 / 星能校准' : '返回战区大厅 / 换枪换皮'}
                     </button>
                   </>
                 ) : (
@@ -4640,7 +4927,7 @@ export function WordBreakthrough({
                           const rest = pendingBatchWords.slice(5);
                           launchSquad(
                             next5,
-                            `${activeGameMeta.label} · 队列继续（剩 ${pendingBatchWords.length} 词）`,
+                            `${activeModeLabel} · 队列继续（剩 ${pendingBatchWords.length} 词）`,
                             false,
                             rest
                           );
@@ -4658,8 +4945,10 @@ export function WordBreakthrough({
                           SFX.click();
                           setActiveTrial({
                             mode: 'rematch',
-                            title: `再战试炼 · ${activeGameMeta.label}`,
-                            subtitle: '再战必须答完并通过全部 3 道核心题才可重新开火！',
+                            title: `再战试炼 · ${activeModeLabel}`,
+                            subtitle: mpLearning
+                              ? '再战必须答完并通过全部 3 道核心题才可重新充能！'
+                              : '再战必须答完并通过全部 3 道核心题才可重新开火！',
                             accentColor: '#f59e0b',
                             tasks: rematchTasks,
                             passMinCorrect: rematchTasks.length,
@@ -4667,7 +4956,7 @@ export function WordBreakthrough({
                           });
                         }}
                       >
-                        <Shuffle size={15} /> 再战靶场（需答3题）
+                        <Shuffle size={15} /> {mpLearning ? '再战词阵（需答3题）' : '再战靶场（需答3题）'}
                       </button>
                     )}
                     <button
@@ -4957,7 +5246,9 @@ export function WordBreakthrough({
                   个人本地战绩档案 · 技能校准战力 +{combatPower.totalDamageBonusPct}%
                 </strong>
                 <div style={{ fontSize: 12, color: '#94a3b8', marginTop: 2 }}>
-                  所有通关进度、皮肤涂装、武器等级与靶场最高分均实时保存在本机浏览器缓存中
+                  {mpLearning
+                    ? '所有通关进度、全息涂装、星能器等级与词阵最高分均实时保存在本地缓存中'
+                    : '所有通关进度、皮肤涂装、武器等级与靶场最高分均实时保存在本机浏览器缓存中'}
                 </div>
               </div>
               <button
@@ -4973,9 +5264,9 @@ export function WordBreakthrough({
 
             <div className="record-power-grid">
               <div className="record-stat-box">
-                <div className="record-stat-label">靶场校准战力</div>
+                <div className="record-stat-label">{mpLearning ? '词阵校准星力' : '靶场校准战力'}</div>
                 <div className="record-stat-val" style={{ color: '#fde047' }}>
-                  +{combatPower.rangeTier.damageBonusPct}% 伤 / +{combatPower.rangeTier.armorBonus} 甲
+                  +{combatPower.rangeTier.damageBonusPct}% {mpLearning ? '星力' : '伤'} / +{combatPower.rangeTier.armorBonus} {mpLearning ? '护盾' : '甲'}
                 </div>
                 <div className="record-stat-sub">
                   历史最高分 {state.rangeBestScore || 0}（{combatPower.rangeTier.label}
@@ -4983,19 +5274,21 @@ export function WordBreakthrough({
                 </div>
               </div>
               <div className="record-stat-box">
-                <div className="record-stat-label">当前武器与 3D 涂装</div>
+                <div className="record-stat-label">
+                  {mpLearning ? '当前星能解码器与 3D 涂装' : '当前武器与 3D 涂装'}
+                </div>
                 <div className="record-stat-val" style={{ color: combatPower.skin.color }}>
-                  {equippedWeapon.code} Lv.{combatPower.weaponLevel} · {combatPower.skin.name}
+                  {equippedMpBlaster ? equippedMpBlaster.name : equippedWeapon.code} Lv.{combatPower.weaponLevel} · {combatPower.skin.name}
                 </div>
                 <div className="record-stat-sub">
-                  已解锁皮肤 {state.unlockedSkins?.length || 1}/5 · {sectorInfo.unitLabel} 词汇 {unitClearedCount}/{unitWords.length}
+                  已解锁{mpLearning ? '涂装' : '皮肤'} {state.unlockedSkins?.length || 1}/5 · {sectorInfo.unitLabel} 词汇 {unitClearedCount}/{unitWords.length}
                 </div>
               </div>
             </div>
 
             <div style={{ padding: '0 16px 14px', overflowY: 'auto', maxHeight: '46vh' }}>
               <div style={{ fontSize: 12.5, fontWeight: 700, color: '#cbd5e1', marginBottom: 8 }}>
-                {sectorInfo.unitLabel} 关卡进度（1~4关专攻单科，第5关总BOSS综合破盾）
+                {sectorInfo.unitLabel} 关卡进度（1~4关专攻单科，第5关{mpLearning ? '星域领主' : '总BOSS'}综合破盾）
               </div>
               <div className="record-stage-list">
                 {unitStages.map((st) => {
@@ -5005,7 +5298,9 @@ export function WordBreakthrough({
                     <div key={st.key} className="record-stage-row">
                       <div>
                         <strong style={{ fontSize: 13 }}>{st.title}</strong>
-                        <div style={{ fontSize: 11.5, color: '#94a3b8' }}>{st.knowledgeFocus}</div>
+                        <div style={{ fontSize: 11.5, color: '#94a3b8' }}>
+                          {sanitizeTacticalCopyForMp(st.knowledgeFocus)}
+                        </div>
                       </div>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
                         {rec?.cleared ? (
@@ -5057,7 +5352,14 @@ export function WordBreakthrough({
                           {item.date}
                         </span>
                         <span style={{ fontWeight: 700, fontSize: 12.5 }}>
-                          {item.sector} {item.stage ? `第${item.stage}关` : item.mode === 'range' ? '校准靶场' : item.mode}
+                          {item.sector}{' '}
+                          {item.stage
+                            ? `第${item.stage}关`
+                            : item.mode === 'range'
+                              ? mpLearning
+                                ? '星能词阵'
+                                : '校准靶场'
+                              : item.mode}
                         </span>
                         <span style={{ color: '#fde047', fontFamily: 'var(--font-mono)', fontSize: 12 }}>
                           {item.score}分 · {item.accuracy}%
@@ -5147,6 +5449,7 @@ export function WordBreakthrough({
             gachaState={gachaState}
             onUpdateGachaState={onUpdateGachaState}
             speechRate={state.speechRate}
+            mpLearningMode={mpLearning}
             onGoEarnKeys={() => {
               setShowGachaModal(false);
               if (fuelStatus.level === 'refuel_needed') {

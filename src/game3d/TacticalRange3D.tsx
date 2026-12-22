@@ -40,6 +40,11 @@ import {
   type TacticalFXHandle,
 } from './tacticalVehicles3D';
 import {
+  getMpSafeBlasterInfo,
+  isWeChatMpLearningMode,
+  type MpSafeBlasterInfo,
+} from '../utils/mpCompliance';
+import {
   animateWeaponCosmetics3D,
   applyWeaponCosmetics3D,
   buildTacticalWeapon3D,
@@ -48,6 +53,168 @@ import {
 } from './weapons3d';
 
 export type { GameMode3D };
+
+/**
+ * Futuristic blue-gold holographic Sci-Fi Starlight Energy Decoder built exclusively
+ * when `isWeChatMpLearningMode()` is true (0 realistic firearm silhouette/gunstock/barrel).
+ * All geometries & materials are per-instance so `disposeBuiltWeapon3D` cleans 100% cleanly.
+ */
+function buildSciFiStarlightDecoder3D(blaster: MpSafeBlasterInfo): BuiltWeapon3D {
+  const root = new THREE.Group();
+  root.name = `mp_scifi_decoder_${blaster.id}`;
+
+  const accentColor = new THREE.Color(blaster.accentHex || '#38bdf8');
+  const coreColor = new THREE.Color(blaster.coreHex || '#f5c85c');
+
+  const hullMat = new THREE.MeshStandardMaterial({
+    color: 0x1e3554,
+    roughness: 0.28,
+    metalness: 0.62,
+  });
+  const ivoryMat = new THREE.MeshStandardMaterial({
+    color: 0xe6effa,
+    roughness: 0.26,
+    metalness: 0.25,
+  });
+  const goldTrimMat = new THREE.MeshStandardMaterial({
+    color: 0xf5c85c,
+    roughness: 0.24,
+    metalness: 0.82,
+  });
+  const coreMat = new THREE.MeshStandardMaterial({
+    color: coreColor,
+    emissive: coreColor,
+    emissiveIntensity: 1.35,
+    roughness: 0.14,
+    metalness: 0.2,
+  });
+  const holoMat = new THREE.MeshBasicMaterial({
+    color: accentColor,
+    transparent: true,
+    opacity: 0.86,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const gloveMat = new THREE.MeshStandardMaterial({
+    color: 0x243b5e,
+    roughness: 0.62,
+    metalness: 0.2,
+  });
+
+  // Streamlined ovoid sapphire-ivory scanner core body (zero rifle/gunstock silhouette)
+  const mainBody = new THREE.Mesh(new RoundedBoxGeometry(0.115, 0.105, 0.44, 3, 0.036), hullMat);
+  mainBody.position.set(0, 0.01, -0.06);
+  root.add(mainBody);
+
+  // Sculpted pearl-ivory side wings curving forward
+  for (const sx of [-0.062, 0.062]) {
+    const wing = new THREE.Mesh(new RoundedBoxGeometry(0.022, 0.072, 0.36, 2, 0.01), ivoryMat);
+    wing.position.set(sx, 0.014, -0.1);
+    root.add(wing);
+
+    const goldStripe = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.014, 0.34), goldTrimMat);
+    goldStripe.position.set(sx * 1.14, 0.024, -0.14);
+    root.add(goldStripe);
+  }
+
+  // Twin sleek upper & lower blue-gold holographic emitter guide arcs enclosing open channel
+  const upperArc = new THREE.Mesh(new RoundedBoxGeometry(0.056, 0.024, 0.44, 2, 0.01), ivoryMat);
+  upperArc.position.set(0, 0.076, -0.34);
+  root.add(upperArc);
+  const lowerArc = new THREE.Mesh(new RoundedBoxGeometry(0.058, 0.026, 0.42, 2, 0.01), hullMat);
+  lowerArc.position.set(0, -0.054, -0.33);
+  root.add(lowerArc);
+
+  // Rear champagne-gold ergonomic energy cap (rounded pod, zero gunstock)
+  const rearCap = new THREE.Mesh(new THREE.SphereGeometry(0.062, 14, 10), goldTrimMat);
+  rearCap.scale.set(0.92, 0.86, 1.1);
+  rearCap.position.set(0, 0.01, 0.16);
+  root.add(rearCap);
+
+  // Floating glowing Starlight Crystal Core inside boltGroup (pulses & slides smoothly on cast!)
+  const boltGroup = new THREE.Group();
+  boltGroup.position.set(0, 0.012, -0.3);
+  const crystalCore = new THREE.Mesh(new THREE.OctahedronGeometry(0.044, 0), coreMat);
+  crystalCore.scale.set(0.95, 0.95, 1.55);
+  boltGroup.add(crystalCore);
+  const crystalHalo = new THREE.Mesh(new THREE.TorusGeometry(0.056, 0.008, 8, 20), holoMat);
+  crystalHalo.rotation.y = Math.PI / 2;
+  boltGroup.add(crystalHalo);
+  root.add(boltGroup);
+
+  // 3 Concentric Translucent Cyan-Gold Projector Rings along the emitter channel (railCoils)
+  const railCoils: THREE.Mesh[] = [];
+  const ringConfigs: Array<[number, number]> = [
+    [-0.22, 0.064],
+    [-0.38, 0.056],
+    [-0.54, 0.048],
+  ];
+  for (let i = 0; i < ringConfigs.length; i++) {
+    const [rz, rr] = ringConfigs[i];
+    const ring = new THREE.Mesh(
+      new THREE.TorusGeometry(rr, 0.009, 8, 22),
+      i === 1 ? goldTrimMat : holoMat
+    );
+    ring.position.set(0, 0.012, rz);
+    root.add(ring);
+    railCoils.push(ring);
+  }
+
+  // Floating Holographic Focusing Lens above upper crest (reticleGlow — zero gun scope!)
+  const reticleGlow = new THREE.Mesh(new THREE.TorusGeometry(0.036, 0.006, 8, 22), holoMat);
+  reticleGlow.position.set(0, 0.132, -0.14);
+  root.add(reticleGlow);
+  const lensCenter = new THREE.Mesh(new THREE.SphereGeometry(0.008, 8, 6), coreMat);
+  lensCenter.position.set(0, 0.132, -0.14);
+  root.add(lensCenter);
+
+  // Sleek Energy Cell Pod (magGroup — glowing crystal cell, zero ammo magazine)
+  const magGroup = new THREE.Group();
+  const cell = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.024, 0.11, 10), coreMat);
+  cell.position.set(0, -0.075, -0.04);
+  cell.rotation.x = 0.2;
+  magGroup.add(cell);
+  root.add(magGroup);
+
+  // Futuristic Energy Gauntlet Support (hidden automatically in 360° armory inspect!)
+  const handsGroup = new THREE.Group();
+  const rightGrip = new THREE.Mesh(new RoundedBoxGeometry(0.068, 0.085, 0.11, 2, 0.024), gloveMat);
+  rightGrip.position.set(0.015, -0.085, 0.08);
+  handsGroup.add(rightGrip);
+  const leftSupport = new THREE.Mesh(new RoundedBoxGeometry(0.072, 0.068, 0.12, 2, 0.022), gloveMat);
+  leftSupport.position.set(-0.045, -0.068, -0.22);
+  handsGroup.add(leftSupport);
+  const cuffRing = new THREE.Mesh(new THREE.TorusGeometry(0.045, 0.008, 6, 16), goldTrimMat);
+  cuffRing.position.set(0.015, -0.095, 0.14);
+  handsGroup.add(cuffRing);
+  root.add(handsGroup);
+
+  const muzzlePoint = new THREE.Object3D();
+  muzzlePoint.position.set(0, 0.012, -0.62);
+  root.add(muzzlePoint);
+
+  const ejectPoint = new THREE.Object3D();
+  ejectPoint.position.set(0.06, 0.02, -0.08);
+  root.add(ejectPoint);
+
+  const laserOrigin = new THREE.Object3D();
+  laserOrigin.position.set(0, 0.012, -0.58);
+  root.add(laserOrigin);
+
+  return {
+    root,
+    boltGroup,
+    magGroup,
+    muzzlePoint,
+    ejectPoint,
+    laserOrigin,
+    handsGroup,
+    adsOffset: new THREE.Vector3(0, -0.145, -0.44),
+    hipOffset: new THREE.Vector3(0.24, -0.24, -0.56),
+    railCoils,
+    reticleGlow,
+  };
+}
 
 export interface RangeShotEvent {
   seq: number;
@@ -477,6 +644,7 @@ export function TacticalRange3D({
   onShootTargetIndex,
   onFreeFireHit,
 }: TacticalRange3DProps) {
+  const mpLearning = isWeChatMpLearningMode();
   const hostRef = useRef<HTMLDivElement | null>(null);
   const reticleRef = useRef<HTMLDivElement | null>(null);
   const joyKnobRef = useRef<HTMLDivElement | null>(null);
@@ -1056,35 +1224,50 @@ export function TacticalRange3D({
     const weaponRig = new THREE.Group();
     camera.add(weaponRig);
 
+    const mpMode = isWeChatMpLearningMode();
     const initWp = stateRef.current.weapon;
-    let builtWeapon: BuiltWeapon3D = buildTacticalWeapon3D(
-      initWp.modelVariant || initWp.archetype,
-      undefined,
-      initWp.accentHex
-    );
-    applyWeaponCosmetics3D(builtWeapon, {
-      skinSpec: getDeltaSkinSpec(stateRef.current.deltaSkinId || stateRef.current.skinId),
-      charmId: stateRef.current.charmId,
-      sprayId: stateRef.current.sprayId,
-    });
+    let builtWeapon: BuiltWeapon3D = mpMode
+      ? buildSciFiStarlightDecoder3D(getMpSafeBlasterInfo(initWp.id))
+      : buildTacticalWeapon3D(
+          initWp.modelVariant || initWp.archetype,
+          undefined,
+          initWp.accentHex
+        );
+    if (!mpMode) {
+      applyWeaponCosmetics3D(builtWeapon, {
+        skinSpec: getDeltaSkinSpec(stateRef.current.deltaSkinId || stateRef.current.skinId),
+        charmId: stateRef.current.charmId,
+        sprayId: stateRef.current.sprayId,
+      });
+    }
     weaponRig.add(builtWeapon.root);
 
     const flashGroup = new THREE.Group();
     const flashMat = new THREE.MeshBasicMaterial({
-      color: 0xffd27d,
+      color: mpMode ? 0x38bdf8 : 0xffd27d,
       transparent: true,
       opacity: 0,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       side: THREE.DoubleSide,
     });
-    for (let i = 0; i < 3; i++) {
-      const plane = new THREE.Mesh(new THREE.PlaneGeometry(0.3, 0.1), flashMat);
-      plane.rotation.z = (i * Math.PI) / 3;
-      plane.position.z = -0.05;
-      flashGroup.add(plane);
+    if (mpMode) {
+      // Sleek cyan-gold holographic star ring pulse (zero orange gunpowder flame!)
+      const holoRing = new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.016, 8, 22), flashMat);
+      holoRing.position.z = -0.04;
+      flashGroup.add(holoRing);
+      const holoOrb = new THREE.Mesh(new THREE.OctahedronGeometry(0.052, 0), flashMat);
+      holoOrb.position.z = -0.05;
+      flashGroup.add(holoOrb);
+    } else {
+      for (let i = 0; i < 3; i++) {
+        const plane = new THREE.Mesh(new THREE.PlaneGeometry(0.3, 0.1), flashMat);
+        plane.rotation.z = (i * Math.PI) / 3;
+        plane.position.z = -0.05;
+        flashGroup.add(plane);
+      }
+      flashGroup.add(new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 8), flashMat));
     }
-    flashGroup.add(new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 8), flashMat));
     builtWeapon.muzzlePoint.add(flashGroup);
 
     const laserMat = new THREE.LineBasicMaterial({
@@ -1291,6 +1474,7 @@ export function TacticalRange3D({
       nextCharm: WeaponCharmId = 'none',
       nextSpray: WeaponSprayId = 'none'
     ) => {
+      if (mpMode) return;
       applyWeaponCosmetics3D(builtWeapon, {
         skinSpec: getDeltaSkinSpec(nextDeltaSkin || nextSkin),
         charmId: nextCharm,
@@ -1310,7 +1494,9 @@ export function TacticalRange3D({
       const parent = builtWeapon.root.parent;
       if (parent) parent.remove(builtWeapon.root);
       disposeBuiltWeapon3D(builtWeapon);
-      builtWeapon = buildTacticalWeapon3D(archetype, undefined, accentHex);
+      builtWeapon = mpMode
+        ? buildSciFiStarlightDecoder3D(getMpSafeBlasterInfo(stateRef.current.weapon.id))
+        : buildTacticalWeapon3D(archetype, undefined, accentHex);
       applyCosmetics(nextSkin, nextDeltaSkin, nextCharm, nextSpray);
       builtWeapon.muzzlePoint.add(flashGroup);
       const isNarrow = camera.aspect < 1.15;
@@ -1548,8 +1734,12 @@ export function TacticalRange3D({
         spawnSparks(hitPos, isDemon ? 0xfacc15 : 0xf472b6, 18, 10.5);
         spawnShockRing(hitPos, isDemon ? 0xf43f5e : 0xfef08a, 3.8);
       };
-      const tracerColor =
-        ev.overdrive || st.overdriveActive
+      const mpBlaster = mpMode ? getMpSafeBlasterInfo(wp.id) : null;
+      const tracerColor = mpMode
+        ? ev.overdrive || st.overdriveActive
+          ? 0xf5c85c
+          : parseInt((mpBlaster?.accentHex || '#38bdf8').replace('#', ''), 16) || 0x38bdf8
+        : ev.overdrive || st.overdriveActive
           ? 0xfde047
           : isExcalibur || activeDeltaSkin.id !== 'default'
             ? activeDeltaSkin.tracerHex
@@ -1558,11 +1748,11 @@ export function TacticalRange3D({
               : accentInt;
 
       flashLife = ev.micro ? 0.045 : 0.078;
-      flashMat.color.setHex(isRail ? 0x38bdf8 : 0xffd27d);
-      muzzleFlashLight.color.setHex(isRail ? 0x38bdf8 : 0xffb24c);
+      flashMat.color.setHex(mpMode || isRail ? 0x38bdf8 : 0xffd27d);
+      muzzleFlashLight.color.setHex(mpMode || isRail ? 0x38bdf8 : 0xffb24c);
       muzzleFlashLight.intensity = ev.micro ? 8 : 18;
 
-      if (!isRail) spawnBrassShell();
+      if (!isRail && !mpMode) spawnBrassShell();
 
       builtWeapon.muzzlePoint.getWorldPosition(tmpMuzzleWorld);
       muzzleFlashLight.position.copy(tmpMuzzleWorld);
@@ -1818,16 +2008,18 @@ export function TacticalRange3D({
         boltSlide = 1.0;
         if (wp.archetype === 'awm') boltCycleT = 1.0;
         flashLife = 0.07;
+        flashMat.color.setHex(mpMode || wp.archetype === 'railgun' ? 0x38bdf8 : 0xffd27d);
+        muzzleFlashLight.color.setHex(mpMode || wp.archetype === 'railgun' ? 0x38bdf8 : 0xffb24c);
         muzzleFlashLight.intensity = 16;
         muzzleFlashLight.position.copy(tmpMuzzleWorld);
-        if (wp.archetype !== 'railgun') spawnBrassShell();
+        if (wp.archetype !== 'railgun' && !mpMode) spawnBrassShell();
         spawnTracer(
           tmpMuzzleWorld,
           aimPt,
-          wp.archetype === 'railgun' ? 0x38bdf8 : accentInt,
-          wp.archetype === 'railgun'
+          mpMode ? 0x38bdf8 : wp.archetype === 'railgun' ? 0x38bdf8 : accentInt,
+          mpMode || wp.archetype === 'railgun'
         );
-        spawnSparks(aimPt, 0xffd06b, 14, 7.5);
+        spawnSparks(aimPt, mpMode ? 0x7dd3fc : 0xffd06b, 14, 7.5);
       }
     };
 
@@ -2058,11 +2250,14 @@ export function TacticalRange3D({
         }
       }
 
+      const mpNarrowArmory = mpMode && isNarrow && curMode === 'armory';
+      const showcaseScale = isNarrow ? (mpNarrowArmory ? 1.24 : 0.92) : 1.82;
+
       if (isShowcase && builtWeapon.root.parent !== armoryPivot) {
         builtWeapon.handsGroup.visible = false;
         builtWeapon.root.position.set(0, 0, 0);
         builtWeapon.root.rotation.set(0, 0, 0);
-        builtWeapon.root.scale.setScalar(isNarrow ? 0.92 : 1.82);
+        builtWeapon.root.scale.setScalar(showcaseScale);
         armoryPivot.add(builtWeapon.root);
       } else if (!isShowcase && builtWeapon.root.parent !== weaponRig) {
         builtWeapon.handsGroup.visible = true;
@@ -2071,7 +2266,7 @@ export function TacticalRange3D({
         builtWeapon.root.scale.setScalar(1.0);
         weaponRig.add(builtWeapon.root);
       } else if (isShowcase) {
-        builtWeapon.root.scale.setScalar(isNarrow ? 0.92 : 1.82);
+        builtWeapon.root.scale.setScalar(showcaseScale);
       }
 
       if (gMode !== lastFramedGameMode || curMode !== lastFramedUiMode) {
@@ -2110,15 +2305,15 @@ export function TacticalRange3D({
 
       if (isShowcase) {
         weaponRig.visible = true;
-        tmpCamTarget.set(0, 1.74, isNarrow ? 1.05 : 0.48);
+        tmpCamTarget.set(0, mpNarrowArmory ? 1.82 : 1.74, isNarrow ? 1.05 : 0.48);
         camera.position.lerp(tmpCamTarget, Math.min(1, rawDt * 6));
-        camera.lookAt(0, 1.66, -1.45);
+        camera.lookAt(0, mpNarrowArmory ? 1.72 : 1.66, -1.45);
         if (!isDraggingArmory) {
           armoryYaw += rawDt * (curMode === 'victory' ? 0.55 : 0.34);
         }
         armoryPivot.rotation.y = armoryYaw;
         armoryPivot.rotation.x = armoryPitch + Math.sin(t * 1.4) * 0.022;
-        armoryPivot.position.y = 1.8 + Math.sin(t * 2.0) * 0.02;
+        armoryPivot.position.y = (mpNarrowArmory ? 1.98 : 1.8) + Math.sin(t * 2.0) * 0.02;
         pedGlowRing.rotation.z = t * 0.5;
         laserLine.visible = false;
         laserDot.visible = false;
@@ -2904,7 +3099,9 @@ export function TacticalRange3D({
           <span className="r-left" />
           <span className="r-right" />
           <span className="r-dot" />
-          {hoverInfo.head && <span className="r-headtag">HEADSHOT ×2</span>}
+          {hoverInfo.head && (
+            <span className="r-headtag">{mpLearning ? '精准共振 ×2' : 'HEADSHOT ×2'}</span>
+          )}
           {hitmarker !== 'none' && <span className="r-hitmarker">✕</span>}
         </div>
       )}
@@ -2918,7 +3115,7 @@ export function TacticalRange3D({
               mode === 'snipe' || mode === 'context' ? 'in-snipe in-combat' : ''
             }`}
             onPointerDown={handleRangeJoyDown}
-            aria-label="靶场移动摇杆"
+            aria-label={mpLearning ? '星能词阵移动摇杆' : '靶场移动摇杆'}
           >
             <span className="roam3d-joy-pip up" aria-hidden="true">▲</span>
             <span className="roam3d-joy-pip down" aria-hidden="true">▼</span>
@@ -2936,17 +3133,19 @@ export function TacticalRange3D({
               mode === 'snipe' || mode === 'context' ? 'in-snipe in-combat' : ''
             } ${hoverInfo.head ? 'headlock' : hoverInfo.lane >= 0 ? 'locked' : ''}`}
             onPointerDown={handleRangeFireDown}
-            aria-label="靶场开火"
+            aria-label={mpLearning ? '发射星能脉冲' : '靶场开火'}
           >
             <Crosshair size={20} />
-            <span>开火</span>
+            <span>{mpLearning ? '发射脉冲' : '开火'}</span>
           </button>
         </>
       )}
 
       {mode === 'armory' && (
         <div className="range3d-armory-hint">
-          拖动可 360° 旋转检视 3D 枪械 · 点击下方名枪实时切换
+          {mpLearning
+            ? '拖动可 360° 旋转检视 3D 星能解码器 · 点击下方型号实时切换'
+            : '拖动可 360° 旋转检视 3D 枪械 · 点击下方名枪实时切换'}
         </div>
       )}
     </div>

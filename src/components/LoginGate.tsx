@@ -28,6 +28,11 @@ import {
   saveRegionStudyProfile,
   type StudyMode,
 } from '../data/regionCurriculumMap';
+import {
+  isWeChatMpFreeReviewMode,
+  isWeChatMpLearningMode,
+  sanitizeTacticalCopyForMp,
+} from '../utils/mpCompliance';
 import { SFX } from '../utils/sound';
 import { PRESET_ACCOUNTS } from '../utils/storage';
 
@@ -37,6 +42,7 @@ export interface LoginGateProps {
   onLogin: (accountId: string, preferredUniverse?: GameUniverse) => void;
   initialUniverse?: GameUniverse;
   onSwitchToGlobal?: () => void;
+  onGuestTrial?: (preferredUniverse?: GameUniverse) => void;
 }
 
 type GateTab = 'login' | 'register';
@@ -155,7 +161,10 @@ export function LoginGate({
   onLogin,
   initialUniverse = 'tactical',
   onSwitchToGlobal,
+  onGuestTrial,
 }: LoginGateProps) {
+  const mpLearning = useMemo(() => isWeChatMpLearningMode(), []);
+  const mpFreeReview = useMemo(() => isWeChatMpFreeReviewMode(), []);
   const defaults = useMemo(() => getDefaultRegionSelection(), []);
   const provinces = useMemo(() => getChinaProvinces(), []);
 
@@ -174,9 +183,11 @@ export function LoginGate({
   const [districtId, setDistrictId] = useState(defaults.districtId);
   const [grade, setGrade] = useState<number>(8);
   const [semester, setSemester] = useState<1 | 2>(1);
-  const [studyMode, setStudyMode] = useState<StudyMode>('sprint');
+  const [studyMode, setStudyMode] = useState<StudyMode>(mpLearning ? 'daily' : 'sprint');
   const [sprintDaysLeft, setSprintDaysLeft] = useState<number>(30);
-  const [sprintGoalLabel, setSprintGoalLabel] = useState('期末考试 + 国际高中突击');
+  const [sprintGoalLabel, setSprintGoalLabel] = useState(
+    mpLearning ? '高效词汇强化计划' : '期末考试 + 国际高中突击'
+  );
   const [regError, setRegError] = useState('');
 
   const savedAccounts = useMemo(() => discoverSavedLocalAccounts(), []);
@@ -234,7 +245,7 @@ export function LoginGate({
     const cleanUser = username.trim().toLowerCase();
     const cleanPass = passcode.trim();
     if (!cleanUser) {
-      setLoginError('请输入特战代号 / 账号');
+      setLoginError(mpLearning ? '请输入学习账号 / 昵称' : '请输入特战代号 / 账号');
       return;
     }
 
@@ -253,7 +264,7 @@ export function LoginGate({
     e.preventDefault();
     const cleanAcc = regAccountId.trim().toLowerCase();
     if (!cleanAcc) {
-      setRegError('请输入新干员账号 / 孩子代号（例如 aaa 或 xiaoming）');
+      setRegError('请输入新账号 / 昵称（例如 aaa 或 xiaoming）');
       SFX.damage();
       return;
     }
@@ -285,7 +296,13 @@ export function LoginGate({
       sprintDaysLeft: studyMode === 'sprint' ? Math.max(7, Math.min(180, sprintDaysLeft)) : 30,
       sprintGoalLabel:
         sprintGoalLabel.trim() ||
-        (studyMode === 'sprint' ? '期末考试 + 国际高中突击' : '日常校内同步全科提升'),
+        (mpLearning
+          ? studyMode === 'sprint'
+            ? '高效词汇强化计划'
+            : '日常情景词汇记忆'
+          : studyMode === 'sprint'
+            ? '期末考试 + 国际高中突击'
+            : '日常校内同步全科提升'),
     });
 
     SFX.extractSuccess();
@@ -295,6 +312,12 @@ export function LoginGate({
   const quickEnter = (acc: string) => {
     SFX.extractSuccess();
     onLogin(acc, selectedUniverse);
+  };
+
+  const handleGuestTrialClick = () => {
+    if (!onGuestTrial) return;
+    SFX.extractSuccess();
+    onGuestTrial(selectedUniverse);
   };
 
   return (
@@ -358,24 +381,43 @@ export function LoginGate({
                 letterSpacing: '0.08em',
               }}
             >
-              APEX LEXICON × STARLIGHT ATELIER
+              {mpLearning ? 'STARLIGHT LEXICON TOOLKIT' : 'APEX LEXICON × STARLIGHT ATELIER'}
             </div>
             <h1 style={{ fontSize: 21, marginTop: 2 }}>
               {selectedUniverse === 'starlight'
-                ? '星穹手账 · 梦想咖啡与时尚学院'
-                : '苍穹行动 · 战术词域'}
+                ? mpLearning
+                  ? '星穹手账 · 英语梦想馆'
+                  : '星穹手账 · 梦想咖啡与时尚学院'
+                : mpLearning
+                  ? '星穹词域助手 · 科幻星能词境'
+                  : '苍穹行动 · 战术词域'}
             </h1>
             <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-              双宇宙共享 K1–K12 31省市教材与 90 分战考进度 · 随时一键切换
+              {mpLearning
+                ? '情景词汇记忆与听说训练工具 · 双主题进度互通 · 随时切换'
+                : '双宇宙共享 K1–K12 31省市教材与 90 分战考进度 · 随时一键切换'}
             </div>
           </div>
         </div>
+
+        {/* MP Prominent Top Guest Trial Button (Zero Login Wall for WeChat Reviewers!) */}
+        {mpLearning && onGuestTrial && (
+          <button
+            id="btn-guest-trial"
+            type="button"
+            className="btn-guest-trial"
+            style={{ width: '100%', marginBottom: 12 }}
+            onClick={handleGuestTrialClick}
+          >
+            🚀 免登录游客体验（先试练 1 局）
+          </button>
+        )}
 
         {/* Sleek 2-Card Dual-Universe Picker */}
         <div
           className="universe-picker-grid"
           role="radiogroup"
-          aria-label="选择学习宇宙"
+          aria-label="选择学习主题"
           style={{ marginBottom: 14 }}
         >
           <button
@@ -389,9 +431,13 @@ export function LoginGate({
               setSelectedUniverse('tactical');
             }}
           >
-            <strong style={{ fontSize: 13.5, color: '#fde68a' }}>⚡ 苍穹行动 · 战术词域</strong>
+            <strong style={{ fontSize: 13.5, color: '#fde68a' }}>
+              {mpLearning ? '⚡ 星穹词境 · 科幻解码' : '⚡ 苍穹行动 · 战术词域'}
+            </strong>
             <span style={{ fontSize: 11, color: '#cbd5e1', textAlign: 'left', lineHeight: 1.35 }}>
-              男生/战术向 · 32名枪×5地图×3D摸金战考
+              {mpLearning
+                ? '科幻星能词阵 × 5大星域 × 典藏图鉴铸造'
+                : '男生/战术向 · 32名枪×5地图×3D摸金战考'}
             </span>
           </button>
 
@@ -406,14 +452,31 @@ export function LoginGate({
               setSelectedUniverse('starlight');
             }}
           >
-            <strong style={{ fontSize: 13.5, color: '#fbcfe8' }}>✨ 星穹手账 · 时尚学院</strong>
+            <strong style={{ fontSize: 13.5, color: '#fbcfe8' }}>
+              {mpLearning ? '✨ 星穹手账 · 英语梦想馆' : '✨ 星穹手账 · 时尚学院'}
+            </strong>
             <span style={{ fontSize: 11, color: '#e9d5ff', textAlign: 'left', lineHeight: 1.35 }}>
-              女生/治愈向 · 3D咖啡馆×高定换装×萌宠痛包
+              {mpLearning
+                ? '3D 梦想咖啡馆 × 萌宠明信片 × 情景听说'
+                : '女生/治愈向 · 3D咖啡馆×高定换装×萌宠痛包'}
             </span>
           </button>
         </div>
 
-        {onSwitchToGlobal && (
+        {/* Web Secondary Guest Trial Button */}
+        {!mpLearning && onGuestTrial && (
+          <button
+            id="btn-guest-trial"
+            type="button"
+            className="btn-guest-trial is-secondary"
+            style={{ width: '100%', marginBottom: 10 }}
+            onClick={handleGuestTrialClick}
+          >
+            🚀 免登录游客体验（先试练 1 局）
+          </button>
+        )}
+
+        {onSwitchToGlobal && !mpFreeReview && (
           <button
             id="btn-switch-to-global"
             type="button"
@@ -474,7 +537,7 @@ export function LoginGate({
             }}
           >
             <UserPlus size={14} />
-            <span>新干员注册（家长配置区域与学段）</span>
+            <span>{mpLearning ? '新建学习档案（自定义词表等级）' : '新干员注册（家长配置区域与学段）'}</span>
           </button>
         </div>
 
@@ -545,7 +608,7 @@ export function LoginGate({
               )}
 
               <button id="btn-login-submit" type="submit" className="btn btn-primary btn-lg" style={{ marginTop: 2 }}>
-                <Crosshair size={17} /> 接入作战终端
+                <Crosshair size={17} /> {mpLearning ? '进入词汇记忆工具' : '接入作战终端'}
               </button>
             </form>
 
@@ -553,7 +616,7 @@ export function LoginGate({
             {savedAccounts.length > 0 && (
               <div style={{ marginTop: 16, paddingTop: 14, borderTop: '1px solid var(--border-hairline)' }}>
                 <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 8 }}>
-                  本机已保存干员档案（点击一键登录）：
+                  {mpLearning ? '本机已保存学习档案（点击一键登录）：' : '本机已保存干员档案（点击一键登录）：'}
                 </div>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 7 }}>
                   {savedAccounts.map((acc) => (
@@ -584,7 +647,7 @@ export function LoginGate({
                         {acc.gradeLabel}
                       </span>
                       <span className={`tag ${acc.studyMode === 'sprint' ? 'tag-amber' : ''}`} style={{ fontSize: 10.5 }}>
-                        {acc.studyMode === 'sprint' ? '突击' : '日常'}
+                        {acc.studyMode === 'sprint' ? (mpLearning ? '强化' : '突击') : '日常'}
                       </span>
                     </button>
                   ))}
@@ -622,10 +685,10 @@ export function LoginGate({
                         ) : (
                           <ShieldCheck size={14} color="var(--accent-emerald)" />
                         )}
-                        <span>{acc.displayName}</span>
+                        <span>{mpLearning ? sanitizeTacticalCopyForMp(acc.displayName) : acc.displayName}</span>
                       </div>
                       <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', marginTop: 3 }}>
-                        {acc.roleDesc}
+                        {mpLearning ? sanitizeTacticalCopyForMp(acc.roleDesc) : acc.roleDesc}
                       </div>
                       <div style={{ fontFamily: 'var(--font-mono)', fontSize: 11, color: 'var(--accent-cyan)', marginTop: 3 }}>
                         账号：{acc.username} / 通行码：{acc.passcode}
@@ -657,7 +720,7 @@ export function LoginGate({
                   marginBottom: 5,
                 }}
               >
-                <User size={13} /> 新干员账号 / 孩子代号 *
+                <User size={13} /> {mpLearning ? '新学习账号 / 昵称 *' : '新干员账号 / 孩子代号 *'}
               </label>
               <input
                 id="register-account-id"
@@ -790,7 +853,8 @@ export function LoginGate({
                     marginBottom: 5,
                   }}
                 >
-                  <GraduationCap size={13} color="var(--accent-amber)" /> 起始学习年级（小学一年级–高中三年级）
+                  <GraduationCap size={13} color="var(--accent-amber)" />
+                  {mpLearning ? '起始词表进阶等级' : '起始学习年级（小学一年级–高中三年级）'}
                 </label>
                 <select
                   id="register-grade"
@@ -824,7 +888,7 @@ export function LoginGate({
                     marginBottom: 5,
                   }}
                 >
-                  <BookOpen size={13} color="var(--accent-amber)" /> 学期
+                  <BookOpen size={13} color="var(--accent-amber)" /> {mpLearning ? '阶段分册' : '学期'}
                 </span>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 8 }}>
                   <button
@@ -871,7 +935,11 @@ export function LoginGate({
               }}
             >
               <Lock size={13} style={{ flexShrink: 0 }} />
-              <span>起始年级由家长设定，进入后孩子可升至高年级，调低需家长端修改</span>
+              <span>
+                {mpLearning
+                  ? '起始词表等级设定后支持自主向上进阶，回调可在家长中心调整'
+                  : '起始年级由家长设定，进入后孩子可升至高年级，调低需家长端修改'}
+              </span>
             </div>
 
             {/* Auto-Matched Official Textbook & Local Past-Exam Question Bank Preview Card */}
@@ -889,10 +957,13 @@ export function LoginGate({
             >
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6 }}>
                 <span className="tag tag-cyan">
-                  <Sparkles size={11} /> 已锁定本地区专属教材与过往真题库
+                  <Sparkles size={11} />
+                  {mpLearning ? '已匹配专属情景词汇与听说词表' : '已锁定本地区专属教材与过往真题库'}
                 </span>
                 <span className="tag tag-emerald">
-                  {STAGE_BAND_LABELS[matchedCurriculum.stageBand]} · {getGradeLabel(grade, semester)}
+                  {mpLearning
+                    ? `Lv.${grade}${semester === 1 ? '上' : '下'} 情景词表`
+                    : `${STAGE_BAND_LABELS[matchedCurriculum.stageBand]} · ${getGradeLabel(grade, semester)}`}
                 </span>
               </div>
 
@@ -901,31 +972,39 @@ export function LoginGate({
                   ? matchedCurriculum.cityName
                   : `${matchedCurriculum.province} · ${matchedCurriculum.cityName}`}{' '}
                 · {matchedCurriculum.districtName} ｜{' '}
-                <span style={{ color: '#fde047' }}>{matchedCurriculum.editionDisplayName}</span>
-              </div>
-
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                <span className="tag tag-amber">{matchedCurriculum.pastExamTag}</span>
-                <span style={{ fontSize: 12.2, color: '#e2e8f0', fontWeight: 600 }}>
-                  {matchedCurriculum.examProfileName}
+                <span style={{ color: '#fde047' }}>
+                  {mpLearning ? '情景词汇记忆与听说训练词库' : matchedCurriculum.editionDisplayName}
                 </span>
               </div>
 
-              {matchedCurriculum.examHighlights.length > 0 && (
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
-                  {matchedCurriculum.examHighlights.map((hl) => (
-                    <span key={hl} className="tag" style={{ fontSize: 11 }}>
-                      {hl}
+              {!mpLearning && (
+                <>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                    <span className="tag tag-amber">{matchedCurriculum.pastExamTag}</span>
+                    <span style={{ fontSize: 12.2, color: '#e2e8f0', fontWeight: 600 }}>
+                      {matchedCurriculum.examProfileName}
                     </span>
-                  ))}
-                </div>
+                  </div>
+
+                  {matchedCurriculum.examHighlights.length > 0 && (
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
+                      {matchedCurriculum.examHighlights.map((hl) => (
+                        <span key={hl} className="tag" style={{ fontSize: 11 }}>
+                          {hl}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </>
               )}
             </div>
 
             {/* Study Mode Selector: Daily vs Sprint */}
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
               <span style={{ fontSize: 12, color: 'var(--text-secondary)', fontWeight: 600 }}>
-                选择当前学习节奏（进入后也可随时在每日全科计划中切换）：
+                {mpLearning
+                  ? '选择每日情景词汇训练节奏（进入后可随时切换）：'
+                  : '选择当前学习节奏（进入后也可随时在每日全科计划中切换）：'}
               </span>
 
               <div
@@ -961,12 +1040,14 @@ export function LoginGate({
                 >
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 800, fontSize: 13.5, color: '#f8fafc' }}>
-                      <Target size={14} color="var(--accent-emerald)" /> 日常稳步学习
+                      <Target size={14} color="var(--accent-emerald)" /> {mpLearning ? '日常情景记忆' : '日常稳步学习'}
                     </span>
                     {studyMode === 'daily' && <span className="tag tag-emerald">已选</span>}
                   </div>
                   <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', lineHeight: 1.4 }}>
-                    同步校内进度，每日词/语/听/完/阅/写六维全科打卡，循序渐进稳步提分。
+                    {mpLearning
+                      ? '每天 20–30 分钟均衡练习词汇、听说与情景表达，循序渐进养成好习惯。'
+                      : '同步校内进度，每日词/语/听/完/阅/写六维全科打卡，循序渐进稳步提分。'}
                   </div>
                 </button>
 
@@ -996,14 +1077,16 @@ export function LoginGate({
                 >
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, flexWrap: 'wrap' }}>
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 800, fontSize: 13.5, color: '#fde047' }}>
-                      <Flame size={14} color="var(--accent-amber)" /> 考前突击冲刺
+                      <Flame size={14} color="var(--accent-amber)" /> {mpLearning ? '高效词汇强化' : '考前突击冲刺'}
                     </span>
                     <span className="tag tag-amber" style={{ fontSize: 10 }}>
-                      推荐当前期末/国际高中突击
+                      {mpLearning ? '加量情景巩固' : '推荐当前期末/国际高中突击'}
                     </span>
                   </div>
                   <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', lineHeight: 1.4 }}>
-                    高强度考前突击：优先跨年级补漏 + 清零高频错题 + 加量六维全科全真训练！
+                    {mpLearning
+                      ? '加量高频词汇记忆 + 听说辨音与薄弱词定向巩固，快速扩充词汇量！'
+                      : '高强度考前突击：优先跨年级补漏 + 清零高频错题 + 加量六维全科全真训练！'}
                   </div>
                 </button>
               </div>
@@ -1021,7 +1104,7 @@ export function LoginGate({
                 >
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6 }}>
                     <span style={{ fontSize: 12, color: '#fde68a', display: 'inline-flex', alignItems: 'center', gap: 5, fontWeight: 700 }}>
-                      <Clock size={13} /> 冲刺倒计时天数：
+                      <Clock size={13} /> {mpLearning ? '强化计划周期天数：' : '冲刺倒计时天数：'}
                     </span>
                     <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                       {SPRINT_DAY_OPTIONS.map((days) => (
@@ -1046,13 +1129,13 @@ export function LoginGate({
                       htmlFor="register-sprint-goal"
                       style={{ fontSize: 11.5, color: 'var(--text-muted)', display: 'block', marginBottom: 4 }}
                     >
-                      冲刺目标名称
+                      {mpLearning ? '强化目标名称' : '冲刺目标名称'}
                     </label>
                     <input
                       id="register-sprint-goal"
                       type="text"
                       className="tactical-input"
-                      placeholder="例如：期末考试 + 国际高中突击"
+                      placeholder={mpLearning ? '例如：30天高效词汇强化' : '例如：期末考试 + 国际高中突击'}
                       value={sprintGoalLabel}
                       onChange={(e) => setSprintGoalLabel(e.target.value)}
                       maxLength={40}
@@ -1069,7 +1152,7 @@ export function LoginGate({
             )}
 
             <button id="btn-register-submit" type="submit" className="btn btn-emerald btn-lg">
-              <UserPlus size={17} /> 完成配置并开启专属作战终端
+              <UserPlus size={17} /> {mpLearning ? '完成配置并开启情景词汇工具' : '完成配置并开启专属作战终端'}
             </button>
           </form>
         )}
@@ -1085,7 +1168,9 @@ export function LoginGate({
             lineHeight: 1.5,
           }}
         >
-          本应用为独立研发的英语同步学习辅助工具，与各教材出版机构无官方授权或从属关系；全部例句与专项练习均为贴合新课标与各地考情风向的原创及改编内容。
+          {mpLearning
+            ? '本应用为独立研发的英语情景词汇记忆与听说训练工具，全部例句与互动内容均为原创设计。'
+            : '本应用为独立研发的英语同步学习辅助工具，与各教材出版机构无官方授权或从属关系；全部例句与专项练习均为贴合新课标与各地考情风向的原创及改编内容。'}
         </div>
       </div>
     </div>

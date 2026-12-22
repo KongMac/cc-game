@@ -1,5 +1,5 @@
 {
-  "description": "苍穹行动 · 战术词域 × 星穹手账 (APEX LEXICON) 微信小程序工程配置。正式发布前请将下方 appid 的 touristappid 替换为微信公众平台申请的正式小程序 AppID。",
+  "description": "星穹词域助手 (STARLIGHT LEXICON) 微信小程序工程配置。正式发布前请将下方 appid 的 touristappid 替换为企业/个体户主体在微信公众平台申请的正式小程序 AppID。",
   "packOptions": {
     "ignore": [
       {
@@ -51,30 +51,39 @@
   "compileType": "miniprogram",
   "libVersion": "3.5.8",
   "appid": "touristappid",
-  "projectname": "apex-lexicon-mp",
+  "projectname": "starlight-lexicon-mp",
   "condition": {
     "miniprogram": {
       "list": [
         {
-          "name": "游戏主入口 (WebView)",
+          "name": "原生首页 · 5词速练",
+          "pathName": "pages/home/index",
+          "query": "",
+          "launchMode": "default",
+          "scene": null
+        },
+        {
+          "name": "3D 星能词境 (免登体验)",
           "pathName": "pages/index/index",
-          "query": ""
+          "query": "mode=learning&guest=1",
+          "launchMode": "default",
+          "scene": null
         },
         {
-          "name": "家长专属收银台 (沙箱预览)",
-          "pathName": "pages/pay/index",
-          "query": "orderId=DL-DEMO-001&planId=semester_pass&planName=%E5%85%A8%E5%AD%A6%E6%9C%9F%E6%8F%90%E5%88%86%E5%AD%A3%E5%8D%A1&amountYuan=49.90&mode=sandbox"
+          "name": "星穹手账 · 英语梦想馆",
+          "pathName": "pages/index/index",
+          "query": "mode=learning&universe=starlight&guest=1",
+          "launchMode": "default",
+          "scene": null
         },
         {
-          "name": "每日6维全科战报卡",
+          "name": "今日学习打卡本",
           "pathName": "pages/report/index",
-          "query": "studentName=%E6%9E%97%E5%90%8C%E5%AD%A6&gradeLabel=%E5%85%AB%E5%B9%B4%E7%BA%A7%E4%B8%8A&regionLabel=%E5%8C%97%E4%BA%AC%E6%B5%B7%E6%B7%80&streakDays=12&todayMasteredWords=28&estimatedScore=94&completedDimensionsCount=6"
+          "query": "",
+          "launchMode": "default",
+          "scene": null
         }
       ]
     }
-  },
-  "editorSetting": {
-    "tabIndent": "insertSpaces",
-    "tabSize": 2
   }
 }

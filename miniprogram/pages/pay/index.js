@@ -20,19 +20,17 @@ function safeDecode(value, fallback) {
 
 Page({
   data: {
+    reviewSafeFreeMode: true,
     order: {
-      orderId: 'DL-PARENT-001',
-      planId: 'semester_pass',
-      planName: '全学期提分季卡',
-      amountYuan: '49.90',
-      amountFen: 4990,
+      orderId: '',
+      planId: 'tool_pass',
+      planName: '家长督学工具服务',
+      amountYuan: '0.00',
+      amountFen: 0,
       accountId: 'default',
-      description: '包含 AI 错题诊断周报、31 省市真题精讲包与护眼学习周报（可选增值）',
-      mode: 'sandbox',
+      description: '核心情景词汇记忆与日常练习永久免费。',
       returnTab: 'parent',
     },
-    platform: 'unknown',
-    platformLabel: '微信小程序',
     isIOS: false,
     isLiveMerchantReady: false,
     mathChallenge: MATH_CHALLENGES[0],
@@ -41,34 +39,20 @@ Page({
     consentChecked: false,
     canSubmit: false,
     submitting: false,
-    payState: 'ready', // ready | success
-    lastPayMode: 'sandbox',
+    payState: 'ready',
     transactionId: '',
     statusNotice: '',
   },
 
   onLoad(options) {
-    // 严格执行微信 iOS 虚拟支付合规检测
-    let platform = 'unknown';
-    try {
-      const sysInfo = wx.getSystemInfoSync();
-      platform = (sysInfo.platform || 'unknown').toLowerCase();
-    } catch (err) {
-      console.warn('[ApexLexicon Pay] getSystemInfoSync failed:', err);
-    }
+    const info = app.getPlatformInfo();
+    const isIOS = Boolean(info && info.isIOS);
+    const reviewSafeFreeMode = Boolean(app.globalData.reviewSafeFreeMode);
 
-    const isIOS = platform === 'ios';
-    const platformLabel = isIOS
-      ? 'iOS 微信小程序'
-      : platform === 'android'
-        ? 'Android 微信小程序'
-        : platform === 'devtools'
-          ? '微信开发者工具'
-          : `微信小程序 (${platform})`;
-
-    const amountNum = Number(safeDecode(options.amountYuan, '49.90'));
-    const safeAmountYuan = Number.isFinite(amountNum) && amountNum >= 0 ? amountNum.toFixed(2) : '49.90';
-    const parsedFen = Number(safeDecode(options.amountFen, ''));
+    const amountNum = Number(safeDecode(options && options.amountYuan, '0.00'));
+    const safeAmountYuan =
+      Number.isFinite(amountNum) && amountNum >= 0 ? amountNum.toFixed(2) : '0.00';
+    const parsedFen = Number(safeDecode(options && options.amountFen, ''));
     const safeAmountFen =
       Number.isFinite(parsedFen) && parsedFen >= 0
         ? Math.round(parsedFen)
@@ -76,28 +60,25 @@ Page({
 
     const hasCloudPay = Boolean(app.globalData.cloudFunctionPayName);
     const hasHttpPay = Boolean(app.globalData.payCreateOrderUrl);
-    const requestedMode = safeDecode(options.mode, 'sandbox');
-    const isLiveMerchantReady = (hasCloudPay || hasHttpPay) && requestedMode !== 'sandbox';
+    const isLiveMerchantReady = !reviewSafeFreeMode && !isIOS && (hasCloudPay || hasHttpPay);
 
     const challenge = MATH_CHALLENGES[Math.floor(Math.random() * MATH_CHALLENGES.length)];
 
     this.setData({
+      reviewSafeFreeMode,
       order: {
-        orderId: safeDecode(options.orderId, `DL-${Date.now()}`),
-        planId: safeDecode(options.planId, 'semester_pass'),
-        planName: safeDecode(options.planName, '全学期提分季卡'),
+        orderId: safeDecode(options && options.orderId, `SL-${Date.now()}`),
+        planId: safeDecode(options && options.planId, 'tool_pass'),
+        planName: safeDecode(options && options.planName, '家长督学工具服务'),
         amountYuan: safeAmountYuan,
         amountFen: safeAmountFen,
-        accountId: safeDecode(options.accountId, 'default'),
+        accountId: safeDecode(options && options.accountId, 'default'),
         description: safeDecode(
-          options.description,
-          '家长自愿可选督学工具，核心全学段学习与战斗永久免费。',
+          options && options.description,
+          '家长自愿可选辅助工具，核心学习与练习功能永久免费。',
         ),
-        mode: requestedMode,
-        returnTab: safeDecode(options.returnTab, 'parent'),
+        returnTab: safeDecode(options && options.returnTab, 'parent'),
       },
-      platform,
-      platformLabel,
       isIOS,
       isLiveMerchantReady,
       mathChallenge: challenge,
@@ -111,7 +92,7 @@ Page({
       selectedMathAnswer: picked,
       parentVerified: ok,
       canSubmit: ok && this.data.consentChecked,
-      statusNotice: ok ? '' : '请由家长完成上方口算验证后继续。',
+      statusNotice: ok ? '' : '请由成年监护人完成上方口算验证后继续。',
     });
   },
 
@@ -123,16 +104,10 @@ Page({
     });
   },
 
-  /**
-   * 标准支付调度入口：
-   * 1. 若检测到 iOS，直接阻断并返回合规提示
-   * 2. 若已配置云函数或后端统一下单地址，拉起真实 wx.requestPayment
-   * 3. 否则执行安全的沙箱体验支付（0 扣款），完整演示支付回执闭环
-   */
   onSubmitPayment() {
-    if (this.data.isIOS) {
+    if (this.data.reviewSafeFreeMode || this.data.isIOS || !this.data.isLiveMerchantReady) {
       wx.showToast({
-        title: 'iOS 端暂不支持虚拟商品支付',
+        title: '当前系统暂不支持此项服务',
         icon: 'none',
       });
       return;
@@ -150,20 +125,11 @@ Page({
       statusNotice: '',
     });
 
-    if (this.data.isLiveMerchantReady) {
-      this.runWeChatLivePayment();
-    } else if (app.globalData.allowSandboxFallback) {
-      this.runSandboxPayment();
-    } else {
-      this.setData({
-        submitting: false,
-        statusNotice: '尚未配置微信支付商户号与统一下单服务，请先在 app.js 中配置后再试。',
-      });
-    }
+    this.runWeChatLivePayment();
   },
 
   /**
-   * 正式微信支付流程（对接云开发下单云函数或自建 HTTPS 后端）
+   * 正式微信支付流程（仅在 reviewSafeFreeMode === false、非 iOS 且已绑定真实商户下单服务时调用）
    */
   runWeChatLivePayment() {
     const { order } = this.data;
@@ -178,7 +144,7 @@ Page({
       ) {
         this.setData({
           submitting: false,
-          statusNotice: '后端统一下单返回参数不完整，请检查微信支付签名配置。',
+          statusNotice: '下单返回参数不完整，请稍后重试。',
         });
         return;
       }
@@ -191,13 +157,13 @@ Page({
         paySign: String(payParams.paySign),
         success: () => {
           const txId = payParams.transactionId || `WX-${order.orderId}`;
-          this.completePayment('live', txId);
+          this.completePayment(txId);
         },
         fail: (err) => {
           const canceled = err && /cancel/i.test(err.errMsg || '');
           this.setData({
             submitting: false,
-            statusNotice: canceled ? '已取消本次微信支付，未产生扣款。' : '微信支付未完成，请稍后重试。',
+            statusNotice: canceled ? '已取消本次支付，未产生扣款。' : '支付未完成，请稍后重试。',
           });
         },
       });
@@ -217,10 +183,10 @@ Page({
           invokeWxPay(res && res.result ? res.result.payment || res.result : null);
         },
         fail: (err) => {
-          console.error('[ApexLexicon Pay] cloudFunction failed:', err);
+          console.error('[StarlightMP Pay] cloudFunction failed:', err);
           this.setData({
             submitting: false,
-            statusNotice: '云开发下单失败，请检查云函数配置或网络连接。',
+            statusNotice: '下单服务连接失败，请稍后重试。',
           });
         },
       });
@@ -242,32 +208,16 @@ Page({
         invokeWxPay(body && body.payment ? body.payment : body);
       },
       fail: (err) => {
-        console.error('[ApexLexicon Pay] unified-order request failed:', err);
+        console.error('[StarlightMP Pay] unified-order request failed:', err);
         this.setData({
           submitting: false,
-          statusNotice: '连接统一下单接口失败，请确认 HTTPS 合法域名配置。',
+          statusNotice: '下单接口请求失败，请检查网络或服务配置。',
         });
       },
     });
   },
 
-  /**
-   * 沙箱体验支付（0 扣款，便于在接入真实商户号前完整验收家长端权益流）
-   */
-  runSandboxPayment() {
-    wx.showLoading({
-      title: '沙箱确认中...',
-      mask: true,
-    });
-
-    setTimeout(() => {
-      wx.hideLoading();
-      const txId = `SBX-${Date.now().toString(36).toUpperCase()}`;
-      this.completePayment('sandbox', txId);
-    }, 550);
-  },
-
-  completePayment(mode, transactionId) {
+  completePayment(transactionId) {
     const { order } = this.data;
     const timestamp = Date.now();
 
@@ -275,7 +225,7 @@ Page({
       status: 'success',
       orderId: order.orderId,
       planId: order.planId,
-      mode,
+      mode: 'live',
       transactionId,
       returnTab: order.returnTab || 'parent',
       timestamp,
@@ -288,49 +238,37 @@ Page({
     this.setData({
       submitting: false,
       payState: 'success',
-      lastPayMode: mode,
       transactionId,
       statusNotice: '',
     });
 
     wx.showToast({
-      title: mode === 'live' ? '支付成功' : '沙箱体验开通成功',
+      title: '支付成功',
       icon: 'success',
-    });
-  },
-
-  onCopyParentWebUrl() {
-    const cleanUrl = app.globalData.webBaseUrl.split('?')[0];
-    wx.setClipboardData({
-      data: cleanUrl,
-      success: () => {
-        wx.showToast({
-          title: '链接已复制，可在电脑浏览器打开',
-          icon: 'none',
-        });
-      },
     });
   },
 
   onCancelPay() {
     const { order } = this.data;
-    app.globalData.pendingPayResult = {
-      status: 'cancel',
-      orderId: order.orderId,
-      planId: order.planId,
-      mode: this.data.isLiveMerchantReady ? 'live' : 'sandbox',
-      returnTab: order.returnTab || 'parent',
-      timestamp: Date.now(),
-    };
-    this.onReturnGame();
+    if (!this.data.reviewSafeFreeMode && this.data.isLiveMerchantReady) {
+      app.globalData.pendingPayResult = {
+        status: 'cancel',
+        orderId: order.orderId,
+        planId: order.planId,
+        mode: 'live',
+        returnTab: order.returnTab || 'parent',
+        timestamp: Date.now(),
+      };
+    }
+    this.onReturnHome();
   },
 
-  onReturnGame() {
+  onReturnHome() {
     const pages = getCurrentPages();
     if (pages && pages.length > 1) {
       wx.navigateBack({ delta: 1 });
     } else {
-      wx.reLaunch({ url: '/pages/index/index' });
+      wx.reLaunch({ url: '/pages/home/index' });
     }
   },
 });

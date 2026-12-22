@@ -1,17 +1,19 @@
 {
   "pages": [
+    "pages/home/index",
     "pages/index/index",
-    "pages/pay/index",
-    "pages/report/index"
+    "pages/report/index",
+    "pages/pay/index"
   ],
   "window": {
     "navigationBarBackgroundColor": "#0b111b",
-    "navigationBarTitleText": "苍穹词域 · 星穹手账",
+    "navigationBarTitleText": "星穹词域助手",
     "navigationBarTextStyle": "white",
     "backgroundColor": "#0b111b",
     "backgroundTextStyle": "light"
   },
   "style": "v2",
   "sitemapLocation": "sitemap.json",
-  "lazyCodeLoading": "requiredComponents"
+  "lazyCodeLoading": "requiredComponents",
+  "__usePrivacyCheck__": true
 }

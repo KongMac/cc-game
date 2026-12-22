@@ -1,4 +1,5 @@
 import type { LootRarity } from '../types/game';
+import { getConfiguredTtsBaseUrl, isWeChatMpLearningMode } from './mpCompliance';
 
 let audioCtx: AudioContext | null = null;
 let noiseBuffer: AudioBuffer | null = null;
@@ -292,6 +293,226 @@ function playShapedTone(ctx: AudioContext, opts: ShapedToneOptions): void {
   osc.stop(now + safeDuration + 0.03);
 }
 
+type MpEnergyPulseVariant =
+  | 'standard'
+  | 'rapid'
+  | 'spread'
+  | 'precision'
+  | 'heavy'
+  | 'beam'
+  | 'chime'
+  | 'burst';
+
+/**
+ * WeChat Mini-Program Learning Mode (mp_mode=learning):
+ * Soft, crisp sci-fi star-energy pulse audio replacing realistic gunpowder/explosive blasts.
+ */
+function playMpStarEnergyPulse(variant: MpEnergyPulseVariant = 'standard'): void {
+  withAudioCtx((ctx) => {
+    if (variant === 'rapid') {
+      [0, 0.052].forEach((delay, idx) => {
+        const lift = 1 + idx * 0.08;
+        playShapedTone(ctx, {
+          type: 'sine',
+          startFreq: 1480 * lift,
+          endFreq: 720 * lift,
+          duration: 0.052,
+          volume: 0.095,
+          attack: 0.003,
+          delay,
+        });
+        playShapedTone(ctx, {
+          type: 'triangle',
+          startFreq: 2220 * lift,
+          endFreq: 1320 * lift,
+          duration: 0.044,
+          volume: 0.045,
+          attack: 0.003,
+          delay,
+          filterType: 'bandpass',
+          filterFreq: 2400,
+          filterQ: 2.0,
+        });
+      });
+      return;
+    }
+
+    if (variant === 'spread') {
+      [880, 1108.73, 1318.51].forEach((freq, idx) => {
+        playShapedTone(ctx, {
+          type: 'sine',
+          startFreq: freq,
+          endFreq: freq * 0.56,
+          duration: 0.085,
+          volume: 0.085,
+          attack: 0.004,
+          delay: idx * 0.014,
+        });
+        playShapedTone(ctx, {
+          type: 'triangle',
+          startFreq: freq * 1.5,
+          endFreq: freq * 0.9,
+          duration: 0.07,
+          volume: 0.042,
+          attack: 0.004,
+          delay: idx * 0.014,
+        });
+      });
+      return;
+    }
+
+    if (variant === 'precision') {
+      playShapedTone(ctx, {
+        type: 'sine',
+        startFreq: 1760,
+        endFreq: 880,
+        duration: 0.13,
+        volume: 0.115,
+        attack: 0.004,
+      });
+      playShapedTone(ctx, {
+        type: 'triangle',
+        startFreq: 2637.02,
+        endFreq: 1760,
+        duration: 0.14,
+        volume: 0.052,
+        attack: 0.006,
+        delay: 0.012,
+        detune: 5,
+      });
+      return;
+    }
+
+    if (variant === 'heavy') {
+      [0, 0.078].forEach((delay) => {
+        playShapedTone(ctx, {
+          type: 'triangle',
+          startFreq: 660,
+          endFreq: 330,
+          duration: 0.085,
+          volume: 0.11,
+          attack: 0.004,
+          delay,
+          filterType: 'lowpass',
+          filterFreq: 1400,
+        });
+        playShapedTone(ctx, {
+          type: 'sine',
+          startFreq: 1320,
+          endFreq: 660,
+          duration: 0.072,
+          volume: 0.068,
+          attack: 0.004,
+          delay,
+        });
+      });
+      return;
+    }
+
+    if (variant === 'beam') {
+      playShapedTone(ctx, {
+        type: 'sine',
+        startFreq: 520,
+        endFreq: 1760,
+        duration: 0.08,
+        volume: 0.09,
+        attack: 0.006,
+      });
+      playShapedTone(ctx, {
+        type: 'sine',
+        startFreq: 1567.98,
+        endFreq: 783.99,
+        duration: 0.14,
+        volume: 0.11,
+        attack: 0.005,
+        delay: 0.065,
+      });
+      playShapedTone(ctx, {
+        type: 'triangle',
+        startFreq: 2349.32,
+        endFreq: 1318.51,
+        duration: 0.12,
+        volume: 0.048,
+        attack: 0.005,
+        delay: 0.072,
+      });
+      return;
+    }
+
+    if (variant === 'chime') {
+      playShapedTone(ctx, {
+        type: 'triangle',
+        startFreq: 659.25,
+        endFreq: 523.25,
+        duration: 0.15,
+        volume: 0.1,
+        attack: 0.004,
+      });
+      playShapedTone(ctx, {
+        type: 'sine',
+        startFreq: 1975.53,
+        endFreq: 1318.51,
+        duration: 0.14,
+        volume: 0.055,
+        attack: 0.006,
+        delay: 0.012,
+      });
+      return;
+    }
+
+    if (variant === 'burst') {
+      playShapedTone(ctx, {
+        type: 'sine',
+        startFreq: 240,
+        endFreq: 96,
+        duration: 0.22,
+        volume: 0.14,
+        attack: 0.008,
+      });
+      playShapedTone(ctx, {
+        type: 'triangle',
+        startFreq: 523.25,
+        endFreq: 783.99,
+        duration: 0.24,
+        volume: 0.08,
+        attack: 0.01,
+        delay: 0.015,
+      });
+      playShapedTone(ctx, {
+        type: 'sine',
+        startFreq: 1046.5,
+        endFreq: 1567.98,
+        duration: 0.22,
+        volume: 0.055,
+        attack: 0.012,
+        delay: 0.025,
+      });
+      return;
+    }
+
+    // Default 'standard': crisp crystal star-energy pulse
+    playShapedTone(ctx, {
+      type: 'sine',
+      startFreq: 1180,
+      endFreq: 540,
+      duration: 0.075,
+      volume: 0.11,
+      attack: 0.003,
+    });
+    playShapedTone(ctx, {
+      type: 'triangle',
+      startFreq: 2360,
+      endFreq: 1320,
+      duration: 0.06,
+      volume: 0.055,
+      attack: 0.003,
+      filterType: 'bandpass',
+      filterFreq: 2400,
+      filterQ: 1.8,
+    });
+  });
+}
+
 export const SFX = {
   /** Crisp tactile UI click */
   click() {
@@ -306,6 +527,10 @@ export const SFX = {
 
   /** Realistic suppressed tactical rifle shot (punchy bass + sharp crack + bolt click) */
   rifleShot(overdrive = false) {
+    if (isWeChatMpLearningMode()) {
+      playMpStarEnergyPulse(overdrive ? 'precision' : 'standard');
+      return;
+    }
     playNoiseBurst(0.085, 'bandpass', overdrive ? 1900 : 1450, 0.22, 0, 0.9);
     playTone(overdrive ? 210 : 165, 0.09, 'sawtooth', 0.16, 0, 42);
     playTone(980, 0.035, 'square', 0.05, 0.03, 620);
@@ -343,6 +568,24 @@ export const SFX = {
       | 'heavy'
       | 'sniper' = 'm4a1'
   ) {
+    if (isWeChatMpLearningMode()) {
+      if (archetype === 'sonic' || archetype === 'vector' || archetype === 'vector_pulse' || archetype === 'mp5' || archetype === 'smg') {
+        playMpStarEnergyPulse('rapid');
+      } else if (archetype === 'dragon' || archetype === 'm870' || archetype === 'm870_dragon') {
+        playMpStarEnergyPulse('spread');
+      } else if (archetype === 'awm' || archetype === 'sniper' || archetype === 'excalibur' || archetype === 'k437' || archetype === 'k437_blade') {
+        playMpStarEnergyPulse('precision');
+      } else if (archetype === 'lmg' || archetype === 'lmg_belt' || archetype === 'scarh' || archetype === 'heavy') {
+        playMpStarEnergyPulse('heavy');
+      } else if (archetype === 'railgun') {
+        playMpStarEnergyPulse('beam');
+      } else if (archetype === 'bow' || archetype === 'tactical_bow') {
+        playMpStarEnergyPulse('chime');
+      } else {
+        playMpStarEnergyPulse('standard');
+      }
+      return;
+    }
     if (archetype === 'sonic' || archetype === 'vector' || archetype === 'vector_pulse') {
       this.fireSonicVector();
     } else if (archetype === 'dragon' || archetype === 'm870' || archetype === 'm870_dragon') {
@@ -507,6 +750,10 @@ export const SFX = {
 
   /** Frag Grenade: deep sub-bass boom + filtered burst noise + metallic shrapnel crackle */
   fragExplode(): void {
+    if (isWeChatMpLearningMode()) {
+      playMpStarEnergyPulse('burst');
+      return;
+    }
     withAudioCtx((ctx) => {
       // Initial detonation crack & mid-low punch
       playSweptNoise(ctx, {
@@ -888,6 +1135,10 @@ export const SFX = {
 
   /** Tank Boss 120mm Cannon: heavy low-end cannon thump + resonant metallic barrel ring */
   tankCannon(): void {
+    if (isWeChatMpLearningMode()) {
+      playMpStarEnergyPulse('burst');
+      return;
+    }
     withAudioCtx((ctx) => {
       // Thunderous 120mm muzzle shockwave + sharp exit crack
       playSweptNoise(ctx, {
@@ -1354,6 +1605,10 @@ export const SFX = {
 
   /** V-45 声波脉冲冲锋枪: crisp high-RPM sci-fi acoustic pulse chirp + tight sub-thump */
   fireSonicVector(): void {
+    if (isWeChatMpLearningMode()) {
+      playMpStarEnergyPulse('rapid');
+      return;
+    }
     withAudioCtx((ctx) => {
       // High-RPM 3-pulse downward-recoil acoustic micro-burst (~1250 RPM cadence)
       const pulses = [0, 0.048, 0.096];
@@ -1420,6 +1675,10 @@ export const SFX = {
 
   /** SG-870 龙息词阵霰弹枪: booming multi-pellet shotgun blast + sizzling ember crackle tail */
   fireDragonShotgun(): void {
+    if (isWeChatMpLearningMode()) {
+      playMpStarEnergyPulse('spread');
+      return;
+    }
     withAudioCtx((ctx) => {
       // Heavy 12-gauge booming low-end chest punch
       playShapedTone(ctx, {
@@ -1507,6 +1766,10 @@ export const SFX = {
 
   /** K-437 圣光剑影突击步枪: refined metallic rifle crack + brief shimmering sword-steel harmonic overtone */
   fireExcaliburRifle(): void {
+    if (isWeChatMpLearningMode()) {
+      playMpStarEnergyPulse('precision');
+      return;
+    }
     withAudioCtx((ctx) => {
       // Refined supersonic rifle crack + tight chamber punch
       playSweptNoise(ctx, {
@@ -1633,6 +1896,10 @@ export const SFX = {
 
   /** 轻机枪 (M-249 / MG-201 / PK-762): deep rhythmic heavy machine-gun thud + metallic belt-clink transient */
   fireHeavyLmg(): void {
+    if (isWeChatMpLearningMode()) {
+      playMpStarEnergyPulse('heavy');
+      return;
+    }
     withAudioCtx((ctx) => {
       // Rhythmic 3-round heavy belt-fed burst (deep ~680 RPM cadence)
       const shots = [0, 0.088, 0.176];
@@ -1706,6 +1973,10 @@ export const SFX = {
 
   /** 手枪副武 / DE-50 沙暴手炮: massive hand-cannon punch + crisp steel slide-snap ring */
   fireDesertEagle(): void {
+    if (isWeChatMpLearningMode()) {
+      playMpStarEnergyPulse('standard');
+      return;
+    }
     withAudioCtx((ctx) => {
       // Thunderous .50 AE hand-cannon low-end blast & sharp muzzle whip
       playShapedTone(ctx, {
@@ -1795,8 +2066,12 @@ export const SFX = {
     });
   },
 
-  /** 复合战术弓 · 猎鹰: taut carbon bowstring twang + sleek whistling arrow whoosh */
+  /** 复合战术弓 · 苍鹰: taut carbon bowstring twang + sleek whistling arrow whoosh */
   fireTacticalBow(): void {
+    if (isWeChatMpLearningMode()) {
+      playMpStarEnergyPulse('chime');
+      return;
+    }
     withAudioCtx((ctx) => {
       // Release-aid caliper snap + damped carbon limb recoil thump
       playSweptNoise(ctx, {
@@ -2364,9 +2639,182 @@ export interface DialogueTurn {
 }
 
 let dialogueToken = 0;
+let activeFallbackAudio: HTMLAudioElement | null = null;
+let speechWatchdogTimer: number | null = null;
+
+type TtsFallbackReason =
+  | 'unsupported'
+  | 'android_wechat_no_voice'
+  | 'speech_error'
+  | 'speech_timeout'
+  | 'mp3_error';
+
+function clearSpeechWatchdog(): void {
+  if (speechWatchdogTimer !== null && typeof window !== 'undefined') {
+    window.clearTimeout(speechWatchdogTimer);
+  }
+  speechWatchdogTimer = null;
+}
+
+function clearActiveFallbackAudio(): void {
+  if (!activeFallbackAudio) return;
+  try {
+    activeFallbackAudio.onended = null;
+    activeFallbackAudio.onerror = null;
+    activeFallbackAudio.pause();
+    activeFallbackAudio.src = '';
+  } catch {
+    // ignore
+  }
+  activeFallbackAudio = null;
+}
+
+function isAndroidWeChatBrowser(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  return /MicroMessenger/i.test(ua) && /Android/i.test(ua);
+}
+
+function buildStaticTtsMp3Url(baseUrl: string, text: string): string {
+  const trimmedBase = baseUrl.trim().replace(/\/+$/, '');
+  const trimmedText = text.trim();
+  if (!trimmedBase || !trimmedText) return '';
+  const slug = trimmedText
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 80);
+  if (!slug) return '';
+  if (trimmedBase.includes('{text}') || trimmedBase.includes('{slug}')) {
+    return trimmedBase
+      .replace(/\{text\}/g, encodeURIComponent(trimmedText))
+      .replace(/\{slug\}/g, encodeURIComponent(slug));
+  }
+  return `${trimmedBase}/${encodeURIComponent(slug)}.mp3`;
+}
+
+/** Gentle dual-syllable acoustic cue pulse when native speech synthesis is unavailable or silent */
+function playSoftTtsCuePulse(): void {
+  withAudioCtx((ctx) => {
+    playShapedTone(ctx, {
+      type: 'sine',
+      startFreq: 659.25,
+      endFreq: 698.46,
+      duration: 0.11,
+      volume: 0.085,
+      attack: 0.01,
+    });
+    playShapedTone(ctx, {
+      type: 'triangle',
+      startFreq: 329.63,
+      duration: 0.1,
+      volume: 0.04,
+      attack: 0.012,
+      filterType: 'lowpass',
+      filterFreq: 1100,
+    });
+    playShapedTone(ctx, {
+      type: 'sine',
+      startFreq: 783.99,
+      endFreq: 880.0,
+      duration: 0.15,
+      volume: 0.09,
+      attack: 0.012,
+      delay: 0.095,
+    });
+    playShapedTone(ctx, {
+      type: 'triangle',
+      startFreq: 392.0,
+      duration: 0.14,
+      volume: 0.042,
+      attack: 0.014,
+      delay: 0.095,
+      filterType: 'lowpass',
+      filterFreq: 1200,
+    });
+  });
+}
+
+function dispatchTtsFallbackEvent(text: string, reason: TtsFallbackReason): void {
+  playSoftTtsCuePulse();
+  if (
+    typeof window !== 'undefined' &&
+    typeof window.dispatchEvent === 'function' &&
+    typeof CustomEvent !== 'undefined'
+  ) {
+    try {
+      window.dispatchEvent(
+        new CustomEvent('apex-tts-fallback', {
+          detail: { text, reason },
+        })
+      );
+    } catch {
+      // ignore in restricted environments
+    }
+  }
+}
+
+function triggerTtsFallback(
+  text: string,
+  reason: TtsFallbackReason,
+  token: number,
+  rate: number,
+  onComplete?: (usedAudio: boolean) => void
+): void {
+  if (token !== dialogueToken) return;
+  const baseUrl = getConfiguredTtsBaseUrl();
+  if (baseUrl && typeof Audio !== 'undefined') {
+    const mp3Url = buildStaticTtsMp3Url(baseUrl, text);
+    if (mp3Url) {
+      clearActiveFallbackAudio();
+      let settled = false;
+      const audio = new Audio(mp3Url);
+      activeFallbackAudio = audio;
+      try {
+        audio.playbackRate = Math.max(0.65, Math.min(1.25, rate));
+      } catch {
+        // ignore unsupported playbackRate
+      }
+      const handleFailure = () => {
+        if (settled || token !== dialogueToken) return;
+        settled = true;
+        if (activeFallbackAudio === audio) {
+          activeFallbackAudio = null;
+        }
+        dispatchTtsFallbackEvent(text, 'mp3_error');
+        onComplete?.(false);
+      };
+      audio.onended = () => {
+        if (settled) return;
+        settled = true;
+        if (activeFallbackAudio === audio) {
+          activeFallbackAudio = null;
+        }
+        if (token === dialogueToken) {
+          onComplete?.(true);
+        }
+      };
+      audio.onerror = handleFailure;
+      try {
+        const playResult = audio.play();
+        if (playResult && typeof playResult.catch === 'function') {
+          playResult.catch(handleFailure);
+        }
+        return;
+      } catch {
+        handleFailure();
+        return;
+      }
+    }
+  }
+  dispatchTtsFallbackEvent(text, reason);
+  onComplete?.(false);
+}
 
 export function stopSpeech() {
   dialogueToken += 1;
+  clearSpeechWatchdog();
+  clearActiveFallbackAudio();
   if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
     try {
       window.speechSynthesis.cancel();
@@ -2384,7 +2832,7 @@ export function unlockMobileAudio() {
   mobileAudioUnlocked = true;
   try {
     getCtx();
-    if ('speechSynthesis' in window) {
+    if ('speechSynthesis' in window && typeof SpeechSynthesisUtterance !== 'undefined') {
       window.speechSynthesis.getVoices();
       // Silent primer utterance unlocks iOS Safari TTS for subsequent async playback
       const primer = new SpeechSynthesisUtterance('');
@@ -2402,36 +2850,87 @@ if (typeof window !== 'undefined') {
   window.addEventListener('touchstart', onceUnlock, { once: true, passive: true });
 }
 
-/** Native Web Speech API English pronunciation engine (zero cost, works offline & mobile-safe) */
+/** Native Web Speech API English pronunciation engine with Android WeChat XWeb MP3 & acoustic cue fallback */
 export function speakEnglish(text: string, rate = 0.92) {
-  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+  const trimmed = text.trim();
+  if (!trimmed || typeof window === 'undefined') return;
+
+  const token = ++dialogueToken;
+  clearSpeechWatchdog();
+  clearActiveFallbackAudio();
+
+  if (!('speechSynthesis' in window) || typeof SpeechSynthesisUtterance === 'undefined') {
+    triggerTtsFallback(trimmed, 'unsupported', token, rate);
+    return;
+  }
+
   try {
-    dialogueToken += 1;
+    const voices = window.speechSynthesis.getVoices();
+    const enVoices = voices.filter((v) => /^en[-_]/i.test(v.lang));
+    if (isAndroidWeChatBrowser() && enVoices.length === 0) {
+      triggerTtsFallback(trimmed, 'android_wechat_no_voice', token, rate);
+      return;
+    }
+
     // Avoid iOS Safari bug where unconditional cancel() right before speak() drops audio
     if (window.speechSynthesis.speaking || window.speechSynthesis.pending) {
       window.speechSynthesis.cancel();
     }
-    const utter = new SpeechSynthesisUtterance(text);
+    const utter = new SpeechSynthesisUtterance(trimmed);
     utter.lang = 'en-US';
     utter.rate = Math.max(0.65, Math.min(1.2, rate));
     utter.pitch = 1.0;
 
-    const voices = window.speechSynthesis.getVoices();
     const preferred =
       voices.find(
         (v) => /en[-_]US/i.test(v.lang) && /Samantha|Google US English|Natural|Aria|Jenny/i.test(v.name)
       ) || voices.find((v) => /en[-_](US|GB)/i.test(v.lang));
     if (preferred) utter.voice = preferred;
 
+    let started = false;
+    let settled = false;
+
+    utter.onstart = () => {
+      started = true;
+      clearSpeechWatchdog();
+    };
+    utter.onend = () => {
+      settled = true;
+      clearSpeechWatchdog();
+    };
+    utter.onerror = (ev) => {
+      clearSpeechWatchdog();
+      if (settled || token !== dialogueToken) return;
+      const errCode = (ev as SpeechSynthesisErrorEvent | undefined)?.error;
+      if (errCode === 'canceled' || errCode === 'interrupted') return;
+      settled = true;
+      triggerTtsFallback(trimmed, 'speech_error', token, rate);
+    };
+
+    speechWatchdogTimer = window.setTimeout(() => {
+      speechWatchdogTimer = null;
+      if (settled || started || token !== dialogueToken) return;
+      if (window.speechSynthesis.speaking) return;
+      settled = true;
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        // ignore
+      }
+      triggerTtsFallback(trimmed, 'speech_timeout', token, rate);
+    }, 1200);
+
     window.speechSynthesis.speak(utter);
   } catch {
-    // Gracefully ignore in headless browsers
+    clearSpeechWatchdog();
+    triggerTtsFallback(trimmed, 'speech_error', token, rate);
   }
 }
 
 /**
  * Plays a realistic multi-turn English listening dialogue or monologue with
- * distinct Male / Female / Narrator pitches & optional "Play Twice" (读两遍) exam mode.
+ * distinct Male / Female / Narrator pitches, optional "Play Twice" (读两遍) mode,
+ * and automatic Android WeChat XWeb MP3 / acoustic-cue fallback.
  */
 export function speakDialogue(
   turns: DialogueTurn[],
@@ -2442,23 +2941,35 @@ export function speakDialogue(
     onFinish?: () => void;
   }
 ) {
-  if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+  if (typeof window === 'undefined') {
     options?.onFinish?.();
     return;
   }
 
   const token = ++dialogueToken;
+  clearSpeechWatchdog();
+  clearActiveFallbackAudio();
+
   const rate = Math.max(0.68, Math.min(1.18, options?.rate ?? 0.9));
   const totalPasses = options?.repeatTwice ? 2 : 1;
 
-  try {
-    window.speechSynthesis.cancel();
-  } catch {
-    // ignore
+  const speechSupported =
+    'speechSynthesis' in window && typeof SpeechSynthesisUtterance !== 'undefined';
+  const voices = speechSupported ? window.speechSynthesis.getVoices() : [];
+  const enVoices = voices.filter((v) => /^en[-_]/i.test(v.lang));
+  const forceFallback = !speechSupported || (isAndroidWeChatBrowser() && enVoices.length === 0);
+  const initialFallbackReason: TtsFallbackReason = !speechSupported
+    ? 'unsupported'
+    : 'android_wechat_no_voice';
+
+  if (speechSupported) {
+    try {
+      window.speechSynthesis.cancel();
+    } catch {
+      // ignore
+    }
   }
 
-  const voices = window.speechSynthesis.getVoices();
-  const enVoices = voices.filter((v) => /^en[-_]/i.test(v.lang));
   const femaleVoice =
     enVoices.find((v) => /Samantha|Aria|Jenny|Victoria|Karen|Google US English|Zira/i.test(v.name)) ||
     enVoices[0];
@@ -2487,6 +2998,17 @@ export function speakDialogue(
     const turn = turns[idx];
     options?.onTurnChange?.(idx, pass);
 
+    const advanceAfterFallback = (usedAudio: boolean) => {
+      if (token !== dialogueToken) return;
+      const delayMs = usedAudio ? 360 : 1100;
+      window.setTimeout(() => playStep(pass, idx + 1), delayMs);
+    };
+
+    if (forceFallback) {
+      triggerTtsFallback(turn.text, initialFallbackReason, token, rate, advanceAfterFallback);
+      return;
+    }
+
     try {
       const utter = new SpeechSynthesisUtterance(turn.text);
       utter.lang = 'en-US';
@@ -2502,20 +3024,49 @@ export function speakDialogue(
         if (femaleVoice) utter.voice = femaleVoice;
       }
 
+      let started = false;
+      let settled = false;
+
+      utter.onstart = () => {
+        started = true;
+        clearSpeechWatchdog();
+      };
       utter.onend = () => {
-        if (token !== dialogueToken) return;
+        clearSpeechWatchdog();
+        if (settled || token !== dialogueToken) return;
+        settled = true;
         window.setTimeout(() => playStep(pass, idx + 1), 360);
       };
-      utter.onerror = () => {
-        if (token !== dialogueToken) return;
-        options?.onFinish?.();
+      utter.onerror = (ev) => {
+        clearSpeechWatchdog();
+        if (settled || token !== dialogueToken) return;
+        const errCode = (ev as SpeechSynthesisErrorEvent | undefined)?.error;
+        if (errCode === 'canceled' || errCode === 'interrupted') return;
+        settled = true;
+        triggerTtsFallback(turn.text, 'speech_error', token, rate, advanceAfterFallback);
       };
+
+      speechWatchdogTimer = window.setTimeout(() => {
+        speechWatchdogTimer = null;
+        if (settled || started || token !== dialogueToken) return;
+        if (window.speechSynthesis.speaking) return;
+        settled = true;
+        try {
+          window.speechSynthesis.cancel();
+        } catch {
+          // ignore
+        }
+        triggerTtsFallback(turn.text, 'speech_timeout', token, rate, advanceAfterFallback);
+      }, 1400);
+
       window.speechSynthesis.speak(utter);
     } catch {
-      options?.onFinish?.();
+      clearSpeechWatchdog();
+      triggerTtsFallback(turn.text, 'speech_error', token, rate, advanceAfterFallback);
     }
   };
 
   playStep(1, 0);
 }
+
 
