@@ -4,6 +4,7 @@ export type NavTab =
   | 'hub'
   | 'raid'
   | 'vocab'
+  | 'grammar'
   | 'ops'
   | 'writing'
   | 'base'

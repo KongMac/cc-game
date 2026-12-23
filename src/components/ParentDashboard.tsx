@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   Bot,
   CheckCircle2,
+  Clock,
   Copy,
   Download,
   Mic,
@@ -15,7 +16,10 @@ import { ParentCurriculumPanel } from './CurriculumSelectorModal';
 import { ParentMembershipPanel } from './ParentMembershipPanel';
 import { ParentRewardVault } from './ParentRewardVault';
 import {
+  IconBook,
   IconCheck,
+  IconFlame,
+  IconHeadphones,
   IconLock,
   IconShield,
   IconStarlight,
@@ -33,6 +37,11 @@ import {
   type TournamentProgressState,
 } from '../data/examTournamentEngine';
 import {
+  ALL_GRAMMAR_MODULES,
+  getSprintGrammarSummary,
+  loadGrammarMastery,
+} from '../data/grammarMasteryEngine';
+import {
   getActiveVocabForCurriculum,
   getEditionMeta,
   getGradeLabel,
@@ -41,12 +50,18 @@ import {
   type CurriculumSettings,
 } from '../data/k12Curriculum';
 import {
+  getListeningSpeakingSummary,
+  type ListeningTaskType,
+  type SpeakingTaskType,
+} from '../data/listeningSpeakingExamBank';
+import {
   buildParentPraiseTip,
   computeParentReportStats,
   type ParentSubscriptionState,
 } from '../data/monetizationCatalog';
 import {
   loadRegionStudyProfile,
+  saveRegionStudyProfile,
   type StudentRegionStudyProfile,
 } from '../data/regionCurriculumMap';
 import {
@@ -54,7 +69,15 @@ import {
   saveEcosystemSave,
   type TacticalEcosystemSave,
 } from '../data/tacticalEcosystem';
-import type { AiSettings, PlayerState, SkillDimension } from '../types/game';
+import {
+  UNIT_MISSION_TIME_LIMIT_OPTIONS,
+  getUnitMissionOverview,
+  loadUnitMissionTimeLimitMin,
+  saveUnitMissionTimeLimitMin,
+  type UnitMissionSectionKey,
+} from '../data/unitFullMissionEngine';
+import type { AiSettings, PlayerState, SectorId, SkillDimension } from '../types/game';
+import { getAntiMemorizeStats } from '../utils/antiMemorizeEngine';
 import {
   estimateExamScore,
   generateParentReportMarkdown,
@@ -90,12 +113,57 @@ const DIM_LABELS: Record<SkillDimension, string> = {
 
 const PARENT_SECTION_ANCHORS: { id: string; label: string }[] = [
   { id: 'parent-overview-panel', label: '学情总览' },
+  { id: 'parent-grammar-sprint-card', label: '20 阶语法全通' },
+  { id: 'parent-unit-100-card', label: '100 分单元卷' },
+  { id: 'parent-ls-antimem-card', label: '听说与防背库' },
   { id: 'parent-exam-controls', label: '战考标准与口语调控' },
   { id: 'parent-curriculum-panel', label: 'K12 年级与教材' },
   { id: 'parent-reward-vault', label: '家长奖励空投' },
   { id: 'parent-membership-panel', label: '微信战报 · 护眼与增值' },
   { id: 'parent-settings-section', label: '基础参数与 AI' },
 ];
+
+const UNIT_100_SECTORS: { id: SectorId; label: string }[] = [
+  { id: 'G7', label: 'G7 筑基' },
+  { id: 'U1', label: '八上 U1' },
+  { id: 'U2', label: '八上 U2' },
+  { id: 'U3', label: '八上 U3' },
+  { id: 'U4', label: '八上 U4' },
+  { id: 'U5', label: '八上 U5' },
+  { id: 'U6', label: '八上 U6' },
+  { id: 'U7', label: '八上 U7' },
+  { id: 'U8', label: '八上 U8' },
+];
+
+const UNIT_100_SECTION_LABELS: { key: UnitMissionSectionKey; short: string; max: number }[] = [
+  { key: 'listening', short: '听力', max: 18 },
+  { key: 'grammar', short: '单选', max: 20 },
+  { key: 'cloze', short: '完形', max: 16 },
+  { key: 'reading', short: '阅读', max: 24 },
+  { key: 'syntax', short: '语篇', max: 12 },
+  { key: 'writing', short: '写作', max: 10 },
+];
+
+const LISTENING_TYPE_PARENT_LABELS: { key: ListeningTaskType; label: string }[] = [
+  { key: 'short_dialogue', label: '短对话听选' },
+  { key: 'long_dialogue', label: '长对话深听' },
+  { key: 'monologue', label: '独白信息捕捉' },
+  { key: 'number_time_trap', label: '细节数字时间陷阱' },
+];
+
+const SPEAKING_TYPE_PARENT_LABELS: { key: SpeakingTaskType; label: string }[] = [
+  { key: 'read_aloud', label: '听后朗读跟读' },
+  { key: 'listen_answer', label: '听后快速回答' },
+  { key: 'retell', label: '听后要点转述' },
+  { key: 'interview', label: '国际高中情景口试' },
+];
+
+function formatElapsedMinSec(totalSec: number): string {
+  const safe = Math.max(0, Math.round(totalSec));
+  const m = Math.floor(safe / 60);
+  const s = safe % 60;
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
 
 const PASS_SCORE_PILLS: { value: PassScoreThreshold; label: string }[] = [
   { value: 70, label: '70分 基础' },
@@ -121,6 +189,7 @@ export function ParentDashboard({
   curriculum,
   onUpdateCurriculum,
   regionProfile,
+  onRegionProfileChange,
   onSubscriptionChange,
   tournamentState,
   onTournamentConfigChange,
@@ -156,7 +225,20 @@ export function ParentDashboard({
     value: loadTournamentState(resolvedAccountId),
   }));
 
+  const [localRegionEntry, setLocalRegionEntry] = useState<{
+    accountId: string;
+    value: StudentRegionStudyProfile;
+  }>(() => ({
+    accountId: resolvedAccountId,
+    value: loadRegionStudyProfile(resolvedAccountId),
+  }));
+
   const [examConfigToast, setExamConfigToast] = useState('');
+  const [sprintToggleToast, setSprintToggleToast] = useState('');
+  const [unitMissionTimeMin, setUnitMissionTimeMin] = useState<number>(() =>
+    loadUnitMissionTimeLimitMin()
+  );
+  const [unitTimeToast, setUnitTimeToast] = useState('');
 
   const activeEco =
     eco ??
@@ -177,14 +259,71 @@ export function ParentDashboard({
       : loadTournamentState(resolvedAccountId));
 
   const activeRegionProfile = useMemo(
-    () => regionProfile ?? loadRegionStudyProfile(resolvedAccountId),
-    [regionProfile, resolvedAccountId]
+    () =>
+      regionProfile ??
+      (localRegionEntry.accountId === resolvedAccountId
+        ? localRegionEntry.value
+        : loadRegionStudyProfile(resolvedAccountId)),
+    [regionProfile, localRegionEntry, resolvedAccountId]
   );
+
+  const handleEnableSprintMode = () => {
+    if (activeRegionProfile.studyMode === 'sprint') return;
+    const nextProfile: StudentRegionStudyProfile = {
+      ...activeRegionProfile,
+      studyMode: 'sprint',
+    };
+    saveRegionStudyProfile(resolvedAccountId, nextProfile);
+    setLocalRegionEntry({ accountId: resolvedAccountId, value: nextProfile });
+    onRegionProfileChange?.(nextProfile);
+    setSprintToggleToast('已切换为突击冲刺模式 · 已启用 20 阶语法全通硬门禁');
+    window.setTimeout(() => setSprintToggleToast(''), 2800);
+  };
+
+  const handleSelectUnitTimeLimit = (minutes: number) => {
+    saveUnitMissionTimeLimitMin(minutes);
+    setUnitMissionTimeMin(minutes);
+    setUnitTimeToast(`整单元 100 分作战限时已设为 ${minutes} 分钟（到时自动交卷）`);
+    window.setTimeout(() => setUnitTimeToast(''), 2600);
+  };
 
   const gradeLabel = useMemo(
     () =>
       getGradeLabel(activeCurriculum.currentGrade, activeCurriculum.currentSemester) || '八年级上册',
     [activeCurriculum.currentGrade, activeCurriculum.currentSemester]
+  );
+
+  const grammarProgressMap = useMemo(
+    () => loadGrammarMastery(resolvedAccountId),
+    [resolvedAccountId]
+  );
+  const grammarSummary = useMemo(
+    () =>
+      getSprintGrammarSummary(
+        resolvedAccountId,
+        activeTournamentState.examConfig.passScoreThreshold
+      ),
+    [resolvedAccountId, activeTournamentState.examConfig.passScoreThreshold]
+  );
+  const unitMissionOverview = useMemo(
+    () =>
+      getUnitMissionOverview(
+        resolvedAccountId,
+        activeTournamentState.examConfig.passScoreThreshold
+      ),
+    [resolvedAccountId, activeTournamentState.examConfig.passScoreThreshold]
+  );
+  const lsSummary = useMemo(
+    () =>
+      getListeningSpeakingSummary(
+        resolvedAccountId,
+        activeTournamentState.examConfig.passScoreThreshold
+      ),
+    [resolvedAccountId, activeTournamentState.examConfig.passScoreThreshold]
+  );
+  const antiMemStats = useMemo(
+    () => getAntiMemorizeStats(resolvedAccountId),
+    [resolvedAccountId]
   );
 
   const handleUpdateEco = (next: TacticalEcosystemSave) => {
@@ -712,6 +851,858 @@ export function ParentDashboard({
           )}
         </div>
       </div>
+
+      {/* Flagship v13: 20-Stage Pre-8A & 8A Grammar Sprint Mastery Matrix (Apple Screen Time / Linear style) */}
+      <section
+        id="parent-grammar-sprint-card"
+        className="panel"
+        style={{
+          background: '#10151E',
+          border: '1px solid rgba(255, 255, 255, 0.08)',
+          padding: '20px 22px',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 16,
+        }}
+      >
+        {/* Header Row */}
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'flex-start',
+            justifyContent: 'space-between',
+            gap: 12,
+            flexWrap: 'wrap',
+          }}
+        >
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <IconBook size={17} color="#E2B86B" />
+              <h3 style={{ fontSize: 16.5, color: '#F4F6FA' }}>
+                八年级上及之前（20 阶）语法突击全通矩阵
+              </h3>
+              <span
+                className="tag"
+                style={{
+                  fontSize: 11,
+                  fontFamily: 'var(--font-mono)',
+                  background: grammarSummary.isAllPre8aAnd8aComplete
+                    ? 'rgba(45, 212, 138, 0.12)'
+                    : 'rgba(226, 184, 107, 0.11)',
+                  border: grammarSummary.isAllPre8aAnd8aComplete
+                    ? '1px solid rgba(45, 212, 138, 0.34)'
+                    : '1px solid rgba(226, 184, 107, 0.3)',
+                  color: grammarSummary.isAllPre8aAnd8aComplete ? '#2DD48A' : '#F0CF8E',
+                }}
+              >
+                {grammarSummary.clearedCount} / {grammarSummary.totalModules} 阶 ({grammarSummary.percent}%)
+              </span>
+            </div>
+            <p style={{ margin: 0, fontSize: 12.5, color: '#9AA6B8' }}>
+              覆盖小学高段/七上（6 阶）+ 七年级下册（6 阶）+ 八年级上册 U1–U8（8 阶），共 160 道四选一核心语法精炼题。
+            </p>
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+            {sprintToggleToast && (
+              <span className="tag tag-emerald" style={{ fontSize: 11.5 }}>
+                <IconCheck size={12} /> {sprintToggleToast}
+              </span>
+            )}
+            <div
+              style={{
+                fontFamily: 'var(--font-mono)',
+                fontSize: 28,
+                fontWeight: 700,
+                fontVariantNumeric: 'tabular-nums',
+                color: grammarSummary.isAllPre8aAnd8aComplete ? '#2DD48A' : '#F4F6FA',
+                lineHeight: 1,
+              }}
+            >
+              {grammarSummary.clearedCount}
+              <span style={{ fontSize: 13.5, fontWeight: 500, color: '#647287' }}>
+                /{grammarSummary.totalModules} 阶
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {/* Overall Slim Progress Bar */}
+        <div className="progress-track" style={{ height: 6 }}>
+          <div
+            className={`progress-fill ${grammarSummary.isAllPre8aAnd8aComplete ? '' : 'progress-fill-amber'}`}
+            style={{
+              width: `${Math.max(grammarSummary.clearedCount > 0 ? 4 : 0, grammarSummary.percent)}%`,
+              background: grammarSummary.isAllPre8aAnd8aComplete ? '#2DD48A' : '#E2B86B',
+            }}
+          />
+        </div>
+
+        {/* 3 Stage-Band Breakdown Cards (小学/七上 · 七下 · 八上 U1-U8) */}
+        <div
+          className="parent-grammar-bands"
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(185px, 1fr))',
+            gap: 10,
+          }}
+        >
+          {grammarSummary.bands.map((b) => {
+            const bandPct = Math.round((b.cleared / Math.max(1, b.total)) * 100);
+            const bandDone = b.cleared >= b.total;
+            const bandTitle =
+              b.band === 'foundation_g7a'
+                ? '小学 / 七上基础'
+                : b.band === 'g7b'
+                  ? '七年级下册'
+                  : '八年级上册 U1–U8';
+            return (
+              <div
+                key={b.band}
+                className="panel-inset"
+                style={{
+                  padding: '12px 14px',
+                  background: '#0C1018',
+                  border: bandDone
+                    ? '1px solid rgba(45, 212, 138, 0.28)'
+                    : '1px solid rgba(255, 255, 255, 0.07)',
+                  borderRadius: 10,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 6,
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5, color: '#9AA6B8' }}>
+                    <span
+                      style={{
+                        width: 7,
+                        height: 7,
+                        borderRadius: '50%',
+                        background: bandDone ? '#2DD48A' : '#E2B86B',
+                      }}
+                    />
+                    {bandTitle}
+                  </span>
+                  <span
+                    style={{
+                      fontFamily: 'var(--font-mono)',
+                      fontSize: 12.5,
+                      fontWeight: 700,
+                      color: bandDone ? '#2DD48A' : '#F4F6FA',
+                    }}
+                  >
+                    {b.cleared}/{b.total}
+                  </span>
+                </div>
+                <div className="progress-track" style={{ height: 4 }}>
+                  <div
+                    className="progress-fill"
+                    style={{
+                      width: `${bandPct}%`,
+                      background: bandDone ? '#2DD48A' : '#E2B86B',
+                    }}
+                  />
+                </div>
+                <div style={{ fontSize: 11, color: '#647287' }}>
+                  {bandDone ? '本学段已全部达标' : `尚需攻克 ${b.total - b.cleared} 阶`}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        {/* 20-Cell Compact Status Matrix */}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              flexWrap: 'wrap',
+              gap: 8,
+              fontSize: 11.5,
+              color: '#9AA6B8',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                <span style={{ width: 7, height: 7, borderRadius: '50%', background: '#2DD48A' }} />
+                已达标
+              </span>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                <span style={{ width: 7, height: 7, borderRadius: '50%', background: '#FB7185' }} />
+                薄弱待补齐
+              </span>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                <span style={{ width: 7, height: 7, borderRadius: '50%', background: '#647287' }} />
+                待攻克
+              </span>
+            </div>
+            {grammarSummary.nextRecommendedModule && (
+              <span style={{ fontFamily: 'var(--font-mono)', color: '#F0CF8E' }}>
+                下一推荐：#{String(grammarSummary.nextRecommendedModule.order).padStart(2, '0')}{' '}
+                {grammarSummary.nextRecommendedModule.title}
+              </span>
+            )}
+          </div>
+
+          <div className="parent-grammar-matrix">
+            {ALL_GRAMMAR_MODULES.map((mod) => {
+              const prog = grammarProgressMap[mod.id];
+              const isCleared = Boolean(prog?.cleared);
+              const isWeak =
+                !isCleared &&
+                (Boolean(prog && prog.attempts > 0) ||
+                  grammarSummary.weakModuleIds.includes(mod.id));
+              const dotColor = isCleared ? '#2DD48A' : isWeak ? '#FB7185' : '#647287';
+              const borderColor = isCleared
+                ? 'rgba(45, 212, 138, 0.3)'
+                : isWeak
+                  ? 'rgba(251, 113, 133, 0.36)'
+                  : 'rgba(255, 255, 255, 0.07)';
+              const statusLabel = isCleared
+                ? `${prog?.bestAccuracy ?? 100}%`
+                : isWeak
+                  ? `${prog?.bestAccuracy ?? 0}%`
+                  : '待练';
+
+              return (
+                <div
+                  key={mod.id}
+                  id={`parent-grammar-cell-${mod.order}`}
+                  className={`parent-grammar-cell ${isCleared ? 'cleared' : isWeak ? 'weak' : ''}`}
+                  title={`${mod.gradeLabel} · ${mod.title}｜${mod.formula}`}
+                  style={{
+                    padding: '9px 10px',
+                    borderRadius: 8,
+                    background: '#0C1018',
+                    border: `1px solid ${borderColor}`,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'stretch',
+                    textAlign: 'left',
+                    gap: 4,
+                    minWidth: 0,
+                    overflow: 'hidden',
+                  }}
+                >
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 6,
+                      width: '100%',
+                      minWidth: 0,
+                      overflow: 'hidden',
+                      fontFamily: 'var(--font-mono)',
+                      fontSize: 10.5,
+                    }}
+                  >
+                    <span
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 5,
+                        color: '#9AA6B8',
+                        flex: '1 1 auto',
+                        minWidth: 0,
+                        overflow: 'hidden',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      <span
+                        style={{
+                          width: 6,
+                          height: 6,
+                          borderRadius: '50%',
+                          background: dotColor,
+                          flexShrink: 0,
+                        }}
+                      />
+                      <span
+                        style={{
+                          minWidth: 0,
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        {String(mod.order).padStart(2, '0')} · {mod.gradeLabel}
+                      </span>
+                    </span>
+                    <span
+                      style={{
+                        color: isCleared ? '#2DD48A' : isWeak ? '#FB7185' : '#647287',
+                        fontWeight: 700,
+                        flexShrink: 0,
+                      }}
+                    >
+                      {statusLabel}
+                    </span>
+                  </div>
+                  <div
+                    style={{
+                      display: 'block',
+                      width: '100%',
+                      minWidth: 0,
+                      fontSize: 12,
+                      fontWeight: 600,
+                      color: isCleared ? '#F4F6FA' : '#CBD4E1',
+                      whiteSpace: 'nowrap',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                    }}
+                  >
+                    {mod.title}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Sprint Gate Enforcement Status + One-Tap Sprint Switch */}
+        <div
+          id="parent-grammar-sprint-gate-note"
+          className="panel-inset"
+          style={{
+            padding: '12px 14px',
+            background: '#0C1018',
+            border: '1px solid rgba(255, 255, 255, 0.08)',
+            borderLeft:
+              activeRegionProfile.studyMode === 'sprint'
+                ? '2.5px solid #E2B86B'
+                : '2.5px solid #38BDF8',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: 10,
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'flex-start', gap: 9, flex: '1 1 280px', fontSize: 12.6, lineHeight: 1.55 }}>
+            {activeRegionProfile.studyMode === 'sprint' ? (
+              <IconFlame size={16} color="#E2B86B" />
+            ) : (
+              <IconShield size={16} color="#38BDF8" />
+            )}
+            <div>
+              {activeRegionProfile.studyMode === 'sprint' ? (
+                <>
+                  <strong style={{ color: '#F4F6FA' }}>
+                    当前为突击冲刺模式：已强制要求完成八上及之前全部 20 阶语法达标才解锁终局综合考核
+                  </strong>
+                  <span style={{ display: 'block', color: '#9AA6B8', marginTop: 2 }}>
+                    {grammarSummary.isAllPre8aAnd8aComplete
+                      ? '恭喜！孩子已完成全部 20 阶前置与八上语法达标，终局综合考核通道已全面开放。'
+                      : `当前进度 ${grammarSummary.clearedCount}/${grammarSummary.totalModules} 阶，尚需完成剩余 ${grammarSummary.totalModules - grammarSummary.clearedCount} 阶（每关 8 题达到分数线即解锁）。`}
+                  </span>
+                </>
+              ) : (
+                <>
+                  <strong style={{ color: '#F4F6FA' }}>
+                    当前为日常稳步模式（未开启 20 阶语法全通硬门禁）
+                  </strong>
+                  <span style={{ display: 'block', color: '#9AA6B8', marginTop: 2 }}>
+                    如需强化复习，一键切入突击冲刺模式后将自动强制要求八上及之前全部 20 阶语法达标才解锁终局综合考核。
+                  </span>
+                </>
+              )}
+            </div>
+          </div>
+
+          {activeRegionProfile.studyMode !== 'sprint' && (
+            <button
+              id="btn-parent-enable-grammar-sprint"
+              type="button"
+              className="btn btn-primary btn-sm"
+              style={{ minHeight: 40, flexShrink: 0 }}
+              onClick={handleEnableSprintMode}
+            >
+              <IconFlame size={14} /> 一键切入突击冲刺模式
+            </button>
+          )}
+        </div>
+      </section>
+
+      {/* Flagship v15: 9-Unit 100-Point Full Exam Mission Scoreboard + Adjustable Hard Time Limit */}
+      <section
+        id="parent-unit-100-card"
+        className="panel"
+        style={{
+          background: '#10151E',
+          border: '1px solid rgba(255, 255, 255, 0.08)',
+          padding: '20px 22px',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 16,
+        }}
+      >
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'flex-start',
+            justifyContent: 'space-between',
+            gap: 14,
+            flexWrap: 'wrap',
+          }}
+        >
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <IconTrophy size={17} color="#E2B86B" />
+              <h3 style={{ fontSize: 16.5, color: '#F4F6FA' }}>
+                各单元 100 分全真试卷作战成绩单
+              </h3>
+              <span
+                className="tag"
+                style={{
+                  fontSize: 11,
+                  fontFamily: 'var(--font-mono)',
+                  background: 'rgba(226, 184, 107, 0.11)',
+                  border: '1px solid rgba(226, 184, 107, 0.3)',
+                  color: '#F0CF8E',
+                }}
+              >
+                已达标 {unitMissionOverview.clearedUnits} / {unitMissionOverview.totalUnits} 单元
+              </span>
+              <span
+                className="tag"
+                style={{
+                  fontSize: 11,
+                  fontFamily: 'var(--font-mono)',
+                  background: 'rgba(255, 255, 255, 0.04)',
+                  border: '1px solid rgba(255, 255, 255, 0.09)',
+                  color: '#9AA6B8',
+                }}
+              >
+                41 题 · 6 大板块 · 及格线 ≥{activeTournamentState.examConfig.passScoreThreshold}分
+              </span>
+            </div>
+            <p style={{ margin: 0, fontSize: 12.5, color: '#9AA6B8' }}>
+              每单元完整复刻北京海淀初二整套大卷体量（听力 18 + 单选 20 + 完形 16 + 双篇阅读 24 + 语篇构装 12 + 书面表达 10 = 100 分）。测验中听力严格对标正规考试限播 2 遍（1.0× 原速盲听），交卷复盘后开放无限次慢速反复精听与双语原文对照，重打自动换变式卷并洗牌选项。
+            </p>
+          </div>
+
+          {/* Parent Adjustable Unit 100-Pt Hard Time Limit Segmented Control (45 / 60 / 90m) */}
+          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 6 }}>
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, color: '#9AA6B8' }}>
+              <Clock size={13} color="#E2B86B" />
+              <span>整单元限时（默认 60 分钟 · 90 分钟对标北京海淀全真大考）</span>
+            </div>
+            <div
+              id="parent-unit-time-limit-control"
+              className="parent-segmented"
+              style={{
+                display: 'inline-grid',
+                gridTemplateColumns: `repeat(${UNIT_MISSION_TIME_LIMIT_OPTIONS.length}, minmax(0, 1fr))`,
+                gap: 3,
+                padding: 3,
+                borderRadius: 9,
+                background: '#080B10',
+                border: '1px solid rgba(255, 255, 255, 0.07)',
+              }}
+            >
+              {UNIT_MISSION_TIME_LIMIT_OPTIONS.map((mins) => {
+                const minsVal = Number(mins);
+                const active = unitMissionTimeMin === minsVal;
+                const pillLabel =
+                  minsVal === 60 ? '60分钟 · 默认' : minsVal === 90 ? '90分钟 · 全真' : `${minsVal}分钟`;
+                return (
+                  <button
+                    key={mins}
+                    id={`btn-unit-time-${mins}`}
+                    type="button"
+                    className={`parent-seg-btn ${active ? 'active' : ''}`}
+                    style={{
+                      minHeight: 34,
+                      padding: '5px 10px',
+                      borderRadius: 7,
+                      border: active ? '1px solid rgba(226, 184, 107, 0.34)' : '1px solid transparent',
+                      background: active ? '#20293A' : 'transparent',
+                      color: active ? '#F0CF8E' : '#9AA6B8',
+                      fontSize: 11.5,
+                      fontWeight: active ? 700 : 500,
+                      fontFamily: 'var(--font-mono)',
+                      cursor: 'pointer',
+                      whiteSpace: 'nowrap',
+                    }}
+                    onClick={() => handleSelectUnitTimeLimit(mins)}
+                  >
+                    {pillLabel}
+                  </button>
+                );
+              })}
+            </div>
+            {unitTimeToast && (
+              <span className="tag tag-emerald" style={{ fontSize: 11 }}>
+                <IconCheck size={11} /> {unitTimeToast}
+              </span>
+            )}
+          </div>
+        </div>
+
+        {/* 9-Unit (G7 + U1..U8) 100-Point Full Paper Grid */}
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fill, minmax(238px, 1fr))',
+            gap: 10,
+          }}
+        >
+          {UNIT_100_SECTORS.map((sec) => {
+            const ov = unitMissionOverview.bySector[sec.id];
+            const latest = ov?.latest;
+            const passed = Boolean(ov?.passed);
+            const attempted = (ov?.attempts ?? 0) > 0;
+            const dotColor = passed ? '#2DD48A' : attempted ? '#E2B86B' : '#647287';
+
+            return (
+              <div
+                key={sec.id}
+                id={`parent-unit-100-cell-${sec.id}`}
+                className="panel-inset"
+                style={{
+                  padding: '12px 13px',
+                  background: '#0C1018',
+                  border: passed
+                    ? '1px solid rgba(45, 212, 138, 0.3)'
+                    : attempted
+                      ? '1px solid rgba(226, 184, 107, 0.28)'
+                      : '1px solid rgba(255, 255, 255, 0.07)',
+                  borderRadius: 10,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 8,
+                  minWidth: 0,
+                  overflow: 'hidden',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 700, color: '#F4F6FA' }}>
+                    <span style={{ width: 7, height: 7, borderRadius: '50%', background: dotColor, flexShrink: 0 }} />
+                    {sec.label}
+                  </span>
+                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                    {ov?.hasDraft && (
+                      <span
+                        className="tag"
+                        style={{
+                          fontSize: 10,
+                          padding: '1px 6px',
+                          background: 'rgba(56, 189, 248, 0.12)',
+                          color: '#7DD3FC',
+                          border: '1px solid rgba(56, 189, 248, 0.28)',
+                        }}
+                      >
+                        有断点
+                      </span>
+                    )}
+                    <span
+                      style={{
+                        fontFamily: 'var(--font-mono)',
+                        fontSize: 15,
+                        fontWeight: 800,
+                        fontVariantNumeric: 'tabular-nums',
+                        color: passed ? '#2DD48A' : attempted ? '#F4F6FA' : '#647287',
+                      }}
+                    >
+                      {attempted ? `${ov.bestScore}` : '--'}
+                      <span style={{ fontSize: 10.5, fontWeight: 500, color: '#647287' }}>/100</span>
+                    </span>
+                  </div>
+                </div>
+
+                {latest ? (
+                  <>
+                    <div
+                      style={{
+                        display: 'grid',
+                        gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
+                        gap: 4,
+                        fontFamily: 'var(--font-mono)',
+                        fontSize: 10.5,
+                      }}
+                    >
+                      {UNIT_100_SECTION_LABELS.map((item) => {
+                        const s = latest.sectionScores[item.key];
+                        const earned = s?.earned ?? 0;
+                        const max = s?.max ?? item.max;
+                        const ratio = max > 0 ? earned / max : 0;
+                        return (
+                          <div
+                            key={item.key}
+                            style={{
+                              padding: '3px 5px',
+                              borderRadius: 5,
+                              background: '#10151E',
+                              border: '1px solid rgba(255, 255, 255, 0.05)',
+                              display: 'flex',
+                              justifyContent: 'space-between',
+                              gap: 2,
+                              color: '#9AA6B8',
+                            }}
+                          >
+                            <span>{item.short}</span>
+                            <strong style={{ color: ratio >= 0.85 ? '#2DD48A' : ratio >= 0.65 ? '#F4F6FA' : '#FB7185' }}>
+                              {earned}/{max}
+                            </strong>
+                          </div>
+                        );
+                      })}
+                    </div>
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        fontSize: 11,
+                        color: '#647287',
+                        fontFamily: 'var(--font-mono)',
+                      }}
+                    >
+                      <span>
+                        共 {ov.attempts} 次 · 最近用时 {formatElapsedMinSec(latest.elapsedSec)}
+                      </span>
+                      <span style={{ color: latest.timedOut ? '#FB7185' : passed ? '#2DD48A' : '#E2B86B' }}>
+                        {latest.timedOut ? '超时自动交卷' : passed ? '已达标' : '待冲高分'}
+                      </span>
+                    </div>
+                  </>
+                ) : (
+                  <div style={{ fontSize: 11.5, color: '#647287', lineHeight: 1.5 }}>
+                    尚未发起本单元 100 分完整试卷作战（41 题 · 限时 {unitMissionTimeMin} 分钟）
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* Flagship v15: Listening & Speaking 4-Type Mastery + 320-Question Anti-Memorize Bank Telemetry */}
+      <section
+        id="parent-ls-antimem-card"
+        className="panel"
+        style={{
+          background: '#10151E',
+          border: '1px solid rgba(255, 255, 255, 0.08)',
+          padding: '20px 22px',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 16,
+        }}
+      >
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'flex-start',
+            justifyContent: 'space-between',
+            gap: 12,
+            flexWrap: 'wrap',
+          }}
+        >
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <IconHeadphones size={17} color="#38BDF8" />
+              <h3 style={{ fontSize: 16.5, color: '#F4F6FA' }}>
+                听说 4 题型完成度 &amp; 真题防背库统计
+              </h3>
+              <span
+                className="tag"
+                style={{
+                  fontSize: 11,
+                  fontFamily: 'var(--font-mono)',
+                  background: 'rgba(56, 189, 248, 0.1)',
+                  border: '1px solid rgba(56, 189, 248, 0.28)',
+                  color: '#7DD3FC',
+                }}
+              >
+                320 题双卷语法真题池 · 动态洗牌防背题
+              </span>
+            </div>
+            <p style={{ margin: 0, fontSize: 12.5, color: '#9AA6B8' }}>
+              追踪北京英语听说机考 4 类听力 + 4 类口语任务及限时综合验收测（听力 12 分钟 / 口语 7 分钟，测验限播 2 遍，交卷复盘开放无限次慢速精听），并统计反背题引擎已覆盖的真题变式去重题数。
+            </p>
+          </div>
+        </div>
+
+        {/* Top 3 Unified Bone-White Summary KPIs */}
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))',
+            gap: 10,
+          }}
+        >
+          <div
+            className="panel-inset"
+            style={{
+              padding: '13px 15px',
+              background: '#0C1018',
+              border: '1px solid rgba(255, 255, 255, 0.07)',
+              borderRadius: 10,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 5,
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: '#9AA6B8' }}>
+              <span style={{ width: 7, height: 7, borderRadius: '50%', background: '#38BDF8' }} />
+              <span>完整听力训练与盲听验收测</span>
+            </div>
+            <div style={{ fontFamily: 'var(--font-mono)', fontSize: 28, fontWeight: 700, fontVariantNumeric: 'tabular-nums', color: '#F4F6FA', lineHeight: 1.1 }}>
+              {lsSummary.listeningPacksCompleted}
+              <span style={{ fontSize: 13, color: '#647287', fontWeight: 500 }}>/{lsSummary.listeningPacksTotal} 组</span>
+            </div>
+            <div style={{ fontSize: 11.5, color: lsSummary.passedListeningComprehensive ? '#2DD48A' : '#9AA6B8' }}>
+              10 题综合盲听测：{lsSummary.passedListeningComprehensive ? '已达标' : '待达标'}（最高 {lsSummary.listeningComprehensiveBestPct}%）
+            </div>
+          </div>
+
+          <div
+            className="panel-inset"
+            style={{
+              padding: '13px 15px',
+              background: '#0C1018',
+              border: '1px solid rgba(255, 255, 255, 0.07)',
+              borderRadius: 10,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 5,
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: '#9AA6B8' }}>
+              <span style={{ width: 7, height: 7, borderRadius: '50%', background: '#E2B86B' }} />
+              <span>口语 4 阶特训与综合口试</span>
+            </div>
+            <div style={{ fontFamily: 'var(--font-mono)', fontSize: 28, fontWeight: 700, fontVariantNumeric: 'tabular-nums', color: '#F4F6FA', lineHeight: 1.1 }}>
+              {lsSummary.speakingTasksCompleted}
+              <span style={{ fontSize: 13, color: '#647287', fontWeight: 500 }}>/{lsSummary.speakingTasksTotal} 项</span>
+            </div>
+            <div style={{ fontSize: 11.5, color: lsSummary.passedSpeakingComprehensive ? '#2DD48A' : '#9AA6B8' }}>
+              4 环节综合口语测：{lsSummary.passedSpeakingComprehensive ? '已达标' : '待达标'}（最高 {lsSummary.speakingComprehensiveBestPct}%）
+            </div>
+          </div>
+
+          <div
+            className="panel-inset"
+            style={{
+              padding: '13px 15px',
+              background: '#0C1018',
+              border: '1px solid rgba(255, 255, 255, 0.07)',
+              borderRadius: 10,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 5,
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: '#9AA6B8' }}>
+              <span style={{ width: 7, height: 7, borderRadius: '50%', background: '#2DD48A' }} />
+              <span>真题防背库已去重覆盖</span>
+            </div>
+            <div style={{ fontFamily: 'var(--font-mono)', fontSize: 28, fontWeight: 700, fontVariantNumeric: 'tabular-nums', color: '#F4F6FA', lineHeight: 1.1 }}>
+              {antiMemStats.totalSeen}
+              <span style={{ fontSize: 13, color: '#647287', fontWeight: 500 }}> 题</span>
+            </div>
+            <div style={{ fontSize: 11.5, color: '#9AA6B8' }}>
+              320 题双卷语法真题池 · 已追踪 {antiMemStats.scopesTracked} 个专项池
+            </div>
+          </div>
+        </div>
+
+        {/* 2-Column 4-Type Listening & 4-Type Speaking Breakdown */}
+        <div className="grid-2" style={{ gap: 12 }}>
+          {/* Listening 4 Types */}
+          <div
+            className="panel-inset"
+            style={{
+              padding: '13px 15px',
+              background: '#0C1018',
+              border: '1px solid rgba(255, 255, 255, 0.07)',
+              borderRadius: 10,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 9,
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 13, fontWeight: 700, color: '#F4F6FA' }}>
+              <span>听力理解 4 大题型完成度</span>
+              <span style={{ fontFamily: 'var(--font-mono)', fontSize: 12, color: '#7DD3FC' }}>
+                综合进度 {lsSummary.overallListeningPct}%
+              </span>
+            </div>
+            {LISTENING_TYPE_PARENT_LABELS.map((item) => {
+              const m = lsSummary.listeningByType[item.key];
+              const pct = Math.round(((m?.completed ?? 0) / Math.max(1, m?.total ?? 1)) * 100);
+              return (
+                <div key={item.key} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, color: '#CBD4E1' }}>
+                    <span>{item.label}</span>
+                    <span style={{ fontFamily: 'var(--font-mono)', color: '#9AA6B8' }}>
+                      {m?.completed ?? 0}/{m?.total ?? 0} 组 · 均分 {m?.avgBestPct ?? 0}%
+                    </span>
+                  </div>
+                  <div className="progress-track" style={{ height: 4 }}>
+                    <div
+                      className="progress-fill"
+                      style={{
+                        width: `${pct}%`,
+                        background: pct >= 100 ? '#2DD48A' : '#38BDF8',
+                      }}
+                    />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Speaking 4 Types */}
+          <div
+            className="panel-inset"
+            style={{
+              padding: '13px 15px',
+              background: '#0C1018',
+              border: '1px solid rgba(255, 255, 255, 0.07)',
+              borderRadius: 10,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 9,
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 13, fontWeight: 700, color: '#F4F6FA' }}>
+              <span>口语机考 4 大题型完成度</span>
+              <span style={{ fontFamily: 'var(--font-mono)', fontSize: 12, color: '#F0CF8E' }}>
+                综合进度 {lsSummary.overallSpeakingPct}%
+              </span>
+            </div>
+            {SPEAKING_TYPE_PARENT_LABELS.map((item) => {
+              const m = lsSummary.speakingByType[item.key];
+              const pct = Math.round(((m?.completed ?? 0) / Math.max(1, m?.total ?? 1)) * 100);
+              return (
+                <div key={item.key} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, color: '#CBD4E1' }}>
+                    <span>{item.label}</span>
+                    <span style={{ fontFamily: 'var(--font-mono)', color: '#9AA6B8' }}>
+                      {m?.completed ?? 0}/{m?.total ?? 0} 项 · 均分 {m?.avgBestPct ?? 0}%
+                    </span>
+                  </div>
+                  <div className="progress-track" style={{ height: 4 }}>
+                    <div
+                      className="progress-fill"
+                      style={{
+                        width: `${pct}%`,
+                        background: pct >= 100 ? '#2DD48A' : '#E2B86B',
+                      }}
+                    />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </section>
 
       {/* Exam-Tournament Blueprint: Passing Score Bar, 3D Difficulty & Guarded Speaking Controls */}
       {(() => {

@@ -1,9 +1,11 @@
 // ============================================================================
-// 《苍穹行动 · 战术词域》 LEARNING-EARNED HOLOGRAPHIC TACTICAL GACHA SYSTEM
+// 《苍穹行动 · 战术词域》 HARDCORE SCARCITY HOLOGRAPHIC TACTICAL GACHA SYSTEM
 // - 100% Free & Mission-Earned ONLY (0 paid gacha, 0 real-currency strings)
-// - 24 Original IP-Clean Collectible Cards across 5 Rarity Tiers (R → EX)
-// - Per-account persistence (`apex_tactical_gacha_v1_<accountId>`), pity
-//   guarantees (5-pull SR+, 10-pull SSR+), and duplicate shard protection.
+// - Tightened Scarcity Rates: R 76.5% / SR 18.0% / SSR 4.3% / UR 1.0% / EX 0.2%
+// - Hard Pity Ladder: 10 SR+ / 30 SSR+ / 60 UR+ / 100 EX
+// - Daily Key Cap: 3/day · Duplicate Shard Exchange: 150 → 1 Key
+// - Mission Key Shards: 100 密匙碎片 → 1 把完整星穹密匙
+// - WeChat MP Deterministic Forge: Tiered Cost (R:1 / SR:2 / SSR:3 / UR:5 / EX:8)
 // ============================================================================
 
 export type GachaRarity = 'R' | 'SR' | 'SSR' | 'UR' | 'EX';
@@ -74,16 +76,22 @@ export type TacticalGachaCard = GachaCardSpec;
 export interface TacticalGachaState {
   accountId: string;
   keys: number;
+  /** Mission-earned key fragments; 100 keyShards craft into 1 full Starlight Key */
+  keyShards: number;
   totalKeysEarned: number;
   ownedCardCounts: Record<string, number>;
   totalDraws: number;
   pitySrCounter: number;
   pitySsrCounter: number;
+  pityUrCounter: number;
+  pityExCounter: number;
+  /** Duplicate-card stardust shards; 150 starShards exchange for 1 full Starlight Key */
   starShards: number;
   featuredCardId: string | null;
   recentPullIds: string[];
   lastKeySource: string;
   dailyMissionKeysEarned: number;
+  dailyKeyShardsEarned: number;
   lastKeyDate: string;
 }
 
@@ -93,7 +101,7 @@ export interface GachaPullEntry {
   newCount: number;
   shardsGained: number;
   bonusCoinsGained: number;
-  triggeredPity?: 'SR+' | 'SSR+';
+  triggeredPity?: 'SR+' | 'SSR+' | 'UR+' | 'EX';
 }
 
 export interface GachaDrawOutcome {
@@ -110,6 +118,7 @@ export interface DeterministicForgeOutcome {
   card: TacticalGachaCard;
   isNew: boolean;
   shardsGained: number;
+  keysSpent: number;
   nextState: TacticalGachaState;
   remainingUnowned: number;
 }
@@ -117,6 +126,18 @@ export interface DeterministicForgeOutcome {
 export interface GachaKeyGrantResult {
   granted: number;
   capped: boolean;
+  nextState: TacticalGachaState;
+}
+
+export interface GachaKeyShardGrantResult {
+  grantedShards: number;
+  capped: boolean;
+  nextState: TacticalGachaState;
+}
+
+export interface GachaKeyShardCraftResult {
+  ok: boolean;
+  reason?: string;
   nextState: TacticalGachaState;
 }
 
@@ -134,6 +155,8 @@ export interface GachaCollectionStats {
   byRarity: Record<GachaRarity, { owned: number; total: number }>;
   pullsToSrPity: number;
   pullsToSsrPity: number;
+  pullsToUrPity: number;
+  pullsToExPity: number;
   featuredCard: GachaCardSpec | null;
 }
 
@@ -145,12 +168,29 @@ export interface GachaKeySourceHint {
 }
 
 export const GACHA_STORAGE_PREFIX = 'apex_tactical_gacha_v1_';
-export const GACHA_SR_PITY_THRESHOLD = 5;
-export const GACHA_SSR_PITY_THRESHOLD = 10;
-export const GACHA_SHARDS_PER_KEY = 100;
+export const GACHA_SR_PITY_THRESHOLD = 10;
+export const GACHA_SSR_PITY_THRESHOLD = 30;
+export const GACHA_UR_PITY_THRESHOLD = 60;
+export const GACHA_EX_PITY_THRESHOLD = 100;
+export const GACHA_SHARDS_PER_KEY = 150;
+export const GACHA_KEY_SHARDS_PER_KEY = 100;
 export const GACHA_FULL_COLLECTION_SHARDS = 30;
-export const GACHA_DAILY_KEY_CAP = 12;
+export const DAILY_GACHA_KEY_CAP = 3;
+export const GACHA_DAILY_KEY_CAP = DAILY_GACHA_KEY_CAP;
+export const GACHA_DAILY_KEY_SHARDS_CAP = 180;
 export const GACHA_MAX_HELD_KEYS = 99;
+
+export const DETERMINISTIC_FORGE_COSTS: Record<GachaRarity, number> = {
+  R: 1,
+  SR: 2,
+  SSR: 3,
+  UR: 5,
+  EX: 8,
+};
+
+export function getDeterministicForgeKeyCost(rarity: GachaRarity): number {
+  return DETERMINISTIC_FORGE_COSTS[rarity] ?? 1;
+}
 
 export const GACHA_RARITY_ORDER: GachaRarity[] = ['EX', 'UR', 'SSR', 'SR', 'R'];
 
@@ -160,67 +200,67 @@ export const GACHA_RARITY_META: Record<GachaRarity, GachaRarityMeta> = {
     label: '精良 · 苍穹蓝',
     shortTag: 'R 精良',
     order: 1,
-    dropRatePct: 46,
+    dropRatePct: 76.5,
     borderGradient: 'linear-gradient(135deg, #38bdf8 0%, #0284c7 52%, #7dd3fc 100%)',
     glowColor: 'rgba(56, 189, 248, 0.42)',
     badgeBg: 'rgba(14, 116, 144, 0.36)',
     textColor: '#7dd3fc',
-    shardValue: 15,
-    duplicateCoins: 150,
+    shardValue: 8,
+    duplicateCoins: 80,
   },
   SR: {
     id: 'SR',
     label: '史诗 · 棱镜紫',
     shortTag: 'SR 史诗',
     order: 2,
-    dropRatePct: 30,
+    dropRatePct: 18.0,
     borderGradient: 'linear-gradient(135deg, #c084fc 0%, #7c3aed 50%, #38bdf8 100%)',
     glowColor: 'rgba(168, 85, 247, 0.5)',
     badgeBg: 'rgba(109, 40, 217, 0.38)',
     textColor: '#d8b4fe',
-    shardValue: 30,
-    duplicateCoins: 350,
+    shardValue: 18,
+    duplicateCoins: 180,
   },
   SSR: {
     id: 'SSR',
     label: '传说 · 耀星鎏金',
     shortTag: 'SSR 传说',
     order: 3,
-    dropRatePct: 15,
+    dropRatePct: 4.3,
     borderGradient: 'linear-gradient(135deg, #fef08a 0%, #f59e0b 48%, #fde047 100%)',
     glowColor: 'rgba(250, 204, 21, 0.58)',
     badgeBg: 'rgba(180, 83, 9, 0.42)',
     textColor: '#fef08a',
-    shardValue: 60,
-    duplicateCoins: 800,
+    shardValue: 35,
+    duplicateCoins: 420,
   },
   UR: {
     id: 'UR',
     label: '绝密 · 绯红曜焰',
     shortTag: 'UR 绝密',
     order: 4,
-    dropRatePct: 6.5,
+    dropRatePct: 1.0,
     borderGradient: 'linear-gradient(135deg, #fb7185 0%, #e11d48 45%, #f59e0b 100%)',
     glowColor: 'rgba(244, 63, 94, 0.65)',
     badgeBg: 'rgba(159, 18, 57, 0.48)',
     textColor: '#fda4af',
-    shardValue: 100,
-    duplicateCoins: 1500,
+    shardValue: 60,
+    duplicateCoins: 900,
   },
   EX: {
     id: 'EX',
     label: '星穹典藏 · 全息幻彩',
     shortTag: 'EX 典藏',
     order: 5,
-    dropRatePct: 2.5,
+    dropRatePct: 0.2,
     borderGradient:
       'linear-gradient(135deg, #fef08a 0%, #fb7185 28%, #c084fc 56%, #38bdf8 80%, #5eead4 100%)',
     glowColor: 'rgba(254, 240, 138, 0.78)',
     badgeBg:
       'linear-gradient(135deg, rgba(250, 204, 21, 0.35), rgba(244, 63, 94, 0.34), rgba(56, 189, 248, 0.36))',
     textColor: '#fef9c3',
-    shardValue: 180,
-    duplicateCoins: 3000,
+    shardValue: 90,
+    duplicateCoins: 1800,
   },
 };
 
@@ -228,17 +268,17 @@ export const GACHA_CATEGORY_META: Record<
   GachaCardCategory,
   { id: GachaCardCategory; label: string; icon: string }
 > = {
-  operator: { id: 'operator', label: '王牌干员', icon: '🪖' },
-  weapon: { id: 'weapon', label: '星域军械', icon: '🎯' },
-  vehicle: { id: 'vehicle', label: '重装战机', icon: '🚁' },
-  relic: { id: 'relic', label: '绝密藏品', icon: '💎' },
+  operator: { id: 'operator', label: '王牌干员', icon: 'OP' },
+  weapon: { id: 'weapon', label: '星域军械', icon: 'WP' },
+  vehicle: { id: 'vehicle', label: '重装战机', icon: 'VH' },
+  relic: { id: 'relic', label: '绝密藏品', icon: 'RL' },
 };
 
 export const GACHA_KEY_SOURCES: GachaKeySourceHint[] = [
-  { id: 'mission_clear', label: '靶场 / 沙盒闯关通关', rewardText: '+1 密匙', icon: '🎯' },
-  { id: 'supply_cycle', label: '完成三步战术补给', rewardText: '+1 密匙', icon: '📦' },
-  { id: 'bounty_clear', label: '暗影悬赏靶向清零', rewardText: '+1 密匙', icon: '🛡️' },
-  { id: 'daily_full', label: '今日 6 项行动全达', rewardText: '+2 密匙', icon: '🏆' },
+  { id: 'mission_clear', label: '常规闯关 / 三步补给', rewardText: '+10~25 密匙碎片', icon: 'M1' },
+  { id: 'grammar_band', label: '整段语法全通 / 悬赏清零', rewardText: '+1 完整密匙', icon: 'M2' },
+  { id: 'unit_100_pass', label: '100 分整单元战役达标', rewardText: '+2 密匙 + 金箱', icon: 'M3' },
+  { id: 'daily_full', label: '今日 6 项行动全达（日限 3 匙）', rewardText: '+1 密匙 + 精锐箱', icon: 'M4' },
 ];
 
 // ============================================================================
@@ -724,28 +764,35 @@ function gachaStorageKey(accountId: string): string {
 
 export function createInitialGachaState(accountId: string): TacticalGachaState {
   const safeId = sanitizeAccountId(accountId);
-  // Strict mission-earned invariant: `aaa` & all new accounts start strictly at 0 keys.
-  // Only `test` (2 demo keys) and `guest_mp` (1 guest trial forge key) start with demo keys on first init.
+  // Strict scarcity invariant:
+  // - `aaa` & all new accounts start strictly at 0 keys + 0 keyShards
+  // - `guest_mp` starts with 1 key (enough for 1 R-tier deterministic forge preview)
+  // - `test` demo account starts with 2 keys + 60 keyShards
   const initialKeys = safeId === 'test' ? 2 : safeId === 'guest_mp' ? 1 : 0;
+  const initialKeyShards = safeId === 'test' ? 60 : 0;
   const initialSource =
     safeId === 'test'
-      ? '体验账号初始试抽密匙'
+      ? '体验账号初始示范密匙'
       : safeId === 'guest_mp'
         ? '游客试练初始铸造密匙'
         : '';
   return {
     accountId: safeId,
     keys: initialKeys,
+    keyShards: initialKeyShards,
     totalKeysEarned: initialKeys,
     ownedCardCounts: {},
     totalDraws: 0,
     pitySrCounter: 0,
     pitySsrCounter: 0,
+    pityUrCounter: 0,
+    pityExCounter: 0,
     starShards: 0,
     featuredCardId: null,
     recentPullIds: [],
     lastKeySource: initialSource,
     dailyMissionKeysEarned: 0,
+    dailyKeyShardsEarned: 0,
     lastKeyDate: getTodayDateKey(),
   };
 }
@@ -770,10 +817,16 @@ export function loadGachaState(accountId: string): TacticalGachaState {
     }
 
     const today = getTodayDateKey();
-    const lastKeyDate = typeof parsed.lastKeyDate === 'string' && parsed.lastKeyDate ? parsed.lastKeyDate : today;
+    const lastKeyDate =
+      typeof parsed.lastKeyDate === 'string' && parsed.lastKeyDate ? parsed.lastKeyDate : today;
+    const sameDay = lastKeyDate === today;
     const dailyMissionKeysEarned =
-      lastKeyDate === today && typeof parsed.dailyMissionKeysEarned === 'number'
+      sameDay && typeof parsed.dailyMissionKeysEarned === 'number'
         ? Math.max(0, Math.min(GACHA_DAILY_KEY_CAP, Math.floor(parsed.dailyMissionKeysEarned)))
+        : 0;
+    const dailyKeyShardsEarned =
+      sameDay && typeof parsed.dailyKeyShardsEarned === 'number'
+        ? Math.max(0, Math.min(GACHA_DAILY_KEY_SHARDS_CAP, Math.floor(parsed.dailyKeyShardsEarned)))
         : 0;
 
     const featuredCardId =
@@ -782,7 +835,9 @@ export function loadGachaState(accountId: string): TacticalGachaState {
         : null;
 
     const recentPullIds = Array.isArray(parsed.recentPullIds)
-      ? parsed.recentPullIds.filter((id): id is string => typeof id === 'string' && CARD_BY_ID.has(id)).slice(0, 10)
+      ? parsed.recentPullIds
+          .filter((id): id is string => typeof id === 'string' && CARD_BY_ID.has(id))
+          .slice(0, 10)
       : [];
 
     return {
@@ -791,6 +846,10 @@ export function loadGachaState(accountId: string): TacticalGachaState {
         typeof parsed.keys === 'number' && Number.isFinite(parsed.keys)
           ? Math.max(0, Math.min(GACHA_MAX_HELD_KEYS, Math.floor(parsed.keys)))
           : fallback.keys,
+      keyShards:
+        typeof parsed.keyShards === 'number' && Number.isFinite(parsed.keyShards)
+          ? Math.max(0, Math.floor(parsed.keyShards))
+          : fallback.keyShards,
       totalKeysEarned:
         typeof parsed.totalKeysEarned === 'number' && Number.isFinite(parsed.totalKeysEarned)
           ? Math.max(0, Math.floor(parsed.totalKeysEarned))
@@ -808,6 +867,14 @@ export function loadGachaState(accountId: string): TacticalGachaState {
         typeof parsed.pitySsrCounter === 'number' && Number.isFinite(parsed.pitySsrCounter)
           ? Math.max(0, Math.min(GACHA_SSR_PITY_THRESHOLD - 1, Math.floor(parsed.pitySsrCounter)))
           : 0,
+      pityUrCounter:
+        typeof parsed.pityUrCounter === 'number' && Number.isFinite(parsed.pityUrCounter)
+          ? Math.max(0, Math.min(GACHA_UR_PITY_THRESHOLD - 1, Math.floor(parsed.pityUrCounter)))
+          : 0,
+      pityExCounter:
+        typeof parsed.pityExCounter === 'number' && Number.isFinite(parsed.pityExCounter)
+          ? Math.max(0, Math.min(GACHA_EX_PITY_THRESHOLD - 1, Math.floor(parsed.pityExCounter)))
+          : 0,
       starShards:
         typeof parsed.starShards === 'number' && Number.isFinite(parsed.starShards)
           ? Math.max(0, Math.floor(parsed.starShards))
@@ -816,6 +883,7 @@ export function loadGachaState(accountId: string): TacticalGachaState {
       recentPullIds,
       lastKeySource: typeof parsed.lastKeySource === 'string' ? parsed.lastKeySource : '',
       dailyMissionKeysEarned,
+      dailyKeyShardsEarned,
       lastKeyDate: today,
     };
   } catch {
@@ -833,7 +901,7 @@ export function saveGachaState(accountId: string, state: TacticalGachaState): vo
 }
 
 /**
- * Grants mission-earned Starlight Keys (`星穹密匙`) with clean daily anti-abuse cap.
+ * Grants mission-earned full Starlight Keys (`星穹密匙`) with strict daily cap (3/day).
  */
 export function grantGachaKeys(
   accountId: string,
@@ -843,7 +911,8 @@ export function grantGachaKeys(
   const prev = loadGachaState(accountId);
   const today = getTodayDateKey();
   const dailyEarnedToday = prev.lastKeyDate === today ? prev.dailyMissionKeysEarned : 0;
-  const requested = Math.max(0, Math.min(4, Math.floor(amount || 0)));
+  const dailyShardsToday = prev.lastKeyDate === today ? prev.dailyKeyShardsEarned : 0;
+  const requested = Math.max(0, Math.min(GACHA_DAILY_KEY_CAP, Math.floor(amount || 0)));
   const remainingDailyRoom = Math.max(0, GACHA_DAILY_KEY_CAP - dailyEarnedToday);
   const remainingHoldRoom = Math.max(0, GACHA_MAX_HELD_KEYS - prev.keys);
   const granted = Math.min(requested, remainingDailyRoom, remainingHoldRoom);
@@ -853,6 +922,7 @@ export function grantGachaKeys(
     keys: prev.keys + granted,
     totalKeysEarned: prev.totalKeysEarned + granted,
     dailyMissionKeysEarned: dailyEarnedToday + granted,
+    dailyKeyShardsEarned: dailyShardsToday,
     lastKeyDate: today,
     lastKeySource: granted > 0 ? sourceLabel.trim() || '闯关行动奖励' : prev.lastKeySource,
   };
@@ -863,6 +933,72 @@ export function grantGachaKeys(
     capped: granted < requested,
     nextState,
   };
+}
+
+/**
+ * Grants mission-earned Key Shards (`密匙碎片`, typically 10–25 per regular mission).
+ * Accumulate 100 shards to craft 1 full Starlight Key via `craftKeyFromKeyShards`.
+ */
+export function grantMissionKeyShards(
+  accountId: string,
+  shards: number,
+  reason: string
+): GachaKeyShardGrantResult {
+  const prev = loadGachaState(accountId);
+  const today = getTodayDateKey();
+  const dailyKeysToday = prev.lastKeyDate === today ? prev.dailyMissionKeysEarned : 0;
+  const dailyShardsToday = prev.lastKeyDate === today ? prev.dailyKeyShardsEarned : 0;
+  const requested = Math.max(0, Math.min(100, Math.floor(shards || 0)));
+  const remainingDailyRoom = Math.max(0, GACHA_DAILY_KEY_SHARDS_CAP - dailyShardsToday);
+  const grantedShards = Math.min(requested, remainingDailyRoom);
+
+  const nextState: TacticalGachaState = {
+    ...prev,
+    keyShards: prev.keyShards + grantedShards,
+    dailyMissionKeysEarned: dailyKeysToday,
+    dailyKeyShardsEarned: dailyShardsToday + grantedShards,
+    lastKeyDate: today,
+    lastKeySource: grantedShards > 0 ? reason.trim() || '闯关密匙碎片' : prev.lastKeySource,
+  };
+
+  saveGachaState(accountId, nextState);
+  return {
+    grantedShards,
+    capped: grantedShards < requested,
+    nextState,
+  };
+}
+
+/**
+ * Crafts 100 accumulated Key Shards (`密匙碎片`) into 1 complete Starlight Key.
+ */
+export function craftKeyFromKeyShards(accountId: string): GachaKeyShardCraftResult {
+  const prev = loadGachaState(accountId);
+  if (prev.keyShards < GACHA_KEY_SHARDS_PER_KEY) {
+    return {
+      ok: false,
+      reason: `密匙碎片不足（需要 ${GACHA_KEY_SHARDS_PER_KEY} 碎片，当前 ${prev.keyShards}）`,
+      nextState: prev,
+    };
+  }
+  if (prev.keys >= GACHA_MAX_HELD_KEYS) {
+    return {
+      ok: false,
+      reason: '当前密匙持有量已达上限，请先使用后再合成。',
+      nextState: prev,
+    };
+  }
+
+  const nextState: TacticalGachaState = {
+    ...prev,
+    keyShards: prev.keyShards - GACHA_KEY_SHARDS_PER_KEY,
+    keys: prev.keys + 1,
+    totalKeysEarned: prev.totalKeysEarned + 1,
+    lastKeySource: '100 密匙碎片合成',
+  };
+
+  saveGachaState(accountId, nextState);
+  return { ok: true, nextState };
 }
 
 function rollWeightedRarity(weights: Array<[GachaRarity, number]>): GachaRarity {
@@ -883,11 +1019,10 @@ function pickCardInRarity(
   const pool = CARDS_BY_RARITY[rarity];
   if (pool.length === 1) return pool[0];
 
-  // Collector-friendly weighting: unowned & not-yet-pulled-in-batch cards get a gentle boost
   const weighted = pool.map((card) => {
     const owned = (ownedCounts[card.id] || 0) > 0;
     const inBatch = pulledIdsThisBatch.has(card.id);
-    const weight = !owned ? 2.4 : inBatch ? 0.65 : 1.0;
+    const weight = !owned ? 1.85 : inBatch ? 0.7 : 1.0;
     return { card, weight };
   });
   const totalW = weighted.reduce((sum, item) => sum + item.weight, 0);
@@ -901,14 +1036,15 @@ function pickCardInRarity(
 
 /**
  * Performs a 1× or 5× tactical supply card drop using mission-earned Starlight Keys.
- * Enforces 5-pull SR+ pity, 10-pull SSR+ pity, and duplicate shard/coin protection.
+ * Enforces tightened scarcity rates (76.5/18/4.3/1.0/0.2) and 4-tier hard pity
+ * (10 SR+ · 30 SSR+ · 60 UR+ · 100 EX), plus duplicate stardust shard protection.
  */
 export function performGachaDraw(accountId: string, count: 1 | 5): GachaDrawOutcome {
   const prev = loadGachaState(accountId);
   if (prev.keys < count) {
     return {
       ok: false,
-      reason: `星穹密匙不足（当前 ${prev.keys}/${count} 枚），完成 1 局闯关行动或三步补给即可免费空投密匙！`,
+      reason: `星穹密匙不足（当前 ${prev.keys}/${count} 枚），完成闯关行动积累密匙碎片或通关高阶任务赢取完整密匙！`,
       pulls: [],
       highestRarity: 'R',
       totalShardsGained: 0,
@@ -920,6 +1056,8 @@ export function performGachaDraw(accountId: string, count: 1 | 5): GachaDrawOutc
   let keys = prev.keys - count;
   let pitySrCounter = prev.pitySrCounter;
   let pitySsrCounter = prev.pitySsrCounter;
+  let pityUrCounter = prev.pityUrCounter;
+  let pityExCounter = prev.pityExCounter;
   let starShards = prev.starShards;
   let totalDraws = prev.totalDraws;
   let featuredCardId = prev.featuredCardId;
@@ -929,32 +1067,39 @@ export function performGachaDraw(accountId: string, count: 1 | 5): GachaDrawOutc
   let totalShardsGained = 0;
   let totalBonusCoins = 0;
   let highestRarity: GachaRarity = 'R';
-  let hasSrOrAboveInBatch = false;
 
   for (let i = 0; i < count; i += 1) {
     pitySrCounter += 1;
     pitySsrCounter += 1;
+    pityUrCounter += 1;
+    pityExCounter += 1;
     totalDraws += 1;
 
     let rarity: GachaRarity;
-    let triggeredPity: 'SR+' | 'SSR+' | undefined;
+    let triggeredPity: 'SR+' | 'SSR+' | 'UR+' | 'EX' | undefined;
 
-    if (pitySsrCounter >= GACHA_SSR_PITY_THRESHOLD) {
+    if (pityExCounter >= GACHA_EX_PITY_THRESHOLD) {
+      rarity = 'EX';
+      triggeredPity = 'EX';
+    } else if (pityUrCounter >= GACHA_UR_PITY_THRESHOLD) {
       rarity = rollWeightedRarity([
-        ['SSR', 70],
-        ['UR', 21],
-        ['EX', 9],
+        ['UR', 84],
+        ['EX', 16],
+      ]);
+      triggeredPity = 'UR+';
+    } else if (pitySsrCounter >= GACHA_SSR_PITY_THRESHOLD) {
+      rarity = rollWeightedRarity([
+        ['SSR', 80],
+        ['UR', 16],
+        ['EX', 4],
       ]);
       triggeredPity = 'SSR+';
-    } else if (
-      pitySrCounter >= GACHA_SR_PITY_THRESHOLD ||
-      (count === 5 && i === count - 1 && !hasSrOrAboveInBatch)
-    ) {
+    } else if (pitySrCounter >= GACHA_SR_PITY_THRESHOLD) {
       rarity = rollWeightedRarity([
-        ['SR', 64],
-        ['SSR', 24],
-        ['UR', 8.5],
-        ['EX', 3.5],
+        ['SR', 82],
+        ['SSR', 14],
+        ['UR', 3.2],
+        ['EX', 0.8],
       ]);
       triggeredPity = 'SR+';
     } else {
@@ -968,13 +1113,10 @@ export function performGachaDraw(accountId: string, count: 1 | 5): GachaDrawOutc
     }
 
     const rarityOrder = GACHA_RARITY_META[rarity].order;
-    if (rarityOrder >= GACHA_RARITY_META.SR.order) {
-      pitySrCounter = 0;
-      hasSrOrAboveInBatch = true;
-    }
-    if (rarityOrder >= GACHA_RARITY_META.SSR.order) {
-      pitySsrCounter = 0;
-    }
+    if (rarityOrder >= GACHA_RARITY_META.SR.order) pitySrCounter = 0;
+    if (rarityOrder >= GACHA_RARITY_META.SSR.order) pitySsrCounter = 0;
+    if (rarityOrder >= GACHA_RARITY_META.UR.order) pityUrCounter = 0;
+    if (rarityOrder >= GACHA_RARITY_META.EX.order) pityExCounter = 0;
     if (rarityOrder > GACHA_RARITY_META[highestRarity].order) {
       highestRarity = rarity;
     }
@@ -1008,8 +1150,7 @@ export function performGachaDraw(accountId: string, count: 1 | 5): GachaDrawOutc
     });
   }
 
-  // Cap duplicate bonus coins per batch so economy stays balanced
-  totalBonusCoins = Math.min(totalBonusCoins, count === 5 ? 4500 : 3000);
+  totalBonusCoins = Math.min(totalBonusCoins, count === 5 ? 2400 : 1800);
   keys = Math.max(0, keys);
 
   const recentPullIds = [
@@ -1024,6 +1165,8 @@ export function performGachaDraw(accountId: string, count: 1 | 5): GachaDrawOutc
     totalDraws,
     pitySrCounter,
     pitySsrCounter,
+    pityUrCounter,
+    pityExCounter,
     starShards,
     featuredCardId,
     recentPullIds,
@@ -1042,14 +1185,14 @@ export function performGachaDraw(accountId: string, count: 1 | 5): GachaDrawOutc
 }
 
 /**
- * Duplicate protection: converts 100 Starlight Shards into +1 Starlight Key.
+ * Duplicate protection: converts 150 Stardust Shards into +1 full Starlight Key.
  */
 export function exchangeShardsForKey(accountId: string): GachaShardExchangeResult {
   const prev = loadGachaState(accountId);
   if (prev.starShards < GACHA_SHARDS_PER_KEY) {
     return {
       ok: false,
-      reason: `星芒碎片不足（需要 ${GACHA_SHARDS_PER_KEY} 碎片，当前 ${prev.starShards}）`,
+      reason: `星尘碎片不足（需要 ${GACHA_SHARDS_PER_KEY} 碎片，当前 ${prev.starShards}）`,
       nextState: prev,
     };
   }
@@ -1066,7 +1209,7 @@ export function exchangeShardsForKey(accountId: string): GachaShardExchangeResul
     starShards: prev.starShards - GACHA_SHARDS_PER_KEY,
     keys: prev.keys + 1,
     totalKeysEarned: prev.totalKeysEarned + 1,
-    lastKeySource: '星芒碎片合成兑换',
+    lastKeySource: '150 星尘碎片兑换',
   };
 
   saveGachaState(accountId, nextState);
@@ -1123,16 +1266,18 @@ export function getGachaCollectionStats(state: TacticalGachaState): GachaCollect
     byRarity,
     pullsToSrPity: Math.max(1, GACHA_SR_PITY_THRESHOLD - state.pitySrCounter),
     pullsToSsrPity: Math.max(1, GACHA_SSR_PITY_THRESHOLD - state.pitySsrCounter),
+    pullsToUrPity: Math.max(1, GACHA_UR_PITY_THRESHOLD - (state.pityUrCounter || 0)),
+    pullsToExPity: Math.max(1, GACHA_EX_PITY_THRESHOLD - (state.pityExCounter || 0)),
     featuredCard: getGachaCardById(state.featuredCardId),
   };
 }
 
 // ============================================================================
 // WECHAT MINI-PROGRAM DETERMINISTIC COLLECTION FORGING (ZERO RANDOMNESS)
-// - Strictly consumes 1 Starlight Key to deterministically unlock either the
-//   chosen unowned card (`preferredCardId`) or the next unowned card along
-//   the ascending rarity ladder (R → SR → SSR → UR → EX).
-// - When all 24 cards are already collected, awards +30 Starlight Shards.
+// - Tiered Scarcity Key Costs: R: 1 · SR: 2 · SSR: 3 · UR: 5 · EX: 8 Keys
+// - Strictly unlocks chosen unowned card (`preferredCardId`) or next unowned
+//   card along the ascending R → SR → SSR → UR → EX ladder.
+// - When all 24 cards are already collected, awards +30 Stardust Shards (1 key).
 // ============================================================================
 
 const DETERMINISTIC_FORGE_ORDER: TacticalGachaCard[] = [...TACTICAL_GACHA_CARDS].sort(
@@ -1141,12 +1286,6 @@ const DETERMINISTIC_FORGE_ORDER: TacticalGachaCard[] = [...TACTICAL_GACHA_CARDS]
     a.serialNo.localeCompare(b.serialNo)
 );
 
-/**
- * Returns the exact next unowned card that `forgeDeterministicCard` will unlock
- * (prioritizing `preferredCardId` if specified and unowned, otherwise advancing
- * deterministically along the R → SR → SSR → UR → EX progression ladder).
- * Returns `null` when all 24 cards have already been collected.
- */
 export function getNextDeterministicForgeCard(
   state: TacticalGachaState,
   preferredCardId?: string
@@ -1168,17 +1307,15 @@ export function getNextDeterministicForgeCard(
 
 /**
  * 100% deterministic collection forge for WeChat Mini-Program learning mode.
- * Consumes 1 key; zero Math.random() calls; auto-persists to localStorage.
- * Returns `null` when `state.keys < 1`.
+ * Enforces tiered key costs (R:1 / SR:2 / SSR:3 / UR:5 / EX:8). Zero Math.random().
+ * Returns `null` when `state.keys < requiredKeys`.
  */
 export function forgeDeterministicCard(
   state: TacticalGachaState,
   preferredCardId?: string,
   nowMs?: number
 ): DeterministicForgeOutcome | null {
-  if (!state || state.keys < 1) {
-    return null;
-  }
+  if (!state) return null;
 
   const nextOwned: Record<string, number> = { ...(state.ownedCardCounts || {}) };
   const nextUnowned = getNextDeterministicForgeCard(state, preferredCardId);
@@ -1186,13 +1323,22 @@ export function forgeDeterministicCard(
   let forgedCard: TacticalGachaCard;
   let isNew: boolean;
   let shardsGained: number;
+  let requiredKeys: number;
 
   if (nextUnowned) {
     forgedCard = nextUnowned;
+    requiredKeys = getDeterministicForgeKeyCost(forgedCard.rarity);
+    if (state.keys < requiredKeys) {
+      return null;
+    }
     isNew = true;
     shardsGained = 0;
     nextOwned[forgedCard.id] = (nextOwned[forgedCard.id] || 0) + 1;
   } else {
+    requiredKeys = 1;
+    if (state.keys < requiredKeys) {
+      return null;
+    }
     const preferredOwned = preferredCardId ? CARD_BY_ID.get(preferredCardId) : undefined;
     forgedCard = preferredOwned || TACTICAL_GACHA_CARDS[0];
     isNew = false;
@@ -1209,7 +1355,7 @@ export function forgeDeterministicCard(
 
   const nextState: TacticalGachaState = {
     ...state,
-    keys: Math.max(0, state.keys - 1),
+    keys: Math.max(0, state.keys - requiredKeys),
     ownedCardCounts: nextOwned,
     totalDraws: state.totalDraws + 1,
     starShards: state.starShards + shardsGained,
@@ -1224,6 +1370,7 @@ export function forgeDeterministicCard(
     card: forgedCard,
     isNew,
     shardsGained,
+    keysSpent: requiredKeys,
     nextState,
     remainingUnowned,
   };

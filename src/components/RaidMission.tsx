@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
+  Clock,
   Crosshair,
   Eye,
   Flame,
@@ -21,6 +22,10 @@ import { COMBO_TITLES, MATERIAL_META, RARITY_META } from '../data/gameCatalog';
 import { GRAMMAR_QUESTIONS } from '../data/grammar';
 import { READING_PASSAGES } from '../data/reading';
 import { SECTOR_MAP, SECTORS } from '../data/sectors';
+import {
+  getUnitMissionOverview,
+  loadUnitMissionTimeLimitMin,
+} from '../data/unitFullMissionEngine';
 import { VOCAB_LIST } from '../data/vocab';
 import { DeltaVoxel3D } from '../game3d/DeltaVoxel3D';
 import type {
@@ -32,10 +37,12 @@ import type {
   VocabWord,
   WrongBounty,
 } from '../types/game';
+import { shuffleOptionsForQuestion } from '../utils/antiMemorizeEngine';
 import { SFX, speakEnglish, stopSpeech } from '../utils/sound';
-import { IconCrate, IconLock } from './UiIcons';
+import { IconCheck, IconCrate, IconCrosshair, IconLock, IconTrophy } from './UiIcons';
 import {
   computeOperatorStats,
+  getActiveAccountId,
   pickSmartVocab,
   rollExtractedMaterials,
   rollExtractionLoot,
@@ -44,6 +51,9 @@ import {
 interface RaidMissionProps {
   state: PlayerState;
   initialSector: SectorId;
+  accountId?: string;
+  passThresholdPct?: number;
+  onOpenUnitFullMission?: (sectorId: SectorId) => void;
   onCompleteRaid: (payload: {
     sector: SectorId;
     extracted: boolean;
@@ -87,6 +97,9 @@ function shuffle<T>(arr: T[]): T[] {
 export function RaidMission({
   state,
   initialSector,
+  accountId,
+  passThresholdPct = 90,
+  onOpenUnitFullMission,
   onCompleteRaid,
   onRecordAnswer,
   onJumpToWriting,
@@ -94,6 +107,24 @@ export function RaidMission({
   const [selectedSector, setSelectedSector] = useState<SectorId>(initialSector);
   const [playMode, setPlayMode] = useState<'3d' | '2d'>('2d');
   const [phase, setPhase] = useState<'briefing' | 'active' | 'summary'>('briefing');
+  const [raidSeed, setRaidSeed] = useState(1);
+
+  const resolvedAccountId = accountId || getActiveAccountId() || 'default';
+  const unitOverview = useMemo(
+    () => getUnitMissionOverview(resolvedAccountId, passThresholdPct),
+    [resolvedAccountId, passThresholdPct]
+  );
+  const unitTimeLimitMin = useMemo(() => loadUnitMissionTimeLimitMin(), []);
+
+  const handleLaunchUnitFullMission = (sectorId: SectorId) => {
+    SFX.click();
+    stopSpeech();
+    if (onOpenUnitFullMission) {
+      onOpenUnitFullMission(sectorId);
+    } else if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('apex-open-unit-mission', { detail: { sectorId } }));
+    }
+  };
 
   const stats = useMemo(() => computeOperatorStats(state), [state]);
   const sectorInfo = SECTOR_MAP[selectedSector];
@@ -198,18 +229,44 @@ export function RaidMission({
       selectedSector === 'G7'
         ? []
         : GRAMMAR_QUESTIONS.filter((q) => q.sector === 'G7').slice(0, 1);
-    return [...own.slice(0, 4), ...g7Mix];
-  }, [selectedSector]);
+    return [...own.slice(0, 4), ...g7Mix].map((q, idx) =>
+      shuffleOptionsForQuestion(q, raidSeed * 41 + idx * 17 + 3)
+    );
+  }, [selectedSector, raidSeed]);
 
-  const sectorCloze = useMemo(
-    () => CLOZE_PASSAGES.find((c) => c.sector === selectedSector) || CLOZE_PASSAGES[0],
-    [selectedSector]
-  );
+  const sectorCloze = useMemo(() => {
+    const base = CLOZE_PASSAGES.find((c) => c.sector === selectedSector) || CLOZE_PASSAGES[0];
+    return {
+      ...base,
+      blanks: base.blanks.map((b, idx) => {
+        const sh = shuffleOptionsForQuestion(
+          {
+            id: `${base.id}-b-${b.index}`,
+            prompt: b.clueText,
+            options: b.options,
+            answerIndex: b.answerIndex,
+            explanation: b.explanation,
+          },
+          raidSeed * 53 + idx * 19 + 7
+        );
+        return {
+          ...b,
+          options: sh.options,
+          answerIndex: sh.answerIndex,
+        };
+      }),
+    };
+  }, [selectedSector, raidSeed]);
 
-  const sectorReading = useMemo(
-    () => READING_PASSAGES.find((r) => r.sector === selectedSector) || READING_PASSAGES[0],
-    [selectedSector]
-  );
+  const sectorReading = useMemo(() => {
+    const base = READING_PASSAGES.find((r) => r.sector === selectedSector) || READING_PASSAGES[0];
+    return {
+      ...base,
+      questions: base.questions.map((q, idx) =>
+        shuffleOptionsForQuestion(q, raidSeed * 67 + idx * 23 + 11)
+      ),
+    };
+  }, [selectedSector, raidSeed]);
 
   const buildReconOptions = (target: VocabWord) => {
     const distractors = shuffle(VOCAB_LIST.filter((w) => w.id !== target.id && w.zh !== target.zh))
@@ -222,6 +279,7 @@ export function RaidMission({
     SFX.click();
     clearClozeTimer();
     stopSpeech();
+    setRaidSeed((s) => s + 1);
     setPlayMode(mode);
     setSummaryData(null);
     setPendingMia(false);
@@ -706,8 +764,99 @@ export function RaidMission({
 
   // ==================== BRIEFING VIEW ====================
   if (phase === 'briefing') {
+    const activeUnitStat = unitOverview.bySector[selectedSector];
     return (
       <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+        {/* Prominent 100-Point Full-Unit 6-Phase Mission Banner (#raid-unit-100-banner) */}
+        <section
+          id="raid-unit-100-banner"
+          style={{
+            padding: '18px 20px',
+            borderRadius: 14,
+            background: 'linear-gradient(155deg, #131A27 0%, #0C1018 100%)',
+            border: '1px solid rgba(226, 184, 107, 0.34)',
+            boxShadow: 'inset 0 1px 0 rgba(255, 245, 215, 0.14)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: 14,
+          }}
+        >
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6, flex: '1 1 320px', minWidth: 0 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <span
+                className="tag"
+                style={{
+                  background: 'rgba(226, 184, 107, 0.14)',
+                  border: '1px solid rgba(226, 184, 107, 0.36)',
+                  color: '#F0CF8E',
+                  fontWeight: 800,
+                }}
+              >
+                <IconTrophy size={12} /> 整单元 100 分完整战役 · 6 阶段 41 关
+              </span>
+              <span
+                className="tag"
+                style={{
+                  fontFamily: 'var(--font-mono)',
+                  background: 'rgba(255, 255, 255, 0.05)',
+                  border: '1px solid rgba(255, 255, 255, 0.10)',
+                  color: '#CBD4E1',
+                }}
+              >
+                <Clock size={11} /> 限时 {unitTimeLimitMin} 分钟 · 声呐限听 2 遍 · 到时自动锁定
+              </span>
+              {activeUnitStat?.passed && (
+                <span className="tag tag-emerald">
+                  <IconCheck size={11} /> 已达标 ({activeUnitStat.bestScore}/100)
+                </span>
+              )}
+              {activeUnitStat?.hasDraft && (
+                <span
+                  className="tag"
+                  style={{
+                    background: 'rgba(56, 189, 248, 0.12)',
+                    border: '1px solid rgba(56, 189, 248, 0.34)',
+                    color: '#7dd3fc',
+                  }}
+                >
+                  发现未完断点 · 可继续上次行动
+                </span>
+              )}
+            </div>
+            <h2 style={{ fontSize: 19, margin: 0, color: '#F4F6FA', letterSpacing: '-0.01em' }}>
+              {sectorInfo.unitLabel} · {sectorInfo.tacticalName}（100 分整套行动）
+            </h2>
+            <div style={{ fontSize: 12.8, color: '#9AA6B8', lineHeight: 1.5 }}>
+              覆盖声呐截听(18) + 语法破阵(20) + 密文补全(16) + 情报研判双篇(24) + 语篇构装(12) + 战地电报(10)，每次发起自动启用反背变式与选项洗牌；当前已通关{' '}
+              <strong style={{ color: '#E2B86B', fontFamily: 'var(--font-mono)' }}>
+                {unitOverview.clearedUnits}/{unitOverview.totalUnits}
+              </strong>{' '}
+              个单元，本单元最高{' '}
+              <strong style={{ color: '#F4F6FA', fontFamily: 'var(--font-mono)' }}>
+                {activeUnitStat?.bestScore || 0}/100
+              </strong>
+              。
+            </div>
+          </div>
+
+          <button
+            id="btn-launch-unit-full-mission"
+            type="button"
+            className="btn btn-primary btn-lg"
+            style={{ minHeight: 48, flexShrink: 0 }}
+            onClick={() => handleLaunchUnitFullMission(selectedSector)}
+          >
+            <IconCrosshair size={17} />
+            <span>
+              {activeUnitStat?.hasDraft
+                ? `继续上次 100 分战役（${sectorInfo.unitLabel}）`
+                : `发起 100 分完整战役（${unitTimeLimitMin} 分钟）`}
+            </span>
+          </button>
+        </section>
+
         <div
           style={{
             display: 'flex',
@@ -723,15 +872,15 @@ export function RaidMission({
             <span
               className="tag"
               style={{
-                background: 'rgba(226, 184, 107, 0.11)',
-                border: '1px solid rgba(226, 184, 107, 0.28)',
-                color: '#F0CF8E',
+                background: 'rgba(255, 255, 255, 0.04)',
+                border: '1px solid rgba(255, 255, 255, 0.09)',
+                color: '#9AA6B8',
                 marginBottom: 6,
               }}
             >
               战前整备 · APEX EXTRACTION BRIEFING
             </span>
-            <h1 style={{ fontSize: 24, marginTop: 4, color: '#F4F6FA', letterSpacing: '-0.01em' }}>
+            <h1 style={{ fontSize: 22, marginTop: 4, color: '#F4F6FA', letterSpacing: '-0.01em' }}>
               选择突围战区并检查战术配装
             </h1>
           </div>
@@ -739,11 +888,11 @@ export function RaidMission({
             <button
               id="btn-deploy-raid"
               type="button"
-              className="btn btn-primary btn-lg"
+              className="btn btn-outline-gold"
               onClick={() => startRaid('2d')}
             >
-              <Crosshair size={18} />
-              <span>极速实战突围（{sectorInfo.unitLabel}）· 推荐</span>
+              <Crosshair size={17} />
+              <span>极速实战突围（{sectorInfo.unitLabel}）</span>
             </button>
             <button
               id="btn-deploy-raid-3d"

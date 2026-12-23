@@ -37,6 +37,17 @@ const VoxelBase = lazy(() =>
 const WritingStudio = lazy(() =>
   import('./components/WritingStudio').then((m) => ({ default: m.WritingStudio }))
 );
+const GrammarEngineLab = lazy(() =>
+  import('./components/GrammarEngineLab').then((m) => ({ default: m.GrammarEngineLab }))
+);
+const UnitFullMissionModal = lazy(() =>
+  import('./components/UnitFullMissionModal').then((m) => ({ default: m.UnitFullMissionModal }))
+);
+const TacticalWarehouseModal = lazy(() =>
+  import('./components/TacticalWarehouseModal').then((m) => ({
+    default: m.TacticalWarehouseModal,
+  }))
+);
 import {
   DEFAULT_BATTLEFIELD_ENV_PREFS,
   loadBattlefieldEnvPrefs,
@@ -64,6 +75,14 @@ import {
   type ParentExamConfig,
   type TournamentProgressState,
 } from './data/examTournamentEngine';
+import type {
+  GrammarAttemptResult,
+  GrammarModuleSpec,
+} from './data/grammarMasteryEngine';
+import {
+  loadUnitMissionTimeLimitMin,
+  type UnitMissionGradeResult,
+} from './data/unitFullMissionEngine';
 import {
   computeSafeCampaignCoins,
   evaluateGearUnlock,
@@ -102,10 +121,16 @@ import {
 } from './data/tacticalEcosystem';
 import {
   grantGachaKeys,
+  grantMissionKeyShards,
   loadGachaState,
   saveGachaState,
   type TacticalGachaState,
 } from './data/tacticalGachaCards';
+import {
+  getWarehousePendingCount,
+  grantWarehouseItems,
+  type WarehouseChestTier,
+} from './data/tacticalWarehouse';
 import type { RoamArenaResult } from './game3d/TacticalRoamArena3D';
 import { applyPlatformDocumentAttributes } from './platform/platformBridge';
 import type {
@@ -291,10 +316,14 @@ export function App() {
   const [activeTab, setActiveTab] = useState<NavTab>('vocab');
   const [activeSector, setActiveSector] = useState<SectorId>('U1');
   const [opsSubView, setOpsSubView] = useState<'haidian' | 'grammar'>('haidian');
-  const [opsInitialMode, setOpsInitialMode] = useState<HaidianOpsSubMode>('radio');
+  const [opsInitialMode, setOpsInitialMode] = useState<HaidianOpsSubMode>('ls_hub');
   const [opsLaunchKey, setOpsLaunchKey] = useState(0);
   const [bountySubView, setBountySubView] = useState<'bounty' | 'plan' | 'math' | 'base'>('bounty');
   const [dailyPlanOpenKey, setDailyPlanOpenKey] = useState(0);
+  const [gachaOpenTrigger, setGachaOpenTrigger] = useState(0);
+  const [warehouseOpen, setWarehouseOpen] = useState(false);
+  const [warehouseBadgeTick, setWarehouseBadgeTick] = useState(0);
+  const [unitMissionModalSector, setUnitMissionModalSector] = useState<SectorId | null>(null);
   const [inActiveCombat, setInActiveCombat] = useState(false);
   const [eyeCareVisible, setEyeCareVisible] = useState(false);
   const [eyeCareCounting, setEyeCareCounting] = useState(false);
@@ -340,14 +369,38 @@ export function App() {
       }, 3800);
     };
     window.addEventListener('apex-tts-fallback', onTtsFallback);
+    const onOpenGrammar = () => {
+      setActiveTab('grammar');
+      window.scrollTo(0, 0);
+    };
+    const onOpenUnitMission = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ sectorId?: SectorId }>).detail;
+      setUnitMissionModalSector(detail?.sectorId || 'U1');
+    };
+    const onOpenWarehouse = () => {
+      setWarehouseOpen(true);
+    };
+    window.addEventListener('apex-open-grammar', onOpenGrammar);
+    window.addEventListener('apex-open-unit-mission', onOpenUnitMission);
+    window.addEventListener('apex-open-warehouse', onOpenWarehouse);
     return () => {
       window.removeEventListener('apex-tts-fallback', onTtsFallback);
+      window.removeEventListener('apex-open-grammar', onOpenGrammar);
+      window.removeEventListener('apex-open-unit-mission', onOpenUnitMission);
+      window.removeEventListener('apex-open-warehouse', onOpenWarehouse);
       if (ttsFallbackTimerRef.current) {
         window.clearTimeout(ttsFallbackTimerRef.current);
         ttsFallbackTimerRef.current = null;
       }
     };
   }, []);
+
+  const warehousePendingCount = useMemo(() => {
+    void warehouseBadgeTick;
+    void gachaState.keyShards;
+    if (!accountId) return 0;
+    return getWarehousePendingCount(accountId);
+  }, [accountId, gachaState.keyShards, warehouseBadgeTick]);
 
   const matchedRegion = useMemo(
     () => matchRegionCurriculum(regionProfile.cityId, regionProfile.districtId, curriculum.currentGrade),
@@ -473,7 +526,30 @@ export function App() {
       if (!accountId || amount <= 0) return 0;
       const res = grantGachaKeys(accountId, amount, sourceLabel);
       setGachaState(res.nextState);
+      setWarehouseBadgeTick((t) => t + 1);
       return res.granted;
+    },
+    [accountId]
+  );
+
+  const awardMissionShardsAndChest = useCallback(
+    (
+      shards: number,
+      chestTier: WarehouseChestTier | null,
+      sourceLabel: string
+    ): { shardsGranted: number; chestGranted: WarehouseChestTier | null } => {
+      if (!accountId) return { shardsGranted: 0, chestGranted: null };
+      let shardsGranted = 0;
+      if (shards > 0) {
+        const res = grantMissionKeyShards(accountId, shards, sourceLabel);
+        setGachaState(res.nextState);
+        shardsGranted = res.grantedShards;
+      }
+      if (chestTier) {
+        grantWarehouseItems(accountId, { chests: { [chestTier]: 1 } });
+      }
+      setWarehouseBadgeTick((t) => t + 1);
+      return { shardsGranted, chestGranted: chestTier };
     },
     [accountId]
   );
@@ -704,7 +780,8 @@ export function App() {
       return next;
     });
     setEco((prev) => ({ ...prev, sortiesSinceLastStudy: 0 }));
-    let gachaKeyBonus = 0;
+    let shardBonus = 0;
+    let chestEarned = false;
     if (accountId) {
       const vocabPts = Math.min(20, Math.round((payload.firstTryPct / 100) * 20));
       setTournamentState(
@@ -716,13 +793,16 @@ export function App() {
         )
       );
       if (payload.firstTryPct >= 60) {
-        gachaKeyBonus = awardMissionGachaKey(1, '3D 靶场突围');
+        const shards = payload.firstTryPct >= 100 ? 20 : 15;
+        const granted = awardMissionShardsAndChest(shards, 'bronze_supply', '3D 靶场突围');
+        shardBonus = granted.shardsGranted;
+        chestEarned = Boolean(granted.chestGranted);
       }
     }
     showToast(
       `靶场突围结算：+${payload.coinsEarned.toLocaleString()} 星盾币${
         payload.starsDelta > 0 ? ` & 排位 +${payload.starsDelta}★` : ''
-      }${gachaKeyBonus > 0 ? ` · 🔑 星穹密匙 +${gachaKeyBonus}` : ''}`
+      }${shardBonus > 0 ? ` · 密匙碎片 +${shardBonus}` : ''}${chestEarned ? ' · 常规补给箱 ×1' : ''}`
     );
   };
 
@@ -1127,16 +1207,27 @@ export function App() {
       );
       setTournamentState(updatedTournament);
     }
-    let gachaKeyBonus = 0;
+    let shardBonus = 0;
+    let chestTierEarned: WarehouseChestTier | null = null;
     if (!res.medevacFailed && (res.stageCleared || res.bossDefeated)) {
-      gachaKeyBonus = awardMissionGachaKey(1, `沙盒第 ${stage} 关通关`);
+      const tier: WarehouseChestTier = res.bossDefeated ? 'silver_elite' : 'bronze_supply';
+      const shards = res.bossDefeated ? 25 : 20;
+      const granted = awardMissionShardsAndChest(shards, tier, `沙盒第 ${stage} 关通关`);
+      shardBonus = granted.shardsGranted;
+      chestTierEarned = granted.chestGranted;
     }
+    const chestLabel =
+      chestTierEarned === 'silver_elite'
+        ? '银色精锐箱 ×1'
+        : chestTierEarned === 'bronze_supply'
+          ? '常规补给箱 ×1'
+          : '';
     showToast(
       res.medevacFailed
         ? `医疗紧急撤离！本局破解 ${res.cratesOpened} 箱 · +${creditedCoins.toLocaleString()} 星盾币`
         : res.bossDefeated
-          ? `击杀战区 BOSS！入账 +${creditedCoins.toLocaleString()} 星盾币${earnedNetherite ? ' + 星钛合金 ×1' : ''}${gachaKeyBonus > 0 ? ` · 🔑 星穹密匙 +${gachaKeyBonus}` : ''}，赛季闯关进度已同步！`
-          : `安全撤离！破解 ${res.cratesOpened}/${res.totalCrates} 箱 · +${creditedCoins.toLocaleString()} 星盾币${gachaKeyBonus > 0 ? ` · 🔑 星穹密匙 +${gachaKeyBonus}` : ''}`
+          ? `击杀战区 BOSS！入账 +${creditedCoins.toLocaleString()} 星盾币${earnedNetherite ? ' + 星钛合金 ×1' : ''}${shardBonus > 0 ? ` · 密匙碎片 +${shardBonus}` : ''}${chestLabel ? ` · ${chestLabel}` : ''}，赛季闯关进度已同步！`
+          : `安全撤离！破解 ${res.cratesOpened}/${res.totalCrates} 箱 · +${creditedCoins.toLocaleString()} 星盾币${shardBonus > 0 ? ` · 密匙碎片 +${shardBonus}` : ''}${chestLabel ? ` · ${chestLabel}` : ''}`
     );
   };
 
@@ -1164,15 +1255,190 @@ export function App() {
           havocCoins: prev.havocCoins + Math.min(250, wordIds.length * 50),
         };
       });
-      const keyBonus = awardMissionGachaKey(1, '暗影悬赏清零');
+      const { shardsGranted } = awardMissionShardsAndChest(15, null, '暗影悬赏清零');
       SFX.extractSuccess();
       showToast(
         `暗影悬赏校准完成！已清零 ${wordIds.length} 个悬赏目标${
-          keyBonus > 0 ? ` · 🔑 星穹密匙 +${keyBonus}` : ''
+          shardsGranted > 0 ? ` · 密匙碎片 +${shardsGranted}` : ''
         }！`
       );
     },
-    [accountId, awardMissionGachaKey, showToast]
+    [accountId, awardMissionShardsAndChest, showToast]
+  );
+
+  const handleCompleteGrammarModule = useCallback(
+    (result: GrammarAttemptResult, mod: GrammarModuleSpec) => {
+      const today = getTodayKey();
+      setState((prev) => {
+        const log = prev.dailyLogs[today] || createEmptyDailyLog();
+        return {
+          ...prev,
+          havocCoins: prev.havocCoins + result.coinsAwarded,
+          xp: prev.xp + result.xpAwarded,
+          dailyLogs: {
+            ...prev.dailyLogs,
+            [today]: {
+              ...log,
+              phasesDone: { ...log.phasesDone, grammar: true },
+            },
+          },
+        };
+      });
+      setEco((prev) => ({ ...prev, sortiesSinceLastStudy: 0 }));
+
+      const { shardsGranted, chestGranted } = awardMissionShardsAndChest(
+        result.keyShardsAwarded,
+        result.chestAwarded,
+        `语法构装 · ${mod.title}`
+      );
+      let keyBonus = 0;
+      if (result.gachaKeysAwarded > 0) {
+        keyBonus = awardMissionGachaKey(result.gachaKeysAwarded, `语法构装全通 · ${mod.title}`);
+      }
+      const chestLabel =
+        chestGranted === 'crimson_mythic'
+          ? '赤金典藏箱 ×1'
+          : chestGranted === 'gold_vault'
+            ? '金色秘境箱 ×1'
+            : chestGranted === 'silver_elite'
+              ? '银色精锐箱 ×1'
+              : chestGranted === 'bronze_supply'
+                ? '常规补给箱 ×1'
+                : '';
+      if (result.passed) {
+        SFX.extractSuccess();
+        showToast(
+          result.all20NewlyCompleted
+            ? `八上及之前 20 阶语法构装全部通关！+${result.coinsAwarded} 币${keyBonus > 0 ? ` · 星穹密匙 +${keyBonus}` : ''}${chestLabel ? ` · ${chestLabel}` : ''}`
+            : `语法构装「${mod.title}」达标 (${result.accuracy}%)！+${result.coinsAwarded} 币${shardsGranted > 0 ? ` · 密匙碎片 +${shardsGranted}` : ''}${keyBonus > 0 ? ` · 星穹密匙 +${keyBonus}` : ''}${chestLabel ? ` · ${chestLabel}` : ''} · 进度 ${result.summary.clearedCount}/${result.summary.totalModules}`
+        );
+      } else {
+        showToast(
+          `语法构装「${mod.title}」完成 (${result.accuracy}%) · 再刷一次冲过达标线！`
+        );
+      }
+    },
+    [awardMissionGachaKey, awardMissionShardsAndChest, showToast]
+  );
+
+  const handleCompleteUnitFullMission = useCallback(
+    (result: UnitMissionGradeResult) => {
+      const today = getTodayKey();
+      const { record } = result;
+      setState((prev) => {
+        const log = prev.dailyLogs[today] || createEmptyDailyLog();
+        return {
+          ...prev,
+          havocCoins: prev.havocCoins + result.coinsAwarded,
+          xp: prev.xp + result.xpAwarded,
+          dailyLogs: {
+            ...prev.dailyLogs,
+            [today]: {
+              ...log,
+              raidsCompleted: log.raidsCompleted + 1,
+              phasesDone: {
+                ...log.phasesDone,
+                vocab: true,
+                grammar: true,
+                intel: true,
+                writing: true,
+              },
+            },
+          },
+        };
+      });
+      setEco((prev) => ({ ...prev, sortiesSinceLastStudy: 0 }));
+
+      if (accountId) {
+        const sec = record.sectionScores;
+        const pct = (earned: number, max: number) =>
+          max > 0 ? Math.round((earned / max) * 100) : 0;
+        const skillScores: Partial<Record<SkillDimension, number>> = {
+          listening: pct(sec.listening.earned, sec.listening.max),
+          grammar: pct(sec.grammar.earned, sec.grammar.max),
+          cloze: pct(sec.cloze.earned, sec.cloze.max),
+          reading: pct(sec.reading.earned, sec.reading.max),
+          vocab: pct(sec.syntax.earned, sec.syntax.max),
+          writing: pct(sec.writing.earned, sec.writing.max),
+        };
+        const updatedTournament = recordUnitExamResult(
+          accountId,
+          record.sectorId,
+          skillScores,
+          tournamentState.examConfig.mixFinalExamInUnitTests
+        );
+        setTournamentState(updatedTournament);
+      }
+
+      let keyBonus = 0;
+      let chestMsg = '';
+      if (record.passed && result.newlyCleared) {
+        if (result.gachaKeysAwarded > 0) {
+          keyBonus = awardMissionGachaKey(
+            result.gachaKeysAwarded,
+            `${record.sectorId} 100 分完整战役首次达标`
+          );
+        }
+        awardMissionShardsAndChest(0, 'gold_vault', `${record.sectorId} 首次达标金箱`);
+        chestMsg = ' · 金色秘境箱 ×1';
+        if (record.score >= 95) {
+          awardMissionShardsAndChest(0, 'crimson_mythic', `${record.sectorId} 95%+ S+ 赤金箱`);
+          chestMsg += ' + 赤金典藏箱 ×1';
+        }
+      } else if (record.passed) {
+        const { shardsGranted } = awardMissionShardsAndChest(
+          20,
+          'bronze_supply',
+          `${record.sectorId} 完整战役复刷`
+        );
+        chestMsg = `${shardsGranted > 0 ? ` · 密匙碎片 +${shardsGranted}` : ''} · 常规补给箱 ×1`;
+      }
+      if (record.passed) {
+        SFX.extractSuccess();
+        showToast(
+          `${record.sectorId} 完整战役达标 (${record.score}/100)！+${result.coinsAwarded.toLocaleString()} 币${keyBonus > 0 ? ` · 星穹密匙 +${keyBonus}` : ''}${chestMsg}`
+        );
+      } else {
+        showToast(
+          `${record.sectorId} 完整战役结算 (${record.score}/100) · 错题已收录复盘，换新变式卷再冲达标线！`
+        );
+      }
+    },
+    [
+      accountId,
+      awardMissionGachaKey,
+      awardMissionShardsAndChest,
+      showToast,
+      tournamentState.examConfig.mixFinalExamInUnitTests,
+    ]
+  );
+
+  const handleRecordWrongBounties = useCallback(
+    (bounties: Omit<WrongBounty, 'id' | 'createdAt' | 'defeated'>[]) => {
+      if (!bounties || bounties.length === 0) return;
+      const now = Date.now();
+      setState((prev) => {
+        const existingPrompts = new Set(prev.wrongBounties.map((b) => b.prompt));
+        const additions: WrongBounty[] = [];
+        bounties.forEach((b, i) => {
+          if (!existingPrompts.has(b.prompt)) {
+            existingPrompts.add(b.prompt);
+            additions.push({
+              ...b,
+              id: `wb_um_${now}_${i}`,
+              createdAt: now,
+              defeated: false,
+            });
+          }
+        });
+        if (additions.length === 0) return prev;
+        return {
+          ...prev,
+          wrongBounties: [...additions, ...prev.wrongBounties].slice(0, 120),
+        };
+      });
+    },
+    []
   );
 
   const handleTournamentConfigChange = useCallback(
@@ -1341,15 +1607,19 @@ export function App() {
       }));
 
       const targetSpec = payload.targetGadgetId ? getGadgetSpec(payload.targetGadgetId) : null;
-      const keyBonus = awardMissionGachaKey(1, '三步战备补给');
+      const { shardsGranted } = awardMissionShardsAndChest(
+        15,
+        'bronze_supply',
+        '三步战备补给'
+      );
       SFX.extractSuccess();
       showToast(
         targetSpec
-          ? `三步战备充能完成（${payload.correctCount}/${payload.totalCount}）！燃料已满 · 「${targetSpec.name}」+${targetSpec.restockPerStudy} · +400 币${keyBonus > 0 ? ` · 🔑 星穹密匙 +${keyBonus}` : ''}！`
-          : `三步战备充能完成（${payload.correctCount}/${payload.totalCount}）！燃料已满 · 手雷/烟雾补给 +1 · +400 币${keyBonus > 0 ? ` · 🔑 星穹密匙 +${keyBonus}` : ''}！`
+          ? `三步战备充能完成（${payload.correctCount}/${payload.totalCount}）！燃料已满 · 「${targetSpec.name}」+${targetSpec.restockPerStudy} · +400 币${shardsGranted > 0 ? ` · 密匙碎片 +${shardsGranted}` : ''} · 常规补给箱 ×1！`
+          : `三步战备充能完成（${payload.correctCount}/${payload.totalCount}）！燃料已满 · 手雷/烟雾补给 +1 · +400 币${shardsGranted > 0 ? ` · 密匙碎片 +${shardsGranted}` : ''} · 常规补给箱 ×1！`
       );
     },
-    [awardMissionGachaKey, showToast]
+    [awardMissionShardsAndChest, showToast]
   );
 
   const handleClaimParentDrop = useCallback(
@@ -1481,14 +1751,20 @@ export function App() {
       };
     });
 
-    const keyBonus = awardMissionGachaKey(2, '今日 6 项行动满勤');
+    const keyBonus = awardMissionGachaKey(1, '今日 6 项行动满勤');
+    awardMissionShardsAndChest(0, 'silver_elite', '今日 6 项行动满勤银箱');
     SFX.parentAirdrop();
     showToast(
-      `今日 6 项行动满勤达成！空投 +1,500 星盾币 + 全战术道具补给 +1 + 燃料加满${
-        keyBonus > 0 ? ` · 🔑 星穹密匙 +${keyBonus}` : ''
+      `今日 6 项行动满勤达成！空投 +1,500 星盾币 + 银色精锐箱 ×1${
+        keyBonus > 0 ? ` · 星穹密匙 +${keyBonus}` : ''
       }！`
     );
-  }, [regionProfile.dailyFullRewardClaimedDate, awardMissionGachaKey, showToast]);
+  }, [
+    regionProfile.dailyFullRewardClaimedDate,
+    awardMissionGachaKey,
+    awardMissionShardsAndChest,
+    showToast,
+  ]);
 
   const handleRecordSortie = useCallback(() => {
     setEco((prev) => ({
@@ -1675,6 +1951,8 @@ export function App() {
           setActiveTab('vocab');
           setDailyPlanOpenKey((k) => k + 1);
         }}
+        onOpenWarehouse={() => setWarehouseOpen(true)}
+        warehousePendingCount={warehousePendingCount}
         onSwitchToStarlight={() => handleSwitchUniverse('starlight')}
         onSwitchToGlobal={mpFreeReview ? undefined : () => handleSwitchEdition('global')}
       />
@@ -1766,6 +2044,9 @@ export function App() {
               }
             }}
             openDailyPlanTrigger={dailyPlanOpenKey}
+            openGachaTrigger={gachaOpenTrigger}
+            onOpenWarehouse={() => setWarehouseOpen(true)}
+            warehousePendingCount={warehousePendingCount}
             initialSector={activeSector}
             onSelectSector={(sec) => setActiveSector(sec)}
             onUpdateCurriculum={setCurriculum}
@@ -1798,6 +2079,22 @@ export function App() {
             </div>
           }
         >
+        {activeTab === 'grammar' && (
+          <GrammarEngineLab
+            accountId={accountId}
+            studyMode={regionProfile.studyMode}
+            passThresholdPct={tournamentState.examConfig.passScoreThreshold}
+            variant="tactical"
+            speechRate={state.speechRate}
+            onCompleteModule={handleCompleteGrammarModule}
+            onRecordAnswer={handleRecordAnswer}
+            onBack={() => {
+              setActiveTab('vocab');
+              window.scrollTo(0, 0);
+            }}
+          />
+        )}
+
         {activeTab === 'ops' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
             <div className="panel" style={{ padding: '10px 14px', display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
@@ -1825,6 +2122,22 @@ export function App() {
                 state={state}
                 initialMode={opsInitialMode}
                 initialSector={activeSector}
+                accountId={accountId}
+                speakingEnabled={tournamentState.examConfig.includeSpeakingOptional || true}
+                passThresholdPct={tournamentState.examConfig.passScoreThreshold}
+                onAwardKeys={(amount, sourceLabel) => {
+                  const granted = awardMissionGachaKey(amount, sourceLabel);
+                  const isComp = sourceLabel.includes('综合');
+                  if (isComp) {
+                    awardMissionShardsAndChest(0, 'silver_elite', `${sourceLabel}银箱`);
+                  }
+                  if (granted > 0 || isComp) {
+                    showToast(
+                      `${sourceLabel}！${granted > 0 ? `星穹密匙 +${granted}` : ''}${isComp ? ' · 银色精锐箱 ×1' : ''}`
+                    );
+                  }
+                }}
+                onOpenParent={() => setActiveTab('parent')}
                 onRecordAnswer={(payload) => {
                   let safeBonus = payload.coinsBonus;
                   if (safeBonus && safeBonus >= 700) {
@@ -1860,6 +2173,9 @@ export function App() {
             key={activeSector}
             state={state}
             initialSector={activeSector}
+            accountId={accountId}
+            passThresholdPct={tournamentState.examConfig.passScoreThreshold}
+            onOpenUnitFullMission={(sec) => setUnitMissionModalSector(sec)}
             onCompleteRaid={handleCompleteRaid}
             onRecordAnswer={handleRecordAnswer}
             onJumpToWriting={(sec) => handleNavigate('writing', sec)}
@@ -1969,6 +2285,55 @@ export function App() {
               }));
               setCosmetics({ ...DEFAULT_COSMETICS_SAVE });
               showToast('已重置当前账号的游戏与学习存档');
+            }}
+          />
+        )}
+
+        {unitMissionModalSector && (
+          <UnitFullMissionModal
+            open={Boolean(unitMissionModalSector)}
+            accountId={accountId}
+            initialSectorId={unitMissionModalSector}
+            passThresholdPct={tournamentState.examConfig.passScoreThreshold}
+            timeLimitMinutes={loadUnitMissionTimeLimitMin()}
+            speechRate={state.speechRate}
+            onClose={() => setUnitMissionModalSector(null)}
+            onCompleteMission={handleCompleteUnitFullMission}
+            onRecordWrongBounties={handleRecordWrongBounties}
+          />
+        )}
+
+        {warehouseOpen && (
+          <TacticalWarehouseModal
+            open={warehouseOpen}
+            accountId={accountId}
+            coins={state.havocCoins}
+            mpLearningMode={isWeChatMpLearningMode()}
+            onClose={() => setWarehouseOpen(false)}
+            onSpendCoins={(amount) => {
+              if (amount <= 0) return;
+              setState((prev) => ({
+                ...prev,
+                havocCoins: Math.max(0, prev.havocCoins - amount),
+              }));
+            }}
+            onEarnCoins={(amount) => {
+              if (amount <= 0) return;
+              setState((prev) => ({
+                ...prev,
+                havocCoins: prev.havocCoins + amount,
+              }));
+            }}
+            onOpenGacha={() => {
+              setWarehouseOpen(false);
+              setActiveTab('vocab');
+              setGachaOpenTrigger((k) => k + 1);
+            }}
+            onWarehouseChanged={() => {
+              setWarehouseBadgeTick((t) => t + 1);
+              if (accountId) {
+                setGachaState(loadGachaState(accountId));
+              }
             }}
           />
         )}

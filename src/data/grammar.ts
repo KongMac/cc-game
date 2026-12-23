@@ -40,7 +40,7 @@ export const GRAMMAR_QUESTIONS: GrammarQuestion[] = [
   },
   {
     id: 'gr-g7-5', sector: 'G7', tag: '时间介词 in/on/at', isG7Gap: true,
-    prompt: 'Our final English exam will start ___ 9:00 a.m. ___ Monday morning.',
+    prompt: 'Our big English club show will start ___ 9:00 a.m. ___ Monday morning.',
     options: ['in; on', 'at; on', 'on; in', 'at; in'],
     answerIndex: 1,
     formula: '具体时刻用 at；具体某天/某天早中晚用 on；年/月/季节用 in',
@@ -190,7 +190,7 @@ export const GRAMMAR_QUESTIONS: GrammarQuestion[] = [
   },
   {
     id: 'gr-u3-5', sector: 'U3', tag: 'the + 比较级, the + 比较级',
-    prompt: 'The ___ you practice spelling, the ___ mistakes you will make in the exam.',
+    prompt: 'The ___ you practice spelling, the ___ mistakes you will make in the challenge.',
     options: ['more; fewer', 'much; less', 'more; less', 'most; fewest'],
     answerIndex: 0,
     formula: 'The + 比较级..., the + 比较级...（越……就越……）；可数复数用 fewer',
@@ -362,7 +362,7 @@ export const GRAMMAR_QUESTIONS: GrammarQuestion[] = [
     options: ['fewer; less', 'less; fewer', 'fewer; fewer', 'less; less'],
     answerIndex: 1,
     formula: 'less + 不可数名词 (pollution/time/water)；fewer + 可数名词复数 (cars/trees)',
-    explanation: 'pollution 不可数用 less；cars 可数复数用 fewer，期末送分也是最易粗心题！',
+    explanation: 'pollution 不可数用 less；cars 可数复数用 fewer，核心高频易错点！',
   },
   {
     id: 'gr-u7-2', sector: 'U7', tag: 'in + 一段时间（将来时）',
@@ -420,7 +420,7 @@ export const GRAMMAR_QUESTIONS: GrammarQuestion[] = [
     options: ['go', 'goes', 'will go', 'went'],
     answerIndex: 1,
     formula: '主将从现 + everything 作主语为三单 → 动词必须加 es (goes)！',
-    explanation: '新版 U8 课文原句！从句用一般现在时，且 everything 为单数，选 goes！',
+    explanation: '新版 U8 核心原句！从句用一般现在时，且 everything 为单数，选 goes！',
   },
   {
     id: 'gr-u8-3', sector: 'U8', tag: 'if 条件从句·主祈从现',
@@ -428,7 +428,7 @@ export const GRAMMAR_QUESTIONS: GrammarQuestion[] = [
     options: ['not argue', 'don’t argue', 'won’t argue', 'didn’t argue'],
     answerIndex: 1,
     formula: '主祈从现：主句表建议/命令时用祈使句（Don’t + 动词原形）！',
-    explanation: 'U8 Section B 课文原句！否定祈使句必须用 Don’t + 动词原形。',
+    explanation: 'U8 Section B 核心原句！否定祈使句必须用 Don’t + 动词原形。',
   },
   {
     id: 'gr-u8-4', sector: 'U8', tag: 'prefer doing to doing',
@@ -443,8 +443,8 @@ export const GRAMMAR_QUESTIONS: GrammarQuestion[] = [
     prompt: 'We are looking forward to ___ your speech at our school next Friday.',
     options: ['hear', 'hearing', 'heard', 'hears'],
     answerIndex: 1,
-    formula: 'look forward to + 名词 / V-ing（这里的 to 是介词，期末超级高频坑！）',
-    explanation: '邀请函结尾必考句！look forward to 后动词一定加 -ing，选 hearing。',
+    formula: 'look forward to + 名词 / V-ing（这里的 to 是介词，超级高频易踩坑！）',
+    explanation: '邀请函结尾经典高频句！look forward to 后动词一定加 -ing，选 hearing。',
   },
   {
     id: 'gr-u8-6', sector: 'U8', tag: 'it is + adj. + to do',

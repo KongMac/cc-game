@@ -24,6 +24,7 @@ import {
   IconTrophy,
   type UiIconProps,
 } from './UiIcons';
+import { getSprintGrammarSummary } from '../data/grammarMasteryEngine';
 import {
   computeDailyFullPlan,
   getLocalPastExamQuestions,
@@ -35,8 +36,10 @@ import {
 import type { NavTab, PlayerState } from '../types/game';
 import { isWeChatMpLearningMode, sanitizeTacticalCopyForMp } from '../utils/mpCompliance';
 import { SFX } from '../utils/sound';
+import { getActiveAccountId } from '../utils/storage';
 
 export interface DailyFullPlanModalProps {
+  accountId?: string;
   state: PlayerState;
   profile: StudentRegionStudyProfile;
   matchedRegion: MatchedRegionCurriculum;
@@ -174,6 +177,7 @@ function sanitizeChildPlanCopy(raw: string): string {
 }
 
 export function DailyFullPlanModal({
+  accountId,
   state,
   profile,
   matchedRegion,
@@ -185,6 +189,11 @@ export function DailyFullPlanModal({
   onClose,
 }: DailyFullPlanModalProps) {
   const mpLearning = isWeChatMpLearningMode();
+  const resolvedAccountId = accountId || getActiveAccountId() || 'default';
+  const grammarSummary = useMemo(
+    () => getSprintGrammarSummary(resolvedAccountId),
+    [resolvedAccountId]
+  );
   const [goalDraft, setGoalDraft] = useState<string | null>(null);
   const [daysDraft, setDaysDraft] = useState<string | null>(null);
   const [showSampleExam, setShowSampleExam] = useState(false);
@@ -361,6 +370,102 @@ export function DailyFullPlanModal({
             paddingRight: 2,
           }}
         >
+          {/* 0. Sprint Mode Mandatory 20-Stage Pre-8A & 8A Grammar Gate */}
+          {isSprint && (
+            <div
+              id="daily-sprint-grammar-gate"
+              className="panel-inset"
+              style={{
+                padding: '13px 15px',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 9,
+                background: '#10151E',
+                border: grammarSummary.isAllPre8aAnd8aComplete
+                  ? '1px solid rgba(45, 212, 138, 0.36)'
+                  : '1px solid rgba(226, 184, 107, 0.36)',
+                borderLeft: grammarSummary.isAllPre8aAnd8aComplete
+                  ? '3px solid #2DD48A'
+                  : '3px solid #E2B86B',
+                borderRadius: 12,
+              }}
+            >
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 10,
+                  flexWrap: 'wrap',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  <IconBook
+                    size={15}
+                    color={grammarSummary.isAllPre8aAnd8aComplete ? '#2DD48A' : '#E2B86B'}
+                  />
+                  <strong style={{ fontSize: 13.8, color: '#F4F6FA' }}>
+                    突击全通前置：八上及之前 20 阶语法已完成 {grammarSummary.clearedCount} /{' '}
+                    {grammarSummary.totalModules}
+                  </strong>
+                  <span
+                    className={`tag ${grammarSummary.isAllPre8aAnd8aComplete ? 'tag-emerald' : 'tag-amber'}`}
+                    style={{ fontFamily: 'var(--font-mono)' }}
+                  >
+                    {grammarSummary.percent}%
+                  </span>
+                </div>
+                <button
+                  id="btn-daily-jump-grammar-sprint"
+                  type="button"
+                  className="btn btn-outline-gold btn-sm"
+                  style={{ minHeight: 38, padding: '5px 12px', fontSize: 12 }}
+                  onClick={() => handleJump('grammar')}
+                >
+                  <IconBook size={13} />
+                  <span>
+                    {grammarSummary.isAllPre8aAnd8aComplete
+                      ? '进入语法构装巩固'
+                      : '前往语法构装补齐'}
+                  </span>
+                  <IconChevronRight size={13} />
+                </button>
+              </div>
+              <div className="progress-track" style={{ height: 6 }}>
+                <div
+                  className={`progress-fill ${grammarSummary.isAllPre8aAnd8aComplete ? '' : 'progress-fill-amber'}`}
+                  style={{
+                    width: `${Math.max(4, grammarSummary.percent)}%`,
+                    background: grammarSummary.isAllPre8aAnd8aComplete ? '#2DD48A' : '#E2B86B',
+                  }}
+                />
+              </div>
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                {grammarSummary.bands.map((b) => (
+                  <span
+                    key={b.band}
+                    className="tag"
+                    style={{
+                      fontSize: 11,
+                      fontFamily: 'var(--font-mono)',
+                      background: 'rgba(255, 255, 255, 0.04)',
+                      border: '1px solid rgba(255, 255, 255, 0.09)',
+                      color: b.cleared >= b.total ? '#2DD48A' : '#CBD4E1',
+                    }}
+                  >
+                    {b.label} {b.cleared}/{b.total}
+                  </span>
+                ))}
+                {!grammarSummary.isAllPre8aAnd8aComplete && grammarSummary.nextRecommendedModule && (
+                  <span style={{ fontSize: 11.5, color: '#9AA6B8' }}>
+                    下一推荐：{grammarSummary.nextRecommendedModule.gradeLabel} ·{' '}
+                    {grammarSummary.nextRecommendedModule.title}
+                  </span>
+                )}
+              </div>
+            </div>
+          )}
+
           {/* 1. Star-Sector Coordinates & Live Intel Challenge Banner (Calm Matte Surface) */}
           <div
             className="panel-inset"
@@ -1118,7 +1223,7 @@ export function DailyFullPlanModal({
                         type="button"
                         className="btn btn-secondary btn-sm"
                         style={{ width: '100%', minHeight: 40, justifyContent: 'space-between', fontSize: 12.2, padding: '6px 12px' }}
-                        onClick={() => handleJump(item.targetTab)}
+                        onClick={() => handleJump(item.id === 'grammar' ? 'grammar' : item.targetTab)}
                       >
                         <span>
                           {item.done
@@ -1216,7 +1321,11 @@ export function DailyFullPlanModal({
                 type="button"
                 className="btn btn-primary"
                 style={{ padding: '10px 18px', minHeight: 44 }}
-                onClick={() => handleJump(firstPendingItem.targetTab)}
+                onClick={() =>
+                  handleJump(
+                    firstPendingItem.id === 'grammar' ? 'grammar' : firstPendingItem.targetTab
+                  )
+                }
               >
                 <IconBolt size={15} /> 执行下一项：{nextActionLabel}
               </button>

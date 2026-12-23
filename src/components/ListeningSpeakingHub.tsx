@@ -1,0 +1,2539 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Mic, MicOff, Pause, Play, RotateCcw, Volume2 } from 'lucide-react';
+import {
+  LISTENING_EXAM_PACKS,
+  LISTENING_STAGE_META,
+  LISTENING_TASK_TYPE_META,
+  SPEAKING_EXAM_TASKS,
+  SPEAKING_TASK_TYPE_META,
+  getListeningComprehensivePool,
+  getListeningSpeakingSummary,
+  getSpeakingTasksByType,
+  loadListeningSpeakingProgress,
+  recordListeningPackResult,
+  recordSpeakingTaskResult,
+  toSpeakingChoiceQuestion,
+  type ListeningComprehensiveItem,
+  type ListeningExamPack,
+  type ListeningExamQuestion,
+  type ListeningStageBand,
+  type SpeakingChoiceAdapterItem,
+  type SpeakingExamTask,
+  type SpeakingTaskType,
+} from '../data/listeningSpeakingExamBank';
+import { isSpeechRecognitionSupported } from '../data/sentenceSpeakingDeck';
+import type { SkillDimension, WrongBounty } from '../types/game';
+import {
+  markQuestionsSeen,
+  selectAntiMemorizeSession,
+  shuffleOptionsForQuestion,
+  type ShuffledChoiceQuestion,
+} from '../utils/antiMemorizeEngine';
+import { isWeChatMpLearningMode, sanitizeTacticalCopyForMp } from '../utils/mpCompliance';
+import { SFX, speakDialogue, speakEnglish, stopSpeech } from '../utils/sound';
+import {
+  IconBolt,
+  IconCheck,
+  IconChevronRight,
+  IconCrosshair,
+  IconHeadphones,
+  IconKey,
+  IconLock,
+  IconMusicWave,
+  IconShield,
+  IconStarlight,
+  IconTrophy,
+} from './UiIcons';
+
+export interface ListeningSpeakingHubProps {
+  accountId: string;
+  speakingEnabled: boolean;
+  passThresholdPct?: number;
+  speechRate?: number;
+  onRecordAnswer: (payload: {
+    dimension: SkillDimension;
+    correct: boolean;
+    vocabId?: string;
+    vocabMode?: 'recognition' | 'spelling';
+    wrongBounty?: Omit<WrongBounty, 'id' | 'createdAt' | 'defeated'>;
+    coinsBonus?: number;
+  }) => void;
+  onAwardKeys?: (amount: number, sourceLabel: string) => void;
+  onNavigateParent?: () => void;
+}
+
+type HubTab = 'listen_train' | 'listen_test' | 'speak_train' | 'speak_test';
+type StageFilter = 'all' | ListeningStageBand;
+type SpeakTypeFilter = 'all' | SpeakingTaskType;
+
+const RATE_OPTIONS = [0.75, 0.9, 1.0, 1.15] as const;
+const OPTION_LETTERS = ['A', 'B', 'C', 'D'] as const;
+const SPEAKING_TYPES_ORDER: SpeakingTaskType[] = [
+  'read_aloud',
+  'listen_answer',
+  'retell',
+  'interview',
+];
+
+interface BrowserSpeechRecognitionResultEvent {
+  results: {
+    length: number;
+    [index: number]: {
+      length: number;
+      [altIndex: number]: { transcript?: string };
+    };
+  };
+}
+
+interface BrowserSpeechRecognitionErrorEvent {
+  error?: string;
+}
+
+interface BrowserSpeechRecognition {
+  lang: string;
+  continuous: boolean;
+  interimResults: boolean;
+  maxAlternatives: number;
+  onresult: ((ev: BrowserSpeechRecognitionResultEvent) => void) | null;
+  onerror: ((ev: BrowserSpeechRecognitionErrorEvent) => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+  abort: () => void;
+}
+
+type BrowserSpeechRecognitionCtor = new () => BrowserSpeechRecognition;
+
+function getSpeechRecognitionCtor(): BrowserSpeechRecognitionCtor | null {
+  if (typeof window === 'undefined') return null;
+  const win = window as Window & {
+    SpeechRecognition?: BrowserSpeechRecognitionCtor;
+    webkitSpeechRecognition?: BrowserSpeechRecognitionCtor;
+  };
+  return win.SpeechRecognition || win.webkitSpeechRecognition || null;
+}
+
+function normalizeEnTokens(text: string): string[] {
+  return text
+    .toLowerCase()
+    .replace(/[^a-z0-9'\s-]/g, ' ')
+    .split(/\s+/)
+    .map((w) => w.replace(/^'+|'+$/g, ''))
+    .filter(Boolean);
+}
+
+function evaluateSpokenTranscript(
+  transcript: string,
+  task: SpeakingExamTask
+): {
+  scorePct: number;
+  matchedKeywords: string[];
+  missedKeywords: string[];
+} {
+  const spokenRaw = transcript.toLowerCase();
+  const spokenSet = new Set(normalizeEnTokens(transcript));
+  const matchedKeywords: string[] = [];
+  const missedKeywords: string[] = [];
+
+  for (const kw of task.keywords) {
+    const cleanKw = kw.toLowerCase().trim();
+    if (!cleanKw) continue;
+    const kwTokens = normalizeEnTokens(cleanKw);
+    const directHit = spokenRaw.includes(cleanKw);
+    const tokenHit =
+      kwTokens.length > 0 && kwTokens.every((t) => spokenSet.has(t));
+    if (directHit || tokenHit) {
+      matchedKeywords.push(kw);
+    } else {
+      missedKeywords.push(kw);
+    }
+  }
+
+  const kwRatio =
+    task.keywords.length > 0 ? matchedKeywords.length / task.keywords.length : 0;
+
+  // Also check overlap against modelAnswerEn content words
+  const modelTokens = normalizeEnTokens(task.modelAnswerEn).filter((w) => w.length >= 3);
+  const modelHits = modelTokens.filter((w) => spokenSet.has(w)).length;
+  const modelRatio = modelTokens.length > 0 ? modelHits / modelTokens.length : kwRatio;
+
+  const blended =
+    task.taskType === 'read_aloud'
+      ? kwRatio * 0.55 + modelRatio * 0.45
+      : kwRatio * 0.78 + modelRatio * 0.22;
+
+  const scorePct = Math.max(0, Math.min(100, Math.round(blended * 100)));
+  return { scorePct, matchedKeywords, missedKeywords };
+}
+
+function formatTimer(sec: number): string {
+  const clamped = Math.max(0, sec);
+  const m = Math.floor(clamped / 60);
+  const s = clamped % 60;
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+
+export function ListeningSpeakingHub({
+  accountId,
+  speakingEnabled,
+  passThresholdPct = 80,
+  speechRate = 0.9,
+  onRecordAnswer,
+  onAwardKeys,
+  onNavigateParent,
+}: ListeningSpeakingHubProps) {
+  const mpLearning = isWeChatMpLearningMode();
+  const safeCopy = useCallback(
+    (raw: string) => (mpLearning ? sanitizeTacticalCopyForMp(raw) : raw),
+    [mpLearning]
+  );
+
+  const [activeTab, setActiveTab] = useState<HubTab>('listen_train');
+  const [rate, setRate] = useState<number>(speechRate || 0.9);
+  const [blindMode, setBlindMode] = useState<boolean>(true);
+  const [progressTick, setProgressTick] = useState(0);
+  const [sessionNonce, setSessionNonce] = useState(1);
+
+  // Audio playback status
+  const [playingAudioKey, setPlayingAudioKey] = useState<string | null>(null);
+  const [activeTurnIdx, setActiveTurnIdx] = useState<number>(-1);
+
+  // Tab 1: Listening Training state
+  const [stageFilter, setStageFilter] = useState<StageFilter>('all');
+  const [activePack, setActivePack] = useState<ListeningExamPack | null>(null);
+  const [packQuestions, setPackQuestions] = useState<
+    ShuffledChoiceQuestion<ListeningExamQuestion>[]
+  >([]);
+  const [packQIdx, setPackQIdx] = useState(0);
+  const [packPicked, setPackPicked] = useState<number | null>(null);
+  const [packCorrectCount, setPackCorrectCount] = useState(0);
+  const [packRevealScript, setPackRevealScript] = useState(false);
+  const [packSummary, setPackSummary] = useState<{
+    scorePct: number;
+    passed: boolean;
+    coins: number;
+    keyAwarded: boolean;
+  } | null>(null);
+
+  const LISTEN_TEST_LIMIT_SEC = 720; // 12:00 Beijing listening standard limit
+  const SPEAK_TEST_LIMIT_SEC = 420; // 07:00 Beijing speaking standard limit
+  const MAX_EXAM_AUDIO_PLAYS = 2;
+
+  const [packAudioPlays, setPackAudioPlays] = useState(0);
+  const [compAudioPlays, setCompAudioPlays] = useState<Record<string, number>>({});
+  const [speakTestAudioPlays, setSpeakTestAudioPlays] = useState<Record<string, number>>({});
+  const [reviewRate, setReviewRate] = useState<0.75 | 1.0 | 1.15>(1.0);
+
+  // Tab 2: 10-Question Blind Listening Comprehensive Assessment (12:00 hard limit)
+  const [compItems, setCompItems] = useState<
+    ShuffledChoiceQuestion<ListeningComprehensiveItem>[]
+  >([]);
+  const [compIdx, setCompIdx] = useState(0);
+  const [compAnswers, setCompAnswers] = useState<Record<string, number>>({});
+  const [compSecondsLeft, setCompSecondsLeft] = useState(LISTEN_TEST_LIMIT_SEC);
+  const [compRunning, setCompRunning] = useState(false);
+  const [compResult, setCompResult] = useState<{
+    scorePct: number;
+    correctCount: number;
+    total: number;
+    passed: boolean;
+    coins: number;
+    keyAwarded: boolean;
+    timedOut: boolean;
+  } | null>(null);
+
+  // Tab 3: Speaking 4-Stage Training
+  const [speakTypeFilter, setSpeakTypeFilter] = useState<SpeakTypeFilter>('all');
+  const [activeSpeakTask, setActiveSpeakTask] = useState<SpeakingExamTask | null>(null);
+  const [speakInputMode, setSpeakInputMode] = useState<'mic' | 'silent'>(() =>
+    isSpeechRecognitionSupported() ? 'mic' : 'silent'
+  );
+  const [isRecording, setIsRecording] = useState(false);
+  const [micTranscript, setMicTranscript] = useState('');
+  const [micError, setMicError] = useState('');
+  const [micEval, setMicEval] = useState<{
+    scorePct: number;
+    matchedKeywords: string[];
+    missedKeywords: string[];
+    passed: boolean;
+  } | null>(null);
+  const [silentShuffled, setSilentShuffled] =
+    useState<ShuffledChoiceQuestion<SpeakingChoiceAdapterItem> | null>(null);
+  const [silentPicked, setSilentPicked] = useState<number | null>(null);
+  const [speakDoneBanner, setSpeakDoneBanner] = useState<{
+    scorePct: number;
+    passed: boolean;
+    keyAwarded: boolean;
+  } | null>(null);
+
+  // Tab 4: Speaking 4-Type Comprehensive Assessment (07:00 hard limit)
+  const [speakTestTasks, setSpeakTestTasks] = useState<SpeakingExamTask[]>([]);
+  const [speakTestIdx, setSpeakTestIdx] = useState(0);
+  const [speakTestScores, setSpeakTestScores] = useState<
+    Array<{ task: SpeakingExamTask; scorePct: number; usedLiveMic: boolean }>
+  >([]);
+  const [speakTestSilentQ, setSpeakTestSilentQ] =
+    useState<ShuffledChoiceQuestion<SpeakingChoiceAdapterItem> | null>(null);
+  const [speakTestSilentPicked, setSpeakTestSilentPicked] = useState<number | null>(null);
+  const [speakTestStepScore, setSpeakTestStepScore] = useState<number | null>(null);
+  const [speakTestSecondsLeft, setSpeakTestSecondsLeft] = useState(SPEAK_TEST_LIMIT_SEC);
+  const [speakTestRunning, setSpeakTestRunning] = useState(false);
+  const [speakTestFinal, setSpeakTestFinal] = useState<{
+    avgPct: number;
+    passed: boolean;
+    coins: number;
+    keyAwarded: boolean;
+    timedOut: boolean;
+  } | null>(null);
+
+  const recognitionRef = useRef<BrowserSpeechRecognition | null>(null);
+  const listenWarnPingedRef = useRef(false);
+  const speakWarnPingedRef = useRef(false);
+  const micSupported = useMemo(() => isSpeechRecognitionSupported(), []);
+
+  const progress = useMemo(() => {
+    void progressTick;
+    return loadListeningSpeakingProgress(accountId);
+  }, [accountId, progressTick]);
+
+  const summary = useMemo(() => {
+    void progressTick;
+    return getListeningSpeakingSummary(accountId, passThresholdPct);
+  }, [accountId, passThresholdPct, progressTick]);
+
+  const stopAllAudioAndMic = useCallback(() => {
+    stopSpeech();
+    setPlayingAudioKey(null);
+    setActiveTurnIdx(-1);
+    if (recognitionRef.current) {
+      try {
+        recognitionRef.current.abort();
+      } catch {
+        // ignore
+      }
+      recognitionRef.current = null;
+    }
+    setIsRecording(false);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      stopAllAudioAndMic();
+    };
+  }, [stopAllAudioAndMic]);
+
+  // Countdown timer for Tab 2 Comprehensive Listening Assessment (10:00 hard limit)
+  useEffect(() => {
+    if (!compRunning || compResult) return;
+    const id = window.setInterval(() => {
+      setCompSecondsLeft((prev) => {
+        const next = Math.max(0, prev - 1);
+        if (next === 60 && !listenWarnPingedRef.current) {
+          listenWarnPingedRef.current = true;
+          SFX.ricochet();
+        }
+        return next;
+      });
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [compRunning, compResult]);
+
+  // Countdown timer for Tab 4 Comprehensive Speaking Assessment (06:00 hard limit)
+  useEffect(() => {
+    if (!speakTestRunning || speakTestFinal) return;
+    const id = window.setInterval(() => {
+      setSpeakTestSecondsLeft((prev) => {
+        const next = Math.max(0, prev - 1);
+        if (next === 60 && !speakWarnPingedRef.current) {
+          speakWarnPingedRef.current = true;
+          SFX.ricochet();
+        }
+        return next;
+      });
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [speakTestFinal, speakTestRunning]);
+
+  const playTurns = useCallback(
+    (
+      key: string,
+      turns: ListeningExamPack['dialogueTurns'],
+      overrideRate?: number
+    ) => {
+      stopAllAudioAndMic();
+      setPlayingAudioKey(key);
+      setActiveTurnIdx(0);
+      speakDialogue(turns, {
+        rate: overrideRate ?? rate,
+        onTurnChange: (idx) => setActiveTurnIdx(idx),
+        onFinish: () => {
+          setPlayingAudioKey(null);
+          setActiveTurnIdx(-1);
+        },
+      });
+    },
+    [rate, stopAllAudioAndMic]
+  );
+
+  const playSingleEnglish = useCallback(
+    (key: string, text: string, overrideRate?: number) => {
+      stopAllAudioAndMic();
+      setPlayingAudioKey(key);
+      speakEnglish(text, overrideRate ?? rate);
+      window.setTimeout(() => {
+        setPlayingAudioKey((cur) => (cur === key ? null : cur));
+      }, Math.min(7000, Math.max(1400, text.length * 65)));
+    },
+    [rate, stopAllAudioAndMic]
+  );
+
+  // ==================== TAB 1: LISTENING PACK TRAINING ====================
+  const filteredPacks = useMemo(() => {
+    if (stageFilter === 'all') return LISTENING_EXAM_PACKS;
+    return LISTENING_EXAM_PACKS.filter((p) => p.stageBand === stageFilter);
+  }, [stageFilter]);
+
+  const startListeningPack = useCallback(
+    (pack: ListeningExamPack, nonceBump = 0) => {
+      stopAllAudioAndMic();
+      const nextNonce = sessionNonce + nonceBump + 1;
+      setSessionNonce(nextNonce);
+      const shuffled = selectAntiMemorizeSession<ListeningExamQuestion>(
+        accountId,
+        `ls-pack-${pack.id}`,
+        [...pack.questions],
+        pack.questions.length,
+        { allowSurfaceVariation: false, sessionNonce: nextNonce }
+      );
+      setActivePack(pack);
+      setPackQuestions(shuffled);
+      setPackQIdx(0);
+      setPackPicked(null);
+      setPackCorrectCount(0);
+      setPackAudioPlays(0);
+      setPackRevealScript(false);
+      setPackSummary(null);
+      SFX.click();
+    },
+    [accountId, sessionNonce, stopAllAudioAndMic]
+  );
+
+  const currentPackQ = packQuestions[packQIdx] ?? null;
+
+  const finishListeningPack = useCallback(
+    (finalCorrect: number) => {
+      if (!activePack) return;
+      const total = Math.max(1, packQuestions.length);
+      const scorePct = Math.round((finalCorrect / total) * 100);
+      const passed = scorePct >= passThresholdPct;
+      const prevBest = progress.listeningPacks[activePack.id]?.bestScorePct ?? 0;
+      const newlyPassed = passed && prevBest < passThresholdPct;
+
+      markQuestionsSeen(
+        accountId,
+        `ls-pack-${activePack.id}`,
+        packQuestions.map((q) => q.id)
+      );
+      recordListeningPackResult(accountId, {
+        packId: activePack.id,
+        scorePct,
+        blindMode,
+      });
+      setProgressTick((t) => t + 1);
+
+      const coins = passed ? (blindMode ? 650 : 480) : 180;
+      if (coins > 0) {
+        onRecordAnswer({
+          dimension: 'listening',
+          correct: passed,
+          coinsBonus: coins,
+        });
+      }
+      let keyAwarded = false;
+      if (newlyPassed && onAwardKeys) {
+        onAwardKeys(1, `声呐听力达标 · ${activePack.title}`);
+        keyAwarded = true;
+      }
+      if (passed) SFX.extractSuccess();
+      setPackRevealScript(true);
+      setPackSummary({ scorePct, passed, coins, keyAwarded });
+    },
+    [
+      accountId,
+      activePack,
+      blindMode,
+      onAwardKeys,
+      onRecordAnswer,
+      packQuestions,
+      passThresholdPct,
+      progress.listeningPacks,
+    ]
+  );
+
+  const handleChoosePackOption = (optIdx: number) => {
+    if (!currentPackQ || packPicked !== null || !activePack) return;
+    setPackPicked(optIdx);
+    const ok = optIdx === currentPackQ.answerIndex;
+    const nextCorrect = packCorrectCount + (ok ? 1 : 0);
+    if (ok) {
+      setPackCorrectCount(nextCorrect);
+      SFX.hit(1);
+    } else {
+      SFX.ricochet();
+    }
+    onRecordAnswer({
+      dimension: 'listening',
+      correct: ok,
+      coinsBonus: ok ? 60 : 0,
+      wrongBounty: ok
+        ? undefined
+        : {
+            sourceType: 'listening',
+            sector: activePack.stageBand === 'g8a_5_8' ? 'U6' : 'U2',
+            prompt: currentPackQ.prompt,
+            correctAnswer: currentPackQ.options[currentPackQ.answerIndex],
+            userAnswer: currentPackQ.options[optIdx],
+            ruleOrTip: currentPackQ.explanation,
+            options: [...currentPackQ.options],
+            rewardCoins: 120,
+          },
+    });
+  };
+
+  const handleNextPackQuestion = () => {
+    if (packQIdx + 1 >= packQuestions.length) {
+      finishListeningPack(packCorrectCount);
+    } else {
+      SFX.click();
+      setPackQIdx((i) => i + 1);
+      setPackPicked(null);
+    }
+  };
+
+  // ==================== TAB 2: 10-QUESTION COMPREHENSIVE BLIND TEST ====================
+  const startComprehensiveListeningTest = useCallback(() => {
+    stopAllAudioAndMic();
+    const nextNonce = sessionNonce + 1;
+    setSessionNonce(nextNonce);
+    const pool = getListeningComprehensivePool();
+    const selected = selectAntiMemorizeSession<ListeningComprehensiveItem>(
+      accountId,
+      'ls-comp-test',
+      pool,
+      10,
+      { allowSurfaceVariation: false, sessionNonce: nextNonce }
+    );
+    listenWarnPingedRef.current = false;
+    setCompItems(selected);
+    setCompIdx(0);
+    setCompAnswers({});
+    setCompAudioPlays({});
+    setCompSecondsLeft(LISTEN_TEST_LIMIT_SEC);
+    setCompRunning(true);
+    setCompResult(null);
+    SFX.click();
+  }, [accountId, sessionNonce, stopAllAudioAndMic]);
+
+  const submitComprehensiveListeningTest = useCallback(
+    (timedOut = false) => {
+      if (compItems.length === 0) return;
+      stopAllAudioAndMic();
+      let correctCount = 0;
+      for (const item of compItems) {
+        const picked = compAnswers[item.id];
+        const ok = picked === item.answerIndex;
+        if (ok) correctCount += 1;
+        onRecordAnswer({
+          dimension: 'listening',
+          correct: ok,
+          coinsBonus: ok ? 70 : 0,
+          wrongBounty: ok
+            ? undefined
+            : {
+                sourceType: 'listening',
+                sector: 'U4',
+                prompt: item.prompt,
+                correctAnswer: item.options[item.answerIndex],
+                userAnswer:
+                  typeof picked === 'number' ? item.options[picked] : '未作答',
+                ruleOrTip: item.explanation,
+                options: [...item.options],
+                rewardCoins: 140,
+              },
+        });
+      }
+      const scorePct = Math.round((correctCount / compItems.length) * 100);
+      const passed = scorePct >= passThresholdPct;
+      const prevBest = progress.listeningComprehensiveBestPct;
+      const newlyPassed = passed && prevBest < passThresholdPct;
+
+      markQuestionsSeen(
+        accountId,
+        'ls-comp-test',
+        compItems.map((it) => it.id)
+      );
+      recordListeningPackResult(accountId, {
+        packId: 'comprehensive_test',
+        scorePct,
+        blindMode: true,
+        isComprehensiveTest: true,
+      });
+      setProgressTick((t) => t + 1);
+
+      const coins = passed ? 1500 : 400;
+      onRecordAnswer({ dimension: 'listening', correct: passed, coinsBonus: coins });
+      let keyAwarded = false;
+      if (newlyPassed && onAwardKeys) {
+        onAwardKeys(1, '声呐听力综合盲听验收达标');
+        keyAwarded = true;
+      }
+      if (passed) SFX.extractSuccess();
+      setCompRunning(false);
+      setCompResult({
+        scorePct,
+        correctCount,
+        total: compItems.length,
+        passed,
+        coins,
+        keyAwarded,
+        timedOut,
+      });
+    },
+    [
+      accountId,
+      compAnswers,
+      compItems,
+      onAwardKeys,
+      onRecordAnswer,
+      passThresholdPct,
+      progress.listeningComprehensiveBestPct,
+      stopAllAudioAndMic,
+    ]
+  );
+
+  // Auto-submit listening test strictly when timer hits 00:00
+  useEffect(() => {
+    if (!compRunning || compResult || compSecondsLeft !== 0 || compItems.length === 0) {
+      return;
+    }
+    const tid = window.setTimeout(() => {
+      submitComprehensiveListeningTest(true);
+    }, 0);
+    return () => window.clearTimeout(tid);
+  }, [compItems.length, compResult, compRunning, compSecondsLeft, submitComprehensiveListeningTest]);
+
+  // ==================== TAB 3: SPEAKING 4-STAGE TRAINING ====================
+  const filteredSpeakTasks = useMemo(() => {
+    if (speakTypeFilter === 'all') return SPEAKING_EXAM_TASKS;
+    return getSpeakingTasksByType(speakTypeFilter);
+  }, [speakTypeFilter]);
+
+  const openSpeakTask = useCallback(
+    (task: SpeakingExamTask) => {
+      stopAllAudioAndMic();
+      const nextNonce = sessionNonce + 1;
+      setSessionNonce(nextNonce);
+      const adapted = toSpeakingChoiceQuestion(task);
+      setSilentShuffled(shuffleOptionsForQuestion(adapted, nextNonce));
+      setActiveSpeakTask(task);
+      setMicTranscript('');
+      setMicError('');
+      setMicEval(null);
+      setSilentPicked(null);
+      setSpeakDoneBanner(null);
+      SFX.click();
+    },
+    [sessionNonce, stopAllAudioAndMic]
+  );
+
+  const settleSpeakingTask = useCallback(
+    (task: SpeakingExamTask, scorePct: number, usedLiveMic: boolean) => {
+      const passed = scorePct >= passThresholdPct;
+      const prevBest = progress.speakingTasks[task.id]?.bestScorePct ?? 0;
+      const newlyPassed = passed && prevBest < passThresholdPct;
+      recordSpeakingTaskResult(accountId, {
+        taskId: task.id,
+        scorePct,
+        usedLiveMic,
+      });
+      setProgressTick((t) => t + 1);
+      onRecordAnswer({
+        dimension: 'listening',
+        correct: passed,
+        coinsBonus: passed ? 360 : 100,
+      });
+      let keyAwarded = false;
+      if (newlyPassed && onAwardKeys) {
+        onAwardKeys(1, `声呐口语达标 · ${task.title}`);
+        keyAwarded = true;
+      }
+      if (passed) SFX.extractSuccess();
+      setSpeakDoneBanner({ scorePct, passed, keyAwarded });
+    },
+    [
+      accountId,
+      onAwardKeys,
+      onRecordAnswer,
+      passThresholdPct,
+      progress.speakingTasks,
+    ]
+  );
+
+  const startLiveMicCapture = useCallback(
+    (
+      task: SpeakingExamTask,
+      onEvaluated: (res: {
+        scorePct: number;
+        matchedKeywords: string[];
+        missedKeywords: string[];
+        passed: boolean;
+      }) => void
+    ) => {
+      const Ctor = getSpeechRecognitionCtor();
+      if (!Ctor) {
+        setMicError('当前环境不支持实时麦克风识别，已可直接切换「静默 4 选 1 情景应答」完成。');
+        setSpeakInputMode('silent');
+        return;
+      }
+      stopAllAudioAndMic();
+      setMicError('');
+      setMicTranscript('');
+      try {
+        const rec = new Ctor();
+        rec.lang = 'en-US';
+        rec.continuous = false;
+        rec.interimResults = true;
+        rec.maxAlternatives = 2;
+
+        let latestTranscript = '';
+        rec.onresult = (ev) => {
+          const pieces: string[] = [];
+          for (let i = 0; i < ev.results.length; i += 1) {
+            const alt = ev.results[i]?.[0]?.transcript;
+            if (alt) pieces.push(alt);
+          }
+          latestTranscript = pieces.join(' ').trim();
+          setMicTranscript(latestTranscript);
+        };
+        rec.onerror = (ev) => {
+          const code = ev.error || 'unknown';
+          if (code === 'not-allowed' || code === 'service-not-allowed') {
+            setMicError('未获得麦克风权限，可一键切换下方「静默 4 选 1 情景应答」。');
+          } else if (code !== 'aborted') {
+            setMicError('未捕捉到清晰英文语音，可重说一次或切换「静默 4 选 1 情景应答」。');
+          }
+          setIsRecording(false);
+          recognitionRef.current = null;
+        };
+        rec.onend = () => {
+          setIsRecording(false);
+          recognitionRef.current = null;
+          if (latestTranscript.trim().length > 0) {
+            const scored = evaluateSpokenTranscript(latestTranscript, task);
+            const passed = scored.scorePct >= passThresholdPct;
+            onEvaluated({ ...scored, passed });
+          }
+        };
+
+        recognitionRef.current = rec;
+        setIsRecording(true);
+        SFX.click();
+        rec.start();
+      } catch {
+        setMicError('麦克风启动受限，已可一键切换「静默 4 选 1 情景应答」。');
+        setSpeakInputMode('silent');
+      }
+    },
+    [passThresholdPct, stopAllAudioAndMic]
+  );
+
+  // ==================== TAB 4: SPEAKING 4-TYPE COMPREHENSIVE ASSESSMENT ====================
+  const startComprehensiveSpeakingTest = useCallback(() => {
+    stopAllAudioAndMic();
+    const nextNonce = sessionNonce + 1;
+    setSessionNonce(nextNonce);
+    const chosen: SpeakingExamTask[] = [];
+    for (const st of SPEAKING_TYPES_ORDER) {
+      const pool = getSpeakingTasksByType(st);
+      const adapters = pool.map(toSpeakingChoiceQuestion);
+      const picked = selectAntiMemorizeSession<SpeakingChoiceAdapterItem>(
+        accountId,
+        `ls-speak-comp-${st}`,
+        adapters,
+        1,
+        { allowSurfaceVariation: false, sessionNonce: nextNonce }
+      )[0];
+      const matched = pool.find((t) => t.id === picked?.taskId) ?? pool[0];
+      if (matched) chosen.push(matched);
+    }
+    speakWarnPingedRef.current = false;
+    setSpeakTestTasks(chosen);
+    setSpeakTestIdx(0);
+    setSpeakTestScores([]);
+    setSpeakTestStepScore(null);
+    setSpeakTestSilentPicked(null);
+    setSpeakTestAudioPlays({});
+    setSpeakTestSecondsLeft(SPEAK_TEST_LIMIT_SEC);
+    setSpeakTestRunning(true);
+    setSpeakTestFinal(null);
+    setMicTranscript('');
+    setMicError('');
+    setMicEval(null);
+    if (chosen[0]) {
+      setSpeakTestSilentQ(
+        shuffleOptionsForQuestion(toSpeakingChoiceQuestion(chosen[0]), nextNonce + 7)
+      );
+    }
+    SFX.click();
+  }, [accountId, sessionNonce, stopAllAudioAndMic]);
+
+  const currentSpeakTestTask = speakTestTasks[speakTestIdx] ?? null;
+
+  const commitSpeakTestStep = useCallback(
+    (scorePct: number, usedLiveMic: boolean) => {
+      if (!currentSpeakTestTask) return;
+      setSpeakTestStepScore(scorePct);
+      setSpeakTestScores((prev) => [
+        ...prev,
+        { task: currentSpeakTestTask, scorePct, usedLiveMic },
+      ]);
+      markQuestionsSeen(accountId, `ls-speak-comp-${currentSpeakTestTask.taskType}`, [
+        toSpeakingChoiceQuestion(currentSpeakTestTask).id,
+      ]);
+      recordSpeakingTaskResult(accountId, {
+        taskId: currentSpeakTestTask.id,
+        scorePct,
+        usedLiveMic,
+      });
+    },
+    [accountId, currentSpeakTestTask]
+  );
+
+  const finalizeSpeakingTest = useCallback(
+    (timedOut = false) => {
+      stopAllAudioAndMic();
+      const totalSlots = Math.max(1, speakTestTasks.length);
+      const sum = speakTestScores.reduce((acc, s) => acc + s.scorePct, 0);
+      const avgPct = Math.round(sum / totalSlots);
+      const passed = avgPct >= passThresholdPct;
+      const prevBest = progress.speakingComprehensiveBestPct;
+      const newlyPassed = passed && prevBest < passThresholdPct;
+
+      recordSpeakingTaskResult(accountId, {
+        taskId: 'comprehensive_test',
+        scorePct: avgPct,
+        usedLiveMic: speakTestScores.some((s) => s.usedLiveMic),
+        isComprehensiveTest: true,
+      });
+      setProgressTick((t) => t + 1);
+
+      const coins = passed ? 1400 : 380;
+      onRecordAnswer({ dimension: 'listening', correct: passed, coinsBonus: coins });
+      let keyAwarded = false;
+      if (newlyPassed && onAwardKeys) {
+        onAwardKeys(1, '声呐口语 4 阶综合验收达标');
+        keyAwarded = true;
+      }
+      if (passed) SFX.extractSuccess();
+      setSpeakTestRunning(false);
+      setSpeakTestFinal({ avgPct, passed, coins, keyAwarded, timedOut });
+    },
+    [
+      accountId,
+      onAwardKeys,
+      onRecordAnswer,
+      passThresholdPct,
+      progress.speakingComprehensiveBestPct,
+      speakTestScores,
+      speakTestTasks.length,
+      stopAllAudioAndMic,
+    ]
+  );
+
+  // Auto-submit speaking test strictly when timer hits 00:00
+  useEffect(() => {
+    if (
+      !speakTestRunning ||
+      speakTestFinal ||
+      speakTestSecondsLeft !== 0 ||
+      speakTestTasks.length === 0
+    ) {
+      return;
+    }
+    const tid = window.setTimeout(() => {
+      finalizeSpeakingTest(true);
+    }, 0);
+    return () => window.clearTimeout(tid);
+  }, [
+    finalizeSpeakingTest,
+    speakTestFinal,
+    speakTestRunning,
+    speakTestSecondsLeft,
+    speakTestTasks.length,
+  ]);
+
+  const advanceSpeakTestStep = useCallback(() => {
+    stopAllAudioAndMic();
+    if (speakTestIdx + 1 >= speakTestTasks.length) {
+      finalizeSpeakingTest(false);
+    } else {
+      const nextIdx = speakTestIdx + 1;
+      const nextTask = speakTestTasks[nextIdx];
+      setSpeakTestIdx(nextIdx);
+      setSpeakTestStepScore(null);
+      setSpeakTestSilentPicked(null);
+      setMicTranscript('');
+      setMicError('');
+      setMicEval(null);
+      if (nextTask) {
+        setSpeakTestSilentQ(
+          shuffleOptionsForQuestion(
+            toSpeakingChoiceQuestion(nextTask),
+            sessionNonce + nextIdx + 19
+          )
+        );
+      }
+      SFX.click();
+    }
+  }, [
+    finalizeSpeakingTest,
+    sessionNonce,
+    speakTestIdx,
+    speakTestTasks,
+    stopAllAudioAndMic,
+  ]);
+
+  const renderStickyTimerBar = (
+    secondsLeft: number,
+    totalSec: number,
+    label: string,
+    rightAction?: React.ReactNode
+  ) => {
+    const ratio = totalSec > 0 ? Math.max(0, Math.min(1, secondsLeft / totalSec)) : 0;
+    const isCritical = secondsLeft <= 60 || ratio <= 0.1;
+    const isWarn = !isCritical && (secondsLeft <= Math.round(totalSec * 0.25) || secondsLeft <= 150);
+    const remainMinCeil = Math.max(1, Math.ceil(secondsLeft / 60));
+    const statusText = isCritical
+      ? '最后 60 秒 · 到时自动锁定交卷'
+      : isWarn
+        ? `剩余不足 ${remainMinCeil} 分钟 · 请抓紧核对`
+        : `${label} · 到时自动锁卷结算`;
+    return (
+      <div
+        id="ls-test-timer-bar"
+        className={`mission-timer-bar ${isCritical ? 'is-critical' : isWarn ? 'is-warn' : ''}`}
+        role="timer"
+        aria-live="polite"
+      >
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 10,
+            flexWrap: 'wrap',
+            width: '100%',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, flexWrap: 'wrap' }}>
+            <span className="mission-timer-digits" style={{ fontFamily: 'var(--font-mono)', fontWeight: 800, fontVariantNumeric: 'tabular-nums' }}>
+              剩余 {formatTimer(secondsLeft)} / {formatTimer(totalSec)}
+            </span>
+            <span className="mission-timer-status" style={{ fontSize: 12, fontWeight: 700 }}>
+              {statusText}
+            </span>
+          </div>
+          {rightAction}
+        </div>
+        <div className="mission-timer-track">
+          <div
+            className="mission-timer-fill"
+            style={{ width: `${Math.round(ratio * 100)}%` }}
+          />
+        </div>
+      </div>
+    );
+  };
+
+  const tabMeta: Array<{ id: HubTab; label: string; shortLabel: string }> = [
+    { id: 'listen_train', label: '听力 4 阶特训', shortLabel: '听力特训' },
+    { id: 'listen_test', label: '听力综合盲测 (10题)', shortLabel: '听力盲测' },
+    { id: 'speak_train', label: '口语 4 阶特训', shortLabel: '口语特训' },
+    { id: 'speak_test', label: '口语综合验收 (4阶)', shortLabel: '口语验收' },
+  ];
+
+  const renderSpeakingDisabledGate = () => (
+    <div
+      id="ls-speaking-disabled-gate"
+      className="panel"
+      style={{
+        padding: 20,
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 12,
+        borderLeft: '3px solid #E2B86B',
+      }}
+    >
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+        <IconLock size={16} color="#E2B86B" />
+        <strong style={{ fontSize: 15.5, color: '#F4F6FA' }}>
+          口语跟读与对话训练当前由家长终端暂关
+        </strong>
+      </div>
+      <p style={{ fontSize: 13, color: '#9AA6B8', margin: 0, lineHeight: 1.6 }}>
+        为便于不同场景控制麦克风使用，家长可在「系统终端设置 → 口语跟读开关」中随时一键开启。开启后将立即解锁听后朗读、听后快答、要点转述与情景口语 4 阶全套训练与综合验收（并内置无麦静默 4 选 1 兜底）。
+      </p>
+      {onNavigateParent && (
+        <div>
+          <button
+            id="btn-ls-goto-parent-speaking"
+            type="button"
+            className="btn btn-outline-gold btn-sm"
+            onClick={() => {
+              SFX.click();
+              onNavigateParent();
+            }}
+          >
+            <IconShield size={14} />
+            <span>前往系统终端开启口语模块</span>
+          </button>
+        </div>
+      )}
+    </div>
+  );
+
+  return (
+    <div
+      id="listening-speaking-hub"
+      style={{ display: 'flex', flexDirection: 'column', gap: 14, minWidth: 0 }}
+    >
+      {/* TOP HERO SUMMARY CARD */}
+      <div
+        id="ls-hub-hero"
+        className="panel"
+        style={{
+          padding: '16px 18px',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 12,
+        }}
+      >
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'flex-start',
+            justifyContent: 'space-between',
+            gap: 12,
+            flexWrap: 'wrap',
+          }}
+        >
+          <div style={{ minWidth: 0, flex: '1 1 260px' }}>
+            <div
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 6,
+                fontFamily: 'var(--font-mono)',
+                fontSize: 11,
+                letterSpacing: '0.08em',
+                color: '#E2B86B',
+                fontWeight: 700,
+              }}
+            >
+              <IconHeadphones size={13} color="#E2B86B" />
+              <span>SONAR LISTENING &amp; SPEAKING CENTER</span>
+            </div>
+            <h2 style={{ fontSize: 19, color: '#F4F6FA', marginTop: 4 }}>
+              声呐听说实战中心 · 完整听力盲听与 4 阶口语验收
+            </h2>
+            <p style={{ fontSize: 12.5, color: '#9AA6B8', margin: '4px 0 0', lineHeight: 1.5 }}>
+              {safeCopy(
+                '覆盖短对话、长对话、独白与数字时间陷阱 4 大听力题型 + 朗读、快答、转述、情景对话 4 阶口语训练；自动防背题洗牌，每轮重练不重样。'
+              )}
+            </p>
+          </div>
+
+          <div
+            style={{
+              display: 'flex',
+              gap: 8,
+              flexWrap: 'wrap',
+              alignItems: 'center',
+            }}
+          >
+            <div
+              className="panel-inset"
+              style={{ padding: '8px 12px', minWidth: 118, textAlign: 'left' }}
+            >
+              <div style={{ fontSize: 11, color: '#9AA6B8' }}>听力场景达标</div>
+              <div
+                style={{
+                  fontFamily: 'var(--font-mono)',
+                  fontSize: 18,
+                  fontWeight: 800,
+                  color: '#F4F6FA',
+                  fontVariantNumeric: 'tabular-nums',
+                }}
+              >
+                {summary.listeningPacksCompleted}/{summary.listeningPacksTotal}
+              </div>
+              <div style={{ fontSize: 10.5, color: summary.passedListeningComprehensive ? '#2DD48A' : '#E2B86B' }}>
+                盲测最佳 {summary.listeningComprehensiveBestPct}%
+              </div>
+            </div>
+
+            <div
+              className="panel-inset"
+              style={{ padding: '8px 12px', minWidth: 118, textAlign: 'left' }}
+            >
+              <div style={{ fontSize: 11, color: '#9AA6B8' }}>口语 4 阶达标</div>
+              <div
+                style={{
+                  fontFamily: 'var(--font-mono)',
+                  fontSize: 18,
+                  fontWeight: 800,
+                  color: '#F4F6FA',
+                  fontVariantNumeric: 'tabular-nums',
+                }}
+              >
+                {summary.speakingTasksCompleted}/{summary.speakingTasksTotal}
+              </div>
+              <div style={{ fontSize: 10.5, color: summary.passedSpeakingComprehensive ? '#2DD48A' : '#E2B86B' }}>
+                验收最佳 {summary.speakingComprehensiveBestPct}%
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Audio Speed + Blind Mode Global Toolbar */}
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 10,
+            flexWrap: 'wrap',
+            paddingTop: 10,
+            borderTop: '1px solid rgba(255, 255, 255, 0.08)',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+            <span style={{ fontSize: 12, color: '#9AA6B8' }}>播音语速：</span>
+            {RATE_OPTIONS.map((r) => (
+              <button
+                key={r}
+                type="button"
+                className={`btn btn-sm ${Math.abs(rate - r) < 0.02 ? 'btn-outline-gold' : 'btn-secondary'}`}
+                style={{ minHeight: 34, padding: '4px 9px', fontSize: 11.5, fontFamily: 'var(--font-mono)' }}
+                onClick={() => {
+                  SFX.click();
+                  setRate(r);
+                }}
+              >
+                {r.toFixed(2).replace(/\.00$/, '.0')}x
+              </button>
+            ))}
+          </div>
+
+          <button
+            id="btn-ls-blind-toggle"
+            type="button"
+            className={`btn btn-sm ${blindMode ? 'btn-outline-gold' : 'btn-secondary'}`}
+            style={{ minHeight: 36, padding: '5px 11px', fontSize: 12 }}
+            onClick={() => {
+              SFX.click();
+              setBlindMode((v) => !v);
+            }}
+          >
+            <IconShield size={13} />
+            <span>盲听模式（隐藏文本）：{blindMode ? '已开启' : '已关闭'}</span>
+          </button>
+        </div>
+
+        {/* 4-Mode Underline Tabs */}
+        <div className="v13-underline-tabs" role="tablist" aria-label="声呐听说模式切换">
+          {tabMeta.map((t) => (
+            <button
+              key={t.id}
+              id={`ls-tab-${t.id.replace('_', '-')}`}
+              type="button"
+              role="tab"
+              aria-selected={activeTab === t.id}
+              className={`v13-underline-tab ${activeTab === t.id ? 'active' : ''}`}
+              onClick={() => {
+                SFX.click();
+                stopAllAudioAndMic();
+                setActiveTab(t.id);
+              }}
+            >
+              <span>{t.label}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* ==================== TAB 1: LISTENING 4-TYPE TRAINING ==================== */}
+      {activeTab === 'listen_train' && (
+        <>
+          {!activePack ? (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              {/* Stage Filter Strip */}
+              <div className="v13-sector-strip" role="tablist" aria-label="按阶段筛选听力场景">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={stageFilter === 'all'}
+                  className={`v13-sector-chip ${stageFilter === 'all' ? 'active' : ''}`}
+                  onClick={() => {
+                    SFX.click();
+                    setStageFilter('all');
+                  }}
+                >
+                  全部场景 ({LISTENING_EXAM_PACKS.length})
+                </button>
+                {(Object.keys(LISTENING_STAGE_META) as ListeningStageBand[]).map((band) => {
+                  const meta = LISTENING_STAGE_META[band];
+                  const cnt = LISTENING_EXAM_PACKS.filter((p) => p.stageBand === band).length;
+                  return (
+                    <button
+                      key={band}
+                      type="button"
+                      role="tab"
+                      aria-selected={stageFilter === band}
+                      className={`v13-sector-chip ${stageFilter === band ? 'active' : ''}`}
+                      onClick={() => {
+                        SFX.click();
+                        setStageFilter(band);
+                      }}
+                    >
+                      {meta.label} ({cnt})
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* 4 Listening Task Type Completion Chips */}
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))',
+                  gap: 8,
+                }}
+              >
+                {(Object.keys(LISTENING_TASK_TYPE_META) as Array<keyof typeof LISTENING_TASK_TYPE_META>).map(
+                  (tt) => {
+                    const meta = LISTENING_TASK_TYPE_META[tt];
+                    const stat = summary.listeningByType[tt];
+                    return (
+                      <div key={tt} className="panel-inset" style={{ padding: '9px 11px' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                          <strong style={{ fontSize: 12.5, color: '#F4F6FA' }}>{meta.label}</strong>
+                          <span
+                            style={{
+                              fontFamily: 'var(--font-mono)',
+                              fontSize: 11.5,
+                              color: stat.completed >= stat.total ? '#2DD48A' : '#E2B86B',
+                              fontWeight: 700,
+                            }}
+                          >
+                            {stat.completed}/{stat.total}
+                          </span>
+                        </div>
+                        <div style={{ fontSize: 11, color: '#9AA6B8', marginTop: 3 }}>
+                          {meta.tip}
+                        </div>
+                      </div>
+                    );
+                  }
+                )}
+              </div>
+
+              {/* Pack Grid */}
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))',
+                  gap: 10,
+                }}
+              >
+                {filteredPacks.map((pack) => {
+                  const rec = progress.listeningPacks[pack.id];
+                  const cleared = (rec?.bestScorePct ?? 0) >= passThresholdPct;
+                  const stageMeta = LISTENING_STAGE_META[pack.stageBand];
+                  const typeMeta = LISTENING_TASK_TYPE_META[pack.taskType];
+                  return (
+                    <div
+                      key={pack.id}
+                      id={`ls-pack-${pack.id}`}
+                      className="panel"
+                      style={{
+                        padding: '13px 14px',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        justifyContent: 'space-between',
+                        gap: 10,
+                        borderColor: cleared ? 'rgba(45, 212, 138, 0.32)' : undefined,
+                      }}
+                    >
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                          <span className="tag" style={{ fontSize: 10.5 }}>
+                            {stageMeta.shortLabel} · {typeMeta.label}
+                          </span>
+                          {cleared ? (
+                            <span className="tag tag-emerald" style={{ fontSize: 10.5 }}>
+                              <IconCheck size={11} /> 最高 {rec.bestScorePct}%
+                            </span>
+                          ) : rec ? (
+                            <span className="tag tag-amber" style={{ fontSize: 10.5 }}>
+                              最佳 {rec.bestScorePct}%
+                            </span>
+                          ) : (
+                            <span style={{ fontSize: 11, color: '#647287' }}>待首通</span>
+                          )}
+                        </div>
+                        <strong style={{ fontSize: 14.5, color: '#F4F6FA' }}>
+                          {safeCopy(pack.title)}
+                        </strong>
+                        <p style={{ fontSize: 12, color: '#9AA6B8', margin: 0, lineHeight: 1.45 }}>
+                          {safeCopy(pack.subtitle)}
+                        </p>
+                      </div>
+
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        style={{ width: '100%', justifyContent: 'space-between', minHeight: 40 }}
+                        onClick={() => startListeningPack(pack)}
+                      >
+                        <span>{cleared ? '换序洗牌再练 (4题)' : '进入声呐听辨 (4题)'}</span>
+                        <IconChevronRight size={14} color="#E2B86B" />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          ) : (
+            /* ACTIVE PACK RUNNER */
+            <div id="ls-listen-runner" className="panel" style={{ padding: 18, display: 'flex', flexDirection: 'column', gap: 14 }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                <div>
+                  <span className="tag" style={{ fontSize: 11 }}>
+                    {LISTENING_STAGE_META[activePack.stageBand].label} ·{' '}
+                    {LISTENING_TASK_TYPE_META[activePack.taskType].label}
+                  </span>
+                  <h3 style={{ fontSize: 17, color: '#F4F6FA', marginTop: 6 }}>
+                    {safeCopy(activePack.title)}
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => {
+                    stopAllAudioAndMic();
+                    setActivePack(null);
+                  }}
+                >
+                  返回听力大厅
+                </button>
+              </div>
+
+              {/* Audio Player Box */}
+              <div
+                className="panel-inset"
+                style={{ padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: 10 }}
+              >
+                {(() => {
+                  const packInReview = packPicked !== null || packSummary !== null;
+                  const packPlaysLeft = Math.max(0, MAX_EXAM_AUDIO_PLAYS - packAudioPlays);
+                  const limitActive = blindMode && !packInReview;
+                  return (
+                    <>
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                          <button
+                            id="btn-ls-play-pack"
+                            type="button"
+                            className="btn btn-primary btn-sm"
+                            disabled={limitActive && packPlaysLeft <= 0}
+                            onClick={() => {
+                              if (limitActive) {
+                                if (packPlaysLeft <= 0) return;
+                                setPackAudioPlays((c) => c + 1);
+                                playTurns(`pack-${activePack.id}`, activePack.dialogueTurns, 1.0);
+                              } else {
+                                playTurns(`pack-${activePack.id}`, activePack.dialogueTurns, rate);
+                              }
+                            }}
+                          >
+                            {playingAudioKey === `pack-${activePack.id}` ? (
+                              <Pause size={14} />
+                            ) : (
+                              <Play size={14} />
+                            )}
+                            <span>
+                              {playingAudioKey === `pack-${activePack.id}`
+                                ? `播音中 (${activeTurnIdx + 1}/${activePack.dialogueTurns.length})`
+                                : limitActive
+                                  ? packPlaysLeft > 0
+                                    ? `播放声呐录音（剩余 ${packPlaysLeft}/${MAX_EXAM_AUDIO_PLAYS} 遍 · 1.0×）`
+                                    : '已听完 2 遍（作答后可无限精听）'
+                                  : '无限次反复精听对话'}
+                            </span>
+                          </button>
+                          {!limitActive && (
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-sm"
+                              onClick={() =>
+                                playTurns(`pack-slow-${activePack.id}`, activePack.dialogueTurns, 0.75)
+                              }
+                            >
+                              <Volume2 size={14} />
+                              <span>0.75x 慢速精听</span>
+                            </button>
+                          )}
+                          {playingAudioKey && (
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-sm"
+                              onClick={stopAllAudioAndMic}
+                            >
+                              停止播音
+                            </button>
+                          )}
+                        </div>
+
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          onClick={() => setPackRevealScript((v) => !v)}
+                        >
+                          {!blindMode || packRevealScript || packSummary
+                            ? '收起双语原文'
+                            : '查看参考原文'}
+                        </button>
+                      </div>
+
+                      {blindMode && !packRevealScript && !packSummary ? (
+                        <div style={{ fontSize: 12.5, color: '#9AA6B8' }}>
+                          当前为标准盲听挑战：作答前默认 1.0× 原速限听 2 遍；点击作答或进入复盘后，立即解锁无限次反复精听、调速与中英原文对照。
+                        </div>
+                      ) : null}
+                    </>
+                  );
+                })()}
+                {!(blindMode && !packRevealScript && !packSummary) && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6, paddingTop: 6, borderTop: '1px solid rgba(255,255,255,0.06)' }}>
+                    {activePack.transcriptEn.map((line, i) => (
+                      <div
+                        key={line}
+                        style={{
+                          padding: '6px 9px',
+                          borderRadius: 7,
+                          background:
+                            activeTurnIdx === i ? 'rgba(226, 184, 107, 0.12)' : 'transparent',
+                        }}
+                      >
+                        <div style={{ fontSize: 13.5, color: '#F4F6FA', fontWeight: 500 }}>{line}</div>
+                        {activePack.transcriptZh[i] && (
+                          <div style={{ fontSize: 12, color: '#9AA6B8', marginTop: 2 }}>
+                            {activePack.transcriptZh[i]}
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Question OR Summary */}
+              {packSummary ? (
+                <div
+                  id="ls-pack-summary"
+                  className="panel-inset"
+                  style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 12 }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
+                    <div>
+                      <div style={{ fontSize: 12, color: '#9AA6B8' }}>本组声呐听力结算</div>
+                      <div style={{ fontFamily: 'var(--font-mono)', fontSize: 30, fontWeight: 800, color: '#F4F6FA' }}>
+                        {packSummary.scorePct}%
+                      </div>
+                    </div>
+                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                      <span className={`tag ${packSummary.passed ? 'tag-emerald' : 'tag-amber'}`}>
+                        {packSummary.passed ? `达标 (≥${passThresholdPct}%)` : `未达标线 (${passThresholdPct}%)`}
+                      </span>
+                      <span className="tag tag-amber">+{packSummary.coins} 星盾币</span>
+                      {packSummary.keyAwarded && (
+                        <span className="tag tag-emerald">
+                          <IconKey size={11} /> 星穹密匙 +1
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      onClick={() => startListeningPack(activePack, 1)}
+                    >
+                      <RotateCcw size={14} />
+                      <span>打乱变式再练一次</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => setActivePack(null)}
+                    >
+                      切换其他听力场景
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                currentPackQ && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <span className="tag" style={{ fontFamily: 'var(--font-mono)' }}>
+                        第 {packQIdx + 1} / {packQuestions.length} 题
+                      </span>
+                      <span style={{ fontSize: 12, color: '#9AA6B8' }}>
+                        已答对 {packCorrectCount} 题 · 选项已防背题洗牌
+                      </span>
+                    </div>
+
+                    <div style={{ fontSize: 16, fontWeight: 700, color: '#F4F6FA', lineHeight: 1.5 }}>
+                      {safeCopy(currentPackQ.prompt)}
+                    </div>
+
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))', gap: 8 }}>
+                      {currentPackQ.options.map((opt, idx) => {
+                        const isPicked = packPicked === idx;
+                        const isRight = idx === currentPackQ.answerIndex;
+                        const showState = packPicked !== null;
+                        return (
+                          <button
+                            key={`${currentPackQ.id}-${idx}`}
+                            id={`ls-pack-opt-${idx}`}
+                            type="button"
+                            disabled={showState}
+                            className="v13-option-btn"
+                            style={
+                              showState
+                                ? isRight
+                                  ? { borderColor: 'rgba(45,212,138,0.8)', background: 'rgba(16,74,56,0.35)' }
+                                  : isPicked
+                                    ? { borderColor: 'rgba(226,184,107,0.85)', background: 'rgba(84,56,18,0.32)' }
+                                    : { opacity: 0.65 }
+                                : undefined
+                            }
+                            onClick={() => handleChoosePackOption(idx)}
+                          >
+                            <span className="opt-keycap">{OPTION_LETTERS[idx]}</span>
+                            <span>{opt}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {/* Manual Hold Feedback Box */}
+                    {packPicked !== null && (
+                      <div
+                        className="panel-inset"
+                        style={{
+                          padding: '12px 14px',
+                          borderLeft:
+                            packPicked === currentPackQ.answerIndex
+                              ? '3px solid #2DD48A'
+                              : '3px solid #E2B86B',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: 8,
+                        }}
+                      >
+                        <div style={{ fontSize: 13.5, fontWeight: 700, color: packPicked === currentPackQ.answerIndex ? '#2DD48A' : '#F0CF8E' }}>
+                          {packPicked === currentPackQ.answerIndex
+                            ? '锁定正确！'
+                            : `听辨偏差 · 正确答案是 ${OPTION_LETTERS[currentPackQ.answerIndex]}. ${currentPackQ.options[currentPackQ.answerIndex]}`}
+                        </div>
+                        <div style={{ fontSize: 12.5, color: '#CBD4E1', lineHeight: 1.55 }}>
+                          {safeCopy(currentPackQ.explanation)}
+                        </div>
+                        {currentPackQ.ruleHint && (
+                          <div style={{ fontSize: 12, color: '#E2B86B' }}>
+                            听辨技巧：{safeCopy(currentPackQ.ruleHint)}
+                          </div>
+                        )}
+                        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 2 }}>
+                          <button
+                            id="btn-ls-pack-next"
+                            type="button"
+                            className="btn btn-primary btn-sm"
+                            onClick={handleNextPackQuestion}
+                          >
+                            <span>
+                              {packQIdx + 1 >= packQuestions.length
+                                ? '查看本组结算'
+                                : packPicked === currentPackQ.answerIndex
+                                  ? '下一题'
+                                  : '已吃透，下一题'}
+                            </span>
+                            <IconChevronRight size={14} />
+                          </button>
+                          {packPicked !== currentPackQ.answerIndex && !packRevealScript && (
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-sm"
+                              onClick={() => setPackRevealScript(true)}
+                            >
+                              展开原文对照
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )
+              )}
+            </div>
+          )}
+        </>
+      )}
+
+      {/* ==================== TAB 2: 10-QUESTION COMPREHENSIVE BLIND TEST ==================== */}
+      {activeTab === 'listen_test' && (
+        <div id="ls-listen-test-runner" className="panel" style={{ padding: 18, display: 'flex', flexDirection: 'column', gap: 14 }}>
+          {compItems.length === 0 ? (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <IconTrophy size={18} color="#E2B86B" />
+                <h3 style={{ fontSize: 17, color: '#F4F6FA' }}>
+                  声呐 10 题综合盲听验收（短对话 + 长对话 + 独白 + 数字陷阱）
+                </h3>
+              </div>
+              <p style={{ fontSize: 13, color: '#9AA6B8', margin: 0, lineHeight: 1.6 }}>
+                每次自动从 56 题听力库中反背题抽取 10 道不同场景变式并洗牌 A/B/C/D 选项，标准行动时限 12 分钟，作答期间 1.0× 原速盲听严格限播 2 遍，到时自动锁定交卷；交卷复盘立即解锁无限次反复精听、调速与双语原文对照。达标线 {passThresholdPct}%，首次达标奖励 +1,500 星盾币与 +1 星穹密匙。
+              </p>
+              <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+                <button
+                  id="btn-ls-start-comp-listen"
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={startComprehensiveListeningTest}
+                >
+                  <IconCrosshair size={15} />
+                  <span>开启 10 题盲听综合验收</span>
+                </button>
+                <span className="tag tag-amber" style={{ fontFamily: 'var(--font-mono)', fontWeight: 700 }}>
+                  标准限时 12 分钟 · 限听 2 遍 · 复盘无限精听
+                </span>
+                {progress.listeningComprehensiveAttempts > 0 && (
+                  <span className="tag" style={{ fontFamily: 'var(--font-mono)' }}>
+                    历史最佳：{progress.listeningComprehensiveBestPct}%（已测 {progress.listeningComprehensiveAttempts} 次）
+                  </span>
+                )}
+              </div>
+            </div>
+          ) : compResult ? (
+            <div id="ls-comp-listen-report" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+              <div
+                className="panel-inset"
+                style={{
+                  padding: 16,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  flexWrap: 'wrap',
+                  gap: 12,
+                  borderLeft: compResult.passed ? '3px solid #2DD48A' : '3px solid #E2B86B',
+                }}
+              >
+                <div>
+                  <div style={{ fontSize: 12, color: '#9AA6B8' }}>
+                    声呐综合盲听验收总评{compResult.timedOut ? '（已到时自动锁卷）' : ''}
+                  </div>
+                  <div style={{ fontFamily: 'var(--font-mono)', fontSize: 32, fontWeight: 800, color: '#F4F6FA' }}>
+                    {compResult.scorePct}%{' '}
+                    <span style={{ fontSize: 14, color: '#9AA6B8' }}>
+                      ({compResult.correctCount}/{compResult.total} 题正确)
+                    </span>
+                  </div>
+                </div>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                  <span className={`tag ${compResult.passed ? 'tag-emerald' : 'tag-amber'}`}>
+                    {compResult.passed ? `已通过 ≥${passThresholdPct}% 验收` : `距达标线差 ${passThresholdPct - compResult.scorePct}%`}
+                  </span>
+                  <span className="tag tag-amber">+{compResult.coins} 币</span>
+                  {compResult.keyAwarded && (
+                    <span className="tag tag-emerald">
+                      <IconKey size={11} /> 密匙 +1
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={startComprehensiveListeningTest}
+                  >
+                    <RotateCcw size={14} />
+                    <span>换 10 题新变式再测</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Unlimited Multi-Speed Review Toolbar */}
+              <div
+                className="panel-inset"
+                style={{
+                  padding: '9px 13px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 8,
+                  flexWrap: 'wrap',
+                }}
+              >
+                <span style={{ fontSize: 12.5, color: '#2DD48A', fontWeight: 700 }}>
+                  复盘精听已全面解锁：支持无限次反复回听与多档变速
+                </span>
+                <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                  <span style={{ fontSize: 11.5, color: '#9AA6B8' }}>复盘语速：</span>
+                  {([0.75, 1.0, 1.15] as const).map((spd) => (
+                    <button
+                      key={spd}
+                      type="button"
+                      className={`btn btn-sm ${reviewRate === spd ? 'btn-outline-gold' : 'btn-secondary'}`}
+                      style={{ minHeight: 30, padding: '2px 8px', fontSize: 11.5, fontFamily: 'var(--font-mono)' }}
+                      onClick={() => setReviewRate(spd)}
+                    >
+                      {spd}x
+                    </button>
+                  ))}
+                  {playingAudioKey && (
+                    <button type="button" className="btn btn-secondary btn-sm" style={{ minHeight: 30, padding: '2px 8px', fontSize: 11.5 }} onClick={stopAllAudioAndMic}>
+                      停止
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Per-question bilingual review */}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                {compItems.map((it, idx) => {
+                  const picked = compAnswers[it.id];
+                  const ok = picked === it.answerIndex;
+                  return (
+                    <div
+                      key={it.id}
+                      className="panel-inset"
+                      style={{
+                        padding: '12px 14px',
+                        borderLeft: ok ? '3px solid #2DD48A' : '3px solid #FB7185',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 6,
+                      }}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                        <strong style={{ fontSize: 13.5, color: '#F4F6FA' }}>
+                          {idx + 1}. {safeCopy(it.prompt)}
+                        </strong>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          style={{ minHeight: 32, padding: '3px 9px', fontSize: 11.5 }}
+                          onClick={() => playTurns(`rev-${it.id}`, it.dialogueTurns, reviewRate)}
+                        >
+                          <Volume2 size={13} /> 无限精听 ({reviewRate}x)
+                        </button>
+                      </div>
+                      <div style={{ fontSize: 12.5, color: ok ? '#2DD48A' : '#F0CF8E' }}>
+                        你的选择：{typeof picked === 'number' ? `${OPTION_LETTERS[picked]}. ${it.options[picked]}` : '未作答'} · 正确答案：{OPTION_LETTERS[it.answerIndex]}. {it.options[it.answerIndex]}
+                      </div>
+                      <div style={{ fontSize: 12, color: '#CBD4E1' }}>{safeCopy(it.explanation)}</div>
+                      <div style={{ fontSize: 11.5, color: '#9AA6B8', borderTop: '1px solid rgba(255,255,255,0.06)', paddingTop: 6 }}>
+                        {it.transcriptEn.map((en, ti) => (
+                          <div key={`${it.id}-t-${ti}`}>
+                            {en} {it.transcriptZh[ti] ? `(${it.transcriptZh[ti]})` : ''}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          ) : (
+            (() => {
+              const cur = compItems[compIdx];
+              const answeredCount = Object.keys(compAnswers).length;
+              const curPlaysUsed = cur ? compAudioPlays[cur.id] ?? 0 : 0;
+              const curPlaysLeft = Math.max(0, MAX_EXAM_AUDIO_PLAYS - curPlaysUsed);
+              return (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                  {renderStickyTimerBar(
+                    compSecondsLeft,
+                    LISTEN_TEST_LIMIT_SEC,
+                    `盲听验收 · 已答 ${answeredCount}/${compItems.length}`,
+                    <button
+                      id="btn-ls-submit-comp-listen"
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      onClick={() => submitComprehensiveListeningTest(false)}
+                    >
+                      交卷结算 ({answeredCount}/{compItems.length})
+                    </button>
+                  )}
+
+                  {/* 1..10 Jump Strip */}
+                  <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
+                    {compItems.map((it, i) => {
+                      const done = typeof compAnswers[it.id] === 'number';
+                      return (
+                        <button
+                          key={it.id}
+                          type="button"
+                          className={`btn btn-sm ${i === compIdx ? 'btn-outline-gold' : 'btn-secondary'}`}
+                          style={{
+                            minWidth: 34,
+                            minHeight: 34,
+                            padding: '2px 8px',
+                            fontFamily: 'var(--font-mono)',
+                            borderColor: done && i !== compIdx ? 'rgba(45,212,138,0.45)' : undefined,
+                          }}
+                          onClick={() => {
+                            stopAllAudioAndMic();
+                            setCompIdx(i);
+                          }}
+                        >
+                          {i + 1}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {cur && (
+                    <>
+                      <div className="panel-inset" style={{ padding: '12px 14px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                        <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                          <button
+                            id="btn-ls-comp-play-audio"
+                            type="button"
+                            className="btn btn-primary btn-sm"
+                            disabled={curPlaysLeft <= 0 || playingAudioKey === `comp-${cur.id}`}
+                            onClick={() => {
+                              if (curPlaysLeft <= 0) return;
+                              setCompAudioPlays((prev) => ({
+                                ...prev,
+                                [cur.id]: (prev[cur.id] ?? 0) + 1,
+                              }));
+                              playTurns(`comp-${cur.id}`, cur.dialogueTurns, 1.0);
+                            }}
+                          >
+                            <Play size={14} />
+                            <span>
+                              {playingAudioKey === `comp-${cur.id}`
+                                ? '正在原速播音 (1.0×)...'
+                                : curPlaysLeft > 0
+                                  ? `播放声呐录音（剩余 ${curPlaysLeft}/${MAX_EXAM_AUDIO_PLAYS} 遍 · 1.0×）`
+                                  : '已听完 2 遍（交卷复盘可无限回听）'}
+                            </span>
+                          </button>
+                          <span className="tag" style={{ fontSize: 11 }}>
+                            {LISTENING_TASK_TYPE_META[cur.taskType].label}
+                          </span>
+                        </div>
+                        <span style={{ fontSize: 11.5, color: '#9AA6B8' }}>
+                          标准盲听限播 2 遍 · 交卷开放无限精听与双语原文
+                        </span>
+                      </div>
+
+                      <div style={{ fontSize: 16, fontWeight: 700, color: '#F4F6FA', lineHeight: 1.5 }}>
+                        {compIdx + 1}. {safeCopy(cur.prompt)}
+                      </div>
+
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))', gap: 8 }}>
+                        {cur.options.map((opt, idx) => {
+                          const selected = compAnswers[cur.id] === idx;
+                          return (
+                            <button
+                              key={`${cur.id}-o-${idx}`}
+                              type="button"
+                              className="v13-option-btn"
+                              style={
+                                selected
+                                  ? { borderColor: '#E2B86B', background: 'rgba(226,184,107,0.14)' }
+                                  : undefined
+                              }
+                              onClick={() => {
+                                SFX.click();
+                                setCompAnswers((prev) => ({ ...prev, [cur.id]: idx }));
+                              }}
+                            >
+                              <span className="opt-keycap">{OPTION_LETTERS[idx]}</span>
+                              <span>{opt}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          disabled={compIdx === 0}
+                          onClick={() => {
+                            stopAllAudioAndMic();
+                            setCompIdx((i) => Math.max(0, i - 1));
+                          }}
+                        >
+                          上一题
+                        </button>
+                        {compIdx + 1 < compItems.length ? (
+                          <button
+                            type="button"
+                            className="btn btn-outline-gold btn-sm"
+                            onClick={() => {
+                              stopAllAudioAndMic();
+                              setCompIdx((i) => Math.min(compItems.length - 1, i + 1));
+                            }}
+                          >
+                            下一题 <IconChevronRight size={13} />
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            className="btn btn-primary btn-sm"
+                            onClick={() => submitComprehensiveListeningTest(false)}
+                          >
+                            完成并交卷结算
+                          </button>
+                        )}
+                      </div>
+                    </>
+                  )}
+                </div>
+              );
+            })()
+          )}
+        </div>
+      )}
+
+      {/* ==================== TAB 3: SPEAKING 4-STAGE TRAINING ==================== */}
+      {activeTab === 'speak_train' &&
+        (!speakingEnabled ? (
+          renderSpeakingDisabledGate()
+        ) : !activeSpeakTask ? (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <div className="v13-sector-strip" role="tablist" aria-label="口语 4 阶题型筛选">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={speakTypeFilter === 'all'}
+                className={`v13-sector-chip ${speakTypeFilter === 'all' ? 'active' : ''}`}
+                onClick={() => {
+                  SFX.click();
+                  setSpeakTypeFilter('all');
+                }}
+              >
+                全部口语任务 ({SPEAKING_EXAM_TASKS.length})
+              </button>
+              {SPEAKING_TYPES_ORDER.map((st) => {
+                const meta = SPEAKING_TASK_TYPE_META[st];
+                const stat = summary.speakingByType[st];
+                return (
+                  <button
+                    key={st}
+                    type="button"
+                    role="tab"
+                    aria-selected={speakTypeFilter === st}
+                    className={`v13-sector-chip ${speakTypeFilter === st ? 'active' : ''}`}
+                    onClick={() => {
+                      SFX.click();
+                      setSpeakTypeFilter(st);
+                    }}
+                  >
+                    {meta.label} ({stat.completed}/{stat.total})
+                  </button>
+                );
+              })}
+            </div>
+
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))',
+                gap: 10,
+              }}
+            >
+              {filteredSpeakTasks.map((task) => {
+                const rec = progress.speakingTasks[task.id];
+                const cleared = (rec?.bestScorePct ?? 0) >= passThresholdPct;
+                const typeMeta = SPEAKING_TASK_TYPE_META[task.taskType];
+                return (
+                  <div
+                    key={task.id}
+                    id={`ls-speak-card-${task.id}`}
+                    className="panel"
+                    style={{
+                      padding: '13px 14px',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      justifyContent: 'space-between',
+                      gap: 10,
+                      borderColor: cleared ? 'rgba(45, 212, 138, 0.32)' : undefined,
+                    }}
+                  >
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                        <span className="tag" style={{ fontSize: 10.5 }}>
+                          {typeMeta.label}
+                        </span>
+                        {cleared ? (
+                          <span className="tag tag-emerald" style={{ fontSize: 10.5 }}>
+                            <IconCheck size={11} /> {rec.bestScorePct}%
+                          </span>
+                        ) : rec ? (
+                          <span className="tag tag-amber" style={{ fontSize: 10.5 }}>
+                            最佳 {rec.bestScorePct}%
+                          </span>
+                        ) : (
+                          <span style={{ fontSize: 11, color: '#647287' }}>待开麦</span>
+                        )}
+                      </div>
+                      <strong style={{ fontSize: 14.5, color: '#F4F6FA' }}>
+                        {safeCopy(task.title)}
+                      </strong>
+                      <p style={{ fontSize: 12, color: '#9AA6B8', margin: 0, lineHeight: 1.45 }}>
+                        {safeCopy(task.subtitle)}
+                      </p>
+                    </div>
+
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      style={{ width: '100%', justifyContent: 'space-between', minHeight: 40 }}
+                      onClick={() => openSpeakTask(task)}
+                    >
+                      <span>进入口语实战</span>
+                      <IconChevronRight size={14} color="#E2B86B" />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        ) : (
+          /* ACTIVE SPEAKING TASK RUNNER */
+          <div id="ls-speak-runner" className="panel" style={{ padding: 18, display: 'flex', flexDirection: 'column', gap: 14 }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+              <div>
+                <span className="tag" style={{ fontSize: 11 }}>
+                  {SPEAKING_TASK_TYPE_META[activeSpeakTask.taskType].label}
+                </span>
+                <h3 style={{ fontSize: 17, color: '#F4F6FA', marginTop: 6 }}>
+                  {safeCopy(activeSpeakTask.title)}
+                </h3>
+              </div>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => {
+                  stopAllAudioAndMic();
+                  setActiveSpeakTask(null);
+                }}
+              >
+                返回口语列表
+              </button>
+            </div>
+
+            {/* Prompt & Audio Controls */}
+            <div className="panel-inset" style={{ padding: '13px 15px', display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div style={{ fontSize: 14.5, color: '#F4F6FA', fontWeight: 600, lineHeight: 1.55 }}>
+                {safeCopy(activeSpeakTask.prompt)}
+              </div>
+              {activeSpeakTask.mindMapNodes && (
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                  {activeSpeakTask.mindMapNodes.map((node) => (
+                    <span key={node} className="tag tag-amber" style={{ fontSize: 11.5 }}>
+                      {node}
+                    </span>
+                  ))}
+                </div>
+              )}
+              <div style={{ fontSize: 12, color: '#9AA6B8' }}>
+                思路提示：{safeCopy(activeSpeakTask.hintZh)} · 语音提示：{activeSpeakTask.phoneticTip}
+              </div>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() =>
+                    activeSpeakTask.dialogueTurns
+                      ? playTurns(`sp-prompt-${activeSpeakTask.id}`, activeSpeakTask.dialogueTurns)
+                      : playSingleEnglish(`sp-prompt-${activeSpeakTask.id}`, activeSpeakTask.promptAudioEn)
+                  }
+                >
+                  <Volume2 size={14} /> 听题干音频
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() =>
+                    playSingleEnglish(`sp-model-${activeSpeakTask.id}`, activeSpeakTask.modelAnswerEn)
+                  }
+                >
+                  <IconMusicWave size={14} /> 听标准示范朗读
+                </button>
+                <button
+                  id="btn-ls-silent-mode"
+                  type="button"
+                  className={`btn btn-sm ${speakInputMode === 'silent' ? 'btn-outline-gold' : 'btn-secondary'}`}
+                  onClick={() => {
+                    stopAllAudioAndMic();
+                    setSpeakInputMode((m) => (m === 'mic' ? 'silent' : 'mic'));
+                  }}
+                >
+                  {speakInputMode === 'mic' ? <MicOff size={14} /> : <Mic size={14} />}
+                  <span>
+                    {speakInputMode === 'mic'
+                      ? '切换静默 4 选 1 应答'
+                      : micSupported
+                        ? '切回真麦克风跟读'
+                        : '当前为静默 4 选 1 模式'}
+                  </span>
+                </button>
+              </div>
+            </div>
+
+            {speakInputMode === 'mic' ? (
+              <div className="panel-inset" style={{ padding: 15, display: 'flex', flexDirection: 'column', gap: 10 }}>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                  <button
+                    id="btn-ls-start-mic"
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={() => {
+                      if (isRecording) {
+                        recognitionRef.current?.stop();
+                      } else {
+                        startLiveMicCapture(activeSpeakTask, (res) => {
+                          setMicEval(res);
+                          settleSpeakingTask(activeSpeakTask, res.scorePct, true);
+                        });
+                      }
+                    }}
+                  >
+                    <Mic size={15} />
+                    <span>{isRecording ? '正在收音（点击结束评分）' : '点击开麦朗读 / 作答'}</span>
+                  </button>
+                  <span style={{ fontSize: 12, color: '#9AA6B8' }}>
+                    核心关键词：{activeSpeakTask.keywords.join(' · ')}
+                  </span>
+                </div>
+
+                {micError && <div style={{ fontSize: 12.5, color: '#E2B86B' }}>{micError}</div>}
+
+                {micTranscript && (
+                  <div style={{ fontSize: 13.5, color: '#F4F6FA', padding: '8px 10px', borderRadius: 8, background: '#090C11' }}>
+                    识别结果：{micTranscript}
+                  </div>
+                )}
+
+                {micEval && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                    <div style={{ fontSize: 14, fontWeight: 700, color: micEval.passed ? '#2DD48A' : '#E2B86B' }}>
+                      口语得分：{micEval.scorePct}%（命中关键词 {micEval.matchedKeywords.length}/{activeSpeakTask.keywords.length}）
+                    </div>
+                    <div style={{ fontSize: 12.5, color: '#CBD4E1' }}>
+                      示范表达：{activeSpeakTask.modelAnswerEn}（{activeSpeakTask.modelAnswerZh}）
+                    </div>
+                  </div>
+                )}
+              </div>
+            ) : (
+              silentShuffled && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                  <div style={{ fontSize: 12.5, color: '#9AA6B8' }}>
+                    无麦 / 静默情景应答：请选择最地道准确的英文口语表达（选项已防背题洗牌）
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))', gap: 8 }}>
+                    {silentShuffled.options.map((opt, idx) => {
+                      const isPicked = silentPicked === idx;
+                      const isRight = idx === silentShuffled.answerIndex;
+                      const show = silentPicked !== null;
+                      return (
+                        <button
+                          key={`${activeSpeakTask.id}-s-${idx}`}
+                          id={`ls-speak-silent-opt-${idx}`}
+                          type="button"
+                          disabled={show}
+                          className="v13-option-btn"
+                          style={
+                            show
+                              ? isRight
+                                ? { borderColor: 'rgba(45,212,138,0.8)', background: 'rgba(16,74,56,0.35)' }
+                                : isPicked
+                                  ? { borderColor: 'rgba(226,184,107,0.85)', background: 'rgba(84,56,18,0.32)' }
+                                  : { opacity: 0.65 }
+                              : undefined
+                          }
+                          onClick={() => {
+                            setSilentPicked(idx);
+                            const ok = idx === silentShuffled.answerIndex;
+                            if (ok) SFX.hit(1);
+                            else SFX.ricochet();
+                            settleSpeakingTask(activeSpeakTask, ok ? 100 : 40, false);
+                          }}
+                        >
+                          <span className="opt-keycap">{OPTION_LETTERS[idx]}</span>
+                          <span>{opt}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {silentPicked !== null && (
+                    <div className="panel-inset" style={{ padding: '11px 13px', borderLeft: '3px solid #E2B86B' }}>
+                      <div style={{ fontSize: 13, color: '#F4F6FA', fontWeight: 600 }}>
+                        标准示范：{activeSpeakTask.modelAnswerEn}
+                      </div>
+                      <div style={{ fontSize: 12, color: '#9AA6B8', marginTop: 4 }}>
+                        {safeCopy(activeSpeakTask.explanation)}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )
+            )}
+
+            {speakDoneBanner && (
+              <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                <span className={`tag ${speakDoneBanner.passed ? 'tag-emerald' : 'tag-amber'}`}>
+                  本次评级 {speakDoneBanner.scorePct}%
+                </span>
+                {speakDoneBanner.keyAwarded && (
+                  <span className="tag tag-emerald">
+                    <IconKey size={11} /> 星穹密匙 +1
+                  </span>
+                )}
+                <button
+                  type="button"
+                  className="btn btn-outline-gold btn-sm"
+                  onClick={() => openSpeakTask(activeSpeakTask)}
+                >
+                  <RotateCcw size={13} /> 再练一次
+                </button>
+              </div>
+            )}
+          </div>
+        ))}
+
+      {/* ==================== TAB 4: SPEAKING 4-TYPE COMPREHENSIVE ASSESSMENT ==================== */}
+      {activeTab === 'speak_test' &&
+        (!speakingEnabled ? (
+          renderSpeakingDisabledGate()
+        ) : (
+          <div id="ls-speak-test-runner" className="panel" style={{ padding: 18, display: 'flex', flexDirection: 'column', gap: 14 }}>
+            {speakTestTasks.length === 0 ? (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <IconStarlight size={18} color="#E2B86B" />
+                  <h3 style={{ fontSize: 17, color: '#F4F6FA' }}>
+                    口语 4 阶综合验收（朗读 + 快答 + 转述 + 情景对话）
+                  </h3>
+                </div>
+                <p style={{ fontSize: 13, color: '#9AA6B8', margin: 0, lineHeight: 1.6 }}>
+                  自动反背题抽取 4 大口语题型各 1 题连续通关，标准行动时限 7 分钟，每段听力/提示语音限播 2 遍（1.0×），到时自动锁定结算；支持真麦克风关键词实时评分与 1 键无麦静默 4 选 1 兜底，交卷复盘开放无限次慢速跟听。综合得分达到 {passThresholdPct}% 即通过验收，首次通过奖励 +1,400 星盾币与 +1 星穹密匙。
+                </p>
+                <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+                  <button
+                    id="btn-ls-start-comp-speak"
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={startComprehensiveSpeakingTest}
+                  >
+                    <IconBolt size={15} />
+                    <span>开启 4 阶口语综合验收</span>
+                  </button>
+                  <span className="tag tag-amber" style={{ fontFamily: 'var(--font-mono)', fontWeight: 700 }}>
+                    标准限时 7 分钟 · 限听 2 遍 · 复盘无限精听
+                  </span>
+                  {progress.speakingComprehensiveAttempts > 0 && (
+                    <span className="tag" style={{ fontFamily: 'var(--font-mono)' }}>
+                      历史最佳：{progress.speakingComprehensiveBestPct}%
+                    </span>
+                  )}
+                </div>
+              </div>
+            ) : speakTestFinal ? (
+              <div id="ls-comp-speak-report" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                <div
+                  className="panel-inset"
+                  style={{
+                    padding: 16,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    flexWrap: 'wrap',
+                    gap: 10,
+                    borderLeft: speakTestFinal.passed ? '3px solid #2DD48A' : '3px solid #E2B86B',
+                  }}
+                >
+                  <div>
+                    <div style={{ fontSize: 12, color: '#9AA6B8' }}>
+                      4 阶口语综合验收总分{speakTestFinal.timedOut ? '（已到时自动锁卷）' : ''}
+                    </div>
+                    <div style={{ fontFamily: 'var(--font-mono)', fontSize: 32, fontWeight: 800, color: '#F4F6FA' }}>
+                      {speakTestFinal.avgPct}%
+                    </div>
+                  </div>
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                    <span className={`tag ${speakTestFinal.passed ? 'tag-emerald' : 'tag-amber'}`}>
+                      {speakTestFinal.passed ? '综合验收达标' : `待提升 (目标 ≥${passThresholdPct}%)`}
+                    </span>
+                    <span className="tag tag-amber">+{speakTestFinal.coins} 币</span>
+                    {speakTestFinal.keyAwarded && (
+                      <span className="tag tag-emerald">
+                        <IconKey size={11} /> 密匙 +1
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      onClick={startComprehensiveSpeakingTest}
+                    >
+                      <RotateCcw size={14} /> 换新题组再测一轮
+                    </button>
+                  </div>
+                </div>
+
+                {/* Unlimited Review Speed Bar */}
+                <div
+                  className="panel-inset"
+                  style={{
+                    padding: '9px 13px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 8,
+                    flexWrap: 'wrap',
+                  }}
+                >
+                  <span style={{ fontSize: 12.5, color: '#2DD48A', fontWeight: 700 }}>
+                    复盘无限精听已解锁：可反复跟听原声与标准示范
+                  </span>
+                  <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                    <span style={{ fontSize: 11.5, color: '#9AA6B8' }}>复盘语速：</span>
+                    {([0.75, 1.0, 1.15] as const).map((spd) => (
+                      <button
+                        key={spd}
+                        type="button"
+                        className={`btn btn-sm ${reviewRate === spd ? 'btn-outline-gold' : 'btn-secondary'}`}
+                        style={{ minHeight: 30, padding: '2px 8px', fontSize: 11.5, fontFamily: 'var(--font-mono)' }}
+                        onClick={() => setReviewRate(spd)}
+                      >
+                        {spd}x
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {speakTestScores.map((s) => (
+                  <div key={s.task.id} className="panel-inset" style={{ padding: '10px 13px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                    <div style={{ minWidth: 0, flex: '1 1 240px' }}>
+                      <strong style={{ fontSize: 13.5, color: '#F4F6FA' }}>
+                        {SPEAKING_TASK_TYPE_META[s.task.taskType].label} · {safeCopy(s.task.title)}
+                      </strong>
+                      <div style={{ fontSize: 12, color: '#9AA6B8', marginTop: 2 }}>
+                        示范：{s.task.modelAnswerEn}（{s.task.modelAnswerZh}）
+                      </div>
+                    </div>
+                    <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        onClick={() =>
+                          s.task.dialogueTurns
+                            ? playTurns(`st-rev-p-${s.task.id}`, s.task.dialogueTurns, reviewRate)
+                            : playSingleEnglish(`st-rev-p-${s.task.id}`, s.task.promptAudioEn, reviewRate)
+                        }
+                      >
+                        <Volume2 size={13} /> 听原题 ({reviewRate}x)
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        onClick={() => playSingleEnglish(`st-rev-${s.task.id}`, s.task.modelAnswerEn, reviewRate)}
+                      >
+                        <Volume2 size={13} /> 听示范 ({reviewRate}x)
+                      </button>
+                      <span className={`tag ${s.scorePct >= passThresholdPct ? 'tag-emerald' : 'tag-amber'}`} style={{ fontFamily: 'var(--font-mono)' }}>
+                        {s.scorePct}%
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              currentSpeakTestTask && (() => {
+                const spPlaysUsed = speakTestAudioPlays[currentSpeakTestTask.id] ?? 0;
+                const spPlaysLeft = Math.max(0, MAX_EXAM_AUDIO_PLAYS - spPlaysUsed);
+                return (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                  {renderStickyTimerBar(
+                    speakTestSecondsLeft,
+                    SPEAK_TEST_LIMIT_SEC,
+                    `口语 4 阶验收 · 第 ${speakTestIdx + 1}/${speakTestTasks.length} 阶`,
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => {
+                        stopAllAudioAndMic();
+                        setSpeakInputMode((m) => (m === 'mic' ? 'silent' : 'mic'));
+                      }}
+                    >
+                      {speakInputMode === 'mic' ? '切静默 4 选 1 应答' : '切真麦跟读'}
+                    </button>
+                  )}
+
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                    <span className="tag tag-amber" style={{ fontFamily: 'var(--font-mono)' }}>
+                      阶段 {speakTestIdx + 1} / {speakTestTasks.length} ·{' '}
+                      {SPEAKING_TASK_TYPE_META[currentSpeakTestTask.taskType].label}
+                    </span>
+                  </div>
+
+                  <div className="panel-inset" style={{ padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    <strong style={{ fontSize: 15, color: '#F4F6FA' }}>
+                      {safeCopy(currentSpeakTestTask.prompt)}
+                    </strong>
+                    {currentSpeakTestTask.mindMapNodes && (
+                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                        {currentSpeakTestTask.mindMapNodes.map((n) => (
+                          <span key={n} className="tag tag-amber" style={{ fontSize: 11.5 }}>
+                            {n}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                      <button
+                        id="btn-ls-speak-test-play-audio"
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        disabled={spPlaysLeft <= 0}
+                        onClick={() => {
+                          if (spPlaysLeft <= 0) return;
+                          setSpeakTestAudioPlays((prev) => ({
+                            ...prev,
+                            [currentSpeakTestTask.id]: (prev[currentSpeakTestTask.id] ?? 0) + 1,
+                          }));
+                          if (currentSpeakTestTask.dialogueTurns) {
+                            playTurns(`st-p-${currentSpeakTestTask.id}`, currentSpeakTestTask.dialogueTurns, 1.0);
+                          } else {
+                            playSingleEnglish(`st-p-${currentSpeakTestTask.id}`, currentSpeakTestTask.promptAudioEn, 1.0);
+                          }
+                        }}
+                      >
+                        <Volume2 size={14} />{' '}
+                        {spPlaysLeft > 0
+                          ? `播放本题语音（剩余 ${spPlaysLeft}/${MAX_EXAM_AUDIO_PLAYS} 遍 · 1.0×）`
+                          : '已听完 2 遍（交卷复盘可无限精听）'}
+                      </button>
+                    </div>
+                  </div>
+
+                  {speakInputMode === 'mic' ? (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        disabled={speakTestStepScore !== null}
+                        onClick={() => {
+                          if (isRecording) {
+                            recognitionRef.current?.stop();
+                          } else {
+                            startLiveMicCapture(currentSpeakTestTask, (res) => {
+                              setMicEval(res);
+                              commitSpeakTestStep(res.scorePct, true);
+                            });
+                          }
+                        }}
+                      >
+                        <Mic size={15} />
+                        <span>{isRecording ? '收音中（点击结束评分）' : '开麦作答本阶段'}</span>
+                      </button>
+                      {micTranscript && (
+                        <div style={{ fontSize: 13, color: '#CBD4E1' }}>识别：{micTranscript}</div>
+                      )}
+                      {micError && <div style={{ fontSize: 12, color: '#E2B86B' }}>{micError}</div>}
+                    </div>
+                  ) : (
+                    speakTestSilentQ && (
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))', gap: 8 }}>
+                        {speakTestSilentQ.options.map((opt, idx) => {
+                          const isPicked = speakTestSilentPicked === idx;
+                          const isRight = idx === speakTestSilentQ.answerIndex;
+                          const show = speakTestSilentPicked !== null;
+                          return (
+                            <button
+                              key={`${currentSpeakTestTask.id}-ct-${idx}`}
+                              type="button"
+                              disabled={show}
+                              className="v13-option-btn"
+                              style={
+                                show
+                                  ? isRight
+                                    ? { borderColor: 'rgba(45,212,138,0.8)', background: 'rgba(16,74,56,0.35)' }
+                                    : isPicked
+                                      ? { borderColor: 'rgba(226,184,107,0.85)', background: 'rgba(84,56,18,0.32)' }
+                                      : { opacity: 0.65 }
+                                  : undefined
+                              }
+                              onClick={() => {
+                                setSpeakTestSilentPicked(idx);
+                                const ok = idx === speakTestSilentQ.answerIndex;
+                                if (ok) SFX.hit(1);
+                                else SFX.ricochet();
+                                commitSpeakTestStep(ok ? 100 : 40, false);
+                              }}
+                            >
+                              <span className="opt-keycap">{OPTION_LETTERS[idx]}</span>
+                              <span>{opt}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )
+                  )}
+
+                  {speakTestStepScore !== null && (
+                    <div className="panel-inset" style={{ padding: '11px 13px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                      <div style={{ fontSize: 13, color: '#F4F6FA' }}>
+                        本阶段得分 <strong>{speakTestStepScore}%</strong> · 示范：{currentSpeakTestTask.modelAnswerEn}
+                      </div>
+                      <button
+                        id="btn-ls-speak-test-next"
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        onClick={advanceSpeakTestStep}
+                      >
+                        <span>
+                          {speakTestIdx + 1 >= speakTestTasks.length
+                            ? '查看 4 阶综合验收总评'
+                            : '进入下一阶段'}
+                        </span>
+                        <IconChevronRight size={14} />
+                      </button>
+                    </div>
+                  )}
+                </div>
+                );
+              })()
+            )}
+          </div>
+        ))}
+    </div>
+  );
+}

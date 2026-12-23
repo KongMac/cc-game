@@ -5,7 +5,6 @@ import {
   BookOpen,
   CheckCircle2,
   ChevronRight,
-  Lock,
   MapPin,
   Play,
   RotateCcw,
@@ -34,10 +33,17 @@ import {
   type TournamentPhaseSpec,
   type TournamentProgressState,
 } from '../data/examTournamentEngine';
+import { getSprintGrammarSummary } from '../data/grammarMasteryEngine';
+import { loadRegionStudyProfile } from '../data/regionCurriculumMap';
+import {
+  getUnitMissionOverview,
+  loadUnitMissionTimeLimitMin,
+} from '../data/unitFullMissionEngine';
 import { VOCAB_LIST } from '../data/vocab';
-import type { PlayerState } from '../types/game';
+import type { PlayerState, SectorId } from '../types/game';
 import { SFX, speakEnglish, stopSpeech } from '../utils/sound';
 import { splitSyllables } from '../utils/syllables';
+import { IconBook, IconCheck, IconCrosshair, IconLock, IconStarlight } from './UiIcons';
 
 export type { PendingWrongWordItem };
 
@@ -51,6 +57,8 @@ export interface ExamTournamentModalProps {
   regionLabel?: string;
   onLaunchPhaseMission: (phase: TournamentPhaseSpec) => void;
   onOpenDailyPlan: (dim?: string) => void;
+  onOpenGrammar?: () => void;
+  onOpenUnitFullMission?: (sectorId: SectorId) => void;
   onWrongWordsCleared: (wordIds: string[]) => void;
 }
 
@@ -278,6 +286,8 @@ export function ExamTournamentModal({
   regionLabel,
   onLaunchPhaseMission,
   onOpenDailyPlan,
+  onOpenGrammar,
+  onOpenUnitFullMission,
   onWrongWordsCleared,
 }: ExamTournamentModalProps) {
   const [view, setView] = useState<'phases' | 'revenge'>('phases');
@@ -323,6 +333,16 @@ export function ExamTournamentModal({
     setRevengeDone(false);
     onClose();
   }, [clearTimer, flushClearedIds, onClose, sessionClearedIds]);
+
+  const handleGotoGrammar = useCallback(() => {
+    SFX.click();
+    handleModalClose();
+    if (onOpenGrammar) {
+      onOpenGrammar();
+    } else {
+      window.dispatchEvent(new CustomEvent('apex-open-grammar'));
+    }
+  }, [handleModalClose, onOpenGrammar]);
 
   const startRevengeRound = useCallback(
     (sourceWords: PendingWrongWordItem[]) => {
@@ -516,6 +536,10 @@ export function ExamTournamentModal({
   const passedUnitsCount = activeEval?.passedUnitsCount ?? 0;
   const totalUnitsCount = activeEval?.totalUnitsCount ?? unitRecords.length;
   const examPaperTotalScore = examSections.reduce((sum, s) => sum + s.score, 0);
+  const studyMode = loadRegionStudyProfile(accountId).studyMode;
+  const grammarSummary = getSprintGrammarSummary(accountId, passBar);
+  const sprintGrammarIncomplete =
+    studyMode === 'sprint' && !grammarSummary.isAllPre8aAnd8aComplete;
 
   return (
     <div id="exam-tournament-modal" className="wpicker-backdrop" onClick={handleModalClose}>
@@ -731,7 +755,11 @@ export function ExamTournamentModal({
                               type="button"
                               onClick={() => {
                                 SFX.click();
-                                onOpenDailyPlan(sec.key);
+                                if (sec.key === 'grammar') {
+                                  handleGotoGrammar();
+                                } else {
+                                  onOpenDailyPlan(sec.key);
+                                }
                               }}
                               style={{
                                 textAlign: 'left',
@@ -765,10 +793,19 @@ export function ExamTournamentModal({
                                   style={{
                                     fontSize: 10.5,
                                     fontWeight: 700,
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: 3,
                                     color: sec.passed ? '#6ee7b7' : '#fde68a',
                                   }}
                                 >
-                                  {sec.passed ? '✅ 达标' : '去提升 →'}
+                                  {sec.passed ? (
+                                    <>
+                                      <IconCheck size={11} /> 达标
+                                    </>
+                                  ) : (
+                                    '去提升 →'
+                                  )}
                                 </span>
                               </div>
                               <div className="progress-track" style={{ height: 5 }}>
@@ -820,7 +857,7 @@ export function ExamTournamentModal({
                         }}
                       >
                         <strong style={{ fontSize: 13, color: '#e2e8f0' }}>
-                          星区清缴矩阵（已清缴 {passedUnitsCount}/{totalUnitsCount} 星区 · 评级需 ≥{passBar}）
+                          星区清缴矩阵（已清缴 {passedUnitsCount}/{totalUnitsCount} 星区 · 评级需 ≥{passBar} · 支持整单元 100 分战役）
                         </strong>
                         {mixFinalEnabled && (
                           <span style={{ fontSize: 11.5, color: '#6ee7b7' }}>
@@ -832,72 +869,201 @@ export function ExamTournamentModal({
                       <div
                         style={{
                           display: 'grid',
-                          gridTemplateColumns: 'repeat(auto-fill, minmax(104px, 1fr))',
-                          gap: 6,
+                          gridTemplateColumns: 'repeat(auto-fill, minmax(136px, 1fr))',
+                          gap: 8,
                         }}
                       >
-                        {unitRecords.map((u) => (
-                          <button
-                            key={u.unitId}
-                            type="button"
-                            onClick={() => {
-                              SFX.click();
-                              if (activeEval) onLaunchPhaseMission(activeEval.spec);
-                            }}
-                            style={{
-                              padding: '6px 8px',
-                              borderRadius: 8,
-                              textAlign: 'left',
-                              background: u.passed
-                                ? 'rgba(45, 212, 138, 0.14)'
-                                : u.bestScore > 0
-                                  ? 'rgba(245, 158, 11, 0.12)'
-                                  : 'rgba(13, 19, 29, 0.78)',
-                              border: `1px solid ${
-                                u.passed
-                                  ? 'rgba(45, 212, 138, 0.48)'
-                                  : u.bestScore > 0
-                                    ? 'rgba(245, 158, 11, 0.42)'
-                                    : 'rgba(148, 163, 184, 0.2)'
-                              }`,
-                              display: 'flex',
-                              flexDirection: 'column',
-                              gap: 2,
-                              cursor: 'pointer',
-                            }}
-                          >
+                        {unitRecords.map((u) => {
+                          const unitSecId = (['G7', 'U1', 'U2', 'U3', 'U4', 'U5', 'U6', 'U7', 'U8'].includes(u.unitId)
+                            ? u.unitId
+                            : 'U1') as SectorId;
+                          const unit100 = getUnitMissionOverview(accountId, passBar).bySector[unitSecId];
+                          const unit100Limit = loadUnitMissionTimeLimitMin();
+                          const launchUnit100 = () => {
+                            SFX.click();
+                            onClose();
+                            if (onOpenUnitFullMission) {
+                              onOpenUnitFullMission(unitSecId);
+                            } else if (typeof window !== 'undefined') {
+                              window.dispatchEvent(
+                                new CustomEvent('apex-open-unit-mission', { detail: { sectorId: unitSecId } })
+                              );
+                            }
+                          };
+                          return (
                             <div
+                              key={u.unitId}
                               style={{
+                                padding: '8px 9px',
+                                borderRadius: 9,
+                                textAlign: 'left',
+                                background: u.passed || unit100?.passed
+                                  ? 'rgba(45, 212, 138, 0.10)'
+                                  : u.bestScore > 0 || (unit100?.bestScore || 0) > 0
+                                    ? 'rgba(226, 184, 107, 0.09)'
+                                    : '#10151E',
+                                border: `1px solid ${
+                                  u.passed || unit100?.passed
+                                    ? 'rgba(45, 212, 138, 0.42)'
+                                    : u.bestScore > 0 || (unit100?.bestScore || 0) > 0
+                                      ? 'rgba(226, 184, 107, 0.34)'
+                                      : 'rgba(255, 255, 255, 0.09)'
+                                }`,
                                 display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'space-between',
-                                fontSize: 11.5,
-                                fontWeight: 800,
-                                fontFamily: 'var(--font-mono)',
-                                color: u.passed ? '#6ee7b7' : '#e2e8f0',
+                                flexDirection: 'column',
+                                gap: 5,
                               }}
                             >
-                              <span>{u.unitId}</span>
-                              <span>
-                                {u.passed ? `${u.bestScore}⭐✅` : u.bestScore > 0 ? `${u.bestScore}⭐` : '待出击'}
-                              </span>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  SFX.click();
+                                  if (activeEval) onLaunchPhaseMission(activeEval.spec);
+                                }}
+                                style={{
+                                  background: 'transparent',
+                                  border: 'none',
+                                  padding: 0,
+                                  textAlign: 'left',
+                                  cursor: 'pointer',
+                                  display: 'flex',
+                                  flexDirection: 'column',
+                                  gap: 2,
+                                }}
+                              >
+                                <div
+                                  style={{
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'space-between',
+                                    fontSize: 11.5,
+                                    fontWeight: 800,
+                                    fontFamily: 'var(--font-mono)',
+                                    color: u.passed ? '#6ee7b7' : '#e2e8f0',
+                                  }}
+                                >
+                                  <span>{u.unitId}</span>
+                                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                                    {u.passed ? (
+                                      <>
+                                        {u.bestScore} <IconCheck size={11} color="#2dd48a" />
+                                      </>
+                                    ) : u.bestScore > 0 ? (
+                                      <>
+                                        {u.bestScore} <IconStarlight size={10} color="#E2B86B" />
+                                      </>
+                                    ) : (
+                                      '待出击'
+                                    )}
+                                  </span>
+                                </div>
+                                <div
+                                  style={{
+                                    fontSize: 10.2,
+                                    color: 'var(--text-muted)',
+                                    whiteSpace: 'nowrap',
+                                    overflow: 'hidden',
+                                    textOverflow: 'ellipsis',
+                                  }}
+                                >
+                                  {sanitizeChildTournamentText(u.unitLabel.replace(/^U\d+\s*·\s*/, ''))}
+                                </div>
+                              </button>
+
+                              <button
+                                id={`btn-tournament-unit-100-${u.unitId}`}
+                                type="button"
+                                onClick={launchUnit100}
+                                style={{
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'space-between',
+                                  gap: 4,
+                                  padding: '4px 7px',
+                                  borderRadius: 6,
+                                  background: 'rgba(226, 184, 107, 0.11)',
+                                  border: '1px solid rgba(226, 184, 107, 0.30)',
+                                  color: '#F0CF8E',
+                                  fontSize: 10.5,
+                                  fontWeight: 700,
+                                  cursor: 'pointer',
+                                  minHeight: 28,
+                                }}
+                                title={`发起 ${u.unitId} 整单元 100 分完整战役（限时 ${unit100Limit} 分钟）`}
+                              >
+                                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                                  <IconCrosshair size={10} /> 100 分战役
+                                </span>
+                                <span style={{ fontFamily: 'var(--font-mono)', fontSize: 10 }}>
+                                  {unit100?.bestScore ? `${unit100.bestScore}/100` : `${unit100Limit}m`}
+                                </span>
+                              </button>
                             </div>
-                            <div
-                              style={{
-                                fontSize: 10.2,
-                                color: 'var(--text-muted)',
-                                whiteSpace: 'nowrap',
-                                overflow: 'hidden',
-                                textOverflow: 'ellipsis',
-                              }}
-                            >
-                              {sanitizeChildTournamentText(u.unitLabel.replace(/^U\d+\s*·\s*/, ''))}
-                            </div>
-                          </button>
-                        ))}
+                          );
+                        })}
                       </div>
                     </div>
                   )}
+                </div>
+              )}
+
+              {/* Sprint Mandatory 20-Stage Pre-8A & 8A Grammar Gate */}
+              {sprintGrammarIncomplete && (
+                <div
+                  id="tournament-sprint-grammar-lock"
+                  className="panel-inset"
+                  style={{
+                    background: '#10151E',
+                    border: '1px solid rgba(226, 184, 107, 0.36)',
+                    borderLeft: '3px solid #E2B86B',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 8,
+                  }}
+                >
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 10,
+                      flexWrap: 'wrap',
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
+                      <IconLock size={14} color="#E2B86B" />
+                      <strong style={{ fontSize: 13.5, color: '#F4F6FA' }}>
+                        突击模式须先完成八上及之前全部 20 阶语法构装（当前{' '}
+                        {grammarSummary.clearedCount}/{grammarSummary.totalModules}，还差{' '}
+                        {grammarSummary.totalModules - grammarSummary.clearedCount} 阶）
+                      </strong>
+                    </div>
+                    <button
+                      id="btn-tournament-goto-grammar"
+                      type="button"
+                      className="btn btn-outline-gold btn-sm"
+                      style={{ minHeight: 38, padding: '5px 12px', fontSize: 12 }}
+                      onClick={handleGotoGrammar}
+                    >
+                      <IconBook size={13} />
+                      <span>前往语法构装补齐</span>
+                    </button>
+                  </div>
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                    {grammarSummary.bands.map((b) => (
+                      <span
+                        key={b.band}
+                        className="tag"
+                        style={{
+                          fontSize: 11,
+                          fontFamily: 'var(--font-mono)',
+                          color: b.cleared >= b.total ? '#2DD48A' : '#CBD4E1',
+                        }}
+                      >
+                        {b.label} {b.cleared}/{b.total}
+                      </span>
+                    ))}
+                  </div>
                 </div>
               )}
 
@@ -907,11 +1073,19 @@ export function ExamTournamentModal({
                 const weatherSpec = getDeltaWeatherSpec(ev.spec.linkedWeatherId);
                 const isActivePhase = idx === activePhaseIndex;
                 const prevEval = idx > 0 ? evaluations[idx - 1] : undefined;
-                const blockingItems = (
-                  prevEval && prevEval.missingGoalLabels.length > 0
+                const isFinalSprintGrammarLocked =
+                  ev.spec.phaseNumber === 5 && sprintGrammarIncomplete;
+                const blockingItems = [
+                  ...(isFinalSprintGrammarLocked
+                    ? [
+                        `八上及之前 20 阶语法构装全通（当前 ${grammarSummary.clearedCount}/${grammarSummary.totalModules}）`,
+                      ]
+                    : []),
+                  ...(prevEval && prevEval.missingGoalLabels.length > 0
                     ? prevEval.missingGoalLabels
                     : ev.missingGoalLabels
-                ).map(sanitizeChildTournamentText);
+                  ).map(sanitizeChildTournamentText),
+                ];
                 const phaseMissionTitle =
                   CHILD_PHASE_SUBTITLES[ev.spec.phaseNumber] ||
                   sanitizeChildTournamentText(ev.spec.examEquivalentTitle);
@@ -919,7 +1093,7 @@ export function ExamTournamentModal({
                 const wrongCountForCard = Math.max(ev.pendingWrongCount, totalPendingWrong);
                 const gradeColor = getGradeBadgeColor(ev.examGrade);
 
-                if (!ev.unlocked) {
+                if (!ev.unlocked || isFinalSprintGrammarLocked) {
                   return (
                     <div
                       key={ev.spec.id}
@@ -927,7 +1101,9 @@ export function ExamTournamentModal({
                       className="panel-inset"
                       style={{
                         background: 'rgba(15, 23, 36, 0.78)',
-                        borderColor: 'rgba(148, 163, 184, 0.2)',
+                        borderColor: isFinalSprintGrammarLocked
+                          ? 'rgba(226, 184, 107, 0.36)'
+                          : 'rgba(148, 163, 184, 0.2)',
                         display: 'flex',
                         flexDirection: 'column',
                         gap: 8,
@@ -946,44 +1122,47 @@ export function ExamTournamentModal({
                           <span
                             className="tag"
                             style={{
-                              background: 'rgba(245, 158, 11, 0.14)',
-                              color: '#fde68a',
-                              border: '1px solid rgba(245, 158, 11, 0.35)',
+                              background: 'rgba(226, 184, 107, 0.14)',
+                              color: '#F0CF8E',
+                              border: '1px solid rgba(226, 184, 107, 0.35)',
                             }}
                           >
-                            <Lock size={11} /> 战区晋级锁
+                            <IconLock size={11} />{' '}
+                            {isFinalSprintGrammarLocked ? '突击语法全通锁' : '战区晋级锁'}
                           </span>
                           <strong style={{ fontSize: 15, color: '#cbd5e1' }}>
                             {sanitizeChildTournamentText(ev.spec.title)}
                           </strong>
                         </div>
                         <span className="tag" style={{ fontSize: 11 }}>
-                          {mapSpec.icon} {mapSpec.name} · {weatherSpec.icon} {weatherSpec.name}
+                          {mapSpec.name} · {weatherSpec.name}
                         </span>
                       </div>
 
                       <div style={{ fontSize: 12.2, color: 'var(--text-secondary)' }}>
                         <strong style={{ color: '#e2e8f0' }}>{phaseMissionTitle}</strong>
                         {' · '}
-                        通关勋章：<span style={{ color: '#fde68a' }}>{ev.spec.rewardBadge}</span>
+                        通关勋章：<span style={{ color: '#E2B86B' }}>{ev.spec.rewardBadge}</span>
                       </div>
 
                       <div
                         style={{
                           padding: '8px 11px',
                           borderRadius: 8,
-                          background: 'rgba(21, 32, 50, 0.92)',
-                          border: '1px solid rgba(245, 158, 11, 0.32)',
-                          borderLeft: '3px solid #f59e0b',
+                          background: '#0C1018',
+                          border: '1px solid rgba(226, 184, 107, 0.3)',
+                          borderLeft: '3px solid #E2B86B',
                           display: 'flex',
                           flexDirection: 'column',
-                          gap: 5,
+                          gap: 6,
                         }}
                       >
-                        <div style={{ fontSize: 12.2, color: '#fde68a', fontWeight: 700 }}>
-                          {ev.lockedReason
-                            ? sanitizeChildTournamentText(ev.lockedReason)
-                            : `完成第 ${ev.spec.phaseNumber - 1} 阶段全部行动目标后立即解锁本战区`}
+                        <div style={{ fontSize: 12.2, color: '#F0CF8E', fontWeight: 700 }}>
+                          {isFinalSprintGrammarLocked
+                            ? `突击模式须先完成八上及之前全部 20 阶语法构装（当前 ${grammarSummary.clearedCount}/${grammarSummary.totalModules}，还差 ${grammarSummary.totalModules - grammarSummary.clearedCount} 阶）`
+                            : ev.lockedReason
+                              ? sanitizeChildTournamentText(ev.lockedReason)
+                              : `完成第 ${ev.spec.phaseNumber - 1} 阶段全部行动目标后立即解锁本战区`}
                         </div>
                         {blockingItems.length > 0 && (
                           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
@@ -993,13 +1172,27 @@ export function ExamTournamentModal({
                                 className="tag"
                                 style={{
                                   fontSize: 11,
-                                  background: 'rgba(245, 158, 11, 0.14)',
-                                  color: '#fef3c7',
+                                  background: 'rgba(226, 184, 107, 0.12)',
+                                  color: '#F4F6FA',
                                 }}
                               >
                                 待完成：{item}
                               </span>
                             ))}
+                          </div>
+                        )}
+                        {isFinalSprintGrammarLocked && (
+                          <div style={{ marginTop: 2 }}>
+                            <button
+                              id="btn-phase5-goto-grammar"
+                              type="button"
+                              className="btn btn-outline-gold btn-sm"
+                              style={{ minHeight: 38, padding: '5px 12px', fontSize: 12 }}
+                              onClick={handleGotoGrammar}
+                            >
+                              <IconBook size={13} />
+                              <span>前往语法构装补齐</span>
+                            </button>
                           </div>
                         )}
                       </div>

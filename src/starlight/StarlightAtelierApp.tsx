@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import {
   IconBolt,
+  IconBook,
   IconCoffee,
   IconCouture,
   IconFlame,
@@ -34,6 +35,11 @@ import {
   type TournamentPhaseSpec,
   type TournamentProgressState,
 } from '../data/examTournamentEngine';
+import {
+  getSprintGrammarSummary,
+  type GrammarAttemptResult,
+  type GrammarModuleSpec,
+} from '../data/grammarMasteryEngine';
 import {
   getEditionMeta,
   getGradeLabel,
@@ -103,6 +109,9 @@ const CurriculumSelectorModal = lazy(() =>
 );
 const ParentDashboard = lazy(() =>
   import('../components/ParentDashboard').then((m) => ({ default: m.ParentDashboard }))
+);
+const GrammarEngineLab = lazy(() =>
+  import('../components/GrammarEngineLab').then((m) => ({ default: m.GrammarEngineLab }))
 );
 
 export interface StarlightAtelierAppProps {
@@ -287,6 +296,8 @@ export function StarlightAtelierApp({
   const [dailyPlanOpen, setDailyPlanOpen] = useState(false);
   const [curriculumOpen, setCurriculumOpen] = useState(false);
   const [parentOpen, setParentOpen] = useState(false);
+  const [grammarOpen, setGrammarOpen] = useState(false);
+  const [grammarRevision, setGrammarRevision] = useState(0);
   const [celebrateTick, setCelebrateTick] = useState(0);
   const [bubbleSeed, setBubbleSeed] = useState(0);
   const [toast, setToast] = useState<string | null>(null);
@@ -415,6 +426,14 @@ export function StarlightAtelierApp({
     return latestUnlocked ? latestUnlocked.spec.phaseNumber : 1;
   }, [tournamentEvals]);
 
+  const grammarSummary = useMemo(() => {
+    const threshold =
+      activeTournamentState.examConfig?.passScoreThreshold ??
+      DEFAULT_PARENT_EXAM_CONFIG.passScoreThreshold;
+    void grammarRevision;
+    return getSprintGrammarSummary(safeAccountId, threshold);
+  }, [activeTournamentState.examConfig?.passScoreThreshold, grammarRevision, safeAccountId]);
+
   const dailyLoop = useMemo(
     () => getStarlightDailyLoopStatus(starlightState, state, activeTournamentState),
     [activeTournamentState, starlightState, state]
@@ -453,7 +472,8 @@ export function StarlightAtelierApp({
     tournamentOpen ||
     dailyPlanOpen ||
     curriculumOpen ||
-    parentOpen;
+    parentOpen ||
+    grammarOpen;
 
   // Handlers
   const handleCyclePetBubble = useCallback(() => {
@@ -606,9 +626,38 @@ export function StarlightAtelierApp({
     ]
   );
 
+  const handleCompleteStarlightGrammar = useCallback(
+    (result: GrammarAttemptResult, mod: GrammarModuleSpec) => {
+      setGrammarRevision((prev) => prev + 1);
+      if (result.coinsAwarded > 0 || result.xpAwarded > 0) {
+        onUpdateState?.({
+          havocCoins: state.havocCoins + result.coinsAwarded,
+          xp: state.xp + result.xpAwarded,
+        });
+      }
+      setCelebrateTick((prev) => prev + 1);
+      if (result.passed) {
+        STARLIGHT_SFX.coutureSparkle();
+        showToast(
+          result.all20NewlyCompleted
+            ? `句法工坊 20 阶全部点亮！+${result.coinsAwarded} 星光币`
+            : `句法工坊「${mod.title}」达标 (${result.accuracy}%)！进度 ${result.summary.clearedCount}/${result.summary.totalModules}`
+        );
+      } else {
+        showToast(`句法工坊「${mod.title}」完成 (${result.accuracy}%)，再练一轮即可点亮`);
+      }
+    },
+    [onUpdateState, showToast, state.havocCoins, state.xp]
+  );
+
   const handleDailyPlanJump = useCallback(
     (tab: NavTab) => {
       setDailyPlanOpen(false);
+      if (tab === 'grammar') {
+        STARLIGHT_SFX.softTap();
+        setGrammarOpen(true);
+        return;
+      }
       if (tab === 'parent') {
         setParentOpen(true);
         return;
@@ -1125,6 +1174,39 @@ export function StarlightAtelierApp({
                   </span>
                 </button>
                 <button
+                  id="btn-starlight-grammar"
+                  type="button"
+                  onClick={() => {
+                    STARLIGHT_SFX.softTap();
+                    triggerHaptic('light');
+                    setGrammarOpen(true);
+                  }}
+                  style={{
+                    background: 'rgba(182, 130, 54, 0.12)',
+                    border: '1px solid rgba(202, 152, 78, 0.42)',
+                    borderRadius: 999,
+                    padding: isCompactWidth ? '0 8px' : '2px 10px',
+                    minHeight: isCompactWidth ? 40 : 28,
+                    color: 'var(--sl-text-primary)',
+                    fontSize: 11,
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: 4,
+                    whiteSpace: 'nowrap',
+                  }}
+                  title="打开 20 阶句法工坊（八上及之前完整语法进阶）"
+                >
+                  <IconBook size={12} color="var(--sl-gold)" />
+                  <span>
+                    {isNarrowMobile
+                      ? `句法 ${grammarSummary.clearedCount}/20`
+                      : `句法工坊 (${grammarSummary.clearedCount}/20)`}
+                  </span>
+                </button>
+                <button
                   id="btn-starlight-daily-plan-chip"
                   type="button"
                   onClick={() => {
@@ -1229,12 +1311,17 @@ export function StarlightAtelierApp({
               setTournamentOpen(false);
               setDailyPlanOpen(true);
             }}
+            onOpenGrammar={() => {
+              setTournamentOpen(false);
+              setGrammarOpen(true);
+            }}
             onWrongWordsCleared={handleWrongWordsCleared}
           />
         )}
 
         {dailyPlanOpen && (
           <DailyFullPlanModal
+            accountId={safeAccountId}
             state={state}
             profile={regionProfile}
             matchedRegion={matchedRegion}
@@ -1250,6 +1337,43 @@ export function StarlightAtelierApp({
             }}
             onClose={() => setDailyPlanOpen(false)}
           />
+        )}
+
+        {grammarOpen && (
+          <div
+            id="starlight-grammar-overlay"
+            className="starlight-play-backdrop"
+            role="dialog"
+            aria-modal="true"
+            aria-label="星穹句法工坊"
+            style={{ zIndex: 92, alignItems: 'flex-start', overflowY: 'auto' }}
+            onClick={() => setGrammarOpen(false)}
+          >
+            <div
+              style={{
+                width: 'min(980px, 100%)',
+                margin: '12px auto 32px',
+                borderRadius: 18,
+                padding: isCompactWidth ? 12 : 18,
+                background: 'var(--sl-bg-surface)',
+                border: '1px solid var(--sl-border-strong)',
+                boxShadow: 'var(--sl-shadow-card)',
+                color: 'var(--sl-text-primary)',
+              }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <GrammarEngineLab
+                accountId={safeAccountId}
+                studyMode={regionProfile.studyMode}
+                passThresholdPct={passBar}
+                variant="starlight"
+                speechRate={state.speechRate}
+                onCompleteModule={handleCompleteStarlightGrammar}
+                onRecordAnswer={onRecordAnswer}
+                onBack={() => setGrammarOpen(false)}
+              />
+            </div>
+          </div>
         )}
 
         {curriculumOpen && (

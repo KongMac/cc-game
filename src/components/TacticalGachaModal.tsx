@@ -7,14 +7,22 @@ import {
   X,
 } from 'lucide-react';
 import {
+  DAILY_GACHA_KEY_CAP,
   GACHA_CATEGORY_META,
+  GACHA_EX_PITY_THRESHOLD,
+  GACHA_KEY_SHARDS_PER_KEY,
   GACHA_KEY_SOURCES,
   GACHA_RARITY_META,
   GACHA_RARITY_ORDER,
   GACHA_SHARDS_PER_KEY,
+  GACHA_SR_PITY_THRESHOLD,
+  GACHA_SSR_PITY_THRESHOLD,
+  GACHA_UR_PITY_THRESHOLD,
   TACTICAL_GACHA_CARDS,
+  craftKeyFromKeyShards,
   exchangeShardsForKey,
   forgeDeterministicCard,
+  getDeterministicForgeKeyCost,
   getGachaCollectionStats,
   getNextDeterministicForgeCard,
   performGachaDraw,
@@ -93,6 +101,7 @@ export interface TacticalGachaModalProps {
   gachaState: TacticalGachaState;
   onUpdateGachaState: (next: TacticalGachaState, bonusCoins?: number) => void;
   onGoEarnKeys: () => void;
+  onOpenWarehouse?: () => void;
   speechRate?: number;
   mpLearningMode?: boolean;
 }
@@ -1108,6 +1117,7 @@ function TacticalGachaSession({
   gachaState,
   onUpdateGachaState,
   onGoEarnKeys,
+  onOpenWarehouse,
   speechRate = 0.9,
   mpLearningMode,
 }: TacticalGachaModalProps) {
@@ -1157,11 +1167,15 @@ function TacticalGachaSession({
   }, [clearAllTimers, inspectedCard, onClose]);
 
   const stats = useMemo(() => getGachaCollectionStats(gachaState), [gachaState]);
+  const keyShards = Math.max(0, Math.floor(gachaState.keyShards ?? 0));
+  const keyShardsPct = Math.min(100, Math.round((keyShards / GACHA_KEY_SHARDS_PER_KEY) * 100));
+  const dailyKeysUsed = Math.max(0, Math.floor(gachaState.dailyMissionKeysEarned ?? 0));
   const remainingUnowned = Math.max(0, stats.totalCards - stats.ownedUniqueCount);
   const nextForgeCard = useMemo(
     () => (mpMode ? getNextDeterministicForgeCard(gachaState) : null),
     [gachaState, mpMode]
   );
+  const nextForgeCost = nextForgeCard ? getDeterministicForgeKeyCost(nextForgeCard.rarity) : 1;
 
   const showcaseCards = useMemo(
     () =>
@@ -1226,11 +1240,19 @@ function TacticalGachaSession({
   const handleDeterministicForge = useCallback(
     (preferredCardId?: string) => {
       if (drawPhase === 'charging') return;
-      if (gachaState.keys < 1) {
+      const targetCard = getNextDeterministicForgeCard(gachaState, preferredCardId);
+      const requiredKeys = targetCard ? getDeterministicForgeKeyCost(targetCard.rarity) : 1;
+
+      if (gachaState.keys < requiredKeys) {
+        const shortfall = requiredKeys - gachaState.keys;
         SFX.ricochet();
         setInspectedCard(null);
         setActiveTab('draw');
-        setNoKeyBanner('星穹密匙待补充！完成 1 局星能词阵或三步补给，立即获得密匙铸造新典藏卡！');
+        setNoKeyBanner(
+          targetCard
+            ? `铸造 ${targetCard.rarity} 级「${sanitizeCardTextForMp(targetCard.name)}」需 ${requiredKeys} 枚星穹密匙（当前 ${gachaState.keys} 枚，还差 ${shortfall} 枚）！完成高难词汇、句法构装与每日满勤积累密匙碎片或宝箱即可合成！`
+            : `星穹密匙不足（需 ${requiredKeys} 枚，当前 ${gachaState.keys} 枚，还差 ${shortfall} 枚）！完成星能词阵或句法构装任务即可积累密匙碎片。`
+        );
         return;
       }
 
@@ -1242,7 +1264,10 @@ function TacticalGachaSession({
 
       const forged = forgeDeterministicCard(gachaState, preferredCardId);
       if (!forged) {
-        setNoKeyBanner('星穹密匙待补充！完成 1 局词汇记忆任务即可免费获得密匙。');
+        const shortfall = Math.max(1, requiredKeys - gachaState.keys);
+        setNoKeyBanner(
+          `星穹密匙不足（需 ${requiredKeys} 枚，当前 ${gachaState.keys} 枚，还差 ${shortfall} 枚）！继续积累密匙碎片或通关高难挑战即可铸造。`
+        );
         return;
       }
 
@@ -1276,11 +1301,12 @@ function TacticalGachaSession({
       }
       if (drawPhase === 'charging') return;
       if (gachaState.keys < count) {
+        const shortfall = count - gachaState.keys;
         SFX.ricochet();
         setNoKeyBanner(
           count === 5
-            ? `五连空投需要 5 枚星穹密匙（当前 ${gachaState.keys} 枚）！完成靶场/沙盒闯关或三步补给即可免费赢取密匙！`
-            : '星穹密匙待补充！完成 1 局靶场/沙盒闯关或三步补给，立即空投密匙！'
+            ? `五连空投需要 5 枚星穹密匙（当前 ${gachaState.keys} 枚，还差 ${shortfall} 枚）！完成整段语法全通、90 分整单元战役或攒满 ${GACHA_KEY_SHARDS_PER_KEY} 密匙碎片即可合成！`
+            : `星穹密匙待补充（当前 0 枚）！常规训练可攒密匙碎片（满 ${GACHA_KEY_SHARDS_PER_KEY} 合成 1 把），高难整单元行动与金箱直出完整密匙！`
         );
         return;
       }
@@ -1291,7 +1317,7 @@ function TacticalGachaSession({
 
       const outcome = performGachaDraw(accountId, count);
       if (!outcome.ok) {
-        setNoKeyBanner(outcome.reason || '星穹密匙待补充！完成 1 局闯关行动即可免费获得密匙。');
+        setNoKeyBanner(outcome.reason || '星穹密匙待补充！完成高难行动或用密匙碎片合成即可开启。');
         return;
       }
 
@@ -1300,6 +1326,19 @@ function TacticalGachaSession({
     },
     [accountId, clearAllTimers, drawPhase, gachaState.keys, handleDeterministicForge, launchCeremony, mpMode, onUpdateGachaState]
   );
+
+  const handleCraftKeyShards = () => {
+    const res = craftKeyFromKeyShards(accountId);
+    if (!res.ok) {
+      SFX.ricochet();
+      showToast(res.reason || `集齐 ${GACHA_KEY_SHARDS_PER_KEY} 密匙碎片即可合成 +1 星穹密匙`);
+      return;
+    }
+    SFX.pickup('legendary');
+    onUpdateGachaState(res.nextState);
+    setNoKeyBanner('');
+    showToast(`已用 ${GACHA_KEY_SHARDS_PER_KEY} 密匙碎片合成 +1 枚星穹密匙！`);
+  };
 
   const handleExchangeShards = () => {
     const res = exchangeShardsForKey(accountId);
@@ -1311,7 +1350,7 @@ function TacticalGachaSession({
     SFX.pickup('legendary');
     onUpdateGachaState(res.nextState);
     setNoKeyBanner('');
-    showToast('已用 100 星芒碎片兑换 +1 枚星穹密匙！');
+    showToast(`已用 ${GACHA_SHARDS_PER_KEY} 星芒碎片兑换 +1 枚星穹密匙！`);
   };
 
   const handleSetFeatured = (card: GachaCardSpec) => {
@@ -1360,7 +1399,7 @@ function TacticalGachaSession({
             <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
               {mpMode ? (
                 <span className="mp-scifi-badge">
-                  <IconStarlight size={11} /> 100% 确定性成就铸造 · 0 随机
+                  <IconStarlight size={11} /> 100% 确定性阶梯铸造 · 0 随机
                 </span>
               ) : (
                 <span
@@ -1371,7 +1410,7 @@ function TacticalGachaSession({
                     border: '1px solid rgba(226, 184, 107, 0.28)',
                   }}
                 >
-                  <IconCardDeck size={11} /> 星穹英雄卡池 · 全靠战功免费赢取
+                  <IconCardDeck size={11} /> 稀缺典藏卡池 · 全靠战功免费赢取
                 </span>
               )}
               <span
@@ -1385,26 +1424,63 @@ function TacticalGachaSession({
               >
                 图鉴 {stats.ownedUniqueCount}/{stats.totalCards} ({stats.completionPct}%)
               </span>
+              <span
+                className="tag"
+                style={{
+                  fontFamily: 'var(--font-mono)',
+                  background: 'rgba(255, 255, 255, 0.04)',
+                  border: '1px solid rgba(255, 255, 255, 0.09)',
+                  color: dailyKeysUsed >= DAILY_GACHA_KEY_CAP ? '#E2B86B' : '#9AA6B8',
+                }}
+              >
+                今日密匙 {dailyKeysUsed}/{DAILY_GACHA_KEY_CAP}
+              </span>
             </div>
             <h2 style={{ fontSize: 19, color: '#F4F6FA', marginTop: 5, letterSpacing: '-0.01em' }}>
-              {mpMode ? '星穹典藏图鉴馆 · 成就铸造' : '王牌军械盲盒 · 24 张全息典藏图鉴'}
+              {mpMode ? '星穹典藏图鉴馆 · 阶梯成就铸造' : '王牌军械盲盒 · 24 张稀缺全息图鉴'}
             </h2>
           </div>
 
-          <button
-            id="btn-close-gacha-modal"
-            type="button"
-            className="hud-icon-btn"
-            style={{ minWidth: 42, minHeight: 42 }}
-            onClick={() => {
-              clearAllTimers();
-              stopSpeech();
-              onClose();
-            }}
-            aria-label={mpMode ? '关闭星穹典藏图鉴馆' : '关闭空投抽卡中心'}
-          >
-            <X size={16} />
-          </button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
+            {onOpenWarehouse && (
+              <button
+                id="btn-gacha-open-warehouse"
+                type="button"
+                className="btn btn-secondary btn-sm"
+                style={{
+                  minHeight: 40,
+                  padding: '6px 12px',
+                  fontSize: 12,
+                  fontWeight: 700,
+                  borderColor: 'rgba(226, 184, 107, 0.32)',
+                  color: '#F0CF8E',
+                }}
+                onClick={() => {
+                  SFX.click();
+                  clearAllTimers();
+                  stopSpeech();
+                  onClose();
+                  onOpenWarehouse();
+                }}
+              >
+                <IconCrate size={13} /> {mpMode ? '物资仓库' : '战备仓库'}
+              </button>
+            )}
+            <button
+              id="btn-close-gacha-modal"
+              type="button"
+              className="hud-icon-btn"
+              style={{ minWidth: 42, minHeight: 42 }}
+              onClick={() => {
+                clearAllTimers();
+                stopSpeech();
+                onClose();
+              }}
+              aria-label={mpMode ? '关闭星穹典藏图鉴馆' : '关闭空投抽卡中心'}
+            >
+              <X size={16} />
+            </button>
+          </div>
         </div>
 
         {/* Resource & Tab Strip (v13 clean underline tabs + restrained carbon resource chips) */}
@@ -1448,7 +1524,7 @@ function TacticalGachaSession({
             </button>
           </div>
 
-          {/* Live Keys, Shards & Progress/Pity Counter */}
+          {/* Live Keys, Key Shards (X/100), Star Shards (X/150) & Progress/Pity Counter */}
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontSize: 12 }}>
             <span
               id="gacha-key-balance"
@@ -1464,6 +1540,71 @@ function TacticalGachaSession({
             >
               <IconKey size={12} /> 星穹密匙 {gachaState.keys}
             </span>
+
+            {/* Mission Key Shards Indicator Bar (X/100) */}
+            <div
+              id="gacha-key-shards-pill"
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 6,
+                padding: '3px 9px',
+                borderRadius: 7,
+                background: 'rgba(255, 255, 255, 0.04)',
+                border:
+                  keyShards >= GACHA_KEY_SHARDS_PER_KEY
+                    ? '1px solid rgba(226, 184, 107, 0.45)'
+                    : '1px solid rgba(255, 255, 255, 0.09)',
+                fontFamily: 'var(--font-mono)',
+                fontSize: 11.5,
+                color: '#CBD4E1',
+              }}
+            >
+              <IconBolt size={11} color="#E2B86B" />
+              <span>
+                密匙碎片 <strong style={{ color: '#F0CF8E' }}>{keyShards}</strong>/{GACHA_KEY_SHARDS_PER_KEY}
+              </span>
+              <span
+                style={{
+                  width: 38,
+                  height: 4,
+                  borderRadius: 99,
+                  background: 'rgba(255, 255, 255, 0.1)',
+                  overflow: 'hidden',
+                  display: 'inline-block',
+                }}
+              >
+                <span
+                  style={{
+                    display: 'block',
+                    width: `${keyShardsPct}%`,
+                    height: '100%',
+                    background: '#E2B86B',
+                    borderRadius: 99,
+                  }}
+                />
+              </span>
+              {keyShards >= GACHA_KEY_SHARDS_PER_KEY && (
+                <button
+                  id="btn-gacha-craft-key-shards"
+                  type="button"
+                  onClick={handleCraftKeyShards}
+                  style={{
+                    padding: '2px 7px',
+                    borderRadius: 5,
+                    border: 'none',
+                    background: '#E2B86B',
+                    color: '#090C11',
+                    fontSize: 10.5,
+                    fontWeight: 900,
+                    cursor: 'pointer',
+                  }}
+                >
+                  合成 +1
+                </button>
+              )}
+            </div>
+
             <span
               className="tag"
               style={{
@@ -1473,8 +1614,9 @@ function TacticalGachaSession({
                 border: '1px solid rgba(255, 255, 255, 0.09)',
               }}
             >
-              <IconStarlight size={11} color="#C084FC" /> 星芒碎片 {gachaState.starShards}
+              <IconStarlight size={11} color="#C084FC" /> 星芒碎片 {gachaState.starShards}/{GACHA_SHARDS_PER_KEY}
             </span>
+
             {mpMode ? (
               <span
                 style={{
@@ -1498,13 +1640,18 @@ function TacticalGachaSession({
               </span>
             ) : (
               <span
+                id="gacha-pity-strip"
                 style={{
                   fontFamily: 'var(--font-mono)',
-                  fontSize: 11.5,
+                  fontSize: 11,
                   color: '#9AA6B8',
+                  fontVariantNumeric: 'tabular-nums',
                 }}
               >
-                距必出 SSR+ 还差 <strong style={{ color: '#F0CF8E' }}>{stats.pullsToSsrPity}</strong> 抽
+                保底 SR+ <strong style={{ color: '#CBD4E1' }}>{stats.pullsToSrPity}</strong> · SSR+{' '}
+                <strong style={{ color: '#F0CF8E' }}>{stats.pullsToSsrPity}</strong> · UR+{' '}
+                <strong style={{ color: '#FDA4AF' }}>{stats.pullsToUrPity}</strong> · EX{' '}
+                <strong style={{ color: '#E2B86B' }}>{stats.pullsToExPity}</strong>
               </span>
             )}
           </div>
@@ -1748,7 +1895,12 @@ function TacticalGachaSession({
                           style={{ minHeight: 44, padding: '8px 18px' }}
                           onClick={() => handleDeterministicForge()}
                         >
-                          <IconStarlight size={15} /> 继续铸造下一张典藏卡（剩余 {gachaState.keys} 密匙）
+                          <IconStarlight size={15} />{' '}
+                          {nextForgeCard
+                            ? gachaState.keys >= nextForgeCost
+                              ? `继续铸造下一张 ${nextForgeCard.rarity} 卡（${nextForgeCost} 密匙 · 剩 ${gachaState.keys}）`
+                              : `下一张 ${nextForgeCard.rarity} 卡需 ${nextForgeCost} 密匙（还差 ${nextForgeCost - gachaState.keys} 把）`
+                            : `继续铸造星芒结晶（1 密匙 · 剩 ${gachaState.keys}）`}
                         </button>
                         <button
                           type="button"
@@ -1790,7 +1942,7 @@ function TacticalGachaSession({
                           style={{ minHeight: 44, padding: '8px 18px' }}
                           onClick={() => handleDraw(5)}
                         >
-                          <IconStarlight size={14} /> 五连空投（5 密匙 · 必出 SR+）
+                          <IconStarlight size={14} /> 五连空投（5 密匙 · 加速保底）
                         </button>
                         <button
                           type="button"
@@ -1827,7 +1979,7 @@ function TacticalGachaSession({
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 10, maxWidth: 295, width: '100%', margin: '0 auto' }}>
                     {mpMode && nextForgeCard && (
                       <div style={{ textAlign: 'center', fontSize: 11.5, fontWeight: 700, color: '#9AA6B8', fontFamily: 'var(--font-mono)' }}>
-                        下一张确定铸造目标 · NO.{nextForgeCard.serialNo}
+                        下一张确定铸造目标 · NO.{nextForgeCard.serialNo} · {nextForgeCost} 密匙
                       </div>
                     )}
                     <TacticalCardFace
@@ -1877,9 +2029,10 @@ function TacticalGachaSession({
                                 background: 'rgba(255, 255, 255, 0.04)',
                                 border: '1px solid rgba(255, 255, 255, 0.09)',
                                 color: '#9AA6B8',
+                                fontFamily: 'var(--font-mono)',
                               }}
                             >
-                              点击图鉴任意卡片可定向铸造
+                              R:1 · SR:2 · SSR:3 · UR:5 · EX:8 密匙
                             </span>
                           </>
                         ) : (
@@ -1892,7 +2045,7 @@ function TacticalGachaSession({
                                 color: '#F0CF8E',
                               }}
                             >
-                              <IconCrown size={11} /> 典藏 EX 概率 UP
+                              <IconCrown size={11} /> 稀缺典藏 · 真实战功铸就
                             </span>
                             <span
                               className="tag"
@@ -1900,22 +2053,23 @@ function TacticalGachaSession({
                                 background: 'rgba(255, 255, 255, 0.04)',
                                 border: '1px solid rgba(255, 255, 255, 0.09)',
                                 color: '#CBD4E1',
+                                fontFamily: 'var(--font-mono)',
                               }}
                             >
-                              5 抽必出 SR+ · 10 抽必出 SSR+
+                              {GACHA_SR_PITY_THRESHOLD}抽SR+ · {GACHA_SSR_PITY_THRESHOLD}抽SSR+ · {GACHA_UR_PITY_THRESHOLD}抽UR+ · {GACHA_EX_PITY_THRESHOLD}抽EX
                             </span>
                           </>
                         )}
                       </div>
                       <h3 style={{ fontSize: 18, color: '#F4F6FA', marginTop: 8, letterSpacing: '-0.01em' }}>
                         {mpMode
-                          ? '完成情景词汇训练任务，免费赢得星穹密匙'
-                          : '完成任意闯关行动，免费赢取星穹密匙'}
+                          ? '完成高难词汇与句法任务，积累星穹密匙阶梯铸造'
+                          : '攻克硬核学习里程碑，赢取稀缺星穹密匙'}
                       </h3>
                       <div style={{ fontSize: 12.2, color: '#9AA6B8', marginTop: 4, lineHeight: 1.55 }}>
                         {mpMode
-                          ? '每消耗 1 枚星穹密匙即可按序确定解锁 1 张全新全息典藏卡，也可前往「典藏图鉴」任选心仪卡片定向铸造。'
-                          : '爆率公示：EX 2.5% · UR 6.5% · SSR 15% · SR 30% · R 46%（重复卡自动转化星芒碎片 + 星盾币）'}
+                          ? `阶梯密匙铸造：R 1把 · SR 2把 · SSR 3把 · UR 5把 · EX 8把（日获密匙上限 ${DAILY_GACHA_KEY_CAP} 把 · ${GACHA_KEY_SHARDS_PER_KEY} 密匙碎片或 ${GACHA_SHARDS_PER_KEY} 星芒碎片合 1 把）。`
+                          : `稀缺爆率公示：R ${GACHA_RARITY_META.R.dropRatePct}% · SR ${GACHA_RARITY_META.SR.dropRatePct}% · SSR ${GACHA_RARITY_META.SSR.dropRatePct}% · UR ${GACHA_RARITY_META.UR.dropRatePct}% · EX ${GACHA_RARITY_META.EX.dropRatePct}%（日上限 ${DAILY_GACHA_KEY_CAP} 密匙 · ${GACHA_SHARDS_PER_KEY} 碎片换 1 把）`}
                       </div>
                     </div>
 
@@ -1972,7 +2126,9 @@ function TacticalGachaSession({
                         >
                           <IconStarlight size={16} />
                           {nextForgeCard
-                            ? '确定铸造下一张典藏卡（1 密匙 · 100% 必得新卡）'
+                            ? gachaState.keys >= nextForgeCost
+                              ? `确定铸造 ${nextForgeCard.rarity} 典藏卡（${nextForgeCost} 密匙 · 100% 必得）`
+                              : `铸造 ${nextForgeCard.rarity} 典藏卡需 ${nextForgeCost} 密匙（还差 ${nextForgeCost - gachaState.keys} 把）`
                             : '成就铸造星芒结晶（1 密匙 · +30 星芒碎片）'}
                         </button>
                       </div>
@@ -2004,12 +2160,12 @@ function TacticalGachaSession({
                           }}
                           onClick={() => handleDraw(5)}
                         >
-                          <IconStarlight size={15} /> 五连空投 (5 密匙 · 必SR+)
+                          <IconStarlight size={15} /> 五连空投 (5 密匙 · 加速保底)
                         </button>
                       </div>
                     )}
 
-                    {/* Shard Exchange Quick Pill when >= 100 shards */}
+                    {/* Shard Exchange Quick Pill when >= GACHA_SHARDS_PER_KEY (150) */}
                     {gachaState.starShards >= GACHA_SHARDS_PER_KEY && (
                       <button
                         id="btn-gacha-exchange-shard"
@@ -2049,8 +2205,8 @@ function TacticalGachaSession({
                     <strong>
                       {noKeyBanner ||
                         (mpMode
-                          ? '星穹密匙待补充！完成 1 局星能词阵或三步补给，立即获得密匙铸造典藏卡！'
-                          : '星穹密匙待补充！完成 1 局靶场/沙盒闯关或三步补给，立即空投密匙！')}
+                          ? `星穹密匙待补充！完成星能词阵、句法构装或攒满 ${GACHA_KEY_SHARDS_PER_KEY} 密匙碎片，即可合成密匙阶梯铸造典藏卡！`
+                          : `星穹密匙待补充！常规训练攒密匙碎片（满 ${GACHA_KEY_SHARDS_PER_KEY} 合 1 把），整段语法全通与 90 分整单元战役直奖完整密匙！`)}
                     </strong>
                   </div>
                   <button
@@ -2238,19 +2394,34 @@ function TacticalGachaSession({
                           )}
                         </div>
                         {mpMode ? (
-                          <button
-                            id={`btn-binder-forge-${card.id}`}
-                            type="button"
-                            className="gacha-binder-forge-chip"
-                            style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 4 }}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              SFX.click();
-                              setInspectedCard(card);
-                            }}
-                          >
-                            <IconCrosshair size={11} /> 定向铸造（1 密匙）
-                          </button>
+                          (() => {
+                            const cardCost = getDeterministicForgeKeyCost(card.rarity);
+                            const canAfford = gachaState.keys >= cardCost;
+                            return (
+                              <button
+                                id={`btn-binder-forge-${card.id}`}
+                                type="button"
+                                className="gacha-binder-forge-chip"
+                                style={{
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  gap: 4,
+                                  opacity: canAfford ? 1 : 0.78,
+                                }}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  SFX.click();
+                                  setInspectedCard(card);
+                                }}
+                              >
+                                <IconCrosshair size={11} />
+                                {canAfford
+                                  ? `定向铸造（${cardCost} 密匙）`
+                                  : `需 ${cardCost} 密匙（差 ${cardCost - gachaState.keys}）`}
+                              </button>
+                            );
+                          })()
                         ) : (
                           <div style={{ textAlign: 'center', fontSize: 11.5, color: '#647287', fontWeight: 700 }}>
                             ??? · 空投解锁
@@ -2328,15 +2499,24 @@ function TacticalGachaSession({
                     {gachaState.featuredCardId === inspectedCard.id ? '已设为大厅王牌卡' : '设为大厅王牌卡'}
                   </button>
                 ) : mpMode ? (
-                  <button
-                    id="btn-gacha-targeted-forge"
-                    type="button"
-                    className="btn gacha-forge-btn btn-primary"
-                    style={{ flex: 1, minHeight: 44 }}
-                    onClick={() => handleDeterministicForge(inspectedCard.id)}
-                  >
-                    <IconCrosshair size={15} /> 定向铸造此卡（1 密匙）
-                  </button>
+                  (() => {
+                    const inspectedCost = getDeterministicForgeKeyCost(inspectedCard.rarity);
+                    const shortfall = Math.max(0, inspectedCost - gachaState.keys);
+                    return (
+                      <button
+                        id="btn-gacha-targeted-forge"
+                        type="button"
+                        className="btn gacha-forge-btn btn-primary"
+                        style={{ flex: 1, minHeight: 44 }}
+                        onClick={() => handleDeterministicForge(inspectedCard.id)}
+                      >
+                        <IconCrosshair size={15} />
+                        {shortfall === 0
+                          ? `定向铸造 ${inspectedCard.rarity} 卡（${inspectedCost} 密匙）`
+                          : `需 ${inspectedCost} 密匙（当前 ${gachaState.keys} · 还差 ${shortfall} 把）`}
+                      </button>
+                    );
+                  })()
                 ) : null}
                 <button
                   type="button"

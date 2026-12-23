@@ -147,6 +147,7 @@ import {
   IconBow,
   IconCardDeck,
   IconCheck,
+  IconCrate,
   IconCrosshair,
   IconDiamond,
   IconFlame,
@@ -317,6 +318,9 @@ interface WordBreakthroughProps {
   gachaState: TacticalGachaState;
   onUpdateGachaState: (next: TacticalGachaState, bonusCoins?: number) => void;
   openDailyPlanTrigger?: number;
+  openGachaTrigger?: number;
+  onOpenWarehouse?: () => void;
+  warehousePendingCount?: number;
   initialSector?: SectorId;
   onSelectSector?: (sector: SectorId) => void;
   onUpdateCurriculum: (next: CurriculumSettings) => void;
@@ -517,6 +521,9 @@ export function WordBreakthrough({
   gachaState,
   onUpdateGachaState,
   openDailyPlanTrigger = 0,
+  openGachaTrigger = 0,
+  onOpenWarehouse,
+  warehousePendingCount = 0,
   initialSector = 'U1',
   onSelectSector,
   onUpdateCurriculum,
@@ -563,6 +570,7 @@ export function WordBreakthrough({
   const [showEnvModal, setShowEnvModal] = useState(false);
   const [showTournamentModal, setShowTournamentModal] = useState(false);
   const [showGachaModal, setShowGachaModal] = useState(false);
+  const [dismissedGachaTrigger, setDismissedGachaTrigger] = useState(0);
   const [gadgetDockTab, setGadgetDockTab] = useState<null | 'gadgets' | 'study' | 'parent_drops'>(null);
 
   const isDailyPlanOpen =
@@ -573,6 +581,15 @@ export function WordBreakthrough({
     setShowDailyPlanModal(false);
     if (openDailyPlanTrigger > 0) setDismissedDailyPlanTrigger(openDailyPlanTrigger);
   }, [openDailyPlanTrigger]);
+
+  const isGachaModalOpen =
+    showGachaModal ||
+    (openGachaTrigger > 0 && openGachaTrigger !== dismissedGachaTrigger);
+
+  const closeGachaModal = useCallback(() => {
+    setShowGachaModal(false);
+    if (openGachaTrigger > 0) setDismissedGachaTrigger(openGachaTrigger);
+  }, [openGachaTrigger]);
 
   // Keep App-level Eye-Care Cooldown Card strictly hidden during active combat or quiz!
   useEffect(() => {
@@ -3056,6 +3073,29 @@ export function WordBreakthrough({
                   </span>
                 </button>
 
+                {onOpenWarehouse && (
+                  <button
+                    id="btn-open-warehouse"
+                    type="button"
+                    className={`lobby-gacha-pill ${warehousePendingCount > 0 ? 'has-keys' : ''}`}
+                    onClick={() => {
+                      SFX.click();
+                      onOpenWarehouse();
+                    }}
+                    title={
+                      mpLearning
+                        ? '打开星能物资仓库（道具装配 / 专属技能升级 / 物资箱开启）'
+                        : '打开战备仓库（战术道具 / 专属技能升级 / 战利品宝箱开启）'
+                    }
+                  >
+                    <IconCrate size={13} />
+                    <span>{mpLearning ? '物资仓库' : '战备仓库'}</span>
+                    {warehousePendingCount > 0 && (
+                      <span className="gacha-key-badge">{warehousePendingCount}</span>
+                    )}
+                  </button>
+                )}
+
                 <button
                   id="btn-open-env-picker"
                   type="button"
@@ -5517,7 +5557,8 @@ export function WordBreakthrough({
             onOpenDailyPlan={(dim) => {
               setShowTournamentModal(false);
               if (dim === 'writing') onNavigateTab('writing');
-              else if (dim === 'listening' || dim === 'grammar') onNavigateTab('ops');
+              else if (dim === 'grammar') onNavigateTab('grammar');
+              else if (dim === 'listening') onNavigateTab('ops');
               else if (dim === 'reading') onNavigateTab('raid');
               else setShowDailyPlanModal(true);
             }}
@@ -5525,17 +5566,25 @@ export function WordBreakthrough({
           />
         )}
 
-        {showGachaModal && (
+        {isGachaModalOpen && (
           <TacticalGachaModal
-            open={showGachaModal}
-            onClose={() => setShowGachaModal(false)}
+            open={isGachaModalOpen}
+            onClose={closeGachaModal}
             accountId={accountId}
             gachaState={gachaState}
             onUpdateGachaState={onUpdateGachaState}
             speechRate={state.speechRate}
             mpLearningMode={mpLearning}
+            onOpenWarehouse={
+              onOpenWarehouse
+                ? () => {
+                    closeGachaModal();
+                    onOpenWarehouse();
+                  }
+                : undefined
+            }
             onGoEarnKeys={() => {
-              setShowGachaModal(false);
+              closeGachaModal();
               if (fuelStatus.level === 'refuel_needed') {
                 setGadgetDockTab('study');
               } else if (gameMode === 'roam') {

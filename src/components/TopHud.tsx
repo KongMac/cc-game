@@ -10,6 +10,8 @@ import type { NavTab, PlayerState } from '../types/game';
 import { isWeChatMpFreeReviewMode, isWeChatMpLearningMode } from '../utils/mpCompliance';
 import { getTodayKey } from '../utils/storage';
 import {
+  IconBook,
+  IconCrate,
   IconCrosshair,
   IconGlobe,
   IconHeadphones,
@@ -29,6 +31,8 @@ interface TopHudProps {
   dailyDimCount?: number;
   dailyDimsDone?: boolean[];
   onOpenDailyPlan?: () => void;
+  onOpenWarehouse?: () => void;
+  warehousePendingCount?: number;
   onSwitchToStarlight?: () => void;
   onSwitchToGlobal?: () => void;
 }
@@ -57,6 +61,8 @@ export function TopHud({
   dailyDimCount,
   dailyDimsDone,
   onOpenDailyPlan,
+  onOpenWarehouse,
+  warehousePendingCount = 0,
   onSwitchToStarlight,
   onSwitchToGlobal,
 }: TopHudProps) {
@@ -99,6 +105,7 @@ export function TopHud({
   }[] = mpLearning
     ? [
         { id: 'vocab', label: '星能词阵', shortLabel: '词阵', icon: IconCrosshair },
+        { id: 'grammar', label: '语法构装', shortLabel: '语法', icon: IconBook },
         { id: 'ops', label: '声呐破译', shortLabel: '声呐', icon: IconHeadphones },
         { id: 'raid', label: '密文解译', shortLabel: '解译', icon: IconStarlight },
         { id: 'writing', label: '情景表达', shortLabel: '表达', icon: IconPen },
@@ -106,6 +113,7 @@ export function TopHud({
       ]
     : [
         { id: 'vocab', label: '3D 靶场', shortLabel: '靶场', icon: IconCrosshair },
+        { id: 'grammar', label: '语法构装', shortLabel: '语法', icon: IconBook },
         { id: 'ops', label: '声呐破译', shortLabel: '声呐', icon: IconHeadphones },
         { id: 'raid', label: '密文突围', shortLabel: '破译', icon: IconStarlight },
         { id: 'writing', label: '战地电报', shortLabel: '电报', icon: IconPen },
@@ -265,6 +273,53 @@ export function TopHud({
             <span className="hud-v-divider" aria-hidden="true" />
 
             <div className="hud-icon-rail">
+              {onOpenWarehouse && (
+                <button
+                  id="hud-btn-warehouse"
+                  type="button"
+                  className="hud-icon-btn"
+                  onClick={onOpenWarehouse}
+                  title={
+                    mpLearning
+                      ? '打开星能储备库（道具 / 技能 / 物资箱）'
+                      : '打开战备仓库（战术道具 / 专属技能 / 战利品宝箱）'
+                  }
+                  aria-label="打开战备仓库"
+                  style={{
+                    position: 'relative',
+                    color: warehousePendingCount > 0 ? '#E2B86B' : undefined,
+                    borderColor:
+                      warehousePendingCount > 0 ? 'rgba(226, 184, 107, 0.42)' : undefined,
+                  }}
+                >
+                  <IconCrate size={15} />
+                  {warehousePendingCount > 0 && (
+                    <span
+                      style={{
+                        position: 'absolute',
+                        top: -3,
+                        right: -3,
+                        minWidth: 15,
+                        height: 15,
+                        padding: '0 3px',
+                        borderRadius: 999,
+                        background: '#E2B86B',
+                        color: '#090C11',
+                        fontSize: 9.5,
+                        fontWeight: 800,
+                        fontFamily: 'var(--font-mono)',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        lineHeight: 1,
+                      }}
+                    >
+                      {warehousePendingCount > 9 ? '9+' : warehousePendingCount}
+                    </span>
+                  )}
+                </button>
+              )}
+
               {onSwitchToGlobal && !mpFreeReview && (
                 <button
                   id="btn-switch-to-global"

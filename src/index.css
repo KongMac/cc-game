@@ -8655,6 +8655,19 @@ h1, h2, h3, h4 {
   }
 }
 
+/* v15b P0-1: Fit 5-icon segmented .hud-icon-rail (incl. #hud-btn-warehouse) + 手账 pill with 0px avatar overlap on 390px & 375px */
+@media (max-width: 430px) {
+  .hud-icon-rail {
+    gap: 0;
+  }
+  .hud-icon-rail .hud-icon-btn {
+    width: 34px;
+    min-width: 34px;
+    height: 40px;
+    min-height: 40px;
+  }
+}
+
 @media (max-width: 400px) {
   .range3d-telemetry-plate > .range3d-pill,
   .range3d-telemetry-plate .range3d-pill {
@@ -8662,6 +8675,754 @@ h1, h2, h3, h4 {
   }
   .range3d-telemetry-plate > #btn-open-records {
     padding: 4px 5px;
+  }
+}
+
+@media (max-width: 380px) {
+  .top-hud-inner {
+    padding: 4px 5px !important;
+    gap: 2px;
+  }
+  .hud-status-group {
+    gap: 2px;
+  }
+  .hud-icon-rail .hud-icon-btn {
+    width: 32px;
+    min-width: 32px;
+  }
+}
+
+/* ==========================================================================
+   === v14: 6-Tab Navigation + 20-Stage Grammar Engine Lab + Parent Matrix ===
+   Flagship v13 90/8/2 Matte Carbon Obsidian + Brushed Champagne Gold (#E2B86B)
+   Zero new backdrop-filter blur · Preserves 4px tall-phone zero-gap fill!
+   ========================================================================== */
+
+/* 1. 6-Tab Desktop Top Nav & Mobile Bottom Nav Adaptation (Zero Overflow on 375px/390px/430px/844x390/1280px) */
+.hud-nav {
+  gap: 2px;
+}
+
+.hud-nav-btn {
+  padding: 7px 10px;
+  font-size: 12px;
+}
+
+@media (max-width: 1180px) and (min-width: 769px) {
+  .hud-nav-btn {
+    padding: 6px 8px;
+    font-size: 11.5px;
+  }
+}
+
+@media (max-height: 520px) and (max-width: 960px) {
+  .hud-nav-btn {
+    padding: 5px 6px;
+    font-size: 11px;
+  }
+}
+
+@media (max-width: 768px) {
+  .mobile-bottom-nav {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    align-items: center;
+    gap: 2px;
+    padding: 4px 4px calc(5px + env(safe-area-inset-bottom));
+  }
+
+  .mobile-bottom-nav:has(> :nth-child(5):last-child) {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+
+  .mobile-nav-btn {
+    min-width: 0;
+    min-height: 48px;
+    padding: 6px 1px;
+    font-size: 10.5px;
+    gap: 2px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .mobile-nav-badge {
+    top: 2px;
+    right: 3px;
+    font-size: 8.5px;
+    padding: 0 4px;
+  }
+}
+
+/* 2. GrammarEngineLab — 20-Stage Grammar Progression Hub & 2-Phase Drill */
+.grammar-lab-shell {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: 100%;
+}
+
+.grammar-sprint-banner {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 18px 20px;
+  border-radius: var(--radius-lg);
+  background: linear-gradient(178deg, rgba(18, 24, 34, 0.96) 0%, rgba(10, 14, 21, 0.98) 100%);
+  border: 1px solid var(--v13-rim-strong);
+  box-shadow: var(--v13-specular), 0 14px 34px rgba(0, 0, 0, 0.48);
+  overflow: hidden;
+}
+
+.grammar-sprint-banner::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 18px;
+  right: 18px;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, rgba(226, 184, 107, 0.72) 50%, transparent);
+  pointer-events: none;
+}
+
+.grammar-sprint-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.grammar-progress-track {
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+
+.grammar-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #CFA04E 0%, #F0CF8E 65%, #34D399 100%);
+  transition: width 0.28s ease;
+}
+
+.grammar-band-pills {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.grammar-band-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--v13-rim);
+  color: var(--v13-ink-2);
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.grammar-band-pill.complete {
+  background: rgba(16, 185, 129, 0.12);
+  border-color: rgba(52, 211, 153, 0.42);
+  color: #A7F3D0;
+}
+
+.grammar-module-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.grammar-module-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 9px;
+  padding: 14px 15px;
+  border-radius: 12px;
+  background: var(--v13-surface);
+  border: 1px solid var(--v13-rim);
+  border-left: 3px solid rgba(255, 255, 255, 0.14);
+  box-shadow: var(--v13-specular);
+  color: var(--v13-ink);
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: border-color 0.15s ease, background 0.15s ease, transform 0.1s ease;
+}
+
+.grammar-module-card:hover {
+  background: var(--v13-elevated);
+  border-color: var(--v13-gold-rim);
+  transform: translateY(-1px);
+}
+
+.grammar-module-card.is-cleared {
+  border-left-color: #10B981;
+  background: linear-gradient(168deg, rgba(16, 44, 38, 0.36) 0%, var(--v13-surface) 70%);
+}
+
+.grammar-module-card.is-next,
+.grammar-module-card.is-recommended {
+  border-color: var(--v13-gold-rim);
+  border-left-color: var(--v13-gold);
+  background: linear-gradient(168deg, rgba(226, 184, 107, 0.10) 0%, var(--v13-surface) 72%);
+}
+
+.grammar-module-card.is-weak {
+  border-left-color: #FB7185;
+}
+
+/* Stage 1: 3-Second Core Formula Card */
+.grammar-formula-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 20px 22px;
+  border-radius: var(--radius-lg);
+  background: var(--v13-surface);
+  border: 1px solid var(--v13-rim-strong);
+  box-shadow: var(--v13-specular), 0 14px 36px rgba(0, 0, 0, 0.45);
+}
+
+.grammar-formula-box {
+  padding: 14px 16px;
+  border-radius: var(--radius-md);
+  background: rgba(226, 184, 107, 0.08);
+  border: 1px solid var(--v13-gold-rim);
+  border-left: 3px solid var(--v13-gold);
+  color: var(--v13-gold-hi);
+  font-family: var(--font-hud);
+  font-size: 15.5px;
+  font-weight: 800;
+  line-height: 1.55;
+}
+
+.grammar-example-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.grammar-example-item {
+  padding: 10px 13px;
+  border-radius: 9px;
+  background: var(--v13-inset);
+  border: 1px solid var(--v13-rim);
+  color: var(--v13-ink);
+  font-size: 14.5px;
+  line-height: 1.55;
+}
+
+.grammar-trap-box {
+  padding: 11px 14px;
+  border-radius: 9px;
+  background: rgba(245, 158, 11, 0.09);
+  border: 1px solid rgba(245, 158, 11, 0.32);
+  border-left: 3px solid #F59E0B;
+  color: #FDE68A;
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+/* Stage 2: 8-Question 4-Choice Drill & Manual-Hold Explanation */
+.grammar-drill-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 20px 22px;
+  border-radius: var(--radius-lg);
+  background: var(--v13-surface);
+  border: 1px solid var(--v13-rim-strong);
+  box-shadow: var(--v13-specular);
+}
+
+.grammar-explain-box {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  border-radius: var(--radius-md);
+  background: #131924;
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  border-left: 3.5px solid #F59E0B;
+  color: var(--v13-ink);
+  font-size: 13.5px;
+  line-height: 1.6;
+}
+
+/* 3. Parent Dashboard 20-Stage Grammar Sprint Matrix (Apple Screen Time / Linear Style) */
+.parent-grammar-bands {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.parent-grammar-matrix {
+  display: grid !important;
+  grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
+  gap: 8px !important;
+}
+
+.parent-grammar-cell {
+  min-width: 0 !important;
+  min-height: 48px;
+  padding: 7px 9px;
+  border-radius: 8px;
+  background: #161D2A;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  color: #9AA6B8;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch !important;
+  justify-content: center;
+  gap: 3px;
+  overflow: hidden !important;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  text-align: left !important;
+}
+
+.parent-grammar-cell > div {
+  width: 100%;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.parent-grammar-cell > div:last-child {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.parent-grammar-cell.cleared {
+  background: rgba(16, 185, 129, 0.14);
+  border-color: rgba(52, 211, 153, 0.46);
+  color: #A7F3D0;
+}
+
+.parent-grammar-cell.weak {
+  background: rgba(251, 113, 133, 0.14);
+  border-color: rgba(251, 113, 133, 0.48);
+  color: #FECDD3;
+}
+
+@media (max-width: 980px) {
+  .grammar-module-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .parent-grammar-matrix {
+    grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+  }
+}
+
+@media (max-width: 768px) {
+  .grammar-lab-shell,
+  .grammar-sprint-banner {
+    max-width: 100%;
+    box-sizing: border-box;
+    overflow-x: clip;
+  }
+
+  .grammar-sprint-banner,
+  .grammar-formula-card,
+  .grammar-drill-card {
+    padding: 14px 14px;
+    gap: 11px;
+  }
+
+  .grammar-sprint-banner > div:first-child,
+  .grammar-sprint-header,
+  .grammar-sprint-head {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  #btn-grammar-next-recommended,
+  .grammar-sprint-cta {
+    width: 100% !important;
+    max-width: 100% !important;
+    min-width: 0 !important;
+    flex-shrink: 1 !important;
+    box-sizing: border-box !important;
+    white-space: normal !important;
+    line-height: 1.35 !important;
+    text-align: center !important;
+    justify-content: center !important;
+    padding: 10px 14px !important;
+  }
+
+  #btn-grammar-next-recommended > span,
+  .grammar-sprint-cta > span {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .grammar-module-grid {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+
+  .parent-grammar-bands {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+
+  .parent-grammar-matrix {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 7px !important;
+  }
+}
+
+/* ==========================================================================
+   === v15: Sticky Prominent Mission Timer Bar + Unit 100-Pt & Listening/Speaking Hubs ===
+   Hard-Timed Countdown (.mission-timer-bar) · Split-Pane Passage/Questions · 41-Q Overview Grid
+   Zero new backdrop-filter blur · GPU-only critical pulse · 0 horizontal overflow on 375px-1440px!
+   ========================================================================== */
+
+@keyframes missionTimerPulse {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.72;
+    transform: scale(1.03);
+  }
+}
+
+/* 1. Sticky Prominent Hard-Timed Countdown Banner (.mission-timer-bar) */
+.mission-timer-bar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  width: 100%;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 10px 14px;
+  border-radius: var(--radius-md);
+  background: rgba(16, 21, 30, 0.97);
+  border: 1px solid rgba(226, 184, 107, 0.38);
+  border-left: 4px solid var(--v13-gold);
+  box-shadow: var(--v13-specular), 0 8px 24px rgba(0, 0, 0, 0.48);
+  color: var(--v13-ink);
+  contain: layout style;
+  transition: background 0.2s ease, border-color 0.2s ease;
+}
+
+/* In-flow document timer bars clear sticky .top-hud so they never tuck behind header */
+#grammar-drill-timer-bar.mission-timer-bar,
+#ls-test-timer-bar.mission-timer-bar {
+  top: 56px;
+}
+
+.mission-timer-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.mission-timer-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--v13-ink-2);
+  min-width: 0;
+}
+
+.mission-timer-clock,
+.mission-timer-value {
+  font-family: var(--font-mono);
+  font-size: 20px;
+  font-weight: 900;
+  line-height: 1.1;
+  letter-spacing: 0.03em;
+  color: #F4F6FA;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.mission-timer-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: rgba(226, 184, 107, 0.14);
+  border: 1px solid rgba(226, 184, 107, 0.36);
+  color: var(--v13-gold-hi);
+  font-size: 11.5px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.mission-timer-track {
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.09);
+  overflow: hidden;
+}
+
+.mission-timer-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #CFA04E 0%, #F0CF8E 100%);
+  transition: width 0.35s linear;
+}
+
+/* Warning State (<= 5:00 or <= 25% remaining): High-Contrast Amber */
+.mission-timer-bar.is-warn {
+  background: rgba(58, 36, 9, 0.97);
+  border-color: rgba(245, 158, 11, 0.78);
+  border-left-color: #FBBF24;
+  box-shadow: 0 8px 26px rgba(245, 158, 11, 0.24);
+}
+
+.mission-timer-bar.is-warn .mission-timer-clock,
+.mission-timer-bar.is-warn .mission-timer-value,
+.mission-timer-bar.is-warn .mission-timer-meta {
+  color: #FEF3C7;
+}
+
+.mission-timer-bar.is-warn .mission-timer-badge {
+  background: rgba(245, 158, 11, 0.24);
+  border-color: rgba(251, 191, 36, 0.72);
+  color: #FDE68A;
+}
+
+.mission-timer-bar.is-warn .mission-timer-fill {
+  background: linear-gradient(90deg, #D97706 0%, #FBBF24 100%);
+}
+
+/* Critical State (<= 1:00 or <= 10% remaining): Coral-Crimson Pulse */
+.mission-timer-bar.is-critical {
+  background: rgba(64, 15, 25, 0.97);
+  border-color: rgba(251, 113, 133, 0.88);
+  border-left-color: #F43F5E;
+  box-shadow: 0 8px 28px rgba(244, 63, 94, 0.34);
+}
+
+.mission-timer-bar.is-critical .mission-timer-clock,
+.mission-timer-bar.is-critical .mission-timer-value {
+  color: #FFE4E6;
+  animation: missionTimerPulse 1.1s ease-in-out infinite;
+}
+
+.mission-timer-bar.is-critical .mission-timer-meta {
+  color: #FECDD3;
+}
+
+.mission-timer-bar.is-critical .mission-timer-badge {
+  background: rgba(244, 63, 94, 0.28);
+  border-color: rgba(251, 113, 133, 0.85);
+  color: #FFE4E6;
+}
+
+.mission-timer-bar.is-critical .mission-timer-fill {
+  background: linear-gradient(90deg, #E11D48 0%, #FB7185 100%);
+}
+
+/* Paused State (Manual-Hold Wrong-Answer Review): Calm Steel Blue */
+.mission-timer-bar.is-paused {
+  background: rgba(15, 26, 44, 0.97);
+  border-color: rgba(56, 189, 248, 0.52);
+  border-left-color: #38BDF8;
+}
+
+.mission-timer-bar.is-paused .mission-timer-clock,
+.mission-timer-bar.is-paused .mission-timer-value {
+  color: #BAE6FD;
+  animation: none;
+}
+
+.mission-timer-bar.is-paused .mission-timer-badge {
+  background: rgba(56, 189, 248, 0.18);
+  border-color: rgba(125, 211, 252, 0.54);
+  color: #E0F2FE;
+}
+
+.mission-timer-bar.is-paused .mission-timer-fill {
+  background: linear-gradient(90deg, #0284C7 0%, #38BDF8 100%);
+}
+
+/* Selected Multi-Question Choice State (Unit Full Mission & Comprehensive Assessments) */
+.v13-option-btn.selected {
+  background: #1A2334;
+  border-color: var(--v13-gold);
+  box-shadow: inset 0 1px 0 rgba(240, 207, 142, 0.22);
+}
+
+.v13-option-btn.selected .opt-keycap {
+  background: var(--v13-gold-soft);
+  border-color: var(--v13-gold);
+  color: var(--v13-gold-hi);
+}
+
+/* 2. UnitFullMissionModal Split-Pane (Desktop Left Passage / Right Questions) & 41-Q Overview Grid */
+#unit-mission-lobby,
+#unit-mission-runner,
+#unit-mission-report,
+#ls-hub-hero,
+#ls-listen-runner,
+#ls-listen-test-runner,
+#ls-speak-runner,
+#ls-speak-test-runner {
+  max-width: 100%;
+  box-sizing: border-box;
+  overflow-x: clip;
+}
+
+.unit-mission-split {
+  display: grid;
+  grid-template-columns: 1.05fr 0.95fr;
+  gap: 16px;
+  align-items: start;
+}
+
+.unit-mission-passage-pane {
+  position: sticky;
+  top: 76px;
+  max-height: 62vh;
+  overflow-y: auto;
+  padding: 16px 18px;
+  border-radius: 12px;
+  background: var(--v13-inset);
+  border: 1px solid var(--v13-rim);
+  line-height: 1.72;
+  color: var(--v13-ink);
+}
+
+.unit-mission-q-grid {
+  display: grid;
+  grid-template-columns: repeat(10, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.unit-mission-q-cell {
+  min-width: 0;
+  min-height: 36px;
+  padding: 4px 2px;
+  border-radius: 7px;
+  background: #161D2A;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  color: #9AA6B8;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: border-color 0.14s ease, background 0.14s ease, color 0.14s ease;
+}
+
+.unit-mission-q-cell.is-answered {
+  background: rgba(16, 185, 129, 0.15);
+  border-color: rgba(52, 211, 153, 0.48);
+  color: #A7F3D0;
+}
+
+.unit-mission-q-cell.is-current {
+  border-color: var(--v13-gold);
+  background: var(--v13-gold-soft);
+  color: var(--v13-gold-hi);
+}
+
+.unit-mission-q-cell.is-flagged {
+  border-color: rgba(245, 158, 11, 0.72);
+  color: #FDE68A;
+}
+
+/* 3. ListeningSpeakingHub Responsive Cards */
+.ls-card-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+@media (max-width: 900px) {
+  .unit-mission-split {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+
+  .unit-mission-passage-pane {
+    position: static;
+    max-height: 38vh;
+    padding: 13px 14px;
+  }
+
+  .unit-mission-q-grid {
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 768px) {
+  .mission-timer-bar {
+    padding: 8px 11px;
+    gap: 6px;
+  }
+
+  .mission-timer-clock,
+  .mission-timer-value {
+    font-size: 17.5px;
+  }
+
+  .mission-timer-meta {
+    font-size: 11.5px;
+  }
+
+  :root[data-platform="wechat_mp"] #grammar-drill-timer-bar.mission-timer-bar,
+  :root[data-platform="wechat_mp"] #ls-test-timer-bar.mission-timer-bar {
+    top: 96px;
+  }
+
+  .unit-mission-q-grid {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 5px;
+  }
+
+  .unit-mission-q-cell {
+    min-height: 40px;
+  }
+
+  .ls-card-grid {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mission-timer-bar.is-critical .mission-timer-clock,
+  .mission-timer-bar.is-critical .mission-timer-value {
+    animation: none;
+  }
+  .mission-timer-fill {
+    transition: none;
   }
 }
 
@@ -10065,6 +10826,250 @@ h1, h2, h3, h4 {
     padding-top: max(48px, calc(var(--wx-capsule-top) + var(--wx-capsule-height) + 6px));
     padding-right: 8px;
   }
+}
+
+/* v14 Starlight Atelier Warm Champagne Ivory Silk Grammar Engine Lab Overrides */
+.starlight-app .grammar-sprint-banner,
+.grammar-lab-shell.is-starlight .grammar-sprint-banner {
+  background: linear-gradient(175deg, #FFFDFB 0%, #FAF2EC 100%);
+  border: 1px solid rgba(198, 138, 154, 0.36);
+  box-shadow: 0 10px 28px rgba(74, 42, 66, 0.10), inset 0 1px 0 rgba(255, 255, 255, 0.94);
+  color: #2B1E34;
+}
+
+.starlight-app .grammar-sprint-banner::before,
+.grammar-lab-shell.is-starlight .grammar-sprint-banner::before {
+  background: linear-gradient(90deg, transparent, rgba(200, 99, 130, 0.58) 32%, rgba(182, 130, 54, 0.62) 68%, transparent);
+}
+
+.starlight-app .grammar-progress-track,
+.grammar-lab-shell.is-starlight .grammar-progress-track {
+  background: rgba(186, 138, 152, 0.22);
+}
+
+.starlight-app .grammar-progress-fill,
+.grammar-lab-shell.is-starlight .grammar-progress-fill {
+  background: linear-gradient(90deg, #C86382 0%, #D99B4E 65%, #0F9D8A 100%);
+}
+
+.starlight-app .grammar-band-pill,
+.grammar-lab-shell.is-starlight .grammar-band-pill {
+  background: #F6ECE6;
+  border-color: rgba(186, 138, 152, 0.28);
+  color: #6E5978;
+}
+
+.starlight-app .grammar-band-pill.complete,
+.grammar-lab-shell.is-starlight .grammar-band-pill.complete {
+  background: #ECFDF5;
+  border-color: rgba(15, 157, 138, 0.42);
+  color: #065F46;
+}
+
+.starlight-app .grammar-module-card,
+.grammar-lab-shell.is-starlight .grammar-module-card {
+  background: #FFFDFB;
+  border: 1px solid rgba(186, 138, 152, 0.26);
+  border-left: 3px solid rgba(198, 138, 154, 0.52);
+  box-shadow: 0 4px 14px rgba(74, 42, 66, 0.06);
+  color: #2B1E34;
+}
+
+.starlight-app .grammar-module-card:hover,
+.grammar-lab-shell.is-starlight .grammar-module-card:hover {
+  background: #FFFFFF;
+  border-color: #C86382;
+}
+
+.starlight-app .grammar-module-card.is-cleared,
+.grammar-lab-shell.is-starlight .grammar-module-card.is-cleared {
+  border-left-color: #0F9D8A;
+  background: linear-gradient(168deg, #F3FCF9 0%, #FFFDFB 65%);
+}
+
+.starlight-app .grammar-module-card.is-next,
+.starlight-app .grammar-module-card.is-recommended,
+.grammar-lab-shell.is-starlight .grammar-module-card.is-next,
+.grammar-lab-shell.is-starlight .grammar-module-card.is-recommended {
+  border-color: rgba(200, 99, 130, 0.52);
+  border-left-color: #C86382;
+  background: linear-gradient(168deg, #FEF5F8 0%, #FFFDFB 70%);
+}
+
+.starlight-app .grammar-formula-card,
+.starlight-app .grammar-drill-card,
+.grammar-lab-shell.is-starlight .grammar-formula-card,
+.grammar-lab-shell.is-starlight .grammar-drill-card {
+  background: #FFFDFB;
+  border: 1px solid rgba(198, 138, 154, 0.34);
+  box-shadow: 0 10px 26px rgba(74, 42, 66, 0.09);
+  color: #2B1E34;
+}
+
+.starlight-app .grammar-formula-box,
+.grammar-lab-shell.is-starlight .grammar-formula-box {
+  background: #FFF8EE;
+  border: 1px solid rgba(182, 130, 54, 0.42);
+  border-left: 3px solid #B68236;
+  color: #7C4D12;
+}
+
+.starlight-app .grammar-example-item,
+.grammar-lab-shell.is-starlight .grammar-example-item {
+  background: #FAF3EE;
+  border-color: rgba(186, 138, 152, 0.24);
+  color: #2B1E34;
+}
+
+.starlight-app .grammar-trap-box,
+.grammar-lab-shell.is-starlight .grammar-trap-box {
+  background: #FFFBEB;
+  border-color: rgba(217, 119, 6, 0.36);
+  color: #92400E;
+}
+
+.starlight-app .grammar-explain-box,
+.grammar-lab-shell.is-starlight .grammar-explain-box {
+  background: #FFFBF2;
+  border-color: rgba(217, 119, 6, 0.42);
+  color: #2B1E34;
+}
+
+.starlight-app .v13-underline-tabs,
+.grammar-lab-shell.is-starlight .v13-underline-tabs {
+  border-bottom-color: rgba(186, 138, 152, 0.26);
+}
+
+.starlight-app .v13-underline-tab,
+.grammar-lab-shell.is-starlight .v13-underline-tab {
+  color: #6E5978;
+}
+
+.starlight-app .v13-underline-tab.active,
+.grammar-lab-shell.is-starlight .v13-underline-tab.active {
+  color: #2B1E34;
+}
+
+.starlight-app .v13-underline-tab.active::after,
+.grammar-lab-shell.is-starlight .v13-underline-tab.active::after {
+  background: #C86382;
+}
+
+.starlight-app .v13-option-btn,
+.grammar-lab-shell.is-starlight .v13-option-btn {
+  background: #FFFFFF;
+  border: 1.5px solid rgba(186, 138, 152, 0.28);
+  color: #2B1E34;
+}
+
+.starlight-app .v13-option-btn:hover:not(:disabled),
+.grammar-lab-shell.is-starlight .v13-option-btn:hover:not(:disabled) {
+  background: #FFF8F4;
+  border-color: #C86382;
+}
+
+.starlight-app .v13-option-btn.correct,
+.grammar-lab-shell.is-starlight .v13-option-btn.correct {
+  background: #ECFDF5;
+  border-color: #059669;
+  color: #065F46;
+}
+
+.starlight-app .v13-option-btn.wrong,
+.grammar-lab-shell.is-starlight .v13-option-btn.wrong {
+  background: #FFFBEB;
+  border-color: #D97706;
+  color: #92400E;
+}
+
+.starlight-app .opt-keycap,
+.grammar-lab-shell.is-starlight .opt-keycap {
+  background: #F6ECE6;
+  border-color: rgba(186, 138, 152, 0.34);
+  color: #6E5978;
+}
+
+.starlight-app .grammar-lab-shell .btn-primary,
+.grammar-lab-shell.is-starlight .btn-primary {
+  background: linear-gradient(135deg, #C86382 0%, #C48F45 100%);
+  color: #FFFFFF;
+  border: 1px solid rgba(200, 99, 130, 0.45);
+}
+
+.starlight-app .mission-timer-bar,
+.grammar-lab-shell.is-starlight .mission-timer-bar {
+  background: rgba(255, 253, 251, 0.98);
+  border-color: rgba(198, 138, 154, 0.42);
+  border-left-color: #C86382;
+  box-shadow: 0 8px 22px rgba(74, 42, 66, 0.12);
+  color: #2B1E34;
+}
+
+.starlight-app .mission-timer-bar .mission-timer-clock,
+.starlight-app .mission-timer-bar .mission-timer-value,
+.grammar-lab-shell.is-starlight .mission-timer-bar .mission-timer-clock,
+.grammar-lab-shell.is-starlight .mission-timer-bar .mission-timer-value {
+  color: #2B1E34;
+}
+
+.starlight-app .mission-timer-bar .mission-timer-meta,
+.grammar-lab-shell.is-starlight .mission-timer-bar .mission-timer-meta {
+  color: #6E5978;
+}
+
+.starlight-app .mission-timer-bar .mission-timer-track,
+.grammar-lab-shell.is-starlight .mission-timer-bar .mission-timer-track {
+  background: rgba(186, 138, 152, 0.22);
+}
+
+.starlight-app .mission-timer-bar .mission-timer-fill,
+.grammar-lab-shell.is-starlight .mission-timer-bar .mission-timer-fill {
+  background: linear-gradient(90deg, #C86382 0%, #C48F45 100%);
+}
+
+.starlight-app .mission-timer-bar.is-warn,
+.grammar-lab-shell.is-starlight .mission-timer-bar.is-warn {
+  background: #FFFBEB;
+  border-color: rgba(217, 119, 6, 0.55);
+  border-left-color: #D97706;
+  color: #92400E;
+}
+
+.starlight-app .mission-timer-bar.is-warn .mission-timer-clock,
+.starlight-app .mission-timer-bar.is-warn .mission-timer-value,
+.grammar-lab-shell.is-starlight .mission-timer-bar.is-warn .mission-timer-clock,
+.grammar-lab-shell.is-starlight .mission-timer-bar.is-warn .mission-timer-value {
+  color: #92400E;
+}
+
+.starlight-app .mission-timer-bar.is-critical,
+.grammar-lab-shell.is-starlight .mission-timer-bar.is-critical {
+  background: #FFF1F2;
+  border-color: rgba(225, 29, 72, 0.58);
+  border-left-color: #E11D48;
+  color: #9F1239;
+}
+
+.starlight-app .mission-timer-bar.is-critical .mission-timer-clock,
+.starlight-app .mission-timer-bar.is-critical .mission-timer-value,
+.grammar-lab-shell.is-starlight .mission-timer-bar.is-critical .mission-timer-clock,
+.grammar-lab-shell.is-starlight .mission-timer-bar.is-critical .mission-timer-value {
+  color: #9F1239;
+}
+
+.starlight-app .mission-timer-bar.is-paused,
+.grammar-lab-shell.is-starlight .mission-timer-bar.is-paused {
+  background: #F0F9FF;
+  border-color: rgba(2, 132, 199, 0.45);
+  border-left-color: #0284C7;
+  color: #075985;
+}
+
+.starlight-app .mission-timer-bar.is-paused .mission-timer-clock,
+.starlight-app .mission-timer-bar.is-paused .mission-timer-value,
+.grammar-lab-shell.is-starlight .mission-timer-bar.is-paused .mission-timer-clock,
+.grammar-lab-shell.is-starlight .mission-timer-bar.is-paused .mission-timer-value {
+  color: #075985;
 }
 
 /* ==========================================================================

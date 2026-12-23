@@ -24,14 +24,23 @@ import {
 } from '../data/haidianExam';
 import { SECTORS } from '../data/sectors';
 import type { PlayerState, SectorId, SkillDimension, WrongBounty } from '../types/game';
+import { shuffleOptionsForQuestion } from '../utils/antiMemorizeEngine';
 import { SFX, speakDialogue, stopSpeech } from '../utils/sound';
+import { getActiveAccountId } from '../utils/storage';
+import { ListeningSpeakingHub } from './ListeningSpeakingHub';
+import { IconHeadphones } from './UiIcons';
 
-export type HaidianOpsSubMode = 'radio' | 'dispatch' | 'chip' | 'brief';
+export type HaidianOpsSubMode = 'ls_hub' | 'radio' | 'dispatch' | 'chip' | 'brief';
 
 interface HaidianOpsLabProps {
   state: PlayerState;
   initialMode?: HaidianOpsSubMode;
   initialSector?: SectorId;
+  accountId?: string;
+  speakingEnabled?: boolean;
+  passThresholdPct?: number;
+  onAwardKeys?: (amount: number, sourceLabel: string) => void;
+  onOpenParent?: () => void;
   onRecordAnswer: (payload: {
     dimension: SkillDimension;
     correct: boolean;
@@ -74,29 +83,64 @@ function createSpeechRecognition(): SpeechRecLike | null {
 
 export function HaidianOpsLab({
   state,
-  initialMode = 'radio',
+  initialMode = 'ls_hub',
   initialSector = 'U1',
+  accountId,
+  speakingEnabled = true,
+  passThresholdPct = 90,
+  onAwardKeys,
+  onOpenParent,
   onRecordAnswer,
 }: HaidianOpsLabProps) {
   const [mode, setMode] = useState<HaidianOpsSubMode>(initialMode);
   const [sector, setSector] = useState<SectorId>(initialSector);
+  const [shuffleSeed, setShuffleSeed] = useState(1);
+  const resolvedAccountId = accountId || getActiveAccountId() || 'default';
 
   // ==================== 1. RADIO INTERCEPT (Listening Full 3-Part Fused Op) ====================
-  const radioMission = useMemo(
-    () => HAIDIAN_LISTENING_MISSIONS.find((m) => m.sector === sector) || HAIDIAN_LISTENING_MISSIONS[0],
-    [sector]
-  );
+  const radioMission = useMemo(() => {
+    const base =
+      HAIDIAN_LISTENING_MISSIONS.find((m) => m.sector === sector) || HAIDIAN_LISTENING_MISSIONS[0];
+    return {
+      ...base,
+      choiceQuestions: base.choiceQuestions.map((cq, idx) =>
+        shuffleOptionsForQuestion(
+          {
+            id: cq.id,
+            prompt: cq.prompt,
+            options: cq.options,
+            answerIndex: cq.answerIndex,
+            explanation: cq.tip,
+          },
+          shuffleSeed * 37 + idx * 13 + 5
+        )
+      ),
+    };
+  }, [sector, shuffleSeed]);
   const noteChoiceMap = useMemo(() => {
     const map: Record<string, { options: string[]; answerIndex: number }> = {};
-    for (const b of radioMission.noteBlanks) {
-      map[b.id] = buildNoteBlankChoiceOptions(b);
-    }
+    radioMission.noteBlanks.forEach((b, idx) => {
+      const base = buildNoteBlankChoiceOptions(b);
+      const sh = shuffleOptionsForQuestion(
+        {
+          id: `note-${b.id}`,
+          prompt: b.labelZh,
+          options: base.options,
+          answerIndex: base.answerIndex,
+          explanation: b.displayAnswer,
+        },
+        shuffleSeed * 43 + idx * 11 + 3
+      );
+      map[b.id] = { options: sh.options, answerIndex: sh.answerIndex };
+    });
     return map;
-  }, [radioMission]);
+  }, [radioMission, shuffleSeed]);
   const [radioRate, setRadioRate] = useState(state.speechRate || 0.9);
   const [radioPlaying, setRadioPlaying] = useState<null | 'dialogue' | 'monologue'>(null);
   const [radioTurnIdx, setRadioTurnIdx] = useState(-1);
   const [radioPass, setRadioPass] = useState<1 | 2>(1);
+  const [dialoguePlays, setDialoguePlays] = useState(0);
+  const [monoPlays, setMonoPlays] = useState(0);
   const [showDialogueScript, setShowDialogueScript] = useState(false);
   const [showMonoScript, setShowMonoScript] = useState(false);
   const [choicePicked, setChoicePicked] = useState<Record<string, number>>({});
@@ -121,11 +165,22 @@ export function HaidianOpsLab({
   const chipCardRefs = useRef<Record<number, HTMLDivElement | null>>({});
   const chipChoiceMap = useMemo(() => {
     const map: Record<number, { options: string[]; answerIndex: number }> = {};
-    for (const b of chipMission.blanks) {
-      map[b.index] = buildGrammarBlankChoiceOptions(b);
-    }
+    chipMission.blanks.forEach((b, idx) => {
+      const base = buildGrammarBlankChoiceOptions(b);
+      const sh = shuffleOptionsForQuestion(
+        {
+          id: `chip-${chipMission.id}-${b.index}`,
+          prompt: b.baseWord || `blank-${b.index}`,
+          options: base.options,
+          answerIndex: base.answerIndex,
+          explanation: b.formula,
+        },
+        shuffleSeed * 59 + idx * 17 + 9
+      );
+      map[b.index] = { options: sh.options, answerIndex: sh.answerIndex };
+    });
     return map;
-  }, [chipMission]);
+  }, [chipMission, shuffleSeed]);
 
   // ==================== 4. CLASSIFIED DEBRIEF (Haidian Reading Expression 10-pt) ====================
   const [briefIdx, setBriefIdx] = useState(0);
@@ -143,6 +198,9 @@ export function HaidianOpsLab({
     setRadioPlaying(null);
     setRadioTurnIdx(-1);
     setSector(next);
+    setShuffleSeed((s) => s + 1);
+    setDialoguePlays(0);
+    setMonoPlays(0);
     setShowDialogueScript(false);
     setShowMonoScript(false);
   };
@@ -366,11 +424,29 @@ export function HaidianOpsLab({
     else SFX.hit(2);
   };
 
+  const dialogueReviewUnlocked = radioMission.choiceQuestions.every((cq) => choicePicked[cq.id] !== undefined);
+  const dialoguePlaysLeft = Math.max(0, 2 - dialoguePlays);
+  const monoReviewUnlocked = radioMission.noteBlanks.every((b) => noteResults[b.id] !== undefined);
+  const monoPlaysLeft = Math.max(0, 2 - monoPlays);
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-      {/* Top Ops Switcher — Flagship v13 Flat Underline Tabs + Single-Row Horizontal Sector Strip (<=90px mobile!) */}
+      {/* Top Ops Switcher — Flagship v13 Flat Underline Tabs (ListeningSpeakingHub default #1!) */}
       <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
         <div className="v13-underline-tabs">
+          <button
+            id="ops-tab-ls-hub"
+            type="button"
+            className={`v13-underline-tab ${mode === 'ls_hub' ? 'active' : ''}`}
+            onClick={() => {
+              SFX.click();
+              stopSpeech();
+              setRadioPlaying(null);
+              setMode('ls_hub');
+            }}
+          >
+            <IconHeadphones size={14} /> 声呐听说实战
+          </button>
           <button
             id="ops-tab-radio"
             type="button"
@@ -382,7 +458,7 @@ export function HaidianOpsLab({
               setMode('radio');
             }}
           >
-            <Radio size={14} /> 加密无线电截听
+            <Radio size={14} /> 双角无线电
           </button>
           <button
             id="ops-tab-dispatch"
@@ -438,6 +514,19 @@ export function HaidianOpsLab({
         )}
       </div>
 
+      {/* ==================== DEFAULT PRIMARY VIEW: COMPLETE LISTENING & SPEAKING HUB ==================== */}
+      {mode === 'ls_hub' && (
+        <ListeningSpeakingHub
+          accountId={resolvedAccountId}
+          speakingEnabled={speakingEnabled}
+          passThresholdPct={passThresholdPct}
+          speechRate={state.speechRate || 0.9}
+          onRecordAnswer={onRecordAnswer}
+          onAwardKeys={onAwardKeys}
+          onNavigateParent={onOpenParent}
+        />
+      )}
+
       {/* ==================== MODE 1: ENCRYPTED RADIO INTERCEPT (Listening Full 3-Part) ==================== */}
       {mode === 'radio' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
@@ -446,7 +535,7 @@ export function HaidianOpsLab({
             <div className="section-header" style={{ marginBottom: 10 }}>
               <div>
                 <span className="tag" style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.09)', color: '#9AA6B8' }}>
-                  频段一 · 双角无线电截听与塔台应答
+                  频段一 · 双角无线电截听与塔台应答（作答限听 2 遍 · 复盘无限精听）
                 </span>
                 <h3 style={{ fontSize: 18, marginTop: 6, color: '#F4F6FA' }}>
                   {radioMission.codename} — {radioMission.sceneTitle}
@@ -456,10 +545,13 @@ export function HaidianOpsLab({
                 <button
                   type="button"
                   className="btn btn-primary btn-sm"
+                  disabled={!dialogueReviewUnlocked && dialoguePlaysLeft === 0}
                   onClick={() => {
+                    if (!dialogueReviewUnlocked && dialoguePlaysLeft <= 0) return;
+                    if (!dialogueReviewUnlocked) setDialoguePlays((p) => p + 1);
                     setRadioPlaying('dialogue');
                     speakDialogue(radioMission.dialogue, {
-                      rate: radioRate,
+                      rate: dialogueReviewUnlocked ? radioRate : 1.0,
                       onTurnChange: (idx, pass) => {
                         setRadioTurnIdx(idx);
                         setRadioPass(pass);
@@ -471,42 +563,35 @@ export function HaidianOpsLab({
                     });
                   }}
                 >
-                  <Headphones size={14} /> {radioPlaying === 'dialogue' ? `截听中 (第${radioPass}遍)` : '接通双人无线电'}
+                  <Headphones size={14} />{' '}
+                  {radioPlaying === 'dialogue'
+                    ? `截听中 (第${radioPass}遍)`
+                    : dialogueReviewUnlocked
+                      ? '复盘无限精听'
+                      : dialoguePlaysLeft > 0
+                        ? `播放声呐录音（剩余 ${dialoguePlaysLeft}/2 遍）`
+                        : '已听完 2 遍（作答后无限回听）'}
                 </button>
+                {dialogueReviewUnlocked && (
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => setRadioRate((r) => (r < 0.8 ? 0.9 : r < 0.98 ? 1.15 : 0.75))}
+                  >
+                    精听语速 {radioRate.toFixed(2)}x
+                  </button>
+                )}
                 <button
                   type="button"
                   className="btn btn-secondary btn-sm"
-                  onClick={() => {
-                    setRadioPlaying('dialogue');
-                    speakDialogue(radioMission.dialogue, {
-                      rate: radioRate,
-                      repeatTwice: true,
-                      onTurnChange: (idx, pass) => {
-                        setRadioTurnIdx(idx);
-                        setRadioPass(pass);
-                      },
-                      onFinish: () => {
-                        setRadioPlaying(null);
-                        setRadioTurnIdx(-1);
-                      },
-                    });
-                  }}
-                >
-                  连播两遍（实战节奏）
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  onClick={() => setRadioRate((r) => (r < 0.8 ? 0.9 : r < 0.98 ? 1.04 : 0.76))}
-                >
-                  语速 {radioRate.toFixed(2)}x
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
+                  disabled={!dialogueReviewUnlocked && !showDialogueScript}
                   onClick={() => setShowDialogueScript((v) => !v)}
                 >
-                  {showDialogueScript ? '隐藏破译文本' : '核对原声稿'}
+                  {dialogueReviewUnlocked
+                    ? showDialogueScript
+                      ? '隐藏破译文本'
+                      : '核对双语原声稿'
+                    : '作答后开放原文'}
                 </button>
               </div>
             </div>
@@ -522,7 +607,9 @@ export function HaidianOpsLab({
                     ? `无线电信号接入中 · 第 ${radioPass} 遍 · 当前发言：${
                         radioMission.dialogue[radioTurnIdx]?.speaker === 'F' ? '女特工频段' : '男特工频段'
                       }`
-                    : '点击「接通双人无线电」抓关键时间、地点与人物陷阱，再完成下方情报核验！'}
+                    : dialogueReviewUnlocked
+                      ? '已解锁复盘精听模式：支持无限次反复听音、0.75× 慢速精听与原声稿核对！'
+                      : '盲听挑战：标准 1.0× 原速限播 2 遍，抓关键时间、地点与数字陷阱后完成下方核验！'}
                 </span>
               </div>
               {radioPlaying === 'dialogue' && (
@@ -539,7 +626,7 @@ export function HaidianOpsLab({
               )}
             </div>
 
-            {showDialogueScript && (
+            {showDialogueScript && dialogueReviewUnlocked && (
               <div className="panel-inset" style={{ marginBottom: 14, fontSize: 13.5, lineHeight: 1.7 }}>
                 {radioMission.dialogue.map((turn, idx) => (
                   <div
@@ -596,7 +683,7 @@ export function HaidianOpsLab({
                             type="button"
                             className={cls}
                             disabled={picked !== undefined}
-                            onClick={() => handleRadioChoice(cq.id, idx, cq.answerIndex, cq.prompt, cq.tip, cq.options)}
+                            onClick={() => handleRadioChoice(cq.id, idx, cq.answerIndex, cq.prompt, cq.explanation, cq.options)}
                           >
                             <span className="opt-keycap option-key">{keyLetter}</span>
                             <span>{cleanOptText}</span>
@@ -611,8 +698,8 @@ export function HaidianOpsLab({
                             弹道偏差 · 战术校准 · 正确答案：{cq.options[cq.answerIndex]}
                           </div>
                         )}
-                        <div>{cq.tip}</div>
-                        {picked !== cq.answerIndex && !showDialogueScript && (
+                        <div>{cq.explanation}</div>
+                        {picked !== cq.answerIndex && dialogueReviewUnlocked && !showDialogueScript && (
                           <button
                             type="button"
                             className="btn btn-secondary btn-sm"
@@ -699,7 +786,7 @@ export function HaidianOpsLab({
           <div className="panel">
             <div className="section-header" style={{ marginBottom: 10 }}>
               <div>
-                <span className="tag tag-amber">频段二 · 广播独白 4 位暗号表（每空 4 选 1 锁定暗号）</span>
+                <span className="tag tag-amber">频段二 · 广播独白 4 位暗号表（作答限听 2 遍 · 复盘无限精听）</span>
                 <h3 style={{ fontSize: 17, marginTop: 6 }}>
                   {radioMission.monologueTitle.replace('每空仅填1词', '每空4选1').replace('填1词', '4选1')}
                 </h3>
@@ -708,23 +795,37 @@ export function HaidianOpsLab({
                 <button
                   type="button"
                   className="btn btn-primary btn-sm"
+                  disabled={!monoReviewUnlocked && monoPlaysLeft === 0}
                   onClick={() => {
+                    if (!monoReviewUnlocked && monoPlaysLeft <= 0) return;
+                    if (!monoReviewUnlocked) setMonoPlays((p) => p + 1);
                     setRadioPlaying('monologue');
                     speakDialogue(radioMission.monologueTurns, {
-                      rate: radioRate,
-                      repeatTwice: true,
+                      rate: monoReviewUnlocked ? radioRate : 1.0,
                       onFinish: () => setRadioPlaying(null),
                     });
                   }}
                 >
-                  <Volume2 size={14} /> {radioPlaying === 'monologue' ? '独白播报中...' : '连播两遍广播'}
+                  <Volume2 size={14} />{' '}
+                  {radioPlaying === 'monologue'
+                    ? '独白播报中...'
+                    : monoReviewUnlocked
+                      ? '复盘无限精听广播'
+                      : monoPlaysLeft > 0
+                        ? `播放广播独白（剩余 ${monoPlaysLeft}/2 遍）`
+                        : '已听完 2 遍（作答后无限回听）'}
                 </button>
                 <button
                   type="button"
                   className="btn btn-secondary btn-sm"
+                  disabled={!monoReviewUnlocked && !showMonoScript}
                   onClick={() => setShowMonoScript((v) => !v)}
                 >
-                  {showMonoScript ? '隐藏广播稿' : '核对原声稿'}
+                  {monoReviewUnlocked
+                    ? showMonoScript
+                      ? '隐藏广播稿'
+                      : '核对原声稿'
+                    : '作答后开放原文'}
                 </button>
               </div>
             </div>
