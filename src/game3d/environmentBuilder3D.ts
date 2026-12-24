@@ -7,10 +7,23 @@ import type {
   DeltaWeatherId,
   DeltaWeatherSpec,
 } from '../data/battlefieldMaps';
+import {
+  applyPBRTextureSetToMaterial,
+  buildPhotorealSkyAndIBL,
+  configureDirectionalShadow,
+  createContactShadowDisc,
+  getGroundPBRPreset,
+  type PhotorealSkyHandle,
+} from './PhotorealPBR';
+import {
+  GLB_MATERIAL_SLOTS,
+  mountGlbSwap,
+  type GlbSwapHandle,
+} from './glbLoader';
 
 // ============================================================================
-// 《苍穹行动 · 战术词域》 AAA-MOBILE PROCEDURAL 3D BATTLEFIELD ENVIRONMENT & WEATHER ENGINE
-// Zero network downloads · Ref-counted CanvasTexture cache · Zero-GC 60fps loop
+// 《苍穹行动 · 战术词域》 PHOTOREALISTIC PBR 3D BATTLEFIELD ENVIRONMENT & WEATHER ENGINE
+// Seamless 512px PBR Maps · Blender GLB Cover Props · Physical Sky PMREM · Zero-GC 60fps
 // ============================================================================
 
 export interface CoverBox3D {
@@ -26,6 +39,8 @@ export interface BattlefieldEnvOptions {
   weatherId: DeltaWeatherId;
   arenaMode: 'range' | 'roam';
   isMobile?: boolean;
+  /** Optional WebGLRenderer enables physical Preetham Sky + HDR PMREM IBL reflections */
+  renderer?: THREE.WebGLRenderer;
 }
 
 export interface BattlefieldEnvHandle {
@@ -170,217 +185,6 @@ function finalizeTexture(
   tex.colorSpace = isLinear ? THREE.NoColorSpace : THREE.SRGBColorSpace;
   tex.needsUpdate = true;
   return tex;
-}
-
-// ---------- 1. PROCEDURAL GROUND TEXTURE (5 AUTHENTIC MAP SURFACES) ----------
-
-function generateGroundTexture(
-  mapSpec: DeltaMapSpec,
-  repeatX: number,
-  repeatY: number,
-  size: number
-): THREE.CanvasTexture {
-  const { canvas, ctx } = makeCanvas(size, size);
-  if (!ctx) return finalizeTexture(canvas, repeatX, repeatY);
-
-  const rng = createSeededRng(hashString(`ground_${mapSpec.id}`));
-  ctx.fillStyle = mapSpec.groundPrimaryHex;
-  ctx.fillRect(0, 0, size, size);
-
-  if (mapSpec.id === 'zero_dam' || mapSpec.id === 'space_city') {
-    const isSpace = mapSpec.id === 'space_city';
-    const tiles = isSpace ? 4 : 4;
-    const step = size / tiles;
-
-    // Subtle per-slab tonal shift
-    for (let gy = 0; gy < tiles; gy++) {
-      for (let gx = 0; gx < tiles; gx++) {
-        const shift = (rng() - 0.5) * 16;
-        ctx.fillStyle = shiftHex(mapSpec.groundPrimaryHex, shift);
-        ctx.fillRect(gx * step + 1, gy * step + 1, step - 2, step - 2);
-
-        // Subtle corner rivet / expansion anchor marks
-        ctx.fillStyle = 'rgba(15, 23, 42, 0.35)';
-        const pad = Math.max(4, size * 0.02);
-        ctx.fillRect(gx * step + pad, gy * step + pad, 3, 3);
-        ctx.fillRect((gx + 1) * step - pad - 3, (gy + 1) * step - pad - 3, 3, 3);
-      }
-    }
-
-    // Recessed expansion joints with subtle highlight bevel
-    ctx.lineWidth = Math.max(2, size / 140);
-    for (let i = 0; i <= tiles; i++) {
-      const pos = i * step;
-      ctx.strokeStyle = 'rgba(10, 15, 24, 0.55)';
-      ctx.beginPath();
-      ctx.moveTo(pos, 0);
-      ctx.lineTo(pos, size);
-      ctx.moveTo(0, pos);
-      ctx.lineTo(size, pos);
-      ctx.stroke();
-
-      ctx.strokeStyle = 'rgba(226, 232, 240, 0.14)';
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(pos + 2, 0);
-      ctx.lineTo(pos + 2, size);
-      ctx.moveTo(0, pos + 2);
-      ctx.lineTo(size, pos + 2);
-      ctx.stroke();
-      ctx.lineWidth = Math.max(2, size / 140);
-    }
-
-    if (isSpace) {
-      // Crisp aerospace micro-alignment ticks & service hatch accent
-      ctx.strokeStyle = 'rgba(56, 189, 248, 0.24)';
-      ctx.lineWidth = Math.max(1.5, size / 220);
-      ctx.strokeRect(step * 1.15, step * 1.15, step * 0.7, step * 0.7);
-      ctx.fillStyle = 'rgba(56, 189, 248, 0.28)';
-      ctx.fillRect(step * 0.45, step * 2 - 2, step * 0.14, 4);
-      ctx.fillRect(step * 2.45, step * 3 - 2, step * 0.14, 4);
-    } else {
-      // Zero Dam faint yellow tactical apron stripe & drain grate
-      ctx.fillStyle = 'rgba(245, 158, 11, 0.22)';
-      ctx.fillRect(0, step * 2 - 3, size, 6);
-      // Drain grate detail
-      ctx.fillStyle = '#1e293b';
-      const gx = step * 0.62;
-      const gy = step * 0.62;
-      const gw = step * 0.24;
-      ctx.fillRect(gx, gy, gw, gw * 0.55);
-      ctx.fillStyle = '#475569';
-      for (let s = 0; s < 5; s++) {
-        ctx.fillRect(gx + 3 + s * (gw / 5.5), gy + 3, 2, gw * 0.55 - 6);
-      }
-    }
-  } else if (mapSpec.id === 'layali_grove') {
-    // Mediterranean cobblestone & terraced ashlar masonry
-    ctx.fillStyle = shiftHex(mapSpec.groundSecondaryHex, -22);
-    ctx.fillRect(0, 0, size, size);
-
-    const rows = 8;
-    const rowH = size / rows;
-    for (let row = 0; row < rows; row++) {
-      const cols = 6;
-      const colW = size / cols;
-      const offset = (row % 2) * (colW * 0.5);
-      for (let col = -1; col <= cols; col++) {
-        const x = col * colW + offset;
-        const y = row * rowH;
-        const mixT = rng() * 0.55;
-        const tone = blendHex(mapSpec.groundPrimaryHex, mapSpec.structurePrimaryHex, mixT);
-        const shade = (rng() - 0.5) * 20;
-        const [r, g, b] = tone
-          .replace(/rgb\(|\)/g, '')
-          .split(',')
-          .map((v) => Number(v) + shade);
-        ctx.fillStyle = rgbCss(r, g, b);
-        const gap = Math.max(2, size / 150);
-        ctx.fillRect(x + gap, y + gap, colW - gap * 2, rowH - gap * 2);
-
-        // Top sunlit stone bevel highlight
-        ctx.fillStyle = 'rgba(255, 248, 232, 0.16)';
-        ctx.fillRect(x + gap, y + gap, colW - gap * 2, Math.max(1.5, size / 180));
-        // Subtle moss tint in occasional mortar joints
-        if (rng() > 0.72) {
-          ctx.fillStyle = 'rgba(74, 112, 68, 0.35)';
-          ctx.fillRect(x, y, colW, gap + 1);
-        }
-      }
-    }
-  } else if (mapSpec.id === 'brakkesh') {
-    // Desert sandstone courtyard tiles with windblown sand drifts in seams
-    ctx.fillStyle = shiftHex(mapSpec.groundSecondaryHex, -12);
-    ctx.fillRect(0, 0, size, size);
-
-    const rows = 6;
-    const cols = 6;
-    const cellW = size / cols;
-    const cellH = size / rows;
-    for (let r = 0; r < rows; r++) {
-      const offset = (r % 2) * (cellW * 0.5);
-      for (let c = -1; c <= cols; c++) {
-        const x = c * cellW + offset;
-        const y = r * cellH;
-        const delta = (rng() - 0.45) * 26;
-        ctx.fillStyle = shiftHex(mapSpec.groundPrimaryHex, delta);
-        const gap = Math.max(2, size / 160);
-        ctx.fillRect(x + gap, y + gap, cellW - gap * 2, cellH - gap * 2);
-
-        // Warm sun-baked top-left chamfer
-        ctx.fillStyle = 'rgba(254, 240, 199, 0.18)';
-        ctx.fillRect(x + gap, y + gap, cellW - gap * 2, 2);
-        // Dark chiseled bottom shadow
-        ctx.fillStyle = 'rgba(69, 39, 18, 0.22)';
-        ctx.fillRect(x + gap, y + cellH - gap - 2, cellW - gap * 2, 2);
-      }
-    }
-    // Windblown diagonal sand ripples across tiles
-    ctx.strokeStyle = 'rgba(231, 194, 136, 0.22)';
-    ctx.lineWidth = Math.max(2, size / 110);
-    for (let s = 0; s < 10; s++) {
-      const sy = rng() * size;
-      ctx.beginPath();
-      ctx.moveTo(0, sy);
-      ctx.quadraticCurveTo(size * 0.5, sy + (rng() - 0.5) * 24, size, sy + (rng() - 0.5) * 14);
-      ctx.stroke();
-    }
-  } else {
-    // arctic_outpost: crisp packed snow + brushed metallic steel runway plating strip
-    const grad = ctx.createLinearGradient(0, 0, size, size);
-    grad.addColorStop(0, '#c8d8e8');
-    grad.addColorStop(0.5, '#b6cadf');
-    grad.addColorStop(1, '#cad9ea');
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, size, size);
-
-    // Wind-carved snow sastrugi ripples
-    for (let i = 0; i < 18; i++) {
-      const y = rng() * size;
-      ctx.fillStyle = i % 2 === 0 ? 'rgba(248, 252, 255, 0.35)' : 'rgba(100, 132, 168, 0.2)';
-      ctx.fillRect(0, y, size, Math.max(3, size * 0.025));
-    }
-
-    // Metallic steel grated runway plating band across middle third
-    const plateY = size * 0.28;
-    const plateH = size * 0.44;
-    ctx.fillStyle = 'rgba(58, 76, 98, 0.72)';
-    ctx.fillRect(0, plateY, size, plateH);
-    ctx.strokeStyle = 'rgba(226, 240, 255, 0.45)';
-    ctx.lineWidth = 2;
-    ctx.strokeRect(0, plateY, size, plateH);
-
-    // Perforated Marston-mat slots & panel seams
-    const slotCols = 8;
-    const slotW = size / slotCols;
-    ctx.fillStyle = 'rgba(24, 36, 52, 0.55)';
-    for (let c = 0; c < slotCols; c++) {
-      for (let r = 0; r < 3; r++) {
-        ctx.fillRect(
-          c * slotW + slotW * 0.22,
-          plateY + 10 + r * (plateH / 3.2),
-          slotW * 0.56,
-          Math.max(4, size * 0.024)
-        );
-      }
-      ctx.strokeStyle = 'rgba(148, 178, 210, 0.3)';
-      ctx.beginPath();
-      ctx.moveTo(c * slotW, plateY);
-      ctx.lineTo(c * slotW, plateY + plateH);
-      ctx.stroke();
-    }
-  }
-
-  // Universal crisp micro-grit aggregate speckle for photoreal tactile detail
-  const gritCount = Math.floor((size * size) / 220);
-  for (let i = 0; i < gritCount; i++) {
-    const x = Math.floor(rng() * size);
-    const y = Math.floor(rng() * size);
-    ctx.fillStyle = rng() > 0.5 ? 'rgba(255,255,255,0.065)' : 'rgba(0,0,0,0.09)';
-    ctx.fillRect(x, y, 2, 2);
-  }
-
-  return finalizeTexture(canvas, repeatX, repeatY);
 }
 
 // ---------- 2. PROCEDURAL CORRUGATED SHIPPING CONTAINER TEXTURE ----------
@@ -701,45 +505,6 @@ function generateBarrierTexture(accentHex: string, size: number): THREE.CanvasTe
   return finalizeTexture(canvas, 1, 1);
 }
 
-// ---------- 6. SANDBAG BURLAP TEXTURE ----------
-
-function generateSandbagTexture(size: number): THREE.CanvasTexture {
-  const { canvas, ctx } = makeCanvas(size, size);
-  if (!ctx) return finalizeTexture(canvas, 1, 1);
-
-  const rng = createSeededRng(9123);
-  ctx.fillStyle = '#9a8662';
-  ctx.fillRect(0, 0, size, size);
-
-  // Crosshatch burlap weave
-  ctx.strokeStyle = 'rgba(65, 52, 34, 0.22)';
-  ctx.lineWidth = 1;
-  const step = Math.max(4, Math.floor(size / 32));
-  for (let i = 0; i < size; i += step) {
-    ctx.beginPath();
-    ctx.moveTo(i, 0);
-    ctx.lineTo(i, size);
-    ctx.moveTo(0, i);
-    ctx.lineTo(size, i);
-    ctx.stroke();
-  }
-
-  // Stitched seam across center
-  ctx.strokeStyle = 'rgba(42, 33, 20, 0.45)';
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(0, size * 0.5);
-  ctx.lineTo(size, size * 0.5);
-  ctx.stroke();
-
-  for (let i = 0; i < Math.floor(size * 1.4); i++) {
-    ctx.fillStyle = rng() > 0.5 ? 'rgba(255,244,214,0.1)' : 'rgba(40,30,18,0.12)';
-    ctx.fillRect(rng() * size, rng() * size, 2, 2);
-  }
-
-  return finalizeTexture(canvas, 1, 1);
-}
-
 // ---------- 7. HELIPAD / EXTRACTION DECAL TEXTURE ----------
 
 function generateHelipadTexture(mapSpec: DeltaMapSpec, size: number): THREE.CanvasTexture {
@@ -1014,39 +779,6 @@ function generateSoftParticleTexture(size: number): THREE.CanvasTexture {
   ctx.fillRect(0, 0, size, size);
 
   return finalizeTexture(canvas, 1, 1);
-}
-
-// ---------- 10. WET RAIN PUDDLE ROUGHNESS MAP (STORM_RAIN SPECULAR SHEEN) ----------
-
-function generateWetPuddleRoughnessMap(
-  repeatX: number,
-  repeatY: number,
-  size: number
-): THREE.CanvasTexture {
-  const { canvas, ctx } = makeCanvas(size, size);
-  if (!ctx) return finalizeTexture(canvas, repeatX, repeatY, true);
-
-  const rng = createSeededRng(7741);
-  // Base damp concrete roughness (~0.68 multiplier)
-  ctx.fillStyle = 'rgb(174, 174, 174)';
-  ctx.fillRect(0, 0, size, size);
-
-  // Glossy standing rain puddles (dark = ultra-low roughness mirror sheen)
-  for (let i = 0; i < 11; i++) {
-    const px = rng() * size;
-    const py = rng() * size;
-    const pr = size * (0.1 + rng() * 0.16);
-    const g = ctx.createRadialGradient(px, py, pr * 0.15, px, py, pr);
-    g.addColorStop(0, 'rgba(26, 26, 26, 0.92)');
-    g.addColorStop(0.65, 'rgba(48, 48, 48, 0.65)');
-    g.addColorStop(1, 'rgba(174, 174, 174, 0)');
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.arc(px, py, pr, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  return finalizeTexture(canvas, repeatX, repeatY, true);
 }
 
 // ==================== ANIMATION REGISTRATION TYPES ====================
@@ -2187,9 +1919,12 @@ interface CoverBuilderKit {
   crateMat: THREE.MeshStandardMaterial;
   accentGlowMat: THREE.MeshBasicMaterial;
   containerMats: THREE.MeshStandardMaterial[];
+  containerTintHexes: number[];
   steelBoxBatches: CoverInstanceTransform[];
   hazardBoxBatches: CoverInstanceTransform[];
   sandbagBatches: CoverInstanceTransform[];
+  glbSwaps: GlbSwapHandle[];
+  abortSignal: AbortSignal;
 }
 
 function pushLocalBoxInstance(
@@ -2220,23 +1955,26 @@ function pushLocalBoxInstance(
 
 function flushCoverInstancedBatches(kit: CoverBuilderKit): void {
   if (kit.steelBoxBatches.length > 0) {
-    kit.root.add(
-      createInstancedBoxes(new THREE.BoxGeometry(1, 1, 1), kit.steelDarkMat, kit.steelBoxBatches)
-    );
+    const inst = createInstancedBoxes(new THREE.BoxGeometry(1, 1, 1), kit.steelDarkMat, kit.steelBoxBatches);
+    inst.castShadow = !kit.isMobile;
+    inst.receiveShadow = !kit.isMobile;
+    kit.root.add(inst);
   }
   if (kit.hazardBoxBatches.length > 0) {
-    kit.root.add(
-      createInstancedBoxes(new THREE.BoxGeometry(1, 1, 1), kit.hazardMat, kit.hazardBoxBatches)
-    );
+    const inst = createInstancedBoxes(new THREE.BoxGeometry(1, 1, 1), kit.hazardMat, kit.hazardBoxBatches);
+    inst.castShadow = !kit.isMobile;
+    inst.receiveShadow = !kit.isMobile;
+    kit.root.add(inst);
   }
   if (kit.sandbagBatches.length > 0) {
-    kit.root.add(
-      createInstancedBoxes(
-        new RoundedBoxGeometry(1, 1, 1, 2, 0.22),
-        kit.sandbagMat,
-        kit.sandbagBatches
-      )
+    const inst = createInstancedBoxes(
+      new RoundedBoxGeometry(1, 1, 1, 2, 0.22),
+      kit.sandbagMat,
+      kit.sandbagBatches
     );
+    inst.castShadow = !kit.isMobile;
+    inst.receiveShadow = !kit.isMobile;
+    kit.root.add(inst);
   }
 }
 
@@ -2251,37 +1989,76 @@ function addShippingContainer(
   recordCollision: boolean,
   yawRad = 0
 ): void {
-  const mat = kit.containerMats[paletteIdx % kit.containerMats.length];
+  const idx = paletteIdx % kit.containerMats.length;
+  const mat = kit.containerMats[idx];
+  const tintHex = kit.containerTintHexes[idx] ?? 0x3b4e3c;
 
-  // Corrugated main cargo body
+  const containerRoot = new THREE.Group();
+  containerRoot.position.set(cx, 0, cz);
+  containerRoot.rotation.y = yawRad;
+
+  // Instant procedural fallback (hidden automatically once prop_cargo_container.glb mounts)
+  const fallbackGroup = new THREE.Group();
   const body = new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 2, 0.05), mat);
-  body.position.set(cx, h * 0.5, cz);
-  body.rotation.y = yawRad;
-  kit.root.add(body);
+  body.position.set(0, h * 0.5, 0);
+  body.castShadow = !kit.isMobile;
+  body.receiveShadow = !kit.isMobile;
+  fallbackGroup.add(body);
 
-  // Batched structural steel frame beams top & bottom
-  pushLocalBoxInstance(kit.steelBoxBatches, cx, cz, yawRad, 0, h - 0.08, 0, w + 0.08, 0.16, d + 0.08);
-  pushLocalBoxInstance(kit.steelBoxBatches, cx, cz, yawRad, 0, 0.07, 0, w + 0.08, 0.14, d + 0.08);
+  const topBeam = new THREE.Mesh(new THREE.BoxGeometry(w + 0.08, 0.16, d + 0.08), kit.steelDarkMat);
+  topBeam.position.set(0, h - 0.08, 0);
+  fallbackGroup.add(topBeam);
 
-  // Batched industrial hazard trim bar along top side edge
-  pushLocalBoxInstance(kit.hazardBoxBatches, cx, cz, yawRad, 0, h - 0.28, 0, w + 0.1, 0.18, d + 0.1);
+  const hazardTrim = new THREE.Mesh(new THREE.BoxGeometry(w + 0.1, 0.18, d + 0.1), kit.hazardMat);
+  hazardTrim.position.set(0, h - 0.28, 0);
+  fallbackGroup.add(hazardTrim);
 
-  // Batched vertical end locking bars for authentic cargo-door silhouette
-  const endIsX = w >= d;
-  const barH = h - 0.34;
-  if (endIsX) {
-    for (const sx of [-w * 0.5 - 0.02, w * 0.5 + 0.02]) {
-      for (const sz of [-d * 0.24, d * 0.24]) {
-        pushLocalBoxInstance(kit.steelBoxBatches, cx, cz, yawRad, sx, h * 0.5, sz, 0.08, barH, 0.08);
-      }
-    }
-  } else {
-    for (const sz of [-d * 0.5 - 0.02, d * 0.5 + 0.02]) {
-      for (const sx of [-w * 0.24, w * 0.24]) {
-        pushLocalBoxInstance(kit.steelBoxBatches, cx, cz, yawRad, sx, h * 0.5, sz, 0.08, barH, 0.08);
-      }
-    }
+  containerRoot.add(fallbackGroup);
+
+  if (kit.isMobile) {
+    containerRoot.add(createContactShadowDisc(w * 0.55, d * 0.55, 0.52));
   }
+
+  // Hot-swap to Blender ISO corrugated 20ft shipping container (6.00m W x 2.60m H x 2.44m D)
+  const rotatedLongAxis = d > w;
+  const scaleVec: [number, number, number] = rotatedLongAxis
+    ? [d / 6.0, h / 2.6, w / 2.44]
+    : [w / 6.0, h / 2.6, d / 2.44];
+
+  const swap = mountGlbSwap(
+    containerRoot,
+    fallbackGroup,
+    'models/props/prop_cargo_container.glb',
+    (inst) => {
+      if (rotatedLongAxis) {
+        inst.root.rotation.y = Math.PI / 2;
+      }
+      const primaryMats = inst.materialsBySlot[GLB_MATERIAL_SLOTS.METAL_PRIMARY] || [];
+      for (const m of primaryMats) {
+        const std = m as THREE.MeshStandardMaterial;
+        if (!std.isMeshStandardMaterial) continue;
+        std.color.setHex(tintHex);
+        applyPBRTextureSetToMaterial(std, 'steel_deck_industrial', 2, 1, 0.72, {
+          isMobile: kit.isMobile,
+          applyAlbedo: false,
+          roughness: 0.48,
+          metalness: 0.58,
+          envMapIntensity: 1.12,
+        });
+      }
+    },
+    {
+      signal: kit.abortSignal,
+      castShadow: !kit.isMobile,
+      receiveShadow: !kit.isMobile,
+      isMobile: kit.isMobile,
+      scale: scaleVec,
+      envMapIntensity: 1.1,
+    }
+  );
+  kit.glbSwaps.push(swap);
+
+  kit.root.add(containerRoot);
 
   if (recordCollision) {
     kit.coverBoxes.push({
@@ -2309,11 +2086,14 @@ function addJerseyBarrier(
   group.position.set(cx, 0, cz);
   group.rotation.y = yawRad;
 
+  const fallbackGroup = new THREE.Group();
   // Wider sloped concrete base plinth
   const baseH = h * 0.32;
   const base = new THREE.Mesh(new RoundedBoxGeometry(w, baseH, d, 2, 0.06), kit.barrierMat);
   base.position.y = baseH * 0.5;
-  group.add(base);
+  base.castShadow = !kit.isMobile;
+  base.receiveShadow = !kit.isMobile;
+  fallbackGroup.add(base);
 
   // Narrower upper beveled concrete wall with hazard chevrons
   const wallH = h - baseH;
@@ -2322,34 +2102,82 @@ function addJerseyBarrier(
     kit.barrierMat
   );
   wall.position.y = baseH + wallH * 0.5;
-  group.add(wall);
+  wall.castShadow = !kit.isMobile;
+  wall.receiveShadow = !kit.isMobile;
+  fallbackGroup.add(wall);
 
-  kit.root.add(group);
+  const hazardCap = new THREE.Mesh(new THREE.BoxGeometry(w - 0.14, 0.09, d * 0.5), kit.hazardMat);
+  hazardCap.position.y = h + 0.02;
+  fallbackGroup.add(hazardCap);
 
-  // Batched crisp top hazard cap strip
-  pushLocalBoxInstance(kit.hazardBoxBatches, cx, cz, yawRad, 0, h + 0.02, 0, w - 0.14, 0.09, d * 0.5);
-
-  // Batched tactical sandbag row perched atop barrier
   if (withSandbags) {
     const bagCount = Math.max(2, Math.floor(w / 0.85));
     const bagW = (w - 0.26) / bagCount;
+    const bagGeo = new RoundedBoxGeometry(bagW * 0.94, 0.26, d * 0.48, 2, 0.06);
     for (let i = 0; i < bagCount; i++) {
       const bx = -w * 0.5 + 0.13 + (i + 0.5) * bagW;
-      pushLocalBoxInstance(
-        kit.sandbagBatches,
-        cx,
-        cz,
-        yawRad,
-        bx,
-        h + 0.16,
-        0,
-        bagW * 0.94,
-        0.26,
-        d * 0.48,
-        (i % 2 === 0 ? 1 : -1) * 0.05
-      );
+      const bag = new THREE.Mesh(bagGeo, kit.sandbagMat);
+      bag.position.set(bx, h + 0.16, 0);
+      bag.rotation.y = (i % 2 === 0 ? 1 : -1) * 0.05;
+      fallbackGroup.add(bag);
     }
   }
+
+  group.add(fallbackGroup);
+
+  if (kit.isMobile) {
+    group.add(createContactShadowDisc(w * 0.54, d * 0.56, 0.48));
+  }
+
+  // Hot-swap to Blender tapered concrete Jersey barrier + sculpted burlap sandbags (2.40m W x 1.15m H x 0.78m D)
+  const targetH = withSandbags ? h + 0.22 : h;
+  const barrierPbr =
+    kit.mapSpec.id === 'brakkesh' || kit.mapSpec.id === 'layali_grove'
+      ? 'desert_sandstone'
+      : 'concrete_weathered';
+  const swap = mountGlbSwap(
+    group,
+    fallbackGroup,
+    'models/props/prop_jersey_barrier.glb',
+    (inst) => {
+      const concreteSlots = [
+        ...(inst.materialsBySlot[GLB_MATERIAL_SLOTS.METAL_PRIMARY] || []),
+        ...(inst.materialsBySlot[GLB_MATERIAL_SLOTS.POLYMER] || []),
+      ];
+      for (const m of concreteSlots) {
+        const std = m as THREE.MeshStandardMaterial;
+        if (!std.isMeshStandardMaterial) continue;
+        applyPBRTextureSetToMaterial(std, barrierPbr, 2, 1, 0.88, {
+          isMobile: kit.isMobile,
+          applyAlbedo: true,
+          roughness: 0.88,
+          metalness: 0.05,
+        });
+      }
+      const bagSlots = inst.materialsBySlot[GLB_MATERIAL_SLOTS.FABRIC_SKIN] || [];
+      for (const m of bagSlots) {
+        const std = m as THREE.MeshStandardMaterial;
+        if (!std.isMeshStandardMaterial) continue;
+        applyPBRTextureSetToMaterial(std, 'burlap_sandbag', 2, 2, 1.05, {
+          isMobile: kit.isMobile,
+          applyAlbedo: true,
+          roughness: 0.94,
+          metalness: 0.0,
+        });
+      }
+    },
+    {
+      signal: kit.abortSignal,
+      castShadow: !kit.isMobile,
+      receiveShadow: !kit.isMobile,
+      isMobile: kit.isMobile,
+      scale: [w / 2.4, targetH / 1.15, d / 0.78],
+      envMapIntensity: 0.95,
+    }
+  );
+  kit.glbSwaps.push(swap);
+
+  kit.root.add(group);
 
   if (recordCollision) {
     kit.coverBoxes.push({
@@ -2393,21 +2221,64 @@ function addSandbagCrateCluster(
     }
   }
 
-  // Heavy military tactical supply crate pair behind sandbags
+  // Heavy military Pelican-style supply crate behind sandbags (GLB hot-swap!)
+  const crateAnchor = new THREE.Group();
+  crateAnchor.position.set(-0.55, 0, -0.35);
+  const crateFallback = new THREE.Group();
   const bigCrate = new THREE.Mesh(new RoundedBoxGeometry(1.38, 0.92, 0.9, 2, 0.05), kit.crateMat);
-  bigCrate.position.set(-0.55, 0.46, -0.35);
-  group.add(bigCrate);
-  pushLocalBoxInstance(kit.hazardBoxBatches, cx, cz, 0, -0.55, 0.78, -0.35, 1.42, 0.12, 0.94);
+  bigCrate.position.set(0, 0.46, 0);
+  bigCrate.castShadow = !kit.isMobile;
+  bigCrate.receiveShadow = !kit.isMobile;
+  crateFallback.add(bigCrate);
+  crateAnchor.add(crateFallback);
+  group.add(crateAnchor);
+
+  const crateSwap = mountGlbSwap(
+    crateAnchor,
+    crateFallback,
+    'models/props/prop_supply_crate.glb',
+    (inst) => {
+      const primaryMats = inst.materialsBySlot[GLB_MATERIAL_SLOTS.METAL_PRIMARY] || [];
+      for (const m of primaryMats) {
+        const std = m as THREE.MeshStandardMaterial;
+        if (!std.isMeshStandardMaterial) continue;
+        std.color.copy(kit.crateMat.color);
+        applyPBRTextureSetToMaterial(std, 'steel_deck_industrial', 2, 2, 0.65, {
+          isMobile: kit.isMobile,
+          applyAlbedo: false,
+          roughness: 0.46,
+          metalness: 0.6,
+        });
+      }
+    },
+    {
+      signal: kit.abortSignal,
+      castShadow: !kit.isMobile,
+      receiveShadow: !kit.isMobile,
+      isMobile: kit.isMobile,
+      scale: [1.38 / 1.4, 0.92 / 0.98, 0.9 / 0.96],
+      envMapIntensity: 1.05,
+    }
+  );
+  kit.glbSwaps.push(crateSwap);
 
   const smallCrate = new THREE.Mesh(new RoundedBoxGeometry(1.02, 0.68, 0.78, 2, 0.04), kit.steelDarkMat);
   smallCrate.position.set(0.72, 0.34, -0.32);
   smallCrate.rotation.y = 0.18;
+  smallCrate.castShadow = !kit.isMobile;
+  smallCrate.receiveShadow = !kit.isMobile;
   group.add(smallCrate);
 
   const topCrate = new THREE.Mesh(new RoundedBoxGeometry(0.76, 0.44, 0.62, 2, 0.04), kit.crateMat);
   topCrate.position.set(-0.52, 1.14, -0.35);
   topCrate.rotation.y = -0.14;
+  topCrate.castShadow = !kit.isMobile;
+  topCrate.receiveShadow = !kit.isMobile;
   group.add(topCrate);
+
+  if (kit.isMobile) {
+    group.add(createContactShadowDisc(1.5, 1.0, 0.48));
+  }
 
   // Optional Tactical Radar Relay Pylon
   if (withRadarPylon) {
@@ -2776,20 +2647,40 @@ export function buildBattlefieldEnvironment3D(
     blinkers: [],
     pulses: [],
   };
+  const glbSwaps: GlbSwapHandle[] = [];
+  const glbAbortController = new AbortController();
 
-  // ---------- 1. EXPONENTIAL FOG & SCENE FALLBACK COLOR ----------
+  // ---------- 1. EXPONENTIAL FOG, PHYSICAL ATMOSPHERIC SKY & PMREM IBL ----------
   const prevFog = scene.fog && !ENV_OWNED_FOGS.has(scene.fog) ? scene.fog : null;
   const prevBackground =
     scene.background && !ENV_OWNED_BACKGROUNDS.has(scene.background) ? scene.background : null;
-  const appliedFog = new THREE.FogExp2(weather.fogHex, weather.fogDensity);
+
+  let skyHandle: PhotorealSkyHandle | null = null;
+  if (options.renderer) {
+    skyHandle = buildPhotorealSkyAndIBL(scene, options.renderer, {
+      preset: weather.id,
+      mapId: mapSpec.id,
+      addSkyMeshToScene: weather.id !== 'blizzard_night',
+    });
+    options.renderer.toneMappingExposure = skyHandle.exposure;
+    if (skyHandle.skyMesh) {
+      skyHandle.skyMesh.scale.setScalar(220);
+      skyHandle.skyMesh.renderOrder = -100;
+      root.add(skyHandle.skyMesh);
+    }
+  }
+
+  const appliedFog = new THREE.FogExp2(
+    skyHandle ? skyHandle.fogColor : weather.fogHex,
+    skyHandle ? skyHandle.fogDensity : weather.fogDensity
+  );
   const appliedBackground = new THREE.Color(weather.skyHorizonHex);
   ENV_OWNED_FOGS.add(appliedFog);
   ENV_OWNED_BACKGROUNDS.add(appliedBackground);
   scene.fog = appliedFog;
   scene.background = appliedBackground;
 
-  // ---------- 2. SMOOTH VERTICAL GRADIENT SKY DOME ----------
-  // Radius fits comfortably inside both Range (far=100) and Roam (far=130) camera frustums!
+  // ---------- 2. SMOOTH VERTICAL GRADIENT SKY DOME (ACTIVE IN NIGHT / FALLBACK MODE) ----------
   const skyRadius = arenaMode === 'roam' ? 88 : 82;
   const skyW = isMobile ? 256 : 512;
   const skyH = isMobile ? 128 : 256;
@@ -2808,6 +2699,8 @@ export function buildBattlefieldEnvironment3D(
   );
   skyDome.renderOrder = -100;
   skyDome.name = 'battlefield_sky_dome';
+  // When physical Preetham Sky mesh is active in scene, keep legacy gradient dome hidden
+  skyDome.visible = !skyHandle?.skyMesh;
   root.add(skyDome);
 
   // Faint floating northern aurora halo ring in blizzard_night for subtle motion
@@ -2815,7 +2708,7 @@ export function buildBattlefieldEnvironment3D(
     const auroraMat = new THREE.MeshBasicMaterial({
       color: 0x34d399,
       transparent: true,
-      opacity: 0.14,
+      opacity: 0.16,
       side: THREE.DoubleSide,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
@@ -2831,22 +2724,31 @@ export function buildBattlefieldEnvironment3D(
     anims.auroraRing = auroraRing;
   }
 
-  // ---------- 3. CALIBRATED 3-POINT TACTICAL LIGHTING RIG ----------
+  // ---------- 3. CALIBRATED 3-POINT TACTICAL LIGHTING RIG + DESKTOP SOFT SHADOWS ----------
   const hemiLight = new THREE.HemisphereLight(
-    weather.hemiSkyHex,
-    weather.hemiGroundHex,
-    weather.hemiIntensity * 0.95
+    skyHandle ? skyHandle.hemiSkyColor : weather.hemiSkyHex,
+    skyHandle ? skyHandle.hemiGroundColor : weather.hemiGroundHex,
+    skyHandle ? skyHandle.hemiIntensity * 0.92 : weather.hemiIntensity * 0.95
   );
   root.add(hemiLight);
 
   const ambientLight = new THREE.AmbientLight(
     weather.ambientColorHex,
-    weather.ambientIntensity * 0.45
+    weather.ambientIntensity * 0.36
   );
   root.add(ambientLight);
 
-  const sunLight = new THREE.DirectionalLight(weather.sunColorHex, weather.sunIntensity * 0.92);
-  sunLight.position.set(weather.sunPosition[0], weather.sunPosition[1], weather.sunPosition[2]);
+  const sunLight = new THREE.DirectionalLight(
+    skyHandle ? skyHandle.sunColor : weather.sunColorHex,
+    skyHandle ? skyHandle.sunIntensity : weather.sunIntensity * 0.92
+  );
+  if (skyHandle) {
+    sunLight.position.copy(skyHandle.sunDirection).multiplyScalar(54);
+    sunLight.position.y = Math.max(16, sunLight.position.y);
+  } else {
+    sunLight.position.set(weather.sunPosition[0], weather.sunPosition[1], weather.sunPosition[2]);
+  }
+  configureDirectionalShadow(sunLight, isMobile, arenaMode === 'roam' ? 28 : 14);
   root.add(sunLight);
 
   // Subtle counter-angled cool/accent tactical rim light for crisp 3D edge separation
@@ -2859,43 +2761,54 @@ export function buildBattlefieldEnvironment3D(
           ? '#fdba74'
           : '#93c5fd';
   const rimLight = new THREE.DirectionalLight(rimHex, weather.id === 'blizzard_night' ? 0.65 : 0.46);
-  rimLight.position.set(-weather.sunPosition[0] * 0.7, 16, -weather.sunPosition[2] * 0.85);
+  rimLight.position.set(-sunLight.position.x * 0.7, 16, -sunLight.position.z * 0.85);
   root.add(rimLight);
 
-  // ---------- 4. TEXTURED GROUND PLANE, TACTICAL MARKINGS & EXTRACTION PAD ----------
+  // ---------- 4. SEAMLESS 512px PBR GROUND PLANE, TACTICAL MARKINGS & EXTRACTION PAD ----------
   const isWet = weather.id === 'storm_rain';
-  const groundRepeat = arenaMode === 'roam' ? 16 : 12;
-  const groundTex = textures.acquire(
-    `ground:${mapSpec.id}:${arenaMode}:${texSize}`,
-    () => generateGroundTexture(mapSpec, groundRepeat, groundRepeat, texSize)
-  );
-  const wetRoughnessMap = isWet
-    ? textures.acquire(`wet_puddle:${arenaMode}:128`, () =>
-        generateWetPuddleRoughnessMap(
-          Math.max(4, Math.round(groundRepeat * 0.5)),
-          Math.max(4, Math.round(groundRepeat * 0.5)),
-          128
-        )
-      )
-    : undefined;
+  const groundPreset = getGroundPBRPreset(mapSpec.id, weather.id);
+  const groundRepeat = arenaMode === 'roam' ? groundPreset.repeat : Math.round(groundPreset.repeat * 0.85);
+  const groundTintByMap: Record<DeltaMapId, number> = {
+    zero_dam: 0xd4dde6,
+    layali_grove: 0xddd7c6,
+    space_city: 0xcbd5e1,
+    brakkesh: 0xedd8be,
+    arctic_outpost: 0xe6f0fa,
+  };
   const groundMat = new THREE.MeshStandardMaterial({
-    map: groundTex,
-    roughness: isWet ? Math.max(0.46, weather.groundRoughness * 1.9) : weather.groundRoughness,
-    metalness: isWet ? 0.28 : mapSpec.id === 'arctic_outpost' ? 0.16 : 0.08,
+    color: isWet ? 0xbecad6 : groundTintByMap[mapSpec.id],
+    roughness: groundPreset.roughness,
+    metalness: groundPreset.metalness,
   });
-  if (wetRoughnessMap) {
-    groundMat.roughnessMap = wetRoughnessMap;
+  applyPBRTextureSetToMaterial(
+    groundMat,
+    groundPreset.setName,
+    groundRepeat,
+    groundRepeat,
+    groundPreset.normalScale,
+    {
+      isMobile,
+      applyAlbedo: true,
+      roughness: groundPreset.roughness,
+      metalness: groundPreset.metalness,
+      envMapIntensity: isWet ? 1.38 : 0.96,
+    }
+  );
+  // Keep procedural fallback ground available if wet puddle overlay needed
+  if (isWet) {
+    groundMat.roughness = Math.min(groundMat.roughness, 0.36);
   }
 
   const groundSize = arenaMode === 'roam' ? 132 : 112;
   const groundMesh = new THREE.Mesh(new THREE.PlaneGeometry(groundSize, groundSize), groundMat);
   groundMesh.rotation.x = -Math.PI / 2;
   groundMesh.position.set(0, 0, arenaMode === 'roam' ? 0 : -24);
+  groundMesh.receiveShadow = !isMobile;
   groundMesh.name = 'battlefield_ground';
   root.add(groundMesh);
 
-  // Shared tactical props materials
-  const accentGlowMat = new THREE.MeshBasicMaterial({ color: mapSpec.accentHex });
+  // Shared tactical props materials enhanced with 512px PBR normal/roughness micro-detail
+  const accentGlowMat = new THREE.MeshBasicMaterial({ color: mapSpec.accentHex, toneMapped: false });
   const laneLineMat = new THREE.MeshBasicMaterial({
     color: mapSpec.accentHex,
     transparent: true,
@@ -2904,34 +2817,63 @@ export function buildBattlefieldEnvironment3D(
   const hazardTex2 = textures.acquire(`hazard:2:${texSize}`, () => generateHazardTexture(2, texSize));
   const hazardMat = new THREE.MeshStandardMaterial({
     map: hazardTex2,
-    roughness: 0.52,
-    metalness: 0.24,
+    roughness: 0.48,
+    metalness: 0.28,
   });
+  const barrierPbrName =
+    mapSpec.id === 'brakkesh' || mapSpec.id === 'layali_grove'
+      ? 'desert_sandstone'
+      : 'concrete_weathered';
   const barrierTex = textures.acquire(`barrier:${mapSpec.accentHex}:${texSize}`, () =>
     generateBarrierTexture(mapSpec.accentHex, texSize)
   );
   const barrierMat = new THREE.MeshStandardMaterial({
     map: barrierTex,
-    roughness: isWet ? 0.45 : 0.84,
-    metalness: 0.08,
+    roughness: isWet ? 0.45 : 0.86,
+    metalness: 0.06,
   });
-  const sandbagTex = textures.acquire(`sandbag:${isMobile ? 128 : 256}`, () =>
-    generateSandbagTexture(isMobile ? 128 : 256)
-  );
+  applyPBRTextureSetToMaterial(barrierMat, barrierPbrName, 2, 1, 0.85, {
+    isMobile,
+    applyAlbedo: false,
+    roughness: isWet ? 0.45 : 0.86,
+    metalness: 0.06,
+  });
+
   const sandbagMat = new THREE.MeshStandardMaterial({
-    map: sandbagTex,
-    roughness: 0.92,
-    metalness: 0.02,
+    color: 0xdccbb0,
+    roughness: 0.94,
+    metalness: 0.0,
   });
+  applyPBRTextureSetToMaterial(sandbagMat, 'burlap_sandbag', 2, 2, 1.08, {
+    isMobile,
+    applyAlbedo: true,
+    roughness: 0.94,
+    metalness: 0.0,
+  });
+
   const steelDarkMat = new THREE.MeshStandardMaterial({
-    color: 0x263140,
-    roughness: 0.42,
-    metalness: 0.65,
+    color: 0x2a3647,
+    roughness: 0.44,
+    metalness: 0.72,
   });
+  applyPBRTextureSetToMaterial(steelDarkMat, 'steel_deck_industrial', 2, 2, 0.75, {
+    isMobile,
+    applyAlbedo: false,
+    roughness: 0.44,
+    metalness: 0.72,
+    envMapIntensity: 1.15,
+  });
+
   const crateMat = new THREE.MeshStandardMaterial({
     color: mapSpec.id === 'brakkesh' ? 0x6b563a : mapSpec.id === 'arctic_outpost' ? 0x3b4d63 : 0x3f4f3c,
-    roughness: 0.62,
-    metalness: 0.25,
+    roughness: 0.56,
+    metalness: 0.38,
+  });
+  applyPBRTextureSetToMaterial(crateMat, 'steel_deck_industrial', 2, 2, 0.65, {
+    isMobile,
+    applyAlbedo: false,
+    roughness: 0.56,
+    metalness: 0.38,
   });
 
   // Map-tuned container color palettes with crisp stencil numbering
@@ -2963,15 +2905,36 @@ export function buildBattlefieldEnvironment3D(
     ],
   };
 
+  const containerPaletteTintHex: Record<ContainerPaletteId, number> = {
+    olive: 0x3f5241,
+    navy: 0x2d4a6e,
+    rust: 0x8f4931,
+    slate: 0x4b5b6e,
+    sand: 0x9b7c54,
+    arctic: 0x5c758f,
+  };
+
+  const containerTintHexes = mapContainerPalettes[mapSpec.id].map(
+    ({ pal }) => containerPaletteTintHex[pal]
+  );
+
   const containerMats = mapContainerPalettes[mapSpec.id].map(({ pal, code }) => {
     const tex = textures.acquire(`container:${pal}:${code}:${texSize}`, () =>
       generateContainerTexture(pal, code, texSize)
     );
-    return new THREE.MeshStandardMaterial({
+    const mat = new THREE.MeshStandardMaterial({
       map: tex,
-      roughness: isWet ? 0.34 : 0.54,
-      metalness: 0.38,
+      roughness: isWet ? 0.32 : 0.48,
+      metalness: 0.52,
     });
+    applyPBRTextureSetToMaterial(mat, 'steel_deck_industrial', 2, 1, 0.72, {
+      isMobile,
+      applyAlbedo: false,
+      roughness: isWet ? 0.32 : 0.48,
+      metalness: 0.52,
+      envMapIntensity: 1.12,
+    });
+    return mat;
   });
 
   if (arenaMode === 'roam') {
@@ -3014,6 +2977,7 @@ export function buildBattlefieldEnvironment3D(
         opacity: 0.58,
         side: THREE.DoubleSide,
         depthWrite: false,
+        toneMapped: false,
       })
     );
     lzPulseRing.rotation.x = -Math.PI / 2;
@@ -3021,19 +2985,27 @@ export function buildBattlefieldEnvironment3D(
     root.add(lzPulseRing);
     anims.pulses.push({ obj: lzPulseRing, baseScale: 1, amp: 0.06, speed: 2.4, phase: 0 });
 
-    // Map-styled Compound Perimeter Boundary Walls (low enough at 3.2m so hero landmarks tower proudly!)
+    // Map-styled Compound Perimeter Boundary Walls with PBR normal/roughness
     const perimeterWallTex = textures.acquire(`building:${mapSpec.id}:perim:${texSize}`, () =>
       generateBuildingTexture(mapSpec, 6, 1, texSize)
     );
     const perimeterWallMat = new THREE.MeshStandardMaterial({
       map: perimeterWallTex,
-      roughness: 0.78,
-      metalness: 0.16,
+      roughness: 0.8,
+      metalness: 0.14,
+    });
+    applyPBRTextureSetToMaterial(perimeterWallMat, barrierPbrName, 6, 1, 0.82, {
+      isMobile,
+      applyAlbedo: false,
+      roughness: 0.8,
+      metalness: 0.14,
     });
     const wallH = 3.1;
     const addPerimeterSegment = (x: number, z: number, w: number, d: number) => {
       const wall = new THREE.Mesh(new THREE.BoxGeometry(w, wallH, d), perimeterWallMat);
       wall.position.set(x, wallH * 0.5, z);
+      wall.castShadow = !isMobile;
+      wall.receiveShadow = !isMobile;
       root.add(wall);
       const cap = new THREE.Mesh(new THREE.BoxGeometry(w + 0.12, 0.22, d + 0.12), hazardMat);
       cap.position.set(x, wallH + 0.06, z);
@@ -3133,9 +3105,12 @@ export function buildBattlefieldEnvironment3D(
     crateMat,
     accentGlowMat,
     containerMats,
+    containerTintHexes,
     steelBoxBatches: [],
     hazardBoxBatches: [],
     sandbagBatches: [],
+    glbSwaps,
+    abortSignal: glbAbortController.signal,
   };
 
   if (arenaMode === 'roam') {
@@ -3223,11 +3198,22 @@ export function buildBattlefieldEnvironment3D(
     }
   };
 
-  // ---------- 9. FULL WEBGL MEMORY DISPOSAL ----------
+  // ---------- 9. FULL WEBGL MEMORY DISPOSAL (SHARED-RESOURCE SAFE) ----------
   let disposed = false;
   const dispose = (): void => {
     if (disposed) return;
     disposed = true;
+
+    glbAbortController.abort();
+    for (let i = 0; i < glbSwaps.length; i++) {
+      glbSwaps[i].cancel();
+    }
+    glbSwaps.length = 0;
+
+    if (skyHandle) {
+      skyHandle.dispose();
+      skyHandle = null;
+    }
 
     const geometries = new Set<THREE.BufferGeometry>();
     const materials = new Set<THREE.Material>();
@@ -3243,10 +3229,11 @@ export function buildBattlefieldEnvironment3D(
         std.emissiveMap,
         std.alphaMap,
         std.normalMap,
+        std.aoMap,
       ];
       for (let i = 0; i < candidates.length; i++) {
         const tex = candidates[i];
-        if (tex && !textures.isManaged(tex)) {
+        if (tex && !textures.isManaged(tex) && !tex.userData?.__sharedResource) {
           extraTextures.add(tex);
         }
       }
@@ -3262,15 +3249,16 @@ export function buildBattlefieldEnvironment3D(
         obj instanceof THREE.LineSegments ||
         obj instanceof THREE.Line
       ) {
-        if (obj.geometry) {
+        if (obj.geometry && !obj.geometry.userData?.__sharedResource) {
           geometries.add(obj.geometry);
         }
         const matOrArr = obj.material;
         if (Array.isArray(matOrArr)) {
           for (let i = 0; i < matOrArr.length; i++) {
-            materials.add(matOrArr[i]);
+            const m = matOrArr[i];
+            if (m && !m.userData?.__sharedResource) materials.add(m);
           }
-        } else if (matOrArr) {
+        } else if (matOrArr && !matOrArr.userData?.__sharedResource) {
           materials.add(matOrArr);
         }
       }

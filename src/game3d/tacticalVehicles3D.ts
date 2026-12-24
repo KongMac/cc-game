@@ -1,5 +1,11 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import {
+  mountGlbSwap,
+  type GlbInstanceResult,
+  type GlbSwapHandle,
+} from './glbLoader';
+import { applyPBRTextureSetToMaterial } from './PhotorealPBR';
 
 // ============================================================================
 // PUBLIC INTERFACES & TYPES
@@ -294,28 +300,44 @@ function getVehiclePalette(): VehiclePBRPalette {
   const armorBump = createArmorBumpMap();
   const trackCanvas = createTrackTreadCanvas();
 
+  const armorPlateMat = new THREE.MeshStandardMaterial({
+    color: 0x4b5c6e,
+    metalness: 0.72,
+    roughness: 0.34,
+    bumpMap: armorBump,
+    bumpScale: 0.018,
+  });
+  const armorDarkMat = new THREE.MeshStandardMaterial({
+    color: 0x283342,
+    metalness: 0.78,
+    roughness: 0.3,
+    bumpMap: armorBump,
+    bumpScale: 0.014,
+  });
+  const gunmetalMat = new THREE.MeshStandardMaterial({
+    color: 0x3b4654,
+    metalness: 0.88,
+    roughness: 0.24,
+    bumpMap: armorBump,
+    bumpScale: 0.01,
+  });
+  applyPBRTextureSetToMaterial(armorPlateMat, 'steel_deck_industrial', 2, 2, 0.55, {
+    applyAlbedo: false,
+    envMapIntensity: 1.15,
+  });
+  applyPBRTextureSetToMaterial(armorDarkMat, 'steel_deck_industrial', 2, 2, 0.45, {
+    applyAlbedo: false,
+    envMapIntensity: 1.1,
+  });
+  applyPBRTextureSetToMaterial(gunmetalMat, 'gunmetal_brushed', 2, 2, 0.45, {
+    applyAlbedo: false,
+    envMapIntensity: 1.25,
+  });
+
   cachedPalette = {
-    armorPlate: new THREE.MeshStandardMaterial({
-      color: 0x4b5c6e,
-      metalness: 0.72,
-      roughness: 0.34,
-      bumpMap: armorBump,
-      bumpScale: 0.018,
-    }),
-    armorDark: new THREE.MeshStandardMaterial({
-      color: 0x283342,
-      metalness: 0.78,
-      roughness: 0.3,
-      bumpMap: armorBump,
-      bumpScale: 0.014,
-    }),
-    gunmetal: new THREE.MeshStandardMaterial({
-      color: 0x3b4654,
-      metalness: 0.88,
-      roughness: 0.24,
-      bumpMap: armorBump,
-      bumpScale: 0.01,
-    }),
+    armorPlate: armorPlateMat,
+    armorDark: armorDarkMat,
+    gunmetal: gunmetalMat,
     chromeSteel: new THREE.MeshStandardMaterial({
       color: 0xcbd5e1,
       metalness: 0.92,
@@ -940,6 +962,105 @@ export function buildTankBoss3D(accentHex = 0xf59e0b): TankRig3D {
   };
   root.userData.__tankAnim = animState;
 
+  // Tag procedural fallback meshes so hitboxes, weakCoreMesh, and shieldMesh stay visible
+  hullGroup.traverse((obj) => {
+    if (
+      obj instanceof THREE.Mesh &&
+      obj !== weakCoreMesh &&
+      obj !== shieldMesh &&
+      obj !== bodyHitbox &&
+      obj !== weakHitbox
+    ) {
+      obj.userData.__procFallback = true;
+    }
+  });
+
+  const glbHost = new THREE.Group();
+  glbHost.name = 'glb_tank_host';
+  hullGroup.add(glbHost);
+
+  const isTouchMobile =
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(pointer: coarse)').matches;
+
+  let mountedGlb: GlbInstanceResult | null = null;
+  const swapHandle: GlbSwapHandle = mountGlbSwap(
+    glbHost,
+    null,
+    'models/vehicles/veh_mbt_tank.glb',
+    (instance) => {
+      mountedGlb = instance;
+      hullGroup.traverse((obj) => {
+        if (obj instanceof THREE.Mesh && obj.userData.__procFallback) {
+          obj.visible = false;
+        }
+      });
+
+      for (const m of instance.materialsBySlot.mat_accent || []) {
+        if (m instanceof THREE.MeshStandardMaterial) {
+          m.color.setHex(accentHex);
+          m.needsUpdate = true;
+        }
+      }
+      for (const m of instance.materialsBySlot.mat_emissive || []) {
+        if (m instanceof THREE.MeshStandardMaterial) {
+          m.color.setHex(accentHex);
+          m.emissive.setHex(accentHex);
+          m.needsUpdate = true;
+        }
+      }
+
+      root.updateMatrixWorld(true);
+      const tmpV = new THREE.Vector3();
+
+      if (instance.pivots.pivot_turret) {
+        instance.pivots.pivot_turret.getWorldPosition(tmpV);
+        hullGroup.worldToLocal(tmpV);
+        turretGroup.position.copy(tmpV);
+        turretGroup.updateMatrixWorld(true);
+        turretGroup.attach(instance.pivots.pivot_turret);
+      }
+
+      if (instance.pivots.pivot_cannon) {
+        instance.pivots.pivot_cannon.getWorldPosition(tmpV);
+        turretGroup.worldToLocal(tmpV);
+        cannonGroup.position.copy(tmpV);
+        cannonGroup.updateMatrixWorld(true);
+        cannonGroup.attach(instance.pivots.pivot_cannon);
+      }
+
+      if (instance.pivots.pivot_barrel_recoil) {
+        barrelRecoilGroup.position.set(0, 0, 0);
+        barrelRecoilGroup.updateMatrixWorld(true);
+        barrelRecoilGroup.attach(instance.pivots.pivot_barrel_recoil);
+      }
+
+      if (instance.pivots.pivot_muzzle) {
+        instance.pivots.pivot_muzzle.getWorldPosition(tmpV);
+        barrelRecoilGroup.worldToLocal(tmpV);
+        muzzlePoint.position.copy(tmpV);
+      }
+
+      if (instance.pivots.pivot_weak_core) {
+        instance.pivots.pivot_weak_core.getWorldPosition(tmpV);
+        turretGroup.worldToLocal(tmpV);
+        weakCoreMesh.position.copy(tmpV);
+        weakHitbox.position.copy(tmpV);
+      }
+    },
+    {
+      applyGunmetalPbr: true,
+      castShadow: true,
+      receiveShadow: true,
+      envMapIntensity: 1.18,
+      isMobile: isTouchMobile,
+      disposeFallbackOnSwap: false,
+    }
+  );
+
+  const baseDispose = buildDisposeFn(ownedGeos, ownedMats, ownedTexs);
+
   return {
     root,
     hullGroup,
@@ -954,7 +1075,19 @@ export function buildTankBoss3D(accentHex = 0xf59e0b): TankRig3D {
     wheels,
     trackTexture,
     hpBarAnchor,
-    dispose: buildDisposeFn(ownedGeos, ownedMats, ownedTexs),
+    dispose: () => {
+      swapHandle.cancel();
+      if (mountedGlb) {
+        mountedGlb.pivots.pivot_turret?.parent?.remove(mountedGlb.pivots.pivot_turret);
+        mountedGlb.pivots.pivot_cannon?.parent?.remove(mountedGlb.pivots.pivot_cannon);
+        mountedGlb.pivots.pivot_barrel_recoil?.parent?.remove(
+          mountedGlb.pivots.pivot_barrel_recoil
+        );
+        mountedGlb.dispose();
+        mountedGlb = null;
+      }
+      baseDispose();
+    },
   };
 }
 
@@ -1561,6 +1694,110 @@ export function buildAircraft3D(variant: AircraftVariant, accentHex = 0xef4444):
   };
   root.userData.__aircraftAnim = animState;
 
+  // Tag procedural fallback meshes while preserving hitboxes, weakCoreMesh, shieldMesh & afterburners
+  const afterburnerSet = new Set<THREE.Object3D>(afterburners);
+  bodyGroup.traverse((obj) => {
+    if (
+      obj instanceof THREE.Mesh &&
+      obj !== weakCoreMesh &&
+      obj !== shieldMesh &&
+      obj !== bodyHitbox &&
+      obj !== weakHitbox &&
+      !afterburnerSet.has(obj)
+    ) {
+      obj.userData.__procFallback = true;
+    }
+  });
+
+  const glbHost = new THREE.Group();
+  glbHost.name = variant === 'gunship' ? 'glb_gunship_host' : 'glb_uav_host';
+  bodyGroup.add(glbHost);
+
+  const glbPath =
+    variant === 'gunship'
+      ? 'models/vehicles/veh_attack_gunship.glb'
+      : 'models/vehicles/veh_stealth_uav.glb';
+  const isTouchMobile =
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(pointer: coarse)').matches;
+
+  let mountedGlb: GlbInstanceResult | null = null;
+  const swapHandle: GlbSwapHandle = mountGlbSwap(
+    glbHost,
+    null,
+    glbPath,
+    (instance) => {
+      mountedGlb = instance;
+      bodyGroup.traverse((obj) => {
+        if (obj instanceof THREE.Mesh && obj.userData.__procFallback) {
+          obj.visible = false;
+        }
+      });
+
+      for (const m of instance.materialsBySlot.mat_accent || []) {
+        if (m instanceof THREE.MeshStandardMaterial) {
+          m.color.setHex(accentHex);
+          m.needsUpdate = true;
+        }
+      }
+      for (const m of instance.materialsBySlot.mat_emissive || []) {
+        if (m instanceof THREE.MeshStandardMaterial) {
+          m.color.setHex(accentHex);
+          m.emissive.setHex(accentHex);
+          m.needsUpdate = true;
+        }
+      }
+
+      root.updateMatrixWorld(true);
+      const tmpV = new THREE.Vector3();
+
+      if (mainRotor && instance.pivots.pivot_main_rotor) {
+        instance.pivots.pivot_main_rotor.getWorldPosition(tmpV);
+        bodyGroup.worldToLocal(tmpV);
+        mainRotor.position.copy(tmpV);
+        mainRotor.updateMatrixWorld(true);
+        mainRotor.attach(instance.pivots.pivot_main_rotor);
+      }
+
+      if (tailRotor && instance.pivots.pivot_tail_rotor) {
+        instance.pivots.pivot_tail_rotor.getWorldPosition(tmpV);
+        bodyGroup.worldToLocal(tmpV);
+        tailRotor.position.copy(tmpV);
+        tailRotor.updateMatrixWorld(true);
+        tailRotor.attach(instance.pivots.pivot_tail_rotor);
+      }
+
+      if (instance.pivots.pivot_muzzle) {
+        instance.pivots.pivot_muzzle.getWorldPosition(tmpV);
+        bodyGroup.worldToLocal(tmpV);
+        muzzlePoint.position.copy(tmpV);
+      }
+
+      // Bind real Blender UCAV afterburner nozzles if present and hide procedural fallback cones
+      const glbAbL = instance.pivots.mesh_afterburner_l;
+      const glbAbR = instance.pivots.mesh_afterburner_r;
+      if (glbAbL instanceof THREE.Mesh || glbAbR instanceof THREE.Mesh) {
+        for (const oldCone of afterburners) {
+          oldCone.visible = false;
+        }
+        afterburners.length = 0;
+        if (glbAbL instanceof THREE.Mesh) afterburners.push(glbAbL);
+        if (glbAbR instanceof THREE.Mesh) afterburners.push(glbAbR);
+      }
+    },
+    {
+      applyGunmetalPbr: true,
+      castShadow: true,
+      receiveShadow: true,
+      envMapIntensity: 1.22,
+      isMobile: isTouchMobile,
+      disposeFallbackOnSwap: false,
+    }
+  );
+
+  const baseDispose = buildDisposeFn(ownedGeos, ownedMats);
+
   return {
     variant,
     root,
@@ -1574,7 +1811,16 @@ export function buildAircraft3D(variant: AircraftVariant, accentHex = 0xef4444):
     bodyHitbox,
     weakHitbox,
     hpBarAnchor,
-    dispose: buildDisposeFn(ownedGeos, ownedMats),
+    dispose: () => {
+      swapHandle.cancel();
+      if (mountedGlb) {
+        mountedGlb.pivots.pivot_main_rotor?.parent?.remove(mountedGlb.pivots.pivot_main_rotor);
+        mountedGlb.pivots.pivot_tail_rotor?.parent?.remove(mountedGlb.pivots.pivot_tail_rotor);
+        mountedGlb.dispose();
+        mountedGlb = null;
+      }
+      baseDispose();
+    },
   };
 }
 

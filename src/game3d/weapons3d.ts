@@ -7,6 +7,16 @@ import {
   type WeaponSprayId,
 } from '../data/deltaCosmetics';
 import type { TacticalWeaponSpec } from '../data/gameCatalog';
+import { isWeChatMpLearningMode } from '../utils/mpCompliance';
+import {
+  applyWeaponSkinToGlb,
+  getWeaponGlbPath,
+  mountGlbSwap,
+  type GlbInstanceResult,
+  type GlbSwapHandle,
+  type WeaponGlbSkinPalette,
+} from './glbLoader';
+import { applyPBRTextureSetToMaterial } from './PhotorealPBR';
 
 export type WeaponArchetype3D =
   | TacticalWeaponSpec['archetype']
@@ -18,7 +28,8 @@ export type WeaponArchetype3D =
   | 'bullpup'
   | 'lmg_belt'
   | 'pistol_heavy'
-  | 'tactical_bow';
+  | 'tactical_bow'
+  | 'mp_star_decoder';
 
 export interface BuiltWeapon3D {
   root: THREE.Group;
@@ -37,6 +48,8 @@ export interface BuiltWeapon3D {
   charmPivot?: THREE.Group;
   swordCrestGroup?: THREE.Group;
   petalParticles?: THREE.Group;
+  glbSwapHandle?: GlbSwapHandle;
+  glbHost?: THREE.Group;
 }
 
 interface WeaponPBRPalette {
@@ -157,22 +170,34 @@ function getWeaponPalette(): WeaponPBRPalette {
   const stipple = createPolymerStippleMap();
   const carbonMap = createCarbonWeaveMap();
 
+  const gunmetalMat = new THREE.MeshStandardMaterial({
+    color: 0x455160,
+    metalness: 0.88,
+    roughness: 0.26,
+    bumpMap: brushed,
+    bumpScale: 0.005,
+    roughnessMap: brushed,
+  });
+  const matteReceiverMat = new THREE.MeshStandardMaterial({
+    color: 0x262e38,
+    metalness: 0.76,
+    roughness: 0.36,
+    bumpMap: fineGrain,
+    bumpScale: 0.004,
+  });
+  // Overlay seamless 512px brushed gunmetal PBR normal/roughness micro-grain on fallback steel
+  applyPBRTextureSetToMaterial(gunmetalMat, 'gunmetal_brushed', 2, 2, 0.45, {
+    applyAlbedo: false,
+    envMapIntensity: 1.25,
+  });
+  applyPBRTextureSetToMaterial(matteReceiverMat, 'gunmetal_brushed', 2, 2, 0.36, {
+    applyAlbedo: false,
+    envMapIntensity: 1.1,
+  });
+
   cachedPalette = {
-    gunmetal: new THREE.MeshStandardMaterial({
-      color: 0x455160,
-      metalness: 0.88,
-      roughness: 0.26,
-      bumpMap: brushed,
-      bumpScale: 0.005,
-      roughnessMap: brushed,
-    }),
-    matteReceiver: new THREE.MeshStandardMaterial({
-      color: 0x262e38,
-      metalness: 0.76,
-      roughness: 0.36,
-      bumpMap: fineGrain,
-      bumpScale: 0.004,
-    }),
+    gunmetal: gunmetalMat,
+    matteReceiver: matteReceiverMat,
     polymer: new THREE.MeshStandardMaterial({
       color: 0x161b22,
       metalness: 0.12,
@@ -2237,13 +2262,41 @@ export function buildTacticalWeapon3D(
     root.userData.__customAccentMat = customAccentMat;
   }
 
-  // Enable subtle shadow casting on all weapon meshes
+  // Enable subtle shadow casting on all procedural weapon meshes
   root.traverse((obj) => {
     if (obj instanceof THREE.Mesh) {
       obj.castShadow = true;
       obj.receiveShadow = true;
     }
   });
+
+  // Group procedural static meshes into a fallback container for zero-white-screen GLB hot-swap
+  const proceduralFallback = new THREE.Group();
+  proceduralFallback.name = 'procedural_weapon_fallback';
+  const staticChildren = root.children.filter(
+    (c) =>
+      c !== boltGroup &&
+      c !== magGroup &&
+      c !== muzzlePoint &&
+      c !== ejectPoint &&
+      c !== laserOrigin
+  );
+  for (const child of staticChildren) {
+    proceduralFallback.add(child);
+  }
+  root.add(proceduralFallback);
+
+  // Tag procedural bolt/mag meshes so they hide cleanly when GLB bolt/mag pivots mount
+  boltGroup.traverse((c) => {
+    if (c !== boltGroup && c instanceof THREE.Mesh) c.userData.__proceduralPart = true;
+  });
+  magGroup.traverse((c) => {
+    if (c !== magGroup && c instanceof THREE.Mesh) c.userData.__proceduralPart = true;
+  });
+
+  const glbHost = new THREE.Group();
+  glbHost.name = 'glb_weapon_host';
+  root.add(glbHost);
 
   // Attach tactical operator gloved hands (shown in FPS combat, hidden in 360° Gunsmith Showroom!)
   const handsGroup = buildOperatorHands(pal, gripZ, supportZ, supportY);
@@ -2262,11 +2315,132 @@ export function buildTacticalWeapon3D(
     hipOffset,
     railCoils,
     reticleGlow,
+    glbHost,
   };
 
   if (skinId && skinId !== 'default') {
     applyWeaponCosmetics3D(built, { skinSpec: getDeltaSkinSpec(skinId) });
   }
+
+  // Background progressive Blender .glb hot-swap (11 realistic weapon & MP star-decoder models)
+  const useMpDecoderGlb =
+    String(archetypeInput).trim().toLowerCase() === 'mp_star_decoder' ||
+    isWeChatMpLearningMode();
+  const glbPath = getWeaponGlbPath(archetype, useMpDecoderGlb);
+  const isTouchMobile =
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(pointer: coarse)').matches;
+
+  const swapHandle = mountGlbSwap(
+    glbHost,
+    proceduralFallback,
+    glbPath,
+    (instance: GlbInstanceResult) => {
+      // Cache factory GLB material colors so restoring 'default' skin always recovers factory PBR
+      instance.root.traverse((node) => {
+        if (node instanceof THREE.Mesh) {
+          node.userData.__isGlbMesh = true;
+          const mats = Array.isArray(node.material) ? node.material : [node.material];
+          for (const m of mats) {
+            if (m instanceof THREE.MeshStandardMaterial) {
+              m.userData.__glbOrigColorHex = m.color.getHex();
+              m.userData.__glbOrigEmissiveHex = m.emissive.getHex();
+              m.userData.__glbOrigEmissiveIntensity = m.emissiveIntensity;
+              m.userData.__glbOrigMetalness = m.metalness;
+              m.userData.__glbOrigRoughness = m.roughness;
+              m.userData.__glbOrigMap = m.map;
+            }
+          }
+        }
+      });
+
+      // Hide procedural bolt/mag fallback meshes once GLB parts are mounted
+      boltGroup.traverse((c) => {
+        if (c.userData.__proceduralPart) c.visible = false;
+      });
+      magGroup.traverse((c) => {
+        if (c.userData.__proceduralPart) c.visible = false;
+      });
+
+      root.updateMatrixWorld(true);
+      const tmpPos = new THREE.Vector3();
+      const syncPoint = (target: THREE.Object3D, srcPivot?: THREE.Object3D) => {
+        if (!srcPivot) return;
+        srcPivot.getWorldPosition(tmpPos);
+        root.worldToLocal(tmpPos);
+        target.position.copy(tmpPos);
+      };
+
+      syncPoint(built.muzzlePoint, instance.pivots.pivot_muzzle);
+      syncPoint(built.ejectPoint, instance.pivots.pivot_eject);
+      syncPoint(built.laserOrigin, instance.pivots.pivot_laser);
+
+      if (instance.pivots.pivot_optic) {
+        instance.pivots.pivot_optic.getWorldPosition(tmpPos);
+        root.worldToLocal(tmpPos);
+        root.userData.__glbOpticPos = tmpPos.clone();
+      }
+      if (instance.pivots.pivot_charm) {
+        instance.pivots.pivot_charm.getWorldPosition(tmpPos);
+        root.worldToLocal(tmpPos);
+        root.userData.__glbCharmPos = tmpPos.clone();
+        if (built.cosmeticGroup) {
+          for (const ch of built.cosmeticGroup.children) {
+            if (ch.userData.__charmPivot) {
+              ch.position.copy(tmpPos);
+            }
+          }
+        }
+      }
+      if (instance.pivots.pivot_bolt) {
+        built.boltGroup.attach(instance.pivots.pivot_bolt);
+        built.boltHandle = instance.pivots.pivot_bolt;
+      }
+      if (instance.pivots.pivot_mag) {
+        built.magGroup.attach(instance.pivots.pivot_mag);
+      }
+      if (instance.pivots.pivot_rail_rotor) {
+        root.userData.railRotor = instance.pivots.pivot_rail_rotor;
+      }
+
+      root.userData.__glbInstance = instance;
+
+      // Apply pending skin palette if user equipped a skin/spray prior to GLB finish
+      const pendingPalette = root.userData.__pendingGlbSkinPalette as
+        | WeaponGlbSkinPalette
+        | undefined;
+      if (pendingPalette) {
+        applyPaletteToMountedGlb(built, pendingPalette);
+      } else if (accentHex !== undefined && !useMpDecoderGlb) {
+        // Subtle signature accent tint for shared-archetype weapons
+        const accentMats = instance.materialsBySlot.mat_accent || [];
+        for (const m of accentMats) {
+          if (m instanceof THREE.MeshStandardMaterial) {
+            m.color.setHex(accentHex);
+            m.needsUpdate = true;
+          }
+        }
+        const emissiveMats = instance.materialsBySlot.mat_emissive || [];
+        for (const m of emissiveMats) {
+          if (m instanceof THREE.MeshStandardMaterial) {
+            m.color.setHex(accentHex);
+            m.emissive.setHex(accentHex);
+            m.needsUpdate = true;
+          }
+        }
+      }
+    },
+    {
+      applyGunmetalPbr: true,
+      castShadow: true,
+      receiveShadow: true,
+      envMapIntensity: 1.24,
+      isMobile: isTouchMobile,
+      disposeFallbackOnSwap: false,
+    }
+  );
+  built.glbSwapHandle = swapHandle;
 
   return built;
 }
@@ -2831,11 +3005,72 @@ function disposeOwnedSkinMaterials(built: BuiltWeapon3D): void {
   built.root.userData.__ownedSkinMaterials = undefined;
 }
 
+function restoreGlbDefaultMaterials(built: BuiltWeapon3D): void {
+  const glbInstance = built.root.userData.__glbInstance as GlbInstanceResult | undefined;
+  if (!glbInstance) return;
+  const targets: THREE.Object3D[] = [glbInstance.root, built.boltGroup, built.magGroup];
+  for (const target of targets) {
+    target.traverse((node) => {
+      if (!(node instanceof THREE.Mesh) || !node.userData.__isGlbMesh) return;
+      const mats = Array.isArray(node.material) ? node.material : [node.material];
+      for (const m of mats) {
+        if (!(m instanceof THREE.MeshStandardMaterial)) continue;
+        if (typeof m.userData.__glbOrigColorHex === 'number') {
+          m.color.setHex(m.userData.__glbOrigColorHex);
+        }
+        if (typeof m.userData.__glbOrigEmissiveHex === 'number') {
+          m.emissive.setHex(m.userData.__glbOrigEmissiveHex);
+        }
+        if (typeof m.userData.__glbOrigEmissiveIntensity === 'number') {
+          m.emissiveIntensity = m.userData.__glbOrigEmissiveIntensity;
+        }
+        if (typeof m.userData.__glbOrigMetalness === 'number') {
+          m.metalness = m.userData.__glbOrigMetalness;
+        }
+        if (typeof m.userData.__glbOrigRoughness === 'number') {
+          m.roughness = m.userData.__glbOrigRoughness;
+        }
+        if ('__glbOrigMap' in m.userData) {
+          m.map = (m.userData.__glbOrigMap as THREE.Texture | null) ?? null;
+        }
+        m.needsUpdate = true;
+      }
+    });
+  }
+}
+
+function applyPaletteToMountedGlb(built: BuiltWeapon3D, palette: WeaponGlbSkinPalette): void {
+  const glbInstance = built.root.userData.__glbInstance as GlbInstanceResult | undefined;
+  if (!glbInstance) return;
+  applyWeaponSkinToGlb(glbInstance.root, palette);
+  if (glbInstance.pivots.pivot_bolt) {
+    applyWeaponSkinToGlb(glbInstance.pivots.pivot_bolt, palette);
+  }
+  if (glbInstance.pivots.pivot_mag) {
+    applyWeaponSkinToGlb(glbInstance.pivots.pivot_mag, palette);
+  }
+}
+
 /**
- * Cleanly disposes all per-weapon geometries, owned skin materials, and cosmetic attachments
- * without touching shared cached PBR palette materials or cached spray textures.
+ * Cleanly disposes all per-weapon geometries, owned skin materials, GLB swap handles,
+ * and cosmetic attachments without touching shared cached PBR palette materials,
+ * shared `.glb` template geometries, or cached spray textures.
  */
 export function disposeBuiltWeapon3D(built: BuiltWeapon3D): void {
+  // Cancel any in-flight or mounted GLB instance FIRST to prevent unmount race leaks
+  if (built.glbSwapHandle) {
+    built.glbSwapHandle.cancel();
+    built.glbSwapHandle = undefined;
+  }
+  const glbInst = built.root.userData.__glbInstance as GlbInstanceResult | undefined;
+  if (glbInst) {
+    glbInst.pivots.pivot_bolt?.parent?.remove(glbInst.pivots.pivot_bolt);
+    glbInst.pivots.pivot_mag?.parent?.remove(glbInst.pivots.pivot_mag);
+    glbInst.dispose();
+    built.root.userData.__glbInstance = undefined;
+  }
+  built.root.userData.__pendingGlbSkinPalette = undefined;
+
   if (built.cosmeticGroup) {
     built.root.remove(built.cosmeticGroup);
     disposeCosmeticGroup(built.cosmeticGroup);
@@ -2878,13 +3113,17 @@ export function disposeBuiltWeapon3D(built: BuiltWeapon3D): void {
   const mats = new Set<THREE.Material>();
   built.root.traverse((obj) => {
     if (!(obj instanceof THREE.Mesh)) return;
-    if (obj.geometry) geos.add(obj.geometry);
+    if (obj.geometry && !obj.geometry.userData?.__sharedResource) {
+      geos.add(obj.geometry);
+    }
     const matList = Array.isArray(obj.material) ? obj.material : [obj.material];
     for (const m of matList) {
-      if (m && !sharedMats.has(m)) mats.add(m);
+      if (m && !sharedMats.has(m) && !m.userData?.__sharedResource) mats.add(m);
     }
     const baseMat = obj.userData.__baseMaterial as THREE.Material | undefined;
-    if (baseMat && !sharedMats.has(baseMat)) mats.add(baseMat);
+    if (baseMat && !sharedMats.has(baseMat) && !baseMat.userData?.__sharedResource) {
+      mats.add(baseMat);
+    }
   });
   const extraCustom = built.root.userData.__customAccentMat as THREE.Material | undefined;
   if (extraCustom && !sharedMats.has(extraCustom)) {
@@ -2911,9 +3150,11 @@ export function applyWeaponSkin3D(
   }
 ) {
   if (skin.id === 'default') {
+    built.root.userData.__pendingGlbSkinPalette = undefined;
+    restoreGlbDefaultMaterials(built);
     // Restore original factory materials if cached by earlier cosmetic applications
     built.root.traverse((obj) => {
-      if (obj instanceof THREE.Mesh && obj.userData.__baseMaterial) {
+      if (obj instanceof THREE.Mesh && !obj.userData.__isGlbMesh && obj.userData.__baseMaterial) {
         obj.material = obj.userData.__baseMaterial as THREE.Material;
       }
     });
@@ -2928,6 +3169,20 @@ export function applyWeaponSkin3D(
     skin.id === 'gold' ||
     skin.id === 'excalibur_angel' ||
     skin.id === 'cyber_gold';
+
+  const glbPalette: WeaponGlbSkinPalette = {
+    bodyHex: skin.bodyHex,
+    receiverHex: skin.receiverHex,
+    accentHex: skin.accentHex,
+    emissiveHex: skin.emissiveHex,
+    metalness: isMetalTier ? 0.92 : 0.84,
+    roughness: isMetalTier ? 0.18 : 0.28,
+    sprayTexture: null,
+    envMapIntensity: 1.25,
+  };
+  built.root.userData.__pendingGlbSkinPalette = glbPalette;
+  applyPaletteToMountedGlb(built, glbPalette);
+
   const bodyMat = new THREE.MeshStandardMaterial({
     color: skin.bodyHex,
     metalness: isMetalTier ? 0.92 : 0.78,
@@ -2957,6 +3212,8 @@ export function applyWeaponSkin3D(
   let meshIdx = 0;
   built.root.traverse((obj) => {
     if (!(obj instanceof THREE.Mesh)) return;
+    if (obj.userData.__isGlbMesh) return;
+    if (built.glbHost && isDescendantOf(obj, built.glbHost)) return;
     if (isDescendantOf(obj, built.handsGroup)) return;
     if (built.cosmeticGroup && isDescendantOf(obj, built.cosmeticGroup)) return;
     if (obj === built.reticleGlow) return;
@@ -3013,8 +3270,11 @@ export function applyWeaponCosmetics3D(
   }
 
   // 2. Restore original materials first & dispose previous custom skin materials cleanly
+  restoreGlbDefaultMaterials(built);
   built.root.traverse((obj) => {
     if (!(obj instanceof THREE.Mesh)) return;
+    if (obj.userData.__isGlbMesh) return;
+    if (built.glbHost && isDescendantOf(obj, built.glbHost)) return;
     if (isDescendantOf(obj, built.handsGroup)) return;
     if (obj === built.reticleGlow) return;
     if (obj.userData.__preserveGlow) return;
@@ -3039,6 +3299,19 @@ export function applyWeaponCosmetics3D(
       isCollection;
 
     const bodyColor = sprayTex && skinSpec.id === 'default' ? 0xffffff : skinSpec.bodyHex;
+    const glbPalette: WeaponGlbSkinPalette = {
+      bodyHex: bodyColor,
+      receiverHex: skinSpec.receiverHex,
+      accentHex: skinSpec.accentHex,
+      emissiveHex: skinSpec.emissiveHex,
+      metalness: sprayTex ? 0.62 : isMetalTier ? 0.92 : 0.82,
+      roughness: sprayTex ? 0.34 : isMetalTier ? 0.18 : 0.28,
+      sprayTexture: sprayTex ?? null,
+      envMapIntensity: isMetalTier ? 1.32 : 1.2,
+    };
+    built.root.userData.__pendingGlbSkinPalette = glbPalette;
+    applyPaletteToMountedGlb(built, glbPalette);
+
     const bodyMat = new THREE.MeshStandardMaterial({
       color: bodyColor,
       ...(sprayTex ? { map: sprayTex } : {}),
@@ -3073,6 +3346,8 @@ export function applyWeaponCosmetics3D(
     let meshIdx = 0;
     built.root.traverse((obj) => {
       if (!(obj instanceof THREE.Mesh)) return;
+      if (obj.userData.__isGlbMesh) return;
+      if (built.glbHost && isDescendantOf(obj, built.glbHost)) return;
       if (isDescendantOf(obj, built.handsGroup)) return;
       if (obj === built.reticleGlow) return;
       if (obj.userData.__preserveGlow) return;
@@ -3094,6 +3369,8 @@ export function applyWeaponCosmetics3D(
       obj.material = meshIdx % 3 === 0 ? bodyMat : meshIdx % 3 === 1 ? receiverMat : bodyMat;
       meshIdx += 1;
     });
+  } else {
+    built.root.userData.__pendingGlbSkinPalette = undefined;
   }
 
   // 4. Mount physical 3D Charm & Excalibur Sword-Crest + Feather/Petal Particles
@@ -3101,6 +3378,10 @@ export function applyWeaponCosmetics3D(
 
   const charmAnchor = buildWeaponCharm3D(charmId);
   if (charmAnchor) {
+    const glbCharmPos = built.root.userData.__glbCharmPos as THREE.Vector3 | undefined;
+    if (glbCharmPos) {
+      charmAnchor.position.copy(glbCharmPos);
+    }
     cosmeticGroup.add(charmAnchor);
     built.charmPivot = charmAnchor.userData.__charmPivot as THREE.Group | undefined;
   }

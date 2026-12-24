@@ -51,17 +51,41 @@ import {
   disposeBuiltWeapon3D,
   type BuiltWeapon3D,
 } from './weapons3d';
+import {
+  applyPBRTextureSetToMaterial,
+  configurePhotorealRenderer,
+  createPhotorealComposer,
+} from './PhotorealPBR';
+import {
+  GLB_MATERIAL_SLOTS,
+  mountGlbSwap,
+  type GlbSwapHandle,
+} from './glbLoader';
 
 export type { GameMode3D };
 
+function cancelWeaponGlbSwap(built: BuiltWeapon3D | null | undefined): void {
+  const handle = built?.root?.userData?.__glbSwapHandle as GlbSwapHandle | undefined;
+  if (handle) {
+    handle.cancel();
+    delete built!.root.userData.__glbSwapHandle;
+  }
+}
+
 /**
- * Futuristic blue-gold holographic Sci-Fi Starlight Energy Decoder built exclusively
+ * Futuristic titanium-sapphire Sci-Fi Starlight Energy Decoder built exclusively
  * when `isWeChatMpLearningMode()` is true (0 realistic firearm silhouette/gunstock/barrel).
- * All geometries & materials are per-instance so `disposeBuiltWeapon3D` cleans 100% cleanly.
+ * Streams `models/weapons/mp_star_decoder.glb` via `mountGlbSwap` over instant procedural fallback.
  */
-function buildSciFiStarlightDecoder3D(blaster: MpSafeBlasterInfo): BuiltWeapon3D {
+function buildSciFiStarlightDecoder3D(
+  blaster: MpSafeBlasterInfo,
+  isMobile = false
+): BuiltWeapon3D {
   const root = new THREE.Group();
   root.name = `mp_scifi_decoder_${blaster.id}`;
+
+  const fallbackGroup = new THREE.Group();
+  fallbackGroup.name = 'mp_decoder_fallback';
 
   const accentColor = new THREE.Color(blaster.accentHex || '#38bdf8');
   const coreColor = new THREE.Color(blaster.coreHex || '#f5c85c');
@@ -84,9 +108,10 @@ function buildSciFiStarlightDecoder3D(blaster: MpSafeBlasterInfo): BuiltWeapon3D
   const coreMat = new THREE.MeshStandardMaterial({
     color: coreColor,
     emissive: coreColor,
-    emissiveIntensity: 1.35,
+    emissiveIntensity: 1.55,
     roughness: 0.14,
     metalness: 0.2,
+    toneMapped: false,
   });
   const holoMat = new THREE.MeshBasicMaterial({
     color: accentColor,
@@ -94,6 +119,7 @@ function buildSciFiStarlightDecoder3D(blaster: MpSafeBlasterInfo): BuiltWeapon3D
     opacity: 0.86,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
+    toneMapped: false,
   });
   const gloveMat = new THREE.MeshStandardMaterial({
     color: 0x243b5e,
@@ -104,32 +130,32 @@ function buildSciFiStarlightDecoder3D(blaster: MpSafeBlasterInfo): BuiltWeapon3D
   // Streamlined ovoid sapphire-ivory scanner core body (zero rifle/gunstock silhouette)
   const mainBody = new THREE.Mesh(new RoundedBoxGeometry(0.115, 0.105, 0.44, 3, 0.036), hullMat);
   mainBody.position.set(0, 0.01, -0.06);
-  root.add(mainBody);
+  fallbackGroup.add(mainBody);
 
   // Sculpted pearl-ivory side wings curving forward
   for (const sx of [-0.062, 0.062]) {
     const wing = new THREE.Mesh(new RoundedBoxGeometry(0.022, 0.072, 0.36, 2, 0.01), ivoryMat);
     wing.position.set(sx, 0.014, -0.1);
-    root.add(wing);
+    fallbackGroup.add(wing);
 
     const goldStripe = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.014, 0.34), goldTrimMat);
     goldStripe.position.set(sx * 1.14, 0.024, -0.14);
-    root.add(goldStripe);
+    fallbackGroup.add(goldStripe);
   }
 
   // Twin sleek upper & lower blue-gold holographic emitter guide arcs enclosing open channel
   const upperArc = new THREE.Mesh(new RoundedBoxGeometry(0.056, 0.024, 0.44, 2, 0.01), ivoryMat);
   upperArc.position.set(0, 0.076, -0.34);
-  root.add(upperArc);
+  fallbackGroup.add(upperArc);
   const lowerArc = new THREE.Mesh(new RoundedBoxGeometry(0.058, 0.026, 0.42, 2, 0.01), hullMat);
   lowerArc.position.set(0, -0.054, -0.33);
-  root.add(lowerArc);
+  fallbackGroup.add(lowerArc);
 
   // Rear champagne-gold ergonomic energy cap (rounded pod, zero gunstock)
   const rearCap = new THREE.Mesh(new THREE.SphereGeometry(0.062, 14, 10), goldTrimMat);
   rearCap.scale.set(0.92, 0.86, 1.1);
   rearCap.position.set(0, 0.01, 0.16);
-  root.add(rearCap);
+  fallbackGroup.add(rearCap);
 
   // Floating glowing Starlight Crystal Core inside boltGroup (pulses & slides smoothly on cast!)
   const boltGroup = new THREE.Group();
@@ -140,7 +166,7 @@ function buildSciFiStarlightDecoder3D(blaster: MpSafeBlasterInfo): BuiltWeapon3D
   const crystalHalo = new THREE.Mesh(new THREE.TorusGeometry(0.056, 0.008, 8, 20), holoMat);
   crystalHalo.rotation.y = Math.PI / 2;
   boltGroup.add(crystalHalo);
-  root.add(boltGroup);
+  fallbackGroup.add(boltGroup);
 
   // 3 Concentric Translucent Cyan-Gold Projector Rings along the emitter channel (railCoils)
   const railCoils: THREE.Mesh[] = [];
@@ -156,17 +182,17 @@ function buildSciFiStarlightDecoder3D(blaster: MpSafeBlasterInfo): BuiltWeapon3D
       i === 1 ? goldTrimMat : holoMat
     );
     ring.position.set(0, 0.012, rz);
-    root.add(ring);
+    fallbackGroup.add(ring);
     railCoils.push(ring);
   }
 
   // Floating Holographic Focusing Lens above upper crest (reticleGlow — zero gun scope!)
   const reticleGlow = new THREE.Mesh(new THREE.TorusGeometry(0.036, 0.006, 8, 22), holoMat);
   reticleGlow.position.set(0, 0.132, -0.14);
-  root.add(reticleGlow);
+  fallbackGroup.add(reticleGlow);
   const lensCenter = new THREE.Mesh(new THREE.SphereGeometry(0.008, 8, 6), coreMat);
   lensCenter.position.set(0, 0.132, -0.14);
-  root.add(lensCenter);
+  fallbackGroup.add(lensCenter);
 
   // Sleek Energy Cell Pod (magGroup — glowing crystal cell, zero ammo magazine)
   const magGroup = new THREE.Group();
@@ -174,7 +200,9 @@ function buildSciFiStarlightDecoder3D(blaster: MpSafeBlasterInfo): BuiltWeapon3D
   cell.position.set(0, -0.075, -0.04);
   cell.rotation.x = 0.2;
   magGroup.add(cell);
-  root.add(magGroup);
+  fallbackGroup.add(magGroup);
+
+  root.add(fallbackGroup);
 
   // Futuristic Energy Gauntlet Support (hidden automatically in 360° armory inspect!)
   const handsGroup = new THREE.Group();
@@ -200,6 +228,54 @@ function buildSciFiStarlightDecoder3D(blaster: MpSafeBlasterInfo): BuiltWeapon3D
   const laserOrigin = new THREE.Object3D();
   laserOrigin.position.set(0, 0.012, -0.58);
   root.add(laserOrigin);
+
+  // Stream photorealistic brushed titanium + sapphire crystal MP decoder GLB over procedural fallback
+  const glbSwap = mountGlbSwap(
+    root,
+    fallbackGroup,
+    'models/weapons/mp_star_decoder.glb',
+    (inst) => {
+      const emissiveMats = inst.materialsBySlot[GLB_MATERIAL_SLOTS.EMISSIVE] || [];
+      for (const m of emissiveMats) {
+        const std = m as THREE.MeshStandardMaterial;
+        if (!std.isMeshStandardMaterial) continue;
+        std.color.copy(accentColor);
+        std.emissive.copy(accentColor);
+        std.emissiveIntensity = 1.95;
+        std.toneMapped = false;
+        std.needsUpdate = true;
+      }
+      const accentMats = inst.materialsBySlot[GLB_MATERIAL_SLOTS.ACCENT] || [];
+      for (const m of accentMats) {
+        const std = m as THREE.MeshStandardMaterial;
+        if (!std.isMeshStandardMaterial) continue;
+        std.color.copy(coreColor);
+        std.metalness = 0.92;
+        std.roughness = 0.18;
+        std.needsUpdate = true;
+      }
+      if (inst.pivots['pivot_muzzle']) {
+        muzzlePoint.position.copy(inst.pivots['pivot_muzzle'].position);
+      }
+      if (inst.pivots['pivot_eject']) {
+        ejectPoint.position.copy(inst.pivots['pivot_eject'].position);
+      }
+      if (inst.pivots['pivot_laser']) {
+        laserOrigin.position.copy(inst.pivots['pivot_laser'].position);
+      }
+      if (inst.pivots['pivot_rail_rotor']) {
+        root.userData.railRotor = inst.pivots['pivot_rail_rotor'];
+      }
+    },
+    {
+      castShadow: !isMobile,
+      receiveShadow: !isMobile,
+      isMobile,
+      applyGunmetalPbr: true,
+      envMapIntensity: 1.25,
+    }
+  );
+  root.userData.__glbSwapHandle = glbSwap;
 
   return {
     root,
@@ -831,12 +907,9 @@ export function TacticalRange3D({
       powerPreference: 'high-performance',
       alpha: false,
     });
-    // Cap DPR at <= 1.5 on touch/WeChat WebView and <= 2 on desktop for locked 60fps
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isTouchDevice ? 1.5 : 2));
+    // ACES Filmic PBR cinematography + desktop soft PCF shadows + mobile DPR <= 1.5
+    configurePhotorealRenderer(renderer, isTouchDevice, { exposure: 0.92 });
     renderer.setSize(width, height);
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.08;
-    renderer.shadowMap.enabled = false;
     host.innerHTML = '';
     host.appendChild(renderer.domElement);
 
@@ -844,21 +917,28 @@ export function TacticalRange3D({
     scene.background = new THREE.Color(0x111722);
     scene.fog = new THREE.FogExp2(0x111722, 0.0085);
 
-    // Metallic Studio IBL via RoomEnvironment (gives crisp metallic reflections without washing out darks!)
+    // Fallback Studio IBL via RoomEnvironment (used in indoor Siege / Extraction / Tower modes)
     const pmrem = new THREE.PMREMGenerator(renderer);
     const envRT = pmrem.fromScene(new RoomEnvironment(), 0.04);
     scene.environment = envRT.texture;
-    scene.environmentIntensity = 0.88;
+    scene.environmentIntensity = 0.58;
     pmrem.dispose();
 
     const initAspect = width / height;
     const initPortrait = initAspect < 0.95;
-    const camera = new THREE.PerspectiveCamera(initPortrait ? 66 : 50, initAspect, 0.06, 135);
+    const camera = new THREE.PerspectiveCamera(initPortrait ? 66 : 50, initAspect, 0.08, 600);
     camera.position.set(0, 1.58, initPortrait ? 2.05 : 0.35);
     scene.add(camera);
 
-    // Balanced Camera-Attached Weapon Key Light (makes brushed gunmetal, Excalibur crest & scope glass pop cleanly)
-    const camWeaponKey = new THREE.PointLight(0xfff0d4, 2.5, 4.8, 1.3);
+    // Desktop restrained HDR UnrealBloomPass (only true >1.55 HDR emissives glow; 0 bloom on white ceramic/sky)
+    const composer = createPhotorealComposer(renderer, scene, camera, width, height, isTouchDevice, {
+      threshold: 1.55,
+      strength: 0.14,
+      radius: 0.24,
+    });
+
+    // Balanced Camera-Attached Weapon Key Light (calibrated to preserve ivory ceramic highlights without blowout)
+    const camWeaponKey = new THREE.PointLight(0xfff0d4, 1.65, 4.8, 1.3);
     camWeaponKey.position.set(0.45, 0.45, 0.15);
     camera.add(camWeaponKey);
 
@@ -882,6 +962,7 @@ export function TacticalRange3D({
     let activeWeatherFogHex = 0x111722;
     let activeWeatherFogDensity = 0.0085;
     let activeWeatherBgHex = 0x111722;
+    let activeBattlefieldEnvMap: THREE.Texture | null = null;
     let appliedEnvThemeKey = '';
     let currentEnvKey = '';
 
@@ -898,8 +979,13 @@ export function TacticalRange3D({
         weatherId: nextWeatherId,
         arenaMode: 'range',
         isMobile: isTouchDevice,
+        renderer,
       });
       envHandleRef.current = nextEnv;
+      // Keep cinematic exposure & IBL balanced so daytime skies stay deep cobalt and white ceramic never clips
+      renderer.toneMappingExposure = Math.min(renderer.toneMappingExposure, 0.92);
+      scene.environmentIntensity = 0.58;
+      activeBattlefieldEnvMap = scene.environment;
       const wSpec = getDeltaWeatherSpec(nextWeatherId);
       activeWeatherFogHex = parseInt(wSpec.fogHex.replace('#', ''), 16) || 0x111722;
       activeWeatherFogDensity = wSpec.fogDensity;
@@ -918,10 +1004,14 @@ export function TacticalRange3D({
     concrete.bump.repeat.set(4, 1);
     const parapetMat = new THREE.MeshStandardMaterial({
       map: concrete.map,
-      bumpMap: concrete.bump,
-      bumpScale: 0.03,
-      roughness: 0.82,
-      metalness: 0.1,
+      roughness: 0.86,
+      metalness: 0.06,
+    });
+    applyPBRTextureSetToMaterial(parapetMat, 'concrete_weathered', 4, 1, 0.88, {
+      isMobile: isTouchDevice,
+      applyAlbedo: false,
+      roughness: 0.86,
+      metalness: 0.06,
     });
 
     // Subtle open-air firing line mat under the player's shooting bench (zero Z-fighting at y = 0.014)
@@ -936,19 +1026,31 @@ export function TacticalRange3D({
     const firingPad = new THREE.Mesh(new THREE.PlaneGeometry(10.5, 4.6), laneMat);
     firingPad.rotation.x = -Math.PI / 2;
     firingPad.position.set(0, 0.014, -1.6);
+    firingPad.receiveShadow = !isTouchDevice;
     rangeEnvGroup.add(firingPad);
 
-    // Foreground Tactical Shooting Bench
+    // Foreground Tactical Shooting Bench with industrial steel PBR micro-detail
     const benchGroup = new THREE.Group();
-    const benchMat = new THREE.MeshStandardMaterial({ color: 0x232d3a, metalness: 0.54, roughness: 0.5 });
+    const benchMat = new THREE.MeshStandardMaterial({ color: 0x263140, metalness: 0.72, roughness: 0.44 });
+    applyPBRTextureSetToMaterial(benchMat, 'steel_deck_industrial', 3, 1, 0.75, {
+      isMobile: isTouchDevice,
+      applyAlbedo: false,
+      roughness: 0.44,
+      metalness: 0.72,
+      envMapIntensity: 1.15,
+    });
     const benchTop = new THREE.Mesh(new RoundedBoxGeometry(6.8, 0.12, 0.9, 2, 0.02), benchMat);
     benchTop.position.set(0, 0.88, -1.45);
+    benchTop.castShadow = !isTouchDevice;
+    benchTop.receiveShadow = !isTouchDevice;
     benchGroup.add(benchTop);
 
-    const crateMat = new THREE.MeshStandardMaterial({ color: 0x3a4a38, metalness: 0.3, roughness: 0.6 });
+    const crateMat = new THREE.MeshStandardMaterial({ color: 0x3a4a38, metalness: 0.38, roughness: 0.56 });
     const ammoCrate = new THREE.Mesh(new RoundedBoxGeometry(0.46, 0.24, 0.28, 2, 0.015), crateMat);
     ammoCrate.position.set(-1.35, 1.06, -1.42);
     ammoCrate.rotation.y = 0.22;
+    ammoCrate.castShadow = !isTouchDevice;
+    ammoCrate.receiveShadow = !isTouchDevice;
     benchGroup.add(ammoCrate);
     rangeEnvGroup.add(benchGroup);
 
@@ -958,12 +1060,58 @@ export function TacticalRange3D({
       parapetMat
     );
     bunkerWall.position.set(0, 0.56, -26.5);
+    bunkerWall.castShadow = !isTouchDevice;
+    bunkerWall.receiveShadow = !isTouchDevice;
     rangeEnvGroup.add(bunkerWall);
 
-    // ==================== 360° GUNSMITH SHOWROOM PEDESTAL ====================
+    // ==================== 360° GUNSMITH SHOWROOM PEDESTAL + 3-POINT STUDIO RIG ====================
     const armoryPedestalGroup = new THREE.Group();
     armoryPedestalGroup.visible = false;
     scene.add(armoryPedestalGroup);
+
+    // 1. Overhead softbox key (illuminates top rail, scope turrets, fluted barrel & cheek rest)
+    const gunsmithKeyLight = new THREE.PointLight(0xfff6e8, 2.6, 9.0, 1.1);
+    gunsmithKeyLight.position.set(0.4, 3.25, -0.85);
+    armoryPedestalGroup.add(gunsmithKeyLight);
+
+    // 2. Front-camera 45° brushed-steel sheen fill (reveals side receiver, bolt handle & bipod)
+    const gunsmithFillLight = new THREE.PointLight(0xddeaff, 1.95, 8.5, 1.1);
+    gunsmithFillLight.position.set(-1.35, 2.15, 0.35);
+    armoryPedestalGroup.add(gunsmithFillLight);
+
+    // 3. Back-rim edge kicker (crisp champagne rim along scope hood, muzzle brake & chassis bevels)
+    const gunsmithRimLight = new THREE.PointLight(0xffd9a0, 2.2, 8.0, 1.1);
+    gunsmithRimLight.position.set(1.45, 2.35, -2.55);
+    armoryPedestalGroup.add(gunsmithRimLight);
+
+    // 4. Gentle underside bounce (prevents lower receiver, mag & grip from crushing to black)
+    const gunsmithBounceLight = new THREE.PointLight(0x9eb8d6, 0.95, 6.5, 1.1);
+    gunsmithBounceLight.position.set(0.0, 0.92, -0.95);
+    armoryPedestalGroup.add(gunsmithBounceLight);
+
+    const syncShowcaseWeaponEnvIntensity = (weaponRoot: THREE.Object3D, inShowcase: boolean) => {
+      weaponRoot.traverse((node) => {
+        const mesh = node as THREE.Mesh;
+        if (!mesh.isMesh) return;
+        const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        for (const m of mats) {
+          if (!m) continue;
+          const std = m as THREE.MeshStandardMaterial;
+          if (!std.isMeshStandardMaterial) continue;
+          if (std.userData?.__preserveGlass || std.userData?.__preserveGlow) continue;
+          if (typeof std.userData.__baseEnvIntensity !== 'number') {
+            std.userData.__baseEnvIntensity =
+              typeof std.envMapIntensity === 'number' ? std.envMapIntensity : 1.0;
+          }
+          const baseEnv = std.userData.__baseEnvIntensity as number;
+          const nextEnv = inShowcase ? Math.max(1.15, baseEnv) : baseEnv;
+          if (Math.abs((std.envMapIntensity ?? 1) - nextEnv) > 0.01) {
+            std.envMapIntensity = nextEnv;
+            std.needsUpdate = true;
+          }
+        }
+      });
+    };
 
     const pedBase = new THREE.Mesh(
       new THREE.CylinderGeometry(0.9, 1.1, 0.18, 8),
@@ -1227,7 +1375,7 @@ export function TacticalRange3D({
     const mpMode = isWeChatMpLearningMode();
     const initWp = stateRef.current.weapon;
     let builtWeapon: BuiltWeapon3D = mpMode
-      ? buildSciFiStarlightDecoder3D(getMpSafeBlasterInfo(initWp.id))
+      ? buildSciFiStarlightDecoder3D(getMpSafeBlasterInfo(initWp.id), isTouchDevice)
       : buildTacticalWeapon3D(
           initWp.modelVariant || initWp.archetype,
           undefined,
@@ -1493,16 +1641,22 @@ export function TacticalRange3D({
       if (flashGroup.parent) flashGroup.parent.remove(flashGroup);
       const parent = builtWeapon.root.parent;
       if (parent) parent.remove(builtWeapon.root);
+      cancelWeaponGlbSwap(builtWeapon);
       disposeBuiltWeapon3D(builtWeapon);
       builtWeapon = mpMode
-        ? buildSciFiStarlightDecoder3D(getMpSafeBlasterInfo(stateRef.current.weapon.id))
+        ? buildSciFiStarlightDecoder3D(getMpSafeBlasterInfo(stateRef.current.weapon.id), isTouchDevice)
         : buildTacticalWeapon3D(archetype, undefined, accentHex);
       applyCosmetics(nextSkin, nextDeltaSkin, nextCharm, nextSpray);
       builtWeapon.muzzlePoint.add(flashGroup);
       const isNarrow = camera.aspect < 1.15;
+      const isSniperSwap =
+        !mpMode &&
+        (stateRef.current.weapon.category === '狙击步枪' ||
+          stateRef.current.weapon.archetype === 'awm');
       if (stateRef.current.mode === 'armory' || stateRef.current.mode === 'victory') {
         builtWeapon.handsGroup.visible = false;
-        builtWeapon.root.scale.setScalar(isNarrow ? 1.25 : 1.9);
+        const swapScale = (isNarrow ? 1.25 : 1.9) * (isSniperSwap ? 0.86 : 1);
+        builtWeapon.root.scale.setScalar(swapScale);
         armoryPivot.add(builtWeapon.root);
       } else {
         builtWeapon.handsGroup.visible = true;
@@ -2171,6 +2325,7 @@ export function TacticalRange3D({
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
+      composer.setSize(w, h);
     });
     resizeObs.observe(host);
 
@@ -2179,6 +2334,7 @@ export function TacticalRange3D({
     let lastNow = performance.now();
     let lastHoverSync = 0;
     let lastAttrSync = 0;
+    let lastShowcaseEnvSyncKey = '';
 
     const animate = (now: number) => {
       rafId = requestAnimationFrame(animate);
@@ -2225,11 +2381,14 @@ export function TacticalRange3D({
       armorCoreGroup.visible = gMode === 'range' && curMode === 'spell';
       siegeWorld.mothershipGroup.visible = gMode === 'siege' && curMode === 'spell';
 
-      // Dynamic Sky / Fog Tint per 3D World (preserves active Delta Weather fog/sky in Range & Gunsmith!)
+      // Dynamic Sky / Fog / IBL Tint per 3D World (preserves physical Sky PMREM in Range & Gunsmith!)
       const envThemeKey = useBattlefieldEnv ? 'battlefield' : gMode;
       if (appliedEnvThemeKey !== envThemeKey) {
         appliedEnvThemeKey = envThemeKey;
         if (useBattlefieldEnv) {
+          if (activeBattlefieldEnvMap) {
+            scene.environment = activeBattlefieldEnvMap;
+          }
           if (scene.background instanceof THREE.Color) {
             scene.background.setHex(activeWeatherBgHex);
           }
@@ -2238,6 +2397,7 @@ export function TacticalRange3D({
             scene.fog.density = activeWeatherFogDensity;
           }
         } else {
+          scene.environment = envRT.texture;
           const wantBgHex =
             gMode === 'siege' ? 0x0a1324 : gMode === 'extraction' ? 0x141219 : 0x111829;
           if (scene.background instanceof THREE.Color) {
@@ -2251,7 +2411,10 @@ export function TacticalRange3D({
       }
 
       const mpNarrowArmory = mpMode && isNarrow && curMode === 'armory';
-      const showcaseScale = isNarrow ? (mpNarrowArmory ? 1.24 : 0.92) : 1.82;
+      const isSniperWeapon =
+        !mpMode && (st.weapon.category === '狙击步枪' || st.weapon.archetype === 'awm');
+      const baseShowcaseScale = isNarrow ? (mpNarrowArmory ? 1.24 : 0.92) : 1.82;
+      const showcaseScale = isSniperWeapon ? baseShowcaseScale * 0.86 : baseShowcaseScale;
 
       if (isShowcase && builtWeapon.root.parent !== armoryPivot) {
         builtWeapon.handsGroup.visible = false;
@@ -2267,6 +2430,14 @@ export function TacticalRange3D({
         weaponRig.add(builtWeapon.root);
       } else if (isShowcase) {
         builtWeapon.root.scale.setScalar(showcaseScale);
+      }
+
+      // Sync Gunsmith studio metallic reflection intensity whenever showcase toggles, weather switches, or async GLB mounts
+      const showcaseEnvKey = `${isShowcase ? 1 : 0}:${currentEnvKey}:${builtWeapon.root.uuid}:${builtWeapon.root.children.length}`;
+      if (lastShowcaseEnvSyncKey !== showcaseEnvKey) {
+        lastShowcaseEnvSyncKey = showcaseEnvKey;
+        scene.environmentIntensity = isShowcase ? 0.78 : 0.58;
+        syncShowcaseWeaponEnvIntensity(builtWeapon.root, isShowcase);
       }
 
       if (gMode !== lastFramedGameMode || curMode !== lastFramedUiMode) {
@@ -2405,9 +2576,15 @@ export function TacticalRange3D({
           weaponRig.rotation.y += (0.72 + Math.sin(t * 1.1) * 0.08 - weaponRig.rotation.y) * Math.min(1, rawDt * 7);
           weaponRig.rotation.z += (-0.18 - weaponRig.rotation.z) * Math.min(1, rawDt * 7);
         } else {
+          const desktopLobbyLiftX = !isNarrow && curMode === 'lobby' ? 0.04 : 0;
+          const desktopLobbyLiftY = !isNarrow && curMode === 'lobby' ? 0.055 : 0;
           tmpHipPos.set(
-            isNarrow ? builtWeapon.hipOffset.x * 0.64 : builtWeapon.hipOffset.x * 0.86,
-            isNarrow ? builtWeapon.hipOffset.y - 0.015 : builtWeapon.hipOffset.y + 0.02,
+            isNarrow
+              ? builtWeapon.hipOffset.x * 0.64
+              : builtWeapon.hipOffset.x * 0.86 + desktopLobbyLiftX,
+            isNarrow
+              ? builtWeapon.hipOffset.y + 0.055
+              : builtWeapon.hipOffset.y + 0.02 + desktopLobbyLiftY,
             isNarrow ? builtWeapon.hipOffset.z + 0.05 : builtWeapon.hipOffset.z + 0.04
           );
           tmpBasePos.lerpVectors(tmpHipPos, builtWeapon.adsOffset, adsLerp);
@@ -2878,7 +3055,7 @@ export function TacticalRange3D({
         }
       }
 
-      renderer.render(scene, camera);
+      composer.render();
     };
 
     const onVisibilityChange = () => {
@@ -2934,6 +3111,7 @@ export function TacticalRange3D({
       shellGeo.dispose();
       shellMat.dispose();
       if (flashGroup.parent) flashGroup.parent.remove(flashGroup);
+      cancelWeaponGlbSwap(builtWeapon);
       disposeBuiltWeapon3D(builtWeapon);
       siegeGunship.dispose();
       siegeJet.dispose();
@@ -2957,7 +3135,16 @@ export function TacticalRange3D({
             if (!m || m.userData?.__sharedResource) continue;
             disposedMats.add(m);
             const std = m as THREE.MeshStandardMaterial;
-            for (const tx of [std.map, std.bumpMap, std.roughnessMap, std.emissiveMap, std.alphaMap]) {
+            for (const tx of [
+              std.map,
+              std.bumpMap,
+              std.normalMap,
+              std.roughnessMap,
+              std.metalnessMap,
+              std.emissiveMap,
+              std.alphaMap,
+              std.aoMap,
+            ]) {
               if (tx && !tx.userData?.__sharedResource) disposedTexs.add(tx);
             }
           }
@@ -2966,6 +3153,7 @@ export function TacticalRange3D({
       for (const g of disposedGeos) g.dispose();
       for (const m of disposedMats) m.dispose();
       for (const tx of disposedTexs) tx.dispose();
+      composer.dispose();
       envRT.dispose();
       renderer.dispose();
     };

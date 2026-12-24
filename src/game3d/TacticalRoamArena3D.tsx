@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import {
   Bomb,
@@ -91,10 +90,35 @@ import {
   disposeBuiltWeapon3D,
   type BuiltWeapon3D,
 } from './weapons3d';
+import {
+  applyPBRTextureSetToMaterial,
+  configurePhotorealRenderer,
+  createContactShadowDisc,
+  createPhotorealComposer,
+} from './PhotorealPBR';
+import {
+  GLB_MATERIAL_SLOTS,
+  mountGlbSwap,
+  type GlbSwapHandle,
+} from './glbLoader';
 
-function buildSciFiStarlightDecoder3D(blaster: MpSafeBlasterInfo): BuiltWeapon3D {
+function cancelWeaponGlbSwap(built: BuiltWeapon3D | null | undefined): void {
+  const handle = built?.root?.userData?.__glbSwapHandle as GlbSwapHandle | undefined;
+  if (handle) {
+    handle.cancel();
+    delete built!.root.userData.__glbSwapHandle;
+  }
+}
+
+function buildSciFiStarlightDecoder3D(
+  blaster: MpSafeBlasterInfo,
+  isMobile = false
+): BuiltWeapon3D {
   const root = new THREE.Group();
   root.name = `mp_scifi_decoder_${blaster.id}`;
+
+  const fallbackGroup = new THREE.Group();
+  fallbackGroup.name = 'mp_decoder_fallback';
 
   const accentColor = new THREE.Color(blaster.accentHex || '#38bdf8');
   const coreColor = new THREE.Color(blaster.coreHex || '#f5c85c');
@@ -117,9 +141,10 @@ function buildSciFiStarlightDecoder3D(blaster: MpSafeBlasterInfo): BuiltWeapon3D
   const coreMat = new THREE.MeshStandardMaterial({
     color: coreColor,
     emissive: coreColor,
-    emissiveIntensity: 1.35,
+    emissiveIntensity: 1.55,
     roughness: 0.14,
     metalness: 0.2,
+    toneMapped: false,
   });
   const holoMat = new THREE.MeshBasicMaterial({
     color: accentColor,
@@ -127,6 +152,7 @@ function buildSciFiStarlightDecoder3D(blaster: MpSafeBlasterInfo): BuiltWeapon3D
     opacity: 0.86,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
+    toneMapped: false,
   });
   const gloveMat = new THREE.MeshStandardMaterial({
     color: 0x243b5e,
@@ -136,29 +162,29 @@ function buildSciFiStarlightDecoder3D(blaster: MpSafeBlasterInfo): BuiltWeapon3D
 
   const mainBody = new THREE.Mesh(new RoundedBoxGeometry(0.115, 0.105, 0.44, 3, 0.036), hullMat);
   mainBody.position.set(0, 0.01, -0.06);
-  root.add(mainBody);
+  fallbackGroup.add(mainBody);
 
   for (const sx of [-0.062, 0.062]) {
     const wing = new THREE.Mesh(new RoundedBoxGeometry(0.022, 0.072, 0.36, 2, 0.01), ivoryMat);
     wing.position.set(sx, 0.014, -0.1);
-    root.add(wing);
+    fallbackGroup.add(wing);
 
     const goldStripe = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.014, 0.34), goldTrimMat);
     goldStripe.position.set(sx * 1.14, 0.024, -0.14);
-    root.add(goldStripe);
+    fallbackGroup.add(goldStripe);
   }
 
   const upperArc = new THREE.Mesh(new RoundedBoxGeometry(0.056, 0.024, 0.44, 2, 0.01), ivoryMat);
   upperArc.position.set(0, 0.076, -0.34);
-  root.add(upperArc);
+  fallbackGroup.add(upperArc);
   const lowerArc = new THREE.Mesh(new RoundedBoxGeometry(0.058, 0.026, 0.42, 2, 0.01), hullMat);
   lowerArc.position.set(0, -0.054, -0.33);
-  root.add(lowerArc);
+  fallbackGroup.add(lowerArc);
 
   const rearCap = new THREE.Mesh(new THREE.SphereGeometry(0.062, 14, 10), goldTrimMat);
   rearCap.scale.set(0.92, 0.86, 1.1);
   rearCap.position.set(0, 0.01, 0.16);
-  root.add(rearCap);
+  fallbackGroup.add(rearCap);
 
   const boltGroup = new THREE.Group();
   boltGroup.position.set(0, 0.012, -0.3);
@@ -168,7 +194,7 @@ function buildSciFiStarlightDecoder3D(blaster: MpSafeBlasterInfo): BuiltWeapon3D
   const crystalHalo = new THREE.Mesh(new THREE.TorusGeometry(0.056, 0.008, 8, 20), holoMat);
   crystalHalo.rotation.y = Math.PI / 2;
   boltGroup.add(crystalHalo);
-  root.add(boltGroup);
+  fallbackGroup.add(boltGroup);
 
   const railCoils: THREE.Mesh[] = [];
   const ringConfigs: Array<[number, number]> = [
@@ -183,23 +209,25 @@ function buildSciFiStarlightDecoder3D(blaster: MpSafeBlasterInfo): BuiltWeapon3D
       i === 1 ? goldTrimMat : holoMat
     );
     ring.position.set(0, 0.012, rz);
-    root.add(ring);
+    fallbackGroup.add(ring);
     railCoils.push(ring);
   }
 
   const reticleGlow = new THREE.Mesh(new THREE.TorusGeometry(0.036, 0.006, 8, 22), holoMat);
   reticleGlow.position.set(0, 0.132, -0.14);
-  root.add(reticleGlow);
+  fallbackGroup.add(reticleGlow);
   const lensCenter = new THREE.Mesh(new THREE.SphereGeometry(0.008, 8, 6), coreMat);
   lensCenter.position.set(0, 0.132, -0.14);
-  root.add(lensCenter);
+  fallbackGroup.add(lensCenter);
 
   const magGroup = new THREE.Group();
   const cell = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.024, 0.11, 10), coreMat);
   cell.position.set(0, -0.075, -0.04);
   cell.rotation.x = 0.2;
   magGroup.add(cell);
-  root.add(magGroup);
+  fallbackGroup.add(magGroup);
+
+  root.add(fallbackGroup);
 
   const handsGroup = new THREE.Group();
   const rightGrip = new THREE.Mesh(new RoundedBoxGeometry(0.068, 0.085, 0.11, 2, 0.024), gloveMat);
@@ -224,6 +252,53 @@ function buildSciFiStarlightDecoder3D(blaster: MpSafeBlasterInfo): BuiltWeapon3D
   const laserOrigin = new THREE.Object3D();
   laserOrigin.position.set(0, 0.012, -0.58);
   root.add(laserOrigin);
+
+  const glbSwap = mountGlbSwap(
+    root,
+    fallbackGroup,
+    'models/weapons/mp_star_decoder.glb',
+    (inst) => {
+      const emissiveMats = inst.materialsBySlot[GLB_MATERIAL_SLOTS.EMISSIVE] || [];
+      for (const m of emissiveMats) {
+        const std = m as THREE.MeshStandardMaterial;
+        if (!std.isMeshStandardMaterial) continue;
+        std.color.copy(accentColor);
+        std.emissive.copy(accentColor);
+        std.emissiveIntensity = 1.95;
+        std.toneMapped = false;
+        std.needsUpdate = true;
+      }
+      const accentMats = inst.materialsBySlot[GLB_MATERIAL_SLOTS.ACCENT] || [];
+      for (const m of accentMats) {
+        const std = m as THREE.MeshStandardMaterial;
+        if (!std.isMeshStandardMaterial) continue;
+        std.color.copy(coreColor);
+        std.metalness = 0.92;
+        std.roughness = 0.18;
+        std.needsUpdate = true;
+      }
+      if (inst.pivots['pivot_muzzle']) {
+        muzzlePoint.position.copy(inst.pivots['pivot_muzzle'].position);
+      }
+      if (inst.pivots['pivot_eject']) {
+        ejectPoint.position.copy(inst.pivots['pivot_eject'].position);
+      }
+      if (inst.pivots['pivot_laser']) {
+        laserOrigin.position.copy(inst.pivots['pivot_laser'].position);
+      }
+      if (inst.pivots['pivot_rail_rotor']) {
+        root.userData.railRotor = inst.pivots['pivot_rail_rotor'];
+      }
+    },
+    {
+      castShadow: !isMobile,
+      receiveShadow: !isMobile,
+      isMobile,
+      applyGunmetalPbr: true,
+      envMapIntensity: 1.25,
+    }
+  );
+  root.userData.__glbSwapHandle = glbSwap;
 
   return {
     root,
@@ -367,7 +442,7 @@ interface Enemy3D {
 interface Crate3D {
   index: number;
   root: THREE.Group;
-  lidPivot: THREE.Group;
+  lidPivot: THREE.Object3D;
   beacon: THREE.Mesh;
   opened: boolean;
   openAngle: number;
@@ -1356,43 +1431,45 @@ export function TacticalRoamArena3D({
       powerPreference: 'high-performance',
       alpha: false,
     });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isTouch ? 1.5 : 2));
+    // ACES Filmic PBR cinematography + desktop soft PCF shadows + mobile DPR <= 1.5
+    configurePhotorealRenderer(renderer, isTouch, { exposure: 0.92 });
     renderer.setSize(width, height);
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.22;
-    renderer.shadowMap.enabled = false;
     host.innerHTML = '';
     host.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
 
-    const pmrem = new THREE.PMREMGenerator(renderer);
-    const envRT = pmrem.fromScene(new RoomEnvironment(), 0.04);
-    scene.environment = envRT.texture;
-    scene.environmentIntensity = 0.85;
-    pmrem.dispose();
-
-    const camera = new THREE.PerspectiveCamera(62, width / height, 0.06, 145);
+    const camera = new THREE.PerspectiveCamera(62, width / height, 0.08, 600);
     scene.add(camera);
 
-    // AAA-Mobile Apex Lexicon Battlefield Environment, Gradient Sky Dome, Landmarks, Cover & Dynamic Weather!
+    // Desktop restrained HDR UnrealBloomPass (only true >1.55 HDR emissives glow; 0 sky/building washout)
+    const composer = createPhotorealComposer(renderer, scene, camera, width, height, isTouch, {
+      threshold: 1.55,
+      strength: 0.14,
+      radius: 0.24,
+    });
+
+    // Photorealistic PBR Apex Lexicon Battlefield, Physical Sky + PMREM IBL, Landmarks, Cover GLBs & Dynamic Weather!
     const envHandle = buildBattlefieldEnvironment3D(scene, {
       mapId,
       weatherId,
       arenaMode: 'roam',
       isMobile: isTouch,
+      renderer,
     });
+    renderer.toneMappingExposure = Math.min(renderer.toneMappingExposure, 0.92);
+    scene.environmentIntensity = 0.58;
 
     const mpMode = isWeChatMpLearningMode();
     const muzzleFlashLight = new THREE.PointLight(mpMode ? 0x38bdf8 : 0xffb84d, 0, 8, 1.8);
     muzzleFlashLight.position.set(0.2, -0.05, -1.0);
     camera.add(muzzleFlashLight);
 
-    // First-person PBR Weapon (or Sci-Fi Starlight Energy Decoder in WeChat MP learning mode!)
+    // First-person PBR Weapon (or Sci-Fi Starlight Energy Decoder GLB in WeChat MP learning mode!)
     const weaponRig = new THREE.Group();
     camera.add(weaponRig);
     const builtWeapon: BuiltWeapon3D = mpMode
-      ? buildSciFiStarlightDecoder3D(getMpSafeBlasterInfo(weaponRef.current.id))
+      ? buildSciFiStarlightDecoder3D(getMpSafeBlasterInfo(weaponRef.current.id), isTouch)
       : buildTacticalWeapon3D(weaponRef.current.modelVariant || weaponRef.current.archetype);
     if (!mpMode) {
       applyWeaponCosmetics3D(builtWeapon, {
@@ -1416,7 +1493,7 @@ export function TacticalRoamArena3D({
     // Subtle vertical Emerald Extraction LZ Sky Beacon over the env's Helipad
     const padRing = new THREE.Mesh(
       new THREE.RingGeometry(2.9, 3.35, 32),
-      new THREE.MeshBasicMaterial({ color: 0x2dd48a, side: THREE.DoubleSide })
+      new THREE.MeshBasicMaterial({ color: 0x2dd48a, side: THREE.DoubleSide, toneMapped: false })
     );
     padRing.rotation.x = -Math.PI / 2;
     padRing.position.set(EXTRACT_POS.x, 0.08, EXTRACT_POS.z);
@@ -1435,39 +1512,66 @@ export function TacticalRoamArena3D({
     padBeam.position.set(EXTRACT_POS.x, 9, EXTRACT_POS.z);
     scene.add(padBeam);
 
-    // ==================== 8-10 COLOR-CODED 3D SUPPLY CRATES ====================
+    // ==================== 8-10 COLOR-CODED PELICAN ARMORED 3D SUPPLY CRATES ====================
     const crates3D: Crate3D[] = [];
     const crateHitboxes: THREE.Mesh[] = [];
+    const crateGlbSwaps: GlbSwapHandle[] = [];
+    const crateAbortController = new AbortController();
 
     cratesRef.current.forEach((cd, idx) => {
       const col = CRATE_SUPPLY_META[cd.supplyType].colorHex;
+      const shellTintHex =
+        cd.supplyType === 'mythic_vault'
+          ? 0x45121d
+          : cd.supplyType === 'shield_breaker'
+            ? 0x3f2e12
+            : 0x1e293b;
       const root = new THREE.Group();
       root.position.set(cd.x, 0, cd.z);
 
+      const fallbackGroup = new THREE.Group();
+      fallbackGroup.name = `crate_fallback_${idx}`;
+
       const boxMat = new THREE.MeshStandardMaterial({
-        color: cd.supplyType === 'mythic_vault' ? 0x45121d : cd.supplyType === 'shield_breaker' ? 0x3f2e12 : 0x1e293b,
+        color: shellTintHex,
         metalness: 0.68,
-        roughness: 0.32,
+        roughness: 0.36,
+      });
+      applyPBRTextureSetToMaterial(boxMat, 'steel_deck_industrial', 2, 2, 0.65, {
+        isMobile: isTouch,
+        applyAlbedo: false,
+        roughness: 0.36,
+        metalness: 0.68,
       });
       const glowMat = new THREE.MeshBasicMaterial({ color: col, toneMapped: false });
 
       const base = new THREE.Mesh(new RoundedBoxGeometry(1.4, 0.76, 0.96, 2, 0.05), boxMat);
       base.position.y = 0.38;
-      root.add(base);
+      base.castShadow = !isTouch;
+      base.receiveShadow = !isTouch;
+      fallbackGroup.add(base);
 
       const trim = new THREE.Mesh(new THREE.BoxGeometry(1.46, 0.11, 1.0), glowMat);
       trim.position.y = 0.7;
-      root.add(trim);
+      fallbackGroup.add(trim);
 
       const lidPivot = new THREE.Group();
       lidPivot.position.set(0, 0.76, -0.47);
       const lid = new THREE.Mesh(new RoundedBoxGeometry(1.42, 0.22, 0.96, 2, 0.04), boxMat);
       lid.position.set(0, 0.11, 0.47);
+      lid.castShadow = !isTouch;
+      lid.receiveShadow = !isTouch;
       lidPivot.add(lid);
       const lockBadge = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.16, 0.08), glowMat);
       lockBadge.position.set(0, 0.08, 0.95);
       lidPivot.add(lockBadge);
-      root.add(lidPivot);
+      fallbackGroup.add(lidPivot);
+
+      root.add(fallbackGroup);
+
+      if (isTouch) {
+        root.add(createContactShadowDisc(0.92, 0.72, 0.52));
+      }
 
       const beacon = new THREE.Mesh(
         new THREE.CylinderGeometry(0.16, 0.36, 8.2, 12, 1, true),
@@ -1493,17 +1597,63 @@ export function TacticalRoamArena3D({
       crateHitboxes.push(tapHitbox);
 
       scene.add(root);
-      crates3D.push({
+      const crateEntry: Crate3D = {
         index: idx,
         root,
         lidPivot,
         beacon,
         opened: cd.opened,
-        openAngle: 0,
+        openAngle: cd.opened ? -1.65 : 0,
         x: cd.x,
         z: cd.z,
         supplyType: cd.supplyType,
-      });
+      };
+      crates3D.push(crateEntry);
+
+      // Hot-swap to Blender Pelican armored supply crate GLB with live `pivot_lid` animation binding!
+      const crateSwap = mountGlbSwap(
+        root,
+        fallbackGroup,
+        'models/props/prop_supply_crate.glb',
+        (inst) => {
+          const primaryMats = inst.materialsBySlot[GLB_MATERIAL_SLOTS.METAL_PRIMARY] || [];
+          for (const m of primaryMats) {
+            const std = m as THREE.MeshStandardMaterial;
+            if (!std.isMeshStandardMaterial) continue;
+            std.color.setHex(shellTintHex);
+            applyPBRTextureSetToMaterial(std, 'steel_deck_industrial', 2, 2, 0.65, {
+              isMobile: isTouch,
+              applyAlbedo: false,
+              roughness: 0.36,
+              metalness: 0.68,
+              envMapIntensity: 1.12,
+            });
+          }
+          const emissiveMats = inst.materialsBySlot[GLB_MATERIAL_SLOTS.EMISSIVE] || [];
+          for (const m of emissiveMats) {
+            const std = m as THREE.MeshStandardMaterial;
+            if (!std.isMeshStandardMaterial) continue;
+            std.color.setHex(col);
+            std.emissive.setHex(col);
+            std.emissiveIntensity = 1.85;
+            std.toneMapped = false;
+            std.needsUpdate = true;
+          }
+          const glbLid = inst.pivots['pivot_lid'] || inst.pivots['lid'];
+          if (glbLid) {
+            crateEntry.lidPivot = glbLid;
+            glbLid.rotation.x = crateEntry.openAngle;
+          }
+        },
+        {
+          signal: crateAbortController.signal,
+          castShadow: !isTouch,
+          receiveShadow: !isTouch,
+          isMobile: isTouch,
+          envMapIntensity: 1.1,
+        }
+      );
+      crateGlbSwaps.push(crateSwap);
     });
 
     openCrateFnRef.current = (idx: number) => {
@@ -2718,6 +2868,7 @@ export function TacticalRoamArena3D({
       camera.aspect = nw / nh;
       camera.updateProjectionMatrix();
       renderer.setSize(nw, nh);
+      composer.setSize(nw, nh);
     });
     resizeObs.observe(host);
 
@@ -3379,7 +3530,7 @@ export function TacticalRoamArena3D({
         }
       }
 
-      renderer.render(scene, camera);
+      composer.render();
     };
 
     const onVisibilityChange = () => {
@@ -3410,6 +3561,9 @@ export function TacticalRoamArena3D({
       window.removeEventListener('pointerup', onPointerUp);
       window.removeEventListener('pointercancel', onPointerUp);
       dom.removeEventListener('contextmenu', onContextMenu);
+      crateAbortController.abort();
+      for (const sw of crateGlbSwaps) sw.cancel();
+      crateGlbSwaps.length = 0;
       for (const fx of activeFX) fx.dispose();
       activeFX.length = 0;
       for (const tr of tracers) {
@@ -3432,6 +3586,7 @@ export function TacticalRoamArena3D({
         en.aircraftRig?.dispose();
       }
       weaponRig.remove(builtWeapon.root);
+      cancelWeaponGlbSwap(builtWeapon);
       disposeBuiltWeapon3D(builtWeapon);
       builtWeaponRef.current = null;
       envHandle.dispose();
@@ -3444,7 +3599,16 @@ export function TacticalRoamArena3D({
         if (disposedMats.has(m) || m.userData?.__sharedResource) return;
         disposedMats.add(m);
         const std = m as THREE.MeshStandardMaterial;
-        const maps = [std.map, std.bumpMap, std.roughnessMap, std.metalnessMap, std.emissiveMap];
+        const maps = [
+          std.map,
+          std.bumpMap,
+          std.normalMap,
+          std.roughnessMap,
+          std.metalnessMap,
+          std.emissiveMap,
+          std.alphaMap,
+          std.aoMap,
+        ];
         for (const tex of maps) {
           if (tex && !disposedTexs.has(tex) && !tex.userData?.__sharedResource) {
             disposedTexs.add(tex);
@@ -3468,7 +3632,7 @@ export function TacticalRoamArena3D({
         }
       });
 
-      envRT.dispose();
+      composer.dispose();
       renderer.dispose();
     };
   }, [stageDef, mapId, weatherId, diffTuning, addAmmo, flashDmgPopup, showToast, stopAutoFire]);

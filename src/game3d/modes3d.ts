@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { mountGlbSwap, type GlbSwapHandle } from './glbLoader';
+import { applyPBRTextureSetToMaterial } from './PhotorealPBR';
 
 export type GameMode3D = 'range' | 'siege' | 'extraction' | 'tower';
 
@@ -7,7 +9,7 @@ export interface DroneRig3D {
   index: number;
   root: THREE.Group;
   bodyGroup: THREE.Group;
-  rotors: THREE.Mesh[];
+  rotors: THREE.Object3D[];
   hitbox: THREE.Mesh;
   headHitbox: THREE.Mesh;
   canvas: HTMLCanvasElement;
@@ -26,8 +28,9 @@ export interface SiegeWorld3D {
   dronesGroup: THREE.Group;
   drones: DroneRig3D[];
   mothershipGroup: THREE.Group;
-  mothershipRotors: THREE.Mesh[];
+  mothershipRotors: THREE.Object3D[];
   mothershipCoreMat: THREE.MeshStandardMaterial;
+  dispose?: () => void;
 }
 
 export interface ExtractionWorld3D {
@@ -38,6 +41,7 @@ export interface ExtractionWorld3D {
   relicMeshes: THREE.Mesh[]; // 0: Watch, 1: Quantum Cube, 2: Crimson Star Core
   beaconBeam: THREE.Mesh;
   laserGrid: THREE.Group;
+  dispose?: () => void;
 }
 
 export interface TowerWorld3D {
@@ -48,6 +52,47 @@ export interface TowerWorld3D {
   turretShield: THREE.Mesh;
   orbitalBeam: THREE.Mesh;
   orbitalRing: THREE.Mesh;
+  dispose?: () => void;
+}
+
+/**
+ * Wraps a Blender Y-up rotor pivot so incrementing `adapter.rotation.z`
+ * (used by TacticalRange3D's frame loop) produces pure horizontal Y-axis spin:
+ * Rx(-PI/2) * Rz(theta) * Rx(+PI/2) === Ry(theta).
+ */
+function attachZToYRotorAdapter(pivotNode: THREE.Object3D): THREE.Object3D {
+  const spinAdapter = new THREE.Group();
+  spinAdapter.rotation.x = -Math.PI / 2;
+
+  const counterTilt = new THREE.Group();
+  counterTilt.rotation.x = Math.PI / 2;
+
+  const existing = [...pivotNode.children];
+  for (let i = 0; i < existing.length; i++) {
+    counterTilt.add(existing[i]);
+  }
+  spinAdapter.add(counterTilt);
+  pivotNode.add(spinAdapter);
+  return spinAdapter;
+}
+
+function attachAutoCancelCleanup(
+  envGroup: THREE.Group,
+  swaps: GlbSwapHandle[],
+  abortController: AbortController
+): () => void {
+  let cleaned = false;
+  const dispose = () => {
+    if (cleaned) return;
+    cleaned = true;
+    abortController.abort();
+    for (let i = 0; i < swaps.length; i++) {
+      swaps[i].cancel();
+    }
+    swaps.length = 0;
+  };
+  envGroup.addEventListener('removed', dispose);
+  return dispose;
 }
 
 /** Crisp unlit holographic callout tag mounted over 3D drones / mech minions */
@@ -156,34 +201,52 @@ export function paintHoloTag(
 }
 
 /**
- * MODE 2: OUTDOOR NIGHT FORWARD OPERATING BASE + 4 FLYING 3D ARMED DRONES + MOTHERSHIP BOSS!
+ * MODE 2: FORWARD OPERATING BASE WITH PHOTOREALISTIC PBR CONCRETE/SANDBAGS,
+ * BLENDER COVER PROPS, PHASED-ARRAY RADAR MAST & 4 REALISTIC CARBON QUAD-ROTOR DRONES!
  */
 export function buildDroneSiegeWorld(): SiegeWorld3D {
   const envGroup = new THREE.Group();
   envGroup.visible = false;
 
-  // Starry night tactical horizon ground
-  const ground = new THREE.Mesh(
-    new THREE.PlaneGeometry(90, 90),
-    new THREE.MeshStandardMaterial({ color: 0x18212b, roughness: 0.9, metalness: 0.1 })
-  );
+  const glbSwaps: GlbSwapHandle[] = [];
+  const abortController = new AbortController();
+
+  // 1. Weathered Concrete PBR Forward Operating Base Ground (zero plastic flat grey!)
+  const groundMat = new THREE.MeshStandardMaterial({
+    color: 0x7a8592,
+    roughness: 0.88,
+    metalness: 0.06,
+  });
+  applyPBRTextureSetToMaterial(groundMat, 'concrete_weathered', 14, 14, 0.9, {
+    applyAlbedo: true,
+    envMapIntensity: 0.7,
+  });
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(90, 90), groundMat);
   ground.rotation.x = -Math.PI / 2;
   ground.position.set(0, 0, -28);
+  ground.receiveShadow = true;
   envGroup.add(ground);
 
-  // Runway / perimeter floodlight grid lines on tarmac
-  const stripeMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
-  for (const x of [-6, 0, 6]) {
-    const line = new THREE.Mesh(new THREE.PlaneGeometry(0.14, 52), stripeMat);
+  // Subtle painted tactical runway markings on concrete apron
+  const stripeMat = new THREE.MeshStandardMaterial({
+    color: 0xc29b4a,
+    roughness: 0.82,
+    metalness: 0.05,
+    transparent: true,
+    opacity: 0.55,
+  });
+  for (const x of [-5.8, 0, 5.8]) {
+    const line = new THREE.Mesh(new THREE.PlaneGeometry(0.14, 50), stripeMat);
     line.rotation.x = -Math.PI / 2;
-    line.position.set(x, 0.02, -26);
+    line.position.set(x, 0.018, -26);
+    line.receiveShadow = true;
     envGroup.add(line);
   }
 
-  // Distant mountain/city tactical silhouette ridge
-  const ridgeMat = new THREE.MeshStandardMaterial({ color: 0x111926, roughness: 0.95 });
+  // Distant tactical skyline / mountain ridge
+  const ridgeMat = new THREE.MeshStandardMaterial({ color: 0x1a2433, roughness: 0.94, metalness: 0.05 });
   for (let i = 0; i < 9; i++) {
-    const h = 4 + ((i * 7) % 8);
+    const h = 4.5 + ((i * 7) % 8);
     const w = 7 + ((i * 5) % 6);
     const peak = new THREE.Mesh(new THREE.ConeGeometry(w, h, 4), ridgeMat);
     peak.position.set(-28 + i * 7, h / 2 - 0.5, -52 - (i % 3) * 4);
@@ -191,74 +254,232 @@ export function buildDroneSiegeWorld(): SiegeWorld3D {
     envGroup.add(peak);
   }
 
-  // Starfield points high above night battlefield
-  const starPos = new Float32Array(180 * 3);
-  for (let i = 0; i < 180; i++) {
+  // Subtle high-altitude stars
+  const starPos = new Float32Array(120 * 3);
+  for (let i = 0; i < 120; i++) {
     starPos[i * 3] = (Math.random() - 0.5) * 90;
-    starPos[i * 3 + 1] = 8 + Math.random() * 28;
-    starPos[i * 3 + 2] = -20 - Math.random() * 45;
+    starPos[i * 3 + 1] = 10 + Math.random() * 26;
+    starPos[i * 3 + 2] = -24 - Math.random() * 42;
   }
   const starGeo = new THREE.BufferGeometry();
   starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
   envGroup.add(
     new THREE.Points(
       starGeo,
-      new THREE.PointsMaterial({ color: 0xdbeafe, size: 0.22, transparent: true, opacity: 0.8 })
+      new THREE.PointsMaterial({ color: 0xdbeafe, size: 0.18, transparent: true, opacity: 0.55 })
     )
   );
 
-  // Foreground FOB Sandbag & Steel Perimeter Wall (low profile so portrait bottom-row drones stay 100% unobstructed!)
-  const wallMat = new THREE.MeshStandardMaterial({ color: 0x3b444f, metalness: 0.5, roughness: 0.65 });
-  const sandMat = new THREE.MeshStandardMaterial({ color: 0x6f624c, roughness: 0.9 });
-  const wall = new THREE.Mesh(new RoundedBoxGeometry(11.5, 0.62, 0.6, 2, 0.05), wallMat);
-  wall.position.set(0, 0.24, -3.2);
+  // 2. Foreground FOB Weathered Concrete Parapet & Textured Woven Burlap Sandbags
+  const wallMat = new THREE.MeshStandardMaterial({
+    color: 0x86909c,
+    metalness: 0.08,
+    roughness: 0.88,
+  });
+  applyPBRTextureSetToMaterial(wallMat, 'concrete_weathered', 5, 1, 0.95, {
+    applyAlbedo: true,
+    envMapIntensity: 0.65,
+  });
+
+  const sandMat = new THREE.MeshStandardMaterial({
+    color: 0xbda98a,
+    roughness: 0.95,
+    metalness: 0.0,
+  });
+  applyPBRTextureSetToMaterial(sandMat, 'burlap_sandbag', 2, 1, 1.1, {
+    applyAlbedo: true,
+    envMapIntensity: 0.5,
+  });
+
+  const steelMat = new THREE.MeshStandardMaterial({
+    color: 0x455264,
+    metalness: 0.72,
+    roughness: 0.42,
+  });
+  applyPBRTextureSetToMaterial(steelMat, 'steel_deck_industrial', 2, 3, 0.8, {
+    applyAlbedo: true,
+    envMapIntensity: 0.85,
+  });
+
+  const darkTrimMat = new THREE.MeshStandardMaterial({
+    color: 0x1e2632,
+    metalness: 0.8,
+    roughness: 0.36,
+  });
+
+  const wall = new THREE.Mesh(new RoundedBoxGeometry(11.5, 0.62, 0.62, 2, 0.04), wallMat);
+  wall.position.set(0, 0.25, -3.25);
+  wall.castShadow = true;
+  wall.receiveShadow = true;
   envGroup.add(wall);
 
+  // Realistic staggered two-row burlap sandbag line atop parapet (low profile so drones remain unobstructed)
   for (let i = -4; i <= 4; i++) {
-    const bag = new THREE.Mesh(new RoundedBoxGeometry(0.95, 0.24, 0.42, 2, 0.08), sandMat);
-    bag.position.set(i * 1.05, 0.66, -3.15);
-    bag.rotation.y = (i % 2 === 0 ? 1 : -1) * 0.06;
+    const bag = new THREE.Mesh(new RoundedBoxGeometry(0.96, 0.23, 0.44, 3, 0.08), sandMat);
+    bag.position.set(i * 1.04 + ((i & 1) ? 0.05 : -0.04), 0.65, -3.18);
+    bag.rotation.y = (i % 2 === 0 ? 1 : -1) * 0.07;
+    bag.rotation.z = ((i % 3) - 1) * 0.03;
+    bag.castShadow = true;
+    bag.receiveShadow = true;
     envGroup.add(bag);
   }
 
-  // Twin Floodlight Watchtowers flanking the base
-  const steelMat = new THREE.MeshStandardMaterial({ color: 0x2a3646, metalness: 0.75, roughness: 0.35 });
-  const floodMat = new THREE.MeshBasicMaterial({ color: 0xfef3c7 });
-  for (const sx of [-7.5, 7.5]) {
-    const mast = new THREE.Mesh(new THREE.BoxGeometry(0.45, 7.5, 0.45), steelMat);
-    mast.position.set(sx, 3.75, -14);
+  // 3. Real Blender 4.0 Battlefield Props: Jersey Barriers, ISO Cargo Containers & Pelican Supply Crate
+  for (const [bx, bz, rotY] of [
+    [-4.6, -5.8, 0.32],
+    [4.7, -5.8, -0.32],
+    [-2.4, -10.4, 0.08],
+    [2.6, -10.8, -0.12],
+  ] as const) {
+    const anchor = new THREE.Group();
+    anchor.position.set(bx, 0, bz);
+    anchor.rotation.y = rotY;
+    envGroup.add(anchor);
+    glbSwaps.push(
+      mountGlbSwap(anchor, null, 'models/props/prop_jersey_barrier.glb', undefined, {
+        signal: abortController.signal,
+        castShadow: true,
+        receiveShadow: true,
+        envMapIntensity: 0.78,
+        scale: 0.92,
+      })
+    );
+  }
+
+  for (const [cx, cz, rotY] of [
+    [-9.8, -16.2, 0.28],
+    [9.6, -15.4, -0.34],
+  ] as const) {
+    const containerAnchor = new THREE.Group();
+    containerAnchor.position.set(cx, 0, cz);
+    containerAnchor.rotation.y = rotY;
+    envGroup.add(containerAnchor);
+    glbSwaps.push(
+      mountGlbSwap(containerAnchor, null, 'models/props/prop_cargo_container.glb', undefined, {
+        signal: abortController.signal,
+        castShadow: true,
+        receiveShadow: true,
+        envMapIntensity: 0.85,
+        scale: 0.95,
+      })
+    );
+  }
+
+  const crateAnchor = new THREE.Group();
+  crateAnchor.position.set(4.5, 0, -3.85);
+  crateAnchor.rotation.y = -0.42;
+  envGroup.add(crateAnchor);
+  glbSwaps.push(
+    mountGlbSwap(crateAnchor, null, 'models/props/prop_supply_crate.glb', undefined, {
+      signal: abortController.signal,
+      castShadow: true,
+      receiveShadow: true,
+      envMapIntensity: 0.9,
+      scale: 0.88,
+    })
+  );
+
+  // 4. Twin Industrial Steel Floodlight Watchtowers flanking the FOB
+  const floodMat = new THREE.MeshStandardMaterial({
+    color: 0xfff3d6,
+    emissive: 0xffd27d,
+    emissiveIntensity: 1.35,
+    roughness: 0.25,
+  });
+  for (const sx of [-7.8, 7.8]) {
+    const towerBase = new THREE.Mesh(new RoundedBoxGeometry(1.15, 0.55, 1.15, 2, 0.04), wallMat);
+    towerBase.position.set(sx, 0.275, -14.2);
+    towerBase.castShadow = true;
+    towerBase.receiveShadow = true;
+    envGroup.add(towerBase);
+
+    const mast = new THREE.Mesh(new RoundedBoxGeometry(0.42, 7.4, 0.42, 2, 0.04), steelMat);
+    mast.position.set(sx, 3.9, -14.2);
+    mast.castShadow = true;
     envGroup.add(mast);
 
-    const lamp = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.5, 0.35), floodMat);
-    lamp.position.set(sx * 0.94, 7.2, -13.6);
+    const hood = new THREE.Mesh(new RoundedBoxGeometry(1.48, 0.52, 0.48, 2, 0.04), darkTrimMat);
+    hood.position.set(sx * 0.94, 7.35, -13.95);
+    hood.rotation.y = sx > 0 ? -0.35 : 0.35;
+    envGroup.add(hood);
+
+    const lamp = new THREE.Mesh(new THREE.PlaneGeometry(1.26, 0.32), floodMat);
+    lamp.position.set(sx * 0.94, 7.35, -13.7);
     lamp.rotation.y = sx > 0 ? -0.35 : 0.35;
     envGroup.add(lamp);
   }
 
-  // Rotating Tactical Radar Dish on Left Flank
+  // 5. Realistic Grounded Armored Phased-Array Tactical Radar Mast on Left Flank
+  //    (Replaces old cartoon SphereGeometry lollipop!)
+  const radarPlinth = new THREE.Mesh(new RoundedBoxGeometry(1.45, 0.52, 1.45, 2, 0.04), wallMat);
+  radarPlinth.position.set(-6.8, 0.26, -10.2);
+  radarPlinth.castShadow = true;
+  radarPlinth.receiveShadow = true;
+  envGroup.add(radarPlinth);
+
+  const radarTower = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.38, 3.1, 8), steelMat);
+  radarTower.position.set(-6.8, 2.05, -10.2);
+  radarTower.castShadow = true;
+  envGroup.add(radarTower);
+
+  // Rotating Phased-Array Radar Head (mounted atop stationary tower)
   const radarDish = new THREE.Group();
-  radarDish.position.set(-6.5, 3.8, -9.5);
-  const dishPed = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.55, 3.8, 8), steelMat);
-  dishPed.position.y = -1.9;
-  radarDish.add(dishPed);
-  const dishBowl = new THREE.Mesh(
-    new THREE.SphereGeometry(1.15, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.45),
-    new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.7, roughness: 0.3, side: THREE.DoubleSide })
-  );
-  dishBowl.rotation.x = Math.PI * 0.65;
-  radarDish.add(dishBowl);
+  radarDish.position.set(-6.8, 3.72, -10.2);
+  const rotorHub = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.32, 0.38, 10), darkTrimMat);
+  radarDish.add(rotorHub);
+
+  const arrayHousing = new THREE.Mesh(new RoundedBoxGeometry(1.52, 0.78, 0.22, 2, 0.03), steelMat);
+  arrayHousing.position.set(0, 0.34, 0.05);
+  arrayHousing.rotation.x = -0.18;
+  arrayHousing.castShadow = true;
+  radarDish.add(arrayHousing);
+
+  const arrayFaceMat = new THREE.MeshStandardMaterial({
+    color: 0x16202e,
+    metalness: 0.85,
+    roughness: 0.26,
+  });
+  const arrayFace = new THREE.Mesh(new RoundedBoxGeometry(1.36, 0.62, 0.06, 2, 0.02), arrayFaceMat);
+  arrayFace.position.set(0, 0.34, 0.16);
+  arrayFace.rotation.x = -0.18;
+  radarDish.add(arrayFace);
+
+  const goldTrimMat = new THREE.MeshStandardMaterial({
+    color: 0xe2b86b,
+    metalness: 0.88,
+    roughness: 0.22,
+  });
+  const arrayRail = new THREE.Mesh(new RoundedBoxGeometry(1.42, 0.06, 0.09, 2, 0.015), goldTrimMat);
+  arrayRail.position.set(0, 0.74, 0.08);
+  radarDish.add(arrayRail);
+
+  const beaconMat = new THREE.MeshStandardMaterial({
+    color: 0xf59e0b,
+    emissive: 0xf59e0b,
+    emissiveIntensity: 1.9,
+    toneMapped: false,
+  });
+  const beaconTip = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.055, 0.16, 8), beaconMat);
+  beaconTip.position.set(0, 0.86, 0.04);
+  radarDish.add(beaconTip);
   envGroup.add(radarDish);
 
-  // ==================== 4 ARMED FLYING 3D QUAD-ROTOR DRONES ====================
+  // ==================== 4 ARMED FLYING 3D QUAD-ROTOR DRONES (BLENDER GLB HOT-SWAP!) ====================
   const dronesGroup = new THREE.Group();
   envGroup.add(dronesGroup);
 
   const drones: DroneRig3D[] = [];
   const droneBodyMat = new THREE.MeshStandardMaterial({ color: 0x263140, metalness: 0.82, roughness: 0.28 });
   const droneArmorMat = new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.72, roughness: 0.34 });
-  const rotorMat = new THREE.MeshBasicMaterial({ color: 0x7dd3fc, transparent: true, opacity: 0.72, side: THREE.DoubleSide });
+  const rotorMat = new THREE.MeshBasicMaterial({ color: 0x7dd3fc, transparent: true, opacity: 0.68, side: THREE.DoubleSide });
   const eyeMat = new THREE.MeshBasicMaterial({ color: 0xf43f5e, toneMapped: false });
-  const critMat = new THREE.MeshBasicMaterial({ color: 0xf59e0b, toneMapped: false });
+  const critMat = new THREE.MeshStandardMaterial({
+    color: 0xe2b86b,
+    emissive: 0xd97706,
+    emissiveIntensity: 1.45,
+    metalness: 0.82,
+    roughness: 0.24,
+  });
 
   const xs = [-3.6, -1.2, 1.2, 3.6];
   const ys = [3.1, 2.55, 2.75, 3.2];
@@ -270,22 +491,18 @@ export function buildDroneSiegeWorld(): SiegeWorld3D {
     const bodyGroup = new THREE.Group();
     root.add(bodyGroup);
 
-    // Armored central fuselage
+    // Fallback procedural drone container (hidden the instant enemy_scout_drone.glb mounts!)
+    const proceduralFallback = new THREE.Group();
+    bodyGroup.add(proceduralFallback);
+
     const hull = new THREE.Mesh(new RoundedBoxGeometry(1.05, 0.38, 0.85, 2, 0.06), droneBodyMat);
-    bodyGroup.add(hull);
+    proceduralFallback.add(hull);
 
-    // Glowing crimson camera eye sensor (front)
-    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.15, 12, 12), eyeMat);
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.14, 12, 12), eyeMat);
     eye.position.set(0, -0.02, 0.42);
-    bodyGroup.add(eye);
+    proceduralFallback.add(eye);
 
-    // Top golden CRIT ×2 turbine core!
-    const critCore = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.28, 0.16, 12), critMat);
-    critCore.position.set(0, 0.28, 0);
-    bodyGroup.add(critCore);
-
-    // 4 Quad-Rotor Booms + Spinning Rotor Discs
-    const rotors: THREE.Mesh[] = [];
+    const rotors: THREE.Object3D[] = [];
     for (const [bx, bz] of [
       [-0.78, -0.48],
       [0.78, -0.48],
@@ -295,18 +512,23 @@ export function buildDroneSiegeWorld(): SiegeWorld3D {
       const arm = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.07, 0.1), droneArmorMat);
       arm.position.set(bx * 0.55, 0.06, bz * 0.55);
       arm.rotation.y = Math.atan2(bz, bx);
-      bodyGroup.add(arm);
+      proceduralFallback.add(arm);
 
       const pod = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.12, 0.18, 10), droneArmorMat);
       pod.position.set(bx, 0.08, bz);
-      bodyGroup.add(pod);
+      proceduralFallback.add(pod);
 
       const blade = new THREE.Mesh(new THREE.CircleGeometry(0.36, 12), rotorMat);
       blade.rotation.x = -Math.PI / 2;
       blade.position.set(bx, 0.2, bz);
-      bodyGroup.add(blade);
+      proceduralFallback.add(blade);
       rotors.push(blade);
     }
+
+    // Top golden CRIT ×2 turbine beacon (stays visible over GLB dorsal housing as crit target!)
+    const critCore = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.23, 0.14, 12), critMat);
+    critCore.position.set(0, 0.3, 0);
+    bodyGroup.add(critCore);
 
     // Crisp unlit overhead Holographic Word Plate suspended below drone belly!
     const canvas = document.createElement('canvas');
@@ -339,8 +561,7 @@ export function buildDroneSiegeWorld(): SiegeWorld3D {
     headHitbox.userData = { targetIndex: i, isHeadshot: true };
     bodyGroup.add(headHitbox);
 
-    dronesGroup.add(root);
-    drones.push({
+    const rig: DroneRig3D = {
       index: i,
       root,
       bodyGroup,
@@ -355,7 +576,40 @@ export function buildDroneSiegeWorld(): SiegeWorld3D {
       crashVel: new THREE.Vector3(),
       baseX: xs[i],
       baseY: ys[i],
-    });
+    };
+
+    // Progressive hot-swap to realistic Blender 4.0 forged-carbon quad-rotor drone!
+    glbSwaps.push(
+      mountGlbSwap(
+        bodyGroup,
+        proceduralFallback,
+        'models/enemies/enemy_scout_drone.glb',
+        (instance) => {
+          const glbRotors: THREE.Object3D[] = [];
+          for (let r = 1; r <= 4; r++) {
+            const pName = `pivot_rotor_${r}`;
+            const pivot = instance.pivots[pName] || instance.root.getObjectByName(pName);
+            if (pivot) {
+              glbRotors.push(attachZToYRotorAdapter(pivot));
+            }
+          }
+          if (glbRotors.length > 0) {
+            rig.rotors = glbRotors;
+          }
+        },
+        {
+          signal: abortController.signal,
+          scale: 1.55,
+          castShadow: true,
+          receiveShadow: true,
+          applyGunmetalPbr: true,
+          envMapIntensity: 1.0,
+        }
+      )
+    );
+
+    dronesGroup.add(root);
+    drones.push(rig);
   }
 
   // ==================== GIANT 3D MOTHERSHIP BOSS (PHASE 3 IN SIEGE MODE) ====================
@@ -364,32 +618,36 @@ export function buildDroneSiegeWorld(): SiegeWorld3D {
   mothershipGroup.visible = false;
   envGroup.add(mothershipGroup);
 
-  const bossHull = new THREE.Mesh(new RoundedBoxGeometry(4.4, 1.15, 2.2, 2, 0.12), droneBodyMat);
-  mothershipGroup.add(bossHull);
+  const mothershipFallback = new THREE.Group();
+  mothershipGroup.add(mothershipFallback);
+
+  const bossHull = new THREE.Mesh(new RoundedBoxGeometry(4.4, 1.15, 2.2, 2, 0.12), steelMat);
+  mothershipFallback.add(bossHull);
 
   const mothershipCoreMat = new THREE.MeshStandardMaterial({
     color: 0xf43f5e,
     emissive: 0xe11d48,
-    emissiveIntensity: 2.2,
+    emissiveIntensity: 1.9,
     roughness: 0.2,
+    toneMapped: false,
   });
-  const bossCore = new THREE.Mesh(new THREE.OctahedronGeometry(0.75, 1), mothershipCoreMat);
-  bossCore.position.set(0, -0.32, 0.9);
+  const bossCore = new THREE.Mesh(new THREE.OctahedronGeometry(0.68, 1), mothershipCoreMat);
+  bossCore.position.set(0, -0.36, 0.92);
   mothershipGroup.add(bossCore);
 
-  const mothershipRotors: THREE.Mesh[] = [];
+  const mothershipRotors: THREE.Object3D[] = [];
   for (const rx of [-2.85, 2.85]) {
     const nacelle = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.85, 0.55, 16), droneArmorMat);
     nacelle.position.set(rx, 0.15, 0);
-    mothershipGroup.add(nacelle);
+    mothershipFallback.add(nacelle);
     const blade = new THREE.Mesh(new THREE.RingGeometry(0.2, 0.95, 16), rotorMat);
     blade.rotation.x = -Math.PI / 2;
     blade.position.set(rx, 0.48, 0);
-    mothershipGroup.add(blade);
+    mothershipFallback.add(blade);
     mothershipRotors.push(blade);
   }
 
-  return {
+  const siegeWorld: SiegeWorld3D = {
     envGroup,
     radarDish,
     dronesGroup,
@@ -398,6 +656,44 @@ export function buildDroneSiegeWorld(): SiegeWorld3D {
     mothershipRotors,
     mothershipCoreMat,
   };
+
+  // Hot-swap Mothership hull with realistic Blender stealth attack gunship!
+  glbSwaps.push(
+    mountGlbSwap(
+      mothershipGroup,
+      mothershipFallback,
+      'models/vehicles/veh_attack_gunship.glb',
+      (instance) => {
+        const mainRotor =
+          instance.pivots.pivot_main_rotor || instance.root.getObjectByName('pivot_main_rotor');
+        if (mainRotor) {
+          siegeWorld.mothershipRotors = [attachZToYRotorAdapter(mainRotor)];
+        }
+      },
+      {
+        signal: abortController.signal,
+        scale: 1.65,
+        castShadow: true,
+        receiveShadow: true,
+        applyGunmetalPbr: true,
+        envMapIntensity: 1.05,
+      }
+    )
+  );
+
+  // Automatic zero-leak cleanup when envGroup/dronesGroup is removed OR when drone[0].texture.dispose() runs on unmount
+  const dispose = attachAutoCancelCleanup(envGroup, glbSwaps, abortController);
+  dronesGroup.addEventListener('removed', dispose);
+  if (drones[0]) {
+    const origDispose = drones[0].texture.dispose.bind(drones[0].texture);
+    drones[0].texture.dispose = () => {
+      dispose();
+      origDispose();
+    };
+  }
+  siegeWorld.dispose = dispose;
+
+  return siegeWorld;
 }
 
 let cachedVaultFloorTex: THREE.CanvasTexture | null = null;
@@ -549,6 +845,9 @@ export function buildExtractionVaultWorld(): ExtractionWorld3D {
   const envGroup = new THREE.Group();
   envGroup.visible = false;
 
+  const glbSwaps: GlbSwapHandle[] = [];
+  const abortController = new AbortController();
+
   const vaultFloorTex = getVaultFloorTexture();
   const vaultWallTex = getVaultWallTexture();
 
@@ -558,22 +857,34 @@ export function buildExtractionVaultWorld(): ExtractionWorld3D {
     metalness: 0.62,
     roughness: 0.38,
   });
+  applyPBRTextureSetToMaterial(vaultWallMat, 'steel_deck_industrial', 4, 2, 0.45, {
+    applyAlbedo: false,
+    envMapIntensity: 0.85,
+  });
   const darkSteelMat = new THREE.MeshStandardMaterial({
     color: 0x1c2535,
     metalness: 0.8,
     roughness: 0.28,
+  });
+  applyPBRTextureSetToMaterial(darkSteelMat, 'steel_deck_industrial', 2, 2, 0.42, {
+    applyAlbedo: false,
+    envMapIntensity: 0.9,
   });
   const brushedSteelMat = new THREE.MeshStandardMaterial({
     color: 0x3b485c,
     metalness: 0.88,
     roughness: 0.22,
   });
+  applyPBRTextureSetToMaterial(brushedSteelMat, 'gunmetal_brushed', 2, 2, 0.35, {
+    applyAlbedo: false,
+    envMapIntensity: 0.95,
+  });
   const goldTrimMat = new THREE.MeshStandardMaterial({
-    color: 0xf0b949,
+    color: 0xe2b86b,
     emissive: 0x7c4a08,
-    emissiveIntensity: 0.25,
+    emissiveIntensity: 0.22,
     metalness: 0.92,
-    roughness: 0.18,
+    roughness: 0.2,
   });
   const cyanGlowMat = new THREE.MeshBasicMaterial({
     color: 0x38bdf8,
@@ -587,18 +898,41 @@ export function buildExtractionVaultWorld(): ExtractionWorld3D {
   });
 
   // 1. Gridded Brushed-Titanium Armored Vault Floor, Walls & Recessed Ceiling
-  const floor = new THREE.Mesh(
-    new THREE.PlaneGeometry(18, 38),
-    new THREE.MeshStandardMaterial({
-      map: vaultFloorTex,
-      color: 0xe6eefc,
-      metalness: 0.56,
-      roughness: 0.32,
-    })
-  );
+  const floorMat = new THREE.MeshStandardMaterial({
+    map: vaultFloorTex,
+    color: 0xe6eefc,
+    metalness: 0.56,
+    roughness: 0.34,
+  });
+  applyPBRTextureSetToMaterial(floorMat, 'steel_deck_industrial', 6, 11, 0.4, {
+    applyAlbedo: false,
+    envMapIntensity: 0.85,
+  });
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(18, 38), floorMat);
   floor.rotation.x = -Math.PI / 2;
   floor.position.set(0, 0, -14);
+  floor.receiveShadow = true;
   envGroup.add(floor);
+
+  // Flanking Pelican Armored Vault Crates inside the corridor
+  for (const [cx, rotY] of [
+    [-3.7, 0.42],
+    [3.7, -0.42],
+  ] as const) {
+    const crateAnchor = new THREE.Group();
+    crateAnchor.position.set(cx, 0, -8.8);
+    crateAnchor.rotation.y = rotY;
+    envGroup.add(crateAnchor);
+    glbSwaps.push(
+      mountGlbSwap(crateAnchor, null, 'models/props/prop_supply_crate.glb', undefined, {
+        signal: abortController.signal,
+        castShadow: true,
+        receiveShadow: true,
+        envMapIntensity: 0.9,
+        scale: 0.85,
+      })
+    );
+  }
 
   const ceiling = new THREE.Mesh(
     new THREE.PlaneGeometry(18, 38),
@@ -917,13 +1251,15 @@ export function buildExtractionVaultWorld(): ExtractionWorld3D {
   envGroup.add(beaconBeam);
 
   // 8. Warm Gold & Cool Cyan Tactical Accent Lights (0 shadows, low cost, high architectural depth!)
-  const goldShowcaseLight = new THREE.PointLight(0xffcf6e, 3.8, 16, 1.4);
+  const goldShowcaseLight = new THREE.PointLight(0xffcf6e, 3.2, 16, 1.5);
   goldShowcaseLight.position.set(0, 3.6, -10.2);
   envGroup.add(goldShowcaseLight);
 
-  const cyanVaultLight = new THREE.PointLight(0x38bdf8, 3.4, 18, 1.4);
+  const cyanVaultLight = new THREE.PointLight(0x38bdf8, 2.8, 18, 1.5);
   cyanVaultLight.position.set(0, 3.8, -14.8);
   envGroup.add(cyanVaultLight);
+
+  const dispose = attachAutoCancelCleanup(envGroup, glbSwaps, abortController);
 
   return {
     envGroup,
@@ -933,6 +1269,7 @@ export function buildExtractionVaultWorld(): ExtractionWorld3D {
     relicMeshes: [watchMesh, brickMesh, diamondMesh],
     beaconBeam,
     laserGrid,
+    dispose,
   };
 }
 
@@ -943,19 +1280,47 @@ export function buildTowerClashWorld(): TowerWorld3D {
   const envGroup = new THREE.Group();
   envGroup.visible = false;
 
-  // Elevated Mid-Lane Textured Tactical Stone & Steel Bridge
+  const glbSwaps: GlbSwapHandle[] = [];
+  const abortController = new AbortController();
+
+  // Elevated Mid-Lane Textured Tactical Stone & Steel Bridge with PBR Concrete Normal/Roughness
   const bridgeTex = getTowerBridgeTexture();
-  const bridge = new THREE.Mesh(
-    new THREE.BoxGeometry(11.8, 0.6, 48),
-    new THREE.MeshStandardMaterial({
-      map: bridgeTex,
-      color: 0xdbe6f6,
-      metalness: 0.42,
-      roughness: 0.56,
-    })
-  );
+  const bridgeMat = new THREE.MeshStandardMaterial({
+    map: bridgeTex,
+    color: 0xcbd5e1,
+    metalness: 0.32,
+    roughness: 0.64,
+  });
+  applyPBRTextureSetToMaterial(bridgeMat, 'concrete_weathered', 4, 14, 0.72, {
+    applyAlbedo: false,
+    envMapIntensity: 0.75,
+  });
+  const bridge = new THREE.Mesh(new THREE.BoxGeometry(11.8, 0.6, 48), bridgeMat);
   bridge.position.set(0, -0.3, -20);
+  bridge.receiveShadow = true;
   envGroup.add(bridge);
+
+  // Flanking Blender Concrete Jersey Barriers lining the tactical bridge approach
+  for (const [bx, bz, rotY] of [
+    [-4.35, -7.8, 0.14],
+    [4.35, -7.8, -0.14],
+    [-4.35, -14.8, 0.08],
+    [4.35, -14.8, -0.08],
+  ] as const) {
+    const barrierAnchor = new THREE.Group();
+    barrierAnchor.position.set(bx, 0, bz);
+    barrierAnchor.rotation.y = rotY;
+    envGroup.add(barrierAnchor);
+    glbSwaps.push(
+      mountGlbSwap(barrierAnchor, null, 'models/props/prop_jersey_barrier.glb', undefined, {
+        signal: abortController.signal,
+        castShadow: true,
+        receiveShadow: true,
+        envMapIntensity: 0.78,
+        scale: 0.85,
+      })
+    );
+  }
 
   // Glowing Cyan (Allied) vs Crimson (Enemy) Mid-Lane Energy Rails
   const alliedRailMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
@@ -985,24 +1350,32 @@ export function buildTowerClashWorld(): TowerWorld3D {
   envGroup.add(turretGroup);
 
   const towerArmorMat = new THREE.MeshStandardMaterial({
-    color: 0x2c3442,
+    color: 0x323d4e,
     metalness: 0.78,
-    roughness: 0.32,
+    roughness: 0.34,
+  });
+  applyPBRTextureSetToMaterial(towerArmorMat, 'steel_deck_industrial', 2, 2, 0.65, {
+    applyAlbedo: false,
+    envMapIntensity: 0.9,
   });
   const crimsonGlowMat = new THREE.MeshStandardMaterial({
     color: 0xf43f5e,
     emissive: 0xe11d48,
-    emissiveIntensity: 1.8,
+    emissiveIntensity: 1.85,
     roughness: 0.2,
+    toneMapped: false,
   });
 
   // Heavy octagonal armored pedestal & shaft
   const base = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 2.8, 1.4, 8), towerArmorMat);
   base.position.y = 0.7;
+  base.castShadow = true;
+  base.receiveShadow = true;
   turretGroup.add(base);
 
   const shaft = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.65, 3.6, 8), towerArmorMat);
   shaft.position.y = 3.1;
+  shaft.castShadow = true;
   turretGroup.add(shaft);
 
   // Rotating Turret Head with Twin Laser Prongs
@@ -1073,6 +1446,8 @@ export function buildTowerClashWorld(): TowerWorld3D {
   orbitalRing.visible = false;
   envGroup.add(orbitalRing);
 
+  const dispose = attachAutoCancelCleanup(envGroup, glbSwaps, abortController);
+
   return {
     envGroup,
     turretGroup,
@@ -1081,5 +1456,6 @@ export function buildTowerClashWorld(): TowerWorld3D {
     turretShield,
     orbitalBeam,
     orbitalRing,
+    dispose,
   };
 }

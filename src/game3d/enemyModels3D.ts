@@ -1,6 +1,14 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import {
+  GLB_MATERIAL_SLOTS,
+  mountGlbSwap,
+  preloadGlbTemplates,
+  type GlbInstanceResult,
+  type GlbSwapHandle,
+} from './glbLoader';
+import { createContactShadowDisc } from './PhotorealPBR';
 
 // ============================================================================
 // 1. PUBLIC TYPES, ARCHETYPE SPEC TABLE & STAGE DISTRIBUTION PICKER
@@ -572,6 +580,24 @@ function getSharedTextures(): SharedEnemyTextures {
 // 3. INTERNAL RIG REGISTRY & ZERO-GC MATERIAL FLASH TRACKING
 // ============================================================================
 
+export const ENEMY_GLB_PATHS: Record<EnemyArchetypeId, string> = {
+  scout_drone: 'models/enemies/enemy_scout_drone.glb',
+  assault_trooper: 'models/enemies/enemy_trooper.glb',
+  shield_breacher: 'models/enemies/enemy_breacher.glb',
+  sniper_ghost: 'models/enemies/enemy_trooper.glb',
+  heavy_juggernaut: 'models/enemies/enemy_juggernaut.glb',
+  boss_commander: 'models/enemies/enemy_boss_commander.glb',
+};
+
+const UNIQUE_ENEMY_GLB_PATHS: string[] = Array.from(new Set(Object.values(ENEMY_GLB_PATHS)));
+
+/**
+ * Warms the shared GLTFLoader cache for all 5 realistic Blender enemy `.glb` models.
+ */
+export function preloadEnemyGlbs(): void {
+  preloadGlbTemplates(UNIQUE_ENEMY_GLB_PATHS);
+}
+
 interface FlashTarget {
   mat: THREE.MeshStandardMaterial;
   baseR: number;
@@ -584,13 +610,13 @@ interface InternalEnemyRig {
   archetypeId: EnemyArchetypeId;
   group: THREE.Group;
   bodyRoot: THREE.Group;
-  torsoGroup?: THREE.Group;
-  headPivot?: THREE.Group;
-  leftLegPivot?: THREE.Group;
-  rightLegPivot?: THREE.Group;
-  leftArmPivot?: THREE.Group;
-  rightArmPivot?: THREE.Group;
-  weaponGroup?: THREE.Group;
+  torsoGroup?: THREE.Object3D;
+  headPivot?: THREE.Object3D;
+  leftLegPivot?: THREE.Object3D;
+  rightLegPivot?: THREE.Object3D;
+  leftArmPivot?: THREE.Object3D;
+  rightArmPivot?: THREE.Object3D;
+  weaponGroup?: THREE.Object3D;
 
   // Base resting transforms for smooth state blending
   baseBodyY: number;
@@ -605,17 +631,18 @@ interface InternalEnemyRig {
 
   // Archetype-specific articulated subparts
   rotorDiscs?: THREE.Object3D[];
-  gimbalGroup?: THREE.Group;
+  gimbalGroup?: THREE.Object3D;
   scanCone?: THREE.Mesh;
   scanConeMat?: THREE.MeshBasicMaterial;
-  shieldAssembly?: THREE.Group;
+  shieldAssembly?: THREE.Object3D;
   shieldViewportMat?: THREE.MeshBasicMaterial;
+  shieldEmissiveMats?: THREE.MeshStandardMaterial[];
   shieldCollider?: THREE.Object3D;
   laserBeam?: THREE.Mesh;
   laserMat?: THREE.MeshBasicMaterial;
   laserGlint?: THREE.Mesh;
   capePanels?: THREE.Object3D[];
-  rotaryBarrelGroup?: THREE.Group;
+  rotaryBarrelGroup?: THREE.Object3D;
   ventMats?: THREE.MeshStandardMaterial[];
   shieldRing?: THREE.Mesh;
   shieldRingMat?: THREE.MeshBasicMaterial;
@@ -623,6 +650,10 @@ interface InternalEnemyRig {
   outerAuraRing?: THREE.Object3D;
   pylonOrbs?: THREE.Group[];
   pylonCoreMats?: THREE.MeshBasicMaterial[];
+
+  // Realistic Blender GLB hot-swap handle & mobile contact shadow
+  glbSwapHandle?: GlbSwapHandle;
+  contactShadow?: THREE.Mesh;
 
   // Per-instance disposable materials & hit-flash bindings
   ownedMaterials: THREE.Material[];
@@ -2568,6 +2599,233 @@ function buildBossCommander(
 // 6. MAIN FACTORY: buildEnemy3D
 // ============================================================================
 
+function findGlbPivot(
+  pivots: Record<string, THREE.Object3D>,
+  root: THREE.Object3D,
+  name: string
+): THREE.Object3D | undefined {
+  return pivots[name] || pivots[name.toLowerCase()] || root.getObjectByName(name) || undefined;
+}
+
+/**
+ * Binds a mounted realistic Blender `.glb` enemy instance into the active `InternalEnemyRig`:
+ * - Maps all canonical `pivot_*` nodes to animation channels with exact rest transforms
+ * - Re-parents gameplay FX (`scanCone`, `laserBeam`/`laserGlint`, `shieldCollider`) seamlessly
+ * - Applies Sniper Ghost stealth-emerald palette onto `enemy_trooper.glb`
+ * - Registers cloned GLB PBR materials for zero-GC `setHitFlash` and reactor/shield glows
+ */
+function applyGlbEnemyInstance(
+  rig: InternalEnemyRig,
+  archetypeId: EnemyArchetypeId,
+  instance: GlbInstanceResult
+): void {
+  if (rig.disposed) return;
+
+  const { root, pivots, meshes } = instance;
+
+  // 1. Optional archetype palette differentiation (Sniper Ghost shares enemy_trooper.glb)
+  if (archetypeId === 'sniper_ghost') {
+    for (let i = 0; i < meshes.length; i++) {
+      const rawMat = meshes[i].material;
+      const mats: THREE.Material[] = Array.isArray(rawMat) ? rawMat : [rawMat];
+      for (let j = 0; j < mats.length; j++) {
+        const std = mats[j] as THREE.MeshStandardMaterial;
+        if (!std || !std.isMeshStandardMaterial) continue;
+        const slot = std.userData?.__canonicalSlot as string | undefined;
+        if (slot === GLB_MATERIAL_SLOTS.GLASS || std.userData?.__preserveGlass) continue;
+        if (slot === GLB_MATERIAL_SLOTS.EMISSIVE || std.userData?.__preserveGlow) {
+          std.color.setHex(0x10b981);
+          std.emissive.setHex(0x10b981);
+          std.emissiveIntensity = Math.max(std.emissiveIntensity || 0, 2.0);
+          std.needsUpdate = true;
+        } else if (slot === GLB_MATERIAL_SLOTS.METAL_PRIMARY) {
+          std.color.setHex(0x283534);
+          std.roughness = 0.42;
+          std.needsUpdate = true;
+        } else if (slot === GLB_MATERIAL_SLOTS.POLYMER) {
+          std.color.setHex(0x1b2624);
+          std.needsUpdate = true;
+        } else if (slot === GLB_MATERIAL_SLOTS.ACCENT) {
+          std.color.setHex(0x34d399);
+          std.needsUpdate = true;
+        }
+      }
+    }
+  }
+
+  // 2. Bind canonical Blender pivots to rig animation handles
+  if (archetypeId === 'scout_drone') {
+    const rotors: THREE.Object3D[] = [];
+    for (let r = 1; r <= 4; r++) {
+      const rotor = findGlbPivot(pivots, root, `pivot_rotor_${r}`);
+      if (rotor) rotors.push(rotor);
+    }
+    if (rotors.length > 0) {
+      rig.rotorDiscs = rotors;
+    }
+
+    const gimbal = findGlbPivot(pivots, root, 'pivot_gimbal');
+    if (gimbal) {
+      rig.gimbalGroup = gimbal;
+      if (rig.scanCone) {
+        gimbal.add(rig.scanCone);
+        rig.scanCone.position.set(0, -0.78, 0.08);
+        rig.scanCone.rotation.set(0, 0, 0);
+      }
+    } else if (rig.scanCone) {
+      root.add(rig.scanCone);
+      rig.scanCone.position.set(0, -0.88, 0.14);
+      rig.scanCone.rotation.set(0, 0, 0);
+    }
+  } else {
+    const legL = findGlbPivot(pivots, root, 'pivot_leg_l');
+    const legR = findGlbPivot(pivots, root, 'pivot_leg_r');
+    const torso = findGlbPivot(pivots, root, 'pivot_torso');
+    const head = findGlbPivot(pivots, root, 'pivot_head');
+    const armL = findGlbPivot(pivots, root, 'pivot_arm_l');
+    const armR = findGlbPivot(pivots, root, 'pivot_arm_r');
+
+    if (legL) rig.leftLegPivot = legL;
+    if (legR) rig.rightLegPivot = legR;
+    if (torso) {
+      rig.torsoGroup = torso;
+      rig.baseTorsoY = torso.position.y;
+    }
+    if (head) rig.headPivot = head;
+    if (armL) {
+      rig.leftArmPivot = armL;
+      rig.baseLeftArmRotX = armL.rotation.x;
+      rig.baseLeftArmRotY = armL.rotation.y;
+      rig.baseLeftArmRotZ = armL.rotation.z;
+    }
+    if (armR) {
+      rig.rightArmPivot = armR;
+      rig.baseRightArmRotX = armR.rotation.x;
+      rig.baseRightArmRotY = armR.rotation.y;
+      rig.baseRightArmRotZ = armR.rotation.z;
+    }
+    // Procedural weapon recoil pivot is superseded by the articulated right arm on GLB
+    rig.weaponGroup = undefined;
+
+    // Re-parent Breacher shield collider onto GLB riot shield mesh/arm
+    if (archetypeId === 'shield_breacher') {
+      const glbShield = findGlbPivot(pivots, root, 'mesh_shield');
+      const shieldHost = glbShield || armL || root;
+      if (glbShield) {
+        rig.shieldAssembly = glbShield;
+        const shieldGlows: THREE.MeshStandardMaterial[] = [];
+        glbShield.traverse((child) => {
+          const m = child as THREE.Mesh;
+          if (!m.isMesh) return;
+          const mRaw = m.material;
+          const mats: THREE.Material[] = Array.isArray(mRaw) ? mRaw : [mRaw];
+          for (const mat of mats) {
+            const std = mat as THREE.MeshStandardMaterial;
+            if (std?.isMeshStandardMaterial && std.userData?.__canonicalSlot === GLB_MATERIAL_SLOTS.EMISSIVE) {
+              shieldGlows.push(std);
+            }
+          }
+        });
+        if (shieldGlows.length > 0) {
+          rig.shieldEmissiveMats = shieldGlows;
+        }
+      }
+      if (rig.shieldCollider) {
+        shieldHost.add(rig.shieldCollider);
+        if (glbShield) {
+          rig.shieldCollider.position.set(0, 0, 0);
+        } else {
+          rig.shieldCollider.position.set(-0.2, -0.3, 0.46);
+        }
+        rig.shieldCollider.rotation.set(0, 0, 0);
+        rig.shieldCollider.visible = rig.shieldActive;
+      }
+    }
+
+    // Re-parent Sniper Ghost aiming laser beam & emitter glint onto right arm
+    if (archetypeId === 'sniper_ghost') {
+      const laserHost = armR || torso || root;
+      if (rig.laserGlint) {
+        laserHost.add(rig.laserGlint);
+        rig.laserGlint.position.set(0.03, -0.18, 0.72);
+      }
+      if (rig.laserBeam) {
+        laserHost.add(rig.laserBeam);
+        rig.laserBeam.position.set(0.03, -0.18, 0.72 + 12.0);
+        rig.laserBeam.rotation.set(Math.PI / 2, 0, 0);
+      }
+    }
+
+    // Bind Heavy Juggernaut 6-barrel spinning rotary minigun pivot
+    if (archetypeId === 'heavy_juggernaut') {
+      const rotary = findGlbPivot(pivots, root, 'pivot_rotary_barrel');
+      if (rotary) {
+        rig.rotaryBarrelGroup = rotary;
+      }
+    }
+  }
+
+  // 3. Collect unique cloned GLB MeshStandardMaterials for zero-GC hit-flash & vent pulses
+  const nextFlashTargets: FlashTarget[] = [];
+  const seenMats = new Set<THREE.Material>();
+  const juggVents: THREE.MeshStandardMaterial[] = [];
+
+  for (let i = 0; i < meshes.length; i++) {
+    const rawMat = meshes[i].material;
+    const mats: THREE.Material[] = Array.isArray(rawMat) ? rawMat : [rawMat];
+    for (let j = 0; j < mats.length; j++) {
+      const mat = mats[j];
+      if (!mat || seenMats.has(mat)) continue;
+      seenMats.add(mat);
+      const std = mat as THREE.MeshStandardMaterial;
+      if (!std.isMeshStandardMaterial) continue;
+      if (std.userData?.__preserveGlass || std.userData?.__canonicalSlot === GLB_MATERIAL_SLOTS.GLASS) {
+        continue;
+      }
+      const isEmissiveSlot =
+        std.userData?.__preserveGlow || std.userData?.__canonicalSlot === GLB_MATERIAL_SLOTS.EMISSIVE;
+      if (archetypeId === 'heavy_juggernaut' && isEmissiveSlot) {
+        juggVents.push(std);
+      }
+      nextFlashTargets.push({
+        mat: std,
+        baseR: std.emissive.r,
+        baseG: std.emissive.g,
+        baseB: std.emissive.b,
+        baseIntensity: std.emissiveIntensity,
+      });
+    }
+  }
+
+  if (nextFlashTargets.length > 0) {
+    rig.flashTargets = nextFlashTargets;
+    // Re-apply active hit flash if swapped mid-hit
+    if (rig.hitFlashAmount > 0.001) {
+      const clamped = rig.hitFlashAmount;
+      for (let i = 0; i < nextFlashTargets.length; i++) {
+        const t = nextFlashTargets[i];
+        t.mat.emissive.setRGB(
+          t.baseR + (1.0 - t.baseR) * clamped,
+          t.baseG + (0.85 - t.baseG) * clamped,
+          t.baseB + (0.7 - t.baseB) * clamped
+        );
+        t.mat.emissiveIntensity = t.baseIntensity + clamped * 1.15;
+      }
+    }
+  }
+
+  if (juggVents.length > 0) {
+    rig.ventMats = juggVents;
+  }
+
+  // Re-apply shield visual tint if shield was broken before GLB finished streaming
+  if (!rig.shieldActive && rig.shieldEmissiveMats) {
+    for (let i = 0; i < rig.shieldEmissiveMats.length; i++) {
+      rig.shieldEmissiveMats[i].emissiveIntensity = 0.25;
+    }
+  }
+}
+
 export function buildEnemy3D(
   archetypeId: EnemyArchetypeId,
   options?: BuildEnemy3DOptions
@@ -2649,6 +2907,57 @@ export function buildEnemy3D(
     }
   }
 
+  // Group procedural visual geometry into a swappable fallback container while keeping
+  // head/body raycast hitboxes, energy shield rings, and boss pylon orbs directly on bodyRoot!
+  const preservedDirectChildren = new Set<THREE.Object3D>([headHitbox, bodyHitbox]);
+  if (shieldRing) preservedDirectChildren.add(shieldRing);
+  if (rig.pylonOrbs) {
+    for (let i = 0; i < rig.pylonOrbs.length; i++) {
+      preservedDirectChildren.add(rig.pylonOrbs[i]);
+    }
+  }
+  const proceduralVisualGroup = new THREE.Group();
+  proceduralVisualGroup.name = 'procedural_enemy_fallback';
+  const existingChildren = [...rig.bodyRoot.children];
+  for (let i = 0; i < existingChildren.length; i++) {
+    const child = existingChildren[i];
+    if (!preservedDirectChildren.has(child)) {
+      proceduralVisualGroup.add(child);
+    }
+  }
+  rig.bodyRoot.add(proceduralVisualGroup);
+
+  // Mobile zero-cost grounded contact shadow disc for humanoid enemies
+  if (isMobile && !ENEMY_ARCHETYPES[archetypeId].isFlying) {
+    const shadowRadius =
+      archetypeId === 'boss_commander'
+        ? 0.92
+        : archetypeId === 'heavy_juggernaut'
+          ? 0.82
+          : 0.62;
+    const disc = createContactShadowDisc(shadowRadius, 0.42);
+    disc.position.y = 0.015;
+    group.add(disc);
+    rig.contactShadow = disc;
+  }
+
+  // Progressive zero-white-screen hot-swap to realistic Blender 4.0 PBR `.glb`
+  rig.glbSwapHandle = mountGlbSwap(
+    rig.bodyRoot,
+    proceduralVisualGroup,
+    ENEMY_GLB_PATHS[archetypeId],
+    (instance) => {
+      applyGlbEnemyInstance(rig, archetypeId, instance);
+    },
+    {
+      castShadow: !isMobile,
+      receiveShadow: !isMobile,
+      applyGunmetalPbr: true,
+      isMobile,
+      envMapIntensity: 1.15,
+    }
+  );
+
   // Zero-GC hit-flash method (updates per-enemy StandardMaterial emissives in-place)
   const setHitFlash = (amount: number): void => {
     if (rig.disposed) return;
@@ -2688,6 +2997,11 @@ export function buildEnemy3D(
     if (rig.shieldViewportMat) {
       rig.shieldViewportMat.color.setHex(active ? 0x7dd3fc : 0x334155);
     }
+    if (rig.shieldEmissiveMats) {
+      for (let i = 0; i < rig.shieldEmissiveMats.length; i++) {
+        rig.shieldEmissiveMats[i].emissiveIntensity = active ? 2.0 : 0.25;
+      }
+    }
     if (rig.pylonCoreMats) {
       for (let i = 0; i < rig.pylonCoreMats.length; i++) {
         rig.pylonCoreMats[i].color.setHex(
@@ -2712,6 +3026,19 @@ export function buildEnemy3D(
     dispose: () => {
       if (rig.disposed) return;
       rig.disposed = true;
+      rig.glbSwapHandle?.cancel();
+      rig.glbSwapHandle = undefined;
+      if (rig.contactShadow) {
+        rig.contactShadow.parent?.remove(rig.contactShadow);
+        rig.contactShadow.geometry.dispose();
+        const shadowMat = rig.contactShadow.material;
+        if (Array.isArray(shadowMat)) {
+          for (let i = 0; i < shadowMat.length; i++) shadowMat[i].dispose();
+        } else {
+          shadowMat.dispose();
+        }
+        rig.contactShadow = undefined;
+      }
       for (let i = 0; i < rig.ownedMaterials.length; i++) {
         rig.ownedMaterials[i].dispose();
       }
