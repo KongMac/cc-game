@@ -1,9 +1,22 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { isWeChatMpLearningMode } from '../utils/mpCompliance';
 import { mountGlbSwap, type GlbSwapHandle } from './glbLoader';
-import { applyPBRTextureSetToMaterial } from './PhotorealPBR';
+import {
+  applyPanoramicSkyEnvironment,
+  applyPBRTextureSetToMaterial,
+  type AtmosphericEnvResult,
+} from './PhotorealPBR';
 
 export type GameMode3D = 'range' | 'siege' | 'extraction' | 'tower';
+
+export interface ModeWorldBuildOptions {
+  /** When true (WeChat MP learning compliance), omits barbed-wire Hesco & military Humvee */
+  isSciFiMp?: boolean;
+  isMobile?: boolean;
+  renderer?: THREE.WebGLRenderer;
+  scene?: THREE.Scene;
+}
 
 export interface DroneRig3D {
   index: number;
@@ -30,6 +43,7 @@ export interface SiegeWorld3D {
   mothershipGroup: THREE.Group;
   mothershipRotors: THREE.Object3D[];
   mothershipCoreMat: THREE.MeshStandardMaterial;
+  applySky?: (renderer: THREE.WebGLRenderer, scene: THREE.Scene, isMobile?: boolean) => AtmosphericEnvResult;
   dispose?: () => void;
 }
 
@@ -41,6 +55,7 @@ export interface ExtractionWorld3D {
   relicMeshes: THREE.Mesh[]; // 0: Watch, 1: Quantum Cube, 2: Crimson Star Core
   beaconBeam: THREE.Mesh;
   laserGrid: THREE.Group;
+  applySky?: (renderer: THREE.WebGLRenderer, scene: THREE.Scene, isMobile?: boolean) => AtmosphericEnvResult;
   dispose?: () => void;
 }
 
@@ -52,7 +67,26 @@ export interface TowerWorld3D {
   turretShield: THREE.Mesh;
   orbitalBeam: THREE.Mesh;
   orbitalRing: THREE.Mesh;
+  applySky?: (renderer: THREE.WebGLRenderer, scene: THREE.Scene, isMobile?: boolean) => AtmosphericEnvResult;
   dispose?: () => void;
+}
+
+/**
+ * Wires the v17 photographic panoramic sky & real-sky PMREM IBL matching each combat mode:
+ * - `siege`: moonlit tactical storm (`night_storm` via `'blizzard_night'`)
+ * - `extraction` / `tower` / `range`: Zero Dam overcast alpine dawn (`zerodam_dawn` via `'clear_day'`)
+ */
+export function applyModePanoramicSky(
+  renderer: THREE.WebGLRenderer,
+  scene: THREE.Scene,
+  mode: GameMode3D,
+  isMobile?: boolean
+): AtmosphericEnvResult {
+  const preset = mode === 'siege' ? 'blizzard_night' : 'clear_day';
+  return applyPanoramicSkyEnvironment(renderer, scene, preset, {
+    isMobile,
+    applyFog: true,
+  });
 }
 
 /**
@@ -79,7 +113,8 @@ function attachZToYRotorAdapter(pivotNode: THREE.Object3D): THREE.Object3D {
 function attachAutoCancelCleanup(
   envGroup: THREE.Group,
   swaps: GlbSwapHandle[],
-  abortController: AbortController
+  abortController: AbortController,
+  skyRef?: { current: AtmosphericEnvResult | null }
 ): () => void {
   let cleaned = false;
   const dispose = () => {
@@ -90,12 +125,20 @@ function attachAutoCancelCleanup(
       swaps[i].cancel();
     }
     swaps.length = 0;
+    if (skyRef?.current) {
+      skyRef.current.dispose();
+      skyRef.current = null;
+    }
   };
   envGroup.addEventListener('removed', dispose);
   return dispose;
 }
 
-/** Crisp unlit holographic callout tag mounted over 3D drones / mech minions */
+/**
+ * Delta Force Tactical Slate HUD Plate mounted over 3D drones / mech targets.
+ * Matte dark armor backing (`#11161c`), crisp `2px` recessed steel border + L-shaped tactical
+ * corner brackets, brushed champagne-amber stencil callsign, and zero loud neon cyan arcade rims.
+ */
 export function paintHoloTag(
   canvas: HTMLCanvasElement,
   ctx: CanvasRenderingContext2D,
@@ -112,58 +155,129 @@ export function paintHoloTag(
   const h = canvas.height;
   ctx.clearRect(0, 0, w, h);
 
-  const bg =
-    status === 'hit'
-      ? 'rgba(6, 78, 59, 0.94)'
-      : status === 'miss'
-        ? 'rgba(127, 29, 29, 0.94)'
-        : status === 'emp'
-          ? 'rgba(12, 42, 68, 0.85)'
-          : hovered
-            ? 'rgba(20, 44, 72, 0.96)'
-            : 'rgba(10, 18, 30, 0.92)';
-  ctx.fillStyle = bg;
+  // Matte ballistic slate backing gradient (Delta Force tactical armor aesthetic)
+  const bgGrad = ctx.createLinearGradient(0, 0, 0, h);
+  if (status === 'hit') {
+    bgGrad.addColorStop(0, 'rgba(13, 46, 36, 0.94)');
+    bgGrad.addColorStop(1, 'rgba(9, 30, 24, 0.96)');
+  } else if (status === 'miss') {
+    bgGrad.addColorStop(0, 'rgba(64, 18, 24, 0.94)');
+    bgGrad.addColorStop(1, 'rgba(42, 12, 16, 0.96)');
+  } else if (status === 'emp') {
+    bgGrad.addColorStop(0, 'rgba(18, 26, 36, 0.86)');
+    bgGrad.addColorStop(1, 'rgba(13, 19, 27, 0.90)');
+  } else if (hovered) {
+    bgGrad.addColorStop(0, 'rgba(25, 33, 43, 0.96)');
+    bgGrad.addColorStop(1, 'rgba(16, 22, 29, 0.97)');
+  } else {
+    bgGrad.addColorStop(0, 'rgba(19, 25, 32, 0.94)');
+    bgGrad.addColorStop(1, 'rgba(13, 17, 23, 0.96)');
+  }
+  ctx.fillStyle = bgGrad;
   ctx.fillRect(0, 0, w, h);
 
-  const border =
+  // Restrained 2px recessed steel border
+  const bracketColor =
     status === 'hit'
       ? '#34d399'
       : status === 'miss'
-        ? '#fb7185'
+        ? '#e11d48'
         : status === 'emp'
-          ? '#38bdf8'
+          ? '#64748b'
           : hoverCrit
-            ? '#fde047'
+            ? '#e2b86b'
             : hovered
-              ? accentColor
-              : '#38bdf8';
-  ctx.strokeStyle = border;
-  ctx.lineWidth = hovered ? 12 : 7;
-  ctx.strokeRect(6, 6, w - 12, h - 12);
+              ? accentColor || '#d4af63'
+              : '#8a99aa';
 
-  // Top badge bar
-  ctx.fillStyle = hoverCrit ? 'rgba(245, 158, 11, 0.35)' : 'rgba(15, 36, 60, 0.9)';
-  ctx.fillRect(12, 12, w - 24, 48);
+  ctx.strokeStyle =
+    status === 'hit'
+      ? 'rgba(52, 211, 153, 0.48)'
+      : status === 'miss'
+        ? 'rgba(225, 29, 72, 0.50)'
+        : hovered || hoverCrit
+          ? 'rgba(226, 184, 107, 0.52)'
+          : 'rgba(168, 184, 200, 0.28)';
+  ctx.lineWidth = 2.5;
+  ctx.strokeRect(4, 4, w - 8, h - 8);
 
-  ctx.fillStyle = '#fde047';
-  ctx.font = '900 30px "JetBrains Mono", monospace';
+  // Crisp L-shaped tactical corner brackets (24px arms)
+  const leg = 24;
+  const inset = 5;
+  ctx.strokeStyle = bracketColor;
+  ctx.lineWidth = hovered || hoverCrit ? 5 : 4;
+  ctx.beginPath();
+  // Top-left
+  ctx.moveTo(inset, inset + leg);
+  ctx.lineTo(inset, inset);
+  ctx.lineTo(inset + leg, inset);
+  // Top-right
+  ctx.moveTo(w - inset - leg, inset);
+  ctx.lineTo(w - inset, inset);
+  ctx.lineTo(w - inset, inset + leg);
+  // Bottom-left
+  ctx.moveTo(inset, h - inset - leg);
+  ctx.lineTo(inset, h - inset);
+  ctx.lineTo(inset + leg, h - inset);
+  // Bottom-right
+  ctx.moveTo(w - inset - leg, h - inset);
+  ctx.lineTo(w - inset, h - inset);
+  ctx.lineTo(w - inset, h - inset - leg);
+  ctx.stroke();
+
+  // Subtle top military stencil header strip + 1.5px hairline divider
+  ctx.fillStyle = hoverCrit ? 'rgba(226, 184, 107, 0.14)' : 'rgba(255, 255, 255, 0.035)';
+  ctx.fillRect(10, 10, w - 20, 44);
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.09)';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(10, 54);
+  ctx.lineTo(w - 10, 54);
+  ctx.stroke();
+
+  const callsignNum = String(hotkey).padStart(2, '0');
+  const cleanPrefix = prefix === 'DRONE' ? 'RECON' : prefix;
+  ctx.fillStyle = '#e2b86b';
+  ctx.font = '800 24px "JetBrains Mono", monospace';
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
-  ctx.fillText(`[${hotkey}] ${prefix}`, 24, 36);
+  ctx.fillText(`[${callsignNum}] ${cleanPrefix}`, 24, 33);
 
-  ctx.fillStyle = hoverCrit ? '#fde047' : status === 'emp' ? '#7dd3fc' : '#bae6fd';
-  ctx.font = '800 22px "JetBrains Mono", monospace';
+  ctx.fillStyle =
+    status === 'hit'
+      ? '#6ee7b7'
+      : status === 'miss'
+        ? '#fda4af'
+        : status === 'emp'
+          ? '#94a3b8'
+          : hoverCrit
+            ? '#f0cf8e'
+            : hovered
+              ? '#e2b86b'
+              : '#94a3b8';
+  ctx.font = '700 20px "JetBrains Mono", monospace';
   ctx.textAlign = 'right';
   ctx.fillText(
-    status === 'emp' ? 'EMP DOWN' : hoverCrit ? 'CRIT ×2' : hovered ? 'LOCKED' : 'HOSTILE',
+    status === 'emp'
+      ? 'OFFLINE'
+      : status === 'hit'
+        ? 'CONFIRMED'
+        : status === 'miss'
+          ? 'MISSED'
+          : hoverCrit
+            ? 'CRIT ×2'
+            : hovered
+              ? 'LOCKED'
+              : 'STANDBY',
     w - 24,
-    36
+    33
   );
 
+  // High-contrast warm-ivory main target word
   const isCjk = /[\u4e00-\u9fff]/.test(word);
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillStyle = status === 'emp' ? 'rgba(125,211,252,0.35)' : '#ffffff';
+  ctx.fillStyle = status === 'emp' ? 'rgba(148, 163, 184, 0.42)' : '#f4f6fa';
 
   if (isCjk) {
     const cleanZh = word.trim();
@@ -175,25 +289,25 @@ export function paintHoloTag(
           ? [cleanZh.slice(0, Math.ceil(cleanZh.length / 2)), cleanZh.slice(Math.ceil(cleanZh.length / 2))]
           : [cleanZh];
     const zhSize = lines.length > 1 ? 46 : cleanZh.length > 5 ? 54 : 64;
-    ctx.font = `900 ${zhSize}px "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif`;
+    ctx.font = `800 ${zhSize}px "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif`;
     if (lines.length === 1) {
-      ctx.fillText(lines[0], w / 2, h * 0.64, w - 48);
+      ctx.fillText(lines[0], w / 2, h * 0.65, w - 52);
     } else {
-      ctx.fillText(lines[0], w / 2, h * 0.53, w - 48);
-      ctx.fillText(lines[1], w / 2, h * 0.77, w - 48);
+      ctx.fillText(lines[0], w / 2, h * 0.54, w - 52);
+      ctx.fillText(lines[1], w / 2, h * 0.78, w - 52);
     }
   } else {
-    const fontSize = word.length > 13 ? 44 : word.length > 10 ? 54 : word.length > 7 ? 66 : 76;
-    ctx.font = `900 ${fontSize}px "Inter", "JetBrains Mono", sans-serif`;
-    ctx.fillText(word, w / 2, h * 0.64, w - 48);
+    const fontSize = word.length > 13 ? 44 : word.length > 10 ? 54 : word.length > 7 ? 66 : 74;
+    ctx.font = `800 ${fontSize}px "Inter", "JetBrains Mono", sans-serif`;
+    ctx.fillText(word, w / 2, h * 0.65, w - 52);
   }
 
   if (status === 'emp') {
-    ctx.strokeStyle = '#38bdf8';
-    ctx.lineWidth = 6;
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.72)';
+    ctx.lineWidth = 5;
     ctx.beginPath();
-    ctx.moveTo(40, h * 0.64);
-    ctx.lineTo(w - 40, h * 0.64);
+    ctx.moveTo(42, h * 0.65);
+    ctx.lineTo(w - 42, h * 0.65);
     ctx.stroke();
   }
 
@@ -201,230 +315,288 @@ export function paintHoloTag(
 }
 
 /**
- * MODE 2: FORWARD OPERATING BASE WITH PHOTOREALISTIC PBR CONCRETE/SANDBAGS,
- * BLENDER COVER PROPS, PHASED-ARRAY RADAR MAST & 4 REALISTIC CARBON QUAD-ROTOR DRONES!
+ * MODE 2: DELTA FORCE ZERO-DAM FORWARD OPERATING BASE
+ * - 360° craggy canyon mountain perimeter (`env_combat_terrain_ring.glb`, zero primitive pyramids or star dots!)
+ * - Twin real military watchtowers (`env_military_watchtower.glb`)
+ * - Foreground Hesco bastions (`prop_hesco_bunker.glb`, omitted in MP learning mode) & weathered Jersey barriers
+ * - Parked armored tactical Humvee (`!isSciFiMp`), corrugated ISO containers, Pelican crate, phased-array radar mast
+ * - 4 forged-carbon `enemy_scout_drone.glb` quadcopters + `veh_attack_gunship.glb` boss
  */
-export function buildDroneSiegeWorld(): SiegeWorld3D {
+export function buildDroneSiegeWorld(options?: ModeWorldBuildOptions): SiegeWorld3D {
+  const isSciFiMp = options?.isSciFiMp ?? isWeChatMpLearningMode();
+  const isMobile = Boolean(options?.isMobile);
   const envGroup = new THREE.Group();
   envGroup.visible = false;
 
   const glbSwaps: GlbSwapHandle[] = [];
   const abortController = new AbortController();
+  const skyRef: { current: AtmosphericEnvResult | null } = { current: null };
 
-  // 1. Weathered Concrete PBR Forward Operating Base Ground (zero plastic flat grey!)
+  const applySky = (
+    renderer: THREE.WebGLRenderer,
+    scene: THREE.Scene,
+    mobileOverride?: boolean
+  ): AtmosphericEnvResult => {
+    if (skyRef.current) {
+      skyRef.current.dispose();
+    }
+    skyRef.current = applyModePanoramicSky(renderer, scene, 'siege', mobileOverride ?? isMobile);
+    return skyRef.current;
+  };
+  if (options?.renderer && options?.scene) {
+    applySky(options.renderer, options.scene, isMobile);
+  }
+
+  // 1. Weathered Concrete PBR Forward Operating Base Apron (zero plastic flat grey!)
   const groundMat = new THREE.MeshStandardMaterial({
-    color: 0x7a8592,
+    color: 0x6f7985,
     roughness: 0.88,
     metalness: 0.06,
   });
   applyPBRTextureSetToMaterial(groundMat, 'concrete_weathered', 14, 14, 0.9, {
     applyAlbedo: true,
-    envMapIntensity: 0.7,
+    isMobile,
+    envMapIntensity: 0.68,
   });
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(90, 90), groundMat);
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(110, 110), groundMat);
   ground.rotation.x = -Math.PI / 2;
-  ground.position.set(0, 0, -28);
-  ground.receiveShadow = true;
+  ground.position.set(0, 0, -26);
+  ground.receiveShadow = !isMobile;
   envGroup.add(ground);
 
-  // Subtle painted tactical runway markings on concrete apron
+  // Subtle worn military airfield apron stripes (muted ochre, zero arcade neon)
   const stripeMat = new THREE.MeshStandardMaterial({
-    color: 0xc29b4a,
-    roughness: 0.82,
-    metalness: 0.05,
+    color: 0xb69554,
+    roughness: 0.86,
+    metalness: 0.04,
     transparent: true,
-    opacity: 0.55,
+    opacity: 0.44,
   });
   for (const x of [-5.8, 0, 5.8]) {
-    const line = new THREE.Mesh(new THREE.PlaneGeometry(0.14, 50), stripeMat);
+    const line = new THREE.Mesh(new THREE.PlaneGeometry(0.14, 52), stripeMat);
     line.rotation.x = -Math.PI / 2;
-    line.position.set(x, 0.018, -26);
-    line.receiveShadow = true;
+    line.position.set(x, 0.016, -26);
+    line.receiveShadow = !isMobile;
     envGroup.add(line);
   }
 
-  // Distant tactical skyline / mountain ridge
-  const ridgeMat = new THREE.MeshStandardMaterial({ color: 0x1a2433, roughness: 0.94, metalness: 0.05 });
-  for (let i = 0; i < 9; i++) {
-    const h = 4.5 + ((i * 7) % 8);
-    const w = 7 + ((i * 5) % 6);
-    const peak = new THREE.Mesh(new THREE.ConeGeometry(w, h, 4), ridgeMat);
-    peak.position.set(-28 + i * 7, h / 2 - 0.5, -52 - (i % 3) * 4);
-    peak.rotation.y = 0.4 * i;
-    envGroup.add(peak);
-  }
-
-  // Subtle high-altitude stars
-  const starPos = new Float32Array(120 * 3);
-  for (let i = 0; i < 120; i++) {
-    starPos[i * 3] = (Math.random() - 0.5) * 90;
-    starPos[i * 3 + 1] = 10 + Math.random() * 26;
-    starPos[i * 3 + 2] = -24 - Math.random() * 42;
-  }
-  const starGeo = new THREE.BufferGeometry();
-  starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
-  envGroup.add(
-    new THREE.Points(
-      starGeo,
-      new THREE.PointsMaterial({ color: 0xdbeafe, size: 0.18, transparent: true, opacity: 0.55 })
-    )
+  // 2. 360° Photorealistic Craggy Mountain Perimeter (`env_combat_terrain_ring.glb`, frozen static, no shadow cast)
+  const terrainAnchor = new THREE.Group();
+  terrainAnchor.position.set(0, -0.15, -24);
+  envGroup.add(terrainAnchor);
+  glbSwaps.push(
+    mountGlbSwap(terrainAnchor, null, 'env_combat_terrain_ring', undefined, {
+      signal: abortController.signal,
+      castShadow: false,
+      receiveShadow: false,
+      freezeStatic: true,
+      isMobile,
+      envMapIntensity: 0.58,
+      pbrRepeat: 6,
+    })
   );
 
-  // 2. Foreground FOB Weathered Concrete Parapet & Textured Woven Burlap Sandbags
+  // 3. Shared PBR Concrete & Industrial Steel Materials for Low-Profile Foreground Curb & Phased-Array Radar
   const wallMat = new THREE.MeshStandardMaterial({
-    color: 0x86909c,
-    metalness: 0.08,
-    roughness: 0.88,
+    color: 0x7a838e,
+    metalness: 0.06,
+    roughness: 0.9,
   });
-  applyPBRTextureSetToMaterial(wallMat, 'concrete_weathered', 5, 1, 0.95, {
+  applyPBRTextureSetToMaterial(wallMat, 'concrete_weathered', 6, 1, 0.95, {
     applyAlbedo: true,
-    envMapIntensity: 0.65,
-  });
-
-  const sandMat = new THREE.MeshStandardMaterial({
-    color: 0xbda98a,
-    roughness: 0.95,
-    metalness: 0.0,
-  });
-  applyPBRTextureSetToMaterial(sandMat, 'burlap_sandbag', 2, 1, 1.1, {
-    applyAlbedo: true,
-    envMapIntensity: 0.5,
+    isMobile,
+    envMapIntensity: 0.62,
   });
 
   const steelMat = new THREE.MeshStandardMaterial({
-    color: 0x455264,
-    metalness: 0.72,
+    color: 0x3d4856,
+    metalness: 0.74,
     roughness: 0.42,
   });
   applyPBRTextureSetToMaterial(steelMat, 'steel_deck_industrial', 2, 3, 0.8, {
     applyAlbedo: true,
-    envMapIntensity: 0.85,
+    isMobile,
+    envMapIntensity: 0.82,
   });
 
   const darkTrimMat = new THREE.MeshStandardMaterial({
-    color: 0x1e2632,
-    metalness: 0.8,
+    color: 0x1b222c,
+    metalness: 0.82,
     roughness: 0.36,
   });
 
-  const wall = new THREE.Mesh(new RoundedBoxGeometry(11.5, 0.62, 0.62, 2, 0.04), wallMat);
-  wall.position.set(0, 0.25, -3.25);
-  wall.castShadow = true;
-  wall.receiveShadow = true;
+  // Low-profile weathered concrete curb anchoring the foreground firing line (0 puffy pillow sandbag boxes!)
+  const wall = new THREE.Mesh(new RoundedBoxGeometry(11.6, 0.34, 0.56, 2, 0.03), wallMat);
+  wall.position.set(0, 0.16, -3.45);
+  wall.castShadow = !isMobile;
+  wall.receiveShadow = !isMobile;
   envGroup.add(wall);
 
-  // Realistic staggered two-row burlap sandbag line atop parapet (low profile so drones remain unobstructed)
-  for (let i = -4; i <= 4; i++) {
-    const bag = new THREE.Mesh(new RoundedBoxGeometry(0.96, 0.23, 0.44, 3, 0.08), sandMat);
-    bag.position.set(i * 1.04 + ((i & 1) ? 0.05 : -0.04), 0.65, -3.18);
-    bag.rotation.y = (i % 2 === 0 ? 1 : -1) * 0.07;
-    bag.rotation.z = ((i % 3) - 1) * 0.03;
-    bag.castShadow = true;
-    bag.receiveShadow = true;
-    envGroup.add(bag);
-  }
-
-  // 3. Real Blender 4.0 Battlefield Props: Jersey Barriers, ISO Cargo Containers & Pelican Supply Crate
-  for (const [bx, bz, rotY] of [
-    [-4.6, -5.8, 0.32],
-    [4.7, -5.8, -0.32],
-    [-2.4, -10.4, 0.08],
-    [2.6, -10.8, -0.12],
+  // 4. Real Blender 4.0 Foreground Defensive Fortifications & Base Cover Props (all frozen static!)
+  // Center-front weathered concrete Jersey barriers (low height <= 0.92m so portrait/desktop drones stay 100% clear)
+  for (const [bx, bz, rotY, sc] of [
+    [-1.45, -4.05, 0.05, 0.78],
+    [1.45, -4.05, -0.05, 0.78],
+    [-2.6, -10.8, 0.1, 0.92],
+    [2.8, -11.2, -0.14, 0.92],
   ] as const) {
     const anchor = new THREE.Group();
     anchor.position.set(bx, 0, bz);
     anchor.rotation.y = rotY;
     envGroup.add(anchor);
     glbSwaps.push(
-      mountGlbSwap(anchor, null, 'models/props/prop_jersey_barrier.glb', undefined, {
+      mountGlbSwap(anchor, null, 'prop_jersey_barrier', undefined, {
         signal: abortController.signal,
-        castShadow: true,
-        receiveShadow: true,
-        envMapIntensity: 0.78,
-        scale: 0.92,
+        castShadow: !isMobile,
+        receiveShadow: !isMobile,
+        freezeStatic: true,
+        isMobile,
+        envMapIntensity: 0.74,
+        scale: sc,
       })
     );
   }
 
+  // Flank Hesco Bastion Bunkers + Armored Humvee (strictly omitted under WeChat MP compliance!)
+  if (!isSciFiMp) {
+    for (const [hx, hz, rotY] of [
+      [-4.65, -4.75, 0.28],
+      [4.75, -4.75, -0.28],
+    ] as const) {
+      const hescoAnchor = new THREE.Group();
+      hescoAnchor.position.set(hx, 0, hz);
+      hescoAnchor.rotation.y = rotY;
+      envGroup.add(hescoAnchor);
+      glbSwaps.push(
+        mountGlbSwap(hescoAnchor, null, 'prop_hesco_bunker', undefined, {
+          signal: abortController.signal,
+          castShadow: !isMobile,
+          receiveShadow: !isMobile,
+          freezeStatic: true,
+          isMobile,
+          envMapIntensity: 0.7,
+          scale: 0.78,
+        })
+      );
+    }
+
+    const humveeAnchor = new THREE.Group();
+    humveeAnchor.position.set(7.4, 0, -10.6);
+    humveeAnchor.rotation.y = -0.62;
+    envGroup.add(humveeAnchor);
+    glbSwaps.push(
+      mountGlbSwap(humveeAnchor, null, 'prop_military_humvee', undefined, {
+        signal: abortController.signal,
+        castShadow: !isMobile,
+        receiveShadow: !isMobile,
+        freezeStatic: true,
+        isMobile,
+        ballisticGlass: true,
+        envMapIntensity: 0.85,
+        scale: 0.96,
+      })
+    );
+  } else {
+    // Clean concrete Jersey flanks for WeChat MP aerospace observatory mode
+    for (const [bx, bz, rotY] of [
+      [-4.65, -4.75, 0.28],
+      [4.75, -4.75, -0.28],
+    ] as const) {
+      const mpAnchor = new THREE.Group();
+      mpAnchor.position.set(bx, 0, bz);
+      mpAnchor.rotation.y = rotY;
+      envGroup.add(mpAnchor);
+      glbSwaps.push(
+        mountGlbSwap(mpAnchor, null, 'prop_jersey_barrier', undefined, {
+          signal: abortController.signal,
+          castShadow: !isMobile,
+          receiveShadow: !isMobile,
+          freezeStatic: true,
+          isMobile,
+          envMapIntensity: 0.74,
+          scale: 0.84,
+        })
+      );
+    }
+  }
+
+  // Corrugated ISO Cargo Containers flanking mid-far perimeter
   for (const [cx, cz, rotY] of [
-    [-9.8, -16.2, 0.28],
-    [9.6, -15.4, -0.34],
+    [-10.4, -15.8, 0.26],
+    [10.8, -16.6, -0.32],
   ] as const) {
     const containerAnchor = new THREE.Group();
     containerAnchor.position.set(cx, 0, cz);
     containerAnchor.rotation.y = rotY;
     envGroup.add(containerAnchor);
     glbSwaps.push(
-      mountGlbSwap(containerAnchor, null, 'models/props/prop_cargo_container.glb', undefined, {
+      mountGlbSwap(containerAnchor, null, 'prop_cargo_container', undefined, {
         signal: abortController.signal,
-        castShadow: true,
-        receiveShadow: true,
-        envMapIntensity: 0.85,
+        castShadow: !isMobile,
+        receiveShadow: !isMobile,
+        freezeStatic: true,
+        isMobile,
+        envMapIntensity: 0.8,
         scale: 0.95,
       })
     );
   }
 
+  // Pelican Tactical Supply Crate near right foreground flank
   const crateAnchor = new THREE.Group();
-  crateAnchor.position.set(4.5, 0, -3.85);
-  crateAnchor.rotation.y = -0.42;
+  crateAnchor.position.set(3.8, 0, -3.75);
+  crateAnchor.rotation.y = -0.38;
   envGroup.add(crateAnchor);
   glbSwaps.push(
-    mountGlbSwap(crateAnchor, null, 'models/props/prop_supply_crate.glb', undefined, {
+    mountGlbSwap(crateAnchor, null, 'prop_supply_crate', undefined, {
       signal: abortController.signal,
-      castShadow: true,
-      receiveShadow: true,
-      envMapIntensity: 0.9,
-      scale: 0.88,
+      castShadow: !isMobile,
+      receiveShadow: !isMobile,
+      freezeStatic: true,
+      isMobile,
+      envMapIntensity: 0.85,
+      scale: 0.82,
     })
   );
 
-  // 4. Twin Industrial Steel Floodlight Watchtowers flanking the FOB
-  const floodMat = new THREE.MeshStandardMaterial({
-    color: 0xfff3d6,
-    emissive: 0xffd27d,
-    emissiveIntensity: 1.35,
-    roughness: 0.25,
-  });
-  for (const sx of [-7.8, 7.8]) {
-    const towerBase = new THREE.Mesh(new RoundedBoxGeometry(1.15, 0.55, 1.15, 2, 0.04), wallMat);
-    towerBase.position.set(sx, 0.275, -14.2);
-    towerBase.castShadow = true;
-    towerBase.receiveShadow = true;
-    envGroup.add(towerBase);
-
-    const mast = new THREE.Mesh(new RoundedBoxGeometry(0.42, 7.4, 0.42, 2, 0.04), steelMat);
-    mast.position.set(sx, 3.9, -14.2);
-    mast.castShadow = true;
-    envGroup.add(mast);
-
-    const hood = new THREE.Mesh(new RoundedBoxGeometry(1.48, 0.52, 0.48, 2, 0.04), darkTrimMat);
-    hood.position.set(sx * 0.94, 7.35, -13.95);
-    hood.rotation.y = sx > 0 ? -0.35 : 0.35;
-    envGroup.add(hood);
-
-    const lamp = new THREE.Mesh(new THREE.PlaneGeometry(1.26, 0.32), floodMat);
-    lamp.position.set(sx * 0.94, 7.35, -13.7);
-    lamp.rotation.y = sx > 0 ? -0.35 : 0.35;
-    envGroup.add(lamp);
+  // 5. Twin Real Blender 4.0 Military Guard Watchtowers (`env_military_watchtower.glb`)
+  for (const [wx, wz, rotY] of [
+    [-11.8, -20.5, 0.36],
+    [11.8, -20.5, -0.36],
+  ] as const) {
+    const wtAnchor = new THREE.Group();
+    wtAnchor.position.set(wx, 0, wz);
+    wtAnchor.rotation.y = rotY;
+    envGroup.add(wtAnchor);
+    glbSwaps.push(
+      mountGlbSwap(wtAnchor, null, 'env_military_watchtower', undefined, {
+        signal: abortController.signal,
+        castShadow: !isMobile,
+        receiveShadow: !isMobile,
+        freezeStatic: true,
+        isMobile,
+        ballisticGlass: true,
+        envMapIntensity: 0.8,
+        scale: 0.92,
+      })
+    );
   }
 
-  // 5. Realistic Grounded Armored Phased-Array Tactical Radar Mast on Left Flank
-  //    (Replaces old cartoon SphereGeometry lollipop!)
+  // 6. Realistic Grounded Armored Phased-Array Tactical Radar Mast on Left Flank
   const radarPlinth = new THREE.Mesh(new RoundedBoxGeometry(1.45, 0.52, 1.45, 2, 0.04), wallMat);
-  radarPlinth.position.set(-6.8, 0.26, -10.2);
-  radarPlinth.castShadow = true;
-  radarPlinth.receiveShadow = true;
+  radarPlinth.position.set(-7.1, 0.26, -10.4);
+  radarPlinth.castShadow = !isMobile;
+  radarPlinth.receiveShadow = !isMobile;
   envGroup.add(radarPlinth);
 
   const radarTower = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.38, 3.1, 8), steelMat);
-  radarTower.position.set(-6.8, 2.05, -10.2);
-  radarTower.castShadow = true;
+  radarTower.position.set(-7.1, 2.05, -10.4);
+  radarTower.castShadow = !isMobile;
   envGroup.add(radarTower);
 
   // Rotating Phased-Array Radar Head (mounted atop stationary tower)
   const radarDish = new THREE.Group();
-  radarDish.position.set(-6.8, 3.72, -10.2);
+  radarDish.position.set(-7.1, 3.72, -10.4);
   const rotorHub = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.32, 0.38, 10), darkTrimMat);
   radarDish.add(rotorHub);
 
@@ -655,6 +827,7 @@ export function buildDroneSiegeWorld(): SiegeWorld3D {
     mothershipGroup,
     mothershipRotors,
     mothershipCoreMat,
+    applySky,
   };
 
   // Hot-swap Mothership hull with realistic Blender stealth attack gunship!
@@ -662,7 +835,7 @@ export function buildDroneSiegeWorld(): SiegeWorld3D {
     mountGlbSwap(
       mothershipGroup,
       mothershipFallback,
-      'models/vehicles/veh_attack_gunship.glb',
+      'veh_attack_gunship',
       (instance) => {
         const mainRotor =
           instance.pivots.pivot_main_rotor || instance.root.getObjectByName('pivot_main_rotor');
@@ -673,16 +846,17 @@ export function buildDroneSiegeWorld(): SiegeWorld3D {
       {
         signal: abortController.signal,
         scale: 1.65,
-        castShadow: true,
-        receiveShadow: true,
+        castShadow: !isMobile,
+        receiveShadow: !isMobile,
+        isMobile,
         applyGunmetalPbr: true,
-        envMapIntensity: 1.05,
+        envMapIntensity: 1.0,
       }
     )
   );
 
   // Automatic zero-leak cleanup when envGroup/dronesGroup is removed OR when drone[0].texture.dispose() runs on unmount
-  const dispose = attachAutoCancelCleanup(envGroup, glbSwaps, abortController);
+  const dispose = attachAutoCancelCleanup(envGroup, glbSwaps, abortController, skyRef);
   dronesGroup.addEventListener('removed', dispose);
   if (drones[0]) {
     const origDispose = drones[0].texture.dispose.bind(drones[0].texture);
@@ -841,12 +1015,29 @@ function getTowerBridgeTexture(): THREE.CanvasTexture {
 /**
  * MODE 3: APEX LEXICON ARMORED BANK VAULT EXTRACTION (GOLDEN MYTHIC RELICS + OCTAGONAL BLAST DOOR + GLASS DISPLAY SHOWCASE!)
  */
-export function buildExtractionVaultWorld(): ExtractionWorld3D {
+export function buildExtractionVaultWorld(options?: ModeWorldBuildOptions): ExtractionWorld3D {
+  const isMobile = Boolean(options?.isMobile);
   const envGroup = new THREE.Group();
   envGroup.visible = false;
 
   const glbSwaps: GlbSwapHandle[] = [];
   const abortController = new AbortController();
+  const skyRef: { current: AtmosphericEnvResult | null } = { current: null };
+
+  const applySky = (
+    renderer: THREE.WebGLRenderer,
+    scene: THREE.Scene,
+    mobileOverride?: boolean
+  ): AtmosphericEnvResult => {
+    if (skyRef.current) {
+      skyRef.current.dispose();
+    }
+    skyRef.current = applyModePanoramicSky(renderer, scene, 'extraction', mobileOverride ?? isMobile);
+    return skyRef.current;
+  };
+  if (options?.renderer && options?.scene) {
+    applySky(options.renderer, options.scene, isMobile);
+  }
 
   const vaultFloorTex = getVaultFloorTexture();
   const vaultWallTex = getVaultWallTexture();
@@ -859,6 +1050,7 @@ export function buildExtractionVaultWorld(): ExtractionWorld3D {
   });
   applyPBRTextureSetToMaterial(vaultWallMat, 'steel_deck_industrial', 4, 2, 0.45, {
     applyAlbedo: false,
+    isMobile,
     envMapIntensity: 0.85,
   });
   const darkSteelMat = new THREE.MeshStandardMaterial({
@@ -868,6 +1060,7 @@ export function buildExtractionVaultWorld(): ExtractionWorld3D {
   });
   applyPBRTextureSetToMaterial(darkSteelMat, 'steel_deck_industrial', 2, 2, 0.42, {
     applyAlbedo: false,
+    isMobile,
     envMapIntensity: 0.9,
   });
   const brushedSteelMat = new THREE.MeshStandardMaterial({
@@ -877,6 +1070,7 @@ export function buildExtractionVaultWorld(): ExtractionWorld3D {
   });
   applyPBRTextureSetToMaterial(brushedSteelMat, 'gunmetal_brushed', 2, 2, 0.35, {
     applyAlbedo: false,
+    isMobile,
     envMapIntensity: 0.95,
   });
   const goldTrimMat = new THREE.MeshStandardMaterial({
@@ -906,12 +1100,13 @@ export function buildExtractionVaultWorld(): ExtractionWorld3D {
   });
   applyPBRTextureSetToMaterial(floorMat, 'steel_deck_industrial', 6, 11, 0.4, {
     applyAlbedo: false,
+    isMobile,
     envMapIntensity: 0.85,
   });
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(18, 38), floorMat);
   floor.rotation.x = -Math.PI / 2;
   floor.position.set(0, 0, -14);
-  floor.receiveShadow = true;
+  floor.receiveShadow = !isMobile;
   envGroup.add(floor);
 
   // Flanking Pelican Armored Vault Crates inside the corridor
@@ -924,10 +1119,12 @@ export function buildExtractionVaultWorld(): ExtractionWorld3D {
     crateAnchor.rotation.y = rotY;
     envGroup.add(crateAnchor);
     glbSwaps.push(
-      mountGlbSwap(crateAnchor, null, 'models/props/prop_supply_crate.glb', undefined, {
+      mountGlbSwap(crateAnchor, null, 'prop_supply_crate', undefined, {
         signal: abortController.signal,
-        castShadow: true,
-        receiveShadow: true,
+        castShadow: !isMobile,
+        receiveShadow: !isMobile,
+        freezeStatic: true,
+        isMobile,
         envMapIntensity: 0.9,
         scale: 0.85,
       })
@@ -1259,7 +1456,7 @@ export function buildExtractionVaultWorld(): ExtractionWorld3D {
   cyanVaultLight.position.set(0, 3.8, -14.8);
   envGroup.add(cyanVaultLight);
 
-  const dispose = attachAutoCancelCleanup(envGroup, glbSwaps, abortController);
+  const dispose = attachAutoCancelCleanup(envGroup, glbSwaps, abortController, skyRef);
 
   return {
     envGroup,
@@ -1269,6 +1466,7 @@ export function buildExtractionVaultWorld(): ExtractionWorld3D {
     relicMeshes: [watchMesh, brickMesh, diamondMesh],
     beaconBeam,
     laserGrid,
+    applySky,
     dispose,
   };
 }
@@ -1276,12 +1474,69 @@ export function buildExtractionVaultWorld(): ExtractionWorld3D {
 /**
  * MODE 4: TACTICAL 3D MID-LANE TOWER CLASH + ORBITAL ULTIMATE LASER!
  */
-export function buildTowerClashWorld(): TowerWorld3D {
+export function buildTowerClashWorld(options?: ModeWorldBuildOptions): TowerWorld3D {
+  const isSciFiMp = options?.isSciFiMp ?? isWeChatMpLearningMode();
+  const isMobile = Boolean(options?.isMobile);
   const envGroup = new THREE.Group();
   envGroup.visible = false;
 
   const glbSwaps: GlbSwapHandle[] = [];
   const abortController = new AbortController();
+  const skyRef: { current: AtmosphericEnvResult | null } = { current: null };
+
+  const applySky = (
+    renderer: THREE.WebGLRenderer,
+    scene: THREE.Scene,
+    mobileOverride?: boolean
+  ): AtmosphericEnvResult => {
+    if (skyRef.current) {
+      skyRef.current.dispose();
+    }
+    skyRef.current = applyModePanoramicSky(renderer, scene, 'tower', mobileOverride ?? isMobile);
+    return skyRef.current;
+  };
+  if (options?.renderer && options?.scene) {
+    applySky(options.renderer, options.scene, isMobile);
+  }
+
+  // 360° Craggy Canyon Terrain Ring framing the bridge vista against zerodam_dawn sky
+  const terrainAnchor = new THREE.Group();
+  terrainAnchor.position.set(0, -1.2, -26);
+  envGroup.add(terrainAnchor);
+  glbSwaps.push(
+    mountGlbSwap(terrainAnchor, null, 'env_combat_terrain_ring', undefined, {
+      signal: abortController.signal,
+      castShadow: false,
+      receiveShadow: false,
+      freezeStatic: true,
+      isMobile,
+      envMapIntensity: 0.62,
+      pbrRepeat: 6,
+    })
+  );
+
+  // Twin flanking Military Watchtowers framing the far turret compound
+  for (const [wx, wz, rotY] of [
+    [-11.5, -24.5, 0.34],
+    [11.5, -24.5, -0.34],
+  ] as const) {
+    const wtAnchor = new THREE.Group();
+    wtAnchor.position.set(wx, -0.6, wz);
+    wtAnchor.rotation.y = rotY;
+    envGroup.add(wtAnchor);
+    glbSwaps.push(
+      mountGlbSwap(wtAnchor, null, 'env_military_watchtower', undefined, {
+        signal: abortController.signal,
+        castShadow: !isMobile,
+        receiveShadow: !isMobile,
+        freezeStatic: true,
+        isMobile,
+        ballisticGlass: true,
+        envMapIntensity: 0.78,
+        scale: 0.9,
+      })
+    );
+  }
 
   // Elevated Mid-Lane Textured Tactical Stone & Steel Bridge with PBR Concrete Normal/Roughness
   const bridgeTex = getTowerBridgeTexture();
@@ -1293,14 +1548,15 @@ export function buildTowerClashWorld(): TowerWorld3D {
   });
   applyPBRTextureSetToMaterial(bridgeMat, 'concrete_weathered', 4, 14, 0.72, {
     applyAlbedo: false,
+    isMobile,
     envMapIntensity: 0.75,
   });
   const bridge = new THREE.Mesh(new THREE.BoxGeometry(11.8, 0.6, 48), bridgeMat);
   bridge.position.set(0, -0.3, -20);
-  bridge.receiveShadow = true;
+  bridge.receiveShadow = !isMobile;
   envGroup.add(bridge);
 
-  // Flanking Blender Concrete Jersey Barriers lining the tactical bridge approach
+  // Flanking Blender Concrete Jersey Barriers / Hesco Bastions lining the tactical bridge approach
   for (const [bx, bz, rotY] of [
     [-4.35, -7.8, 0.14],
     [4.35, -7.8, -0.14],
@@ -1311,20 +1567,35 @@ export function buildTowerClashWorld(): TowerWorld3D {
     barrierAnchor.position.set(bx, 0, bz);
     barrierAnchor.rotation.y = rotY;
     envGroup.add(barrierAnchor);
+    const propKey = !isSciFiMp && Math.abs(bz) < 10 ? 'prop_hesco_bunker' : 'prop_jersey_barrier';
     glbSwaps.push(
-      mountGlbSwap(barrierAnchor, null, 'models/props/prop_jersey_barrier.glb', undefined, {
+      mountGlbSwap(barrierAnchor, null, propKey, undefined, {
         signal: abortController.signal,
-        castShadow: true,
-        receiveShadow: true,
-        envMapIntensity: 0.78,
-        scale: 0.85,
+        castShadow: !isMobile,
+        receiveShadow: !isMobile,
+        freezeStatic: true,
+        isMobile,
+        envMapIntensity: 0.76,
+        scale: propKey === 'prop_hesco_bunker' ? 0.72 : 0.85,
       })
     );
   }
 
-  // Glowing Cyan (Allied) vs Crimson (Enemy) Mid-Lane Energy Rails
-  const alliedRailMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
-  const enemyRailMat = new THREE.MeshBasicMaterial({ color: 0xf43f5e });
+  // Subdued Allied vs Hostile Mid-Lane Tactical Guide Rails
+  const alliedRailMat = new THREE.MeshStandardMaterial({
+    color: 0x3b6e8c,
+    emissive: 0x2563eb,
+    emissiveIntensity: 0.55,
+    metalness: 0.65,
+    roughness: 0.35,
+  });
+  const enemyRailMat = new THREE.MeshStandardMaterial({
+    color: 0x7f1d2c,
+    emissive: 0xbe123c,
+    emissiveIntensity: 0.65,
+    metalness: 0.65,
+    roughness: 0.35,
+  });
   for (const sx of [-5.75, 5.75]) {
     const nearRail = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.35, 18), alliedRailMat);
     nearRail.position.set(sx, 0.18, -7);
@@ -1338,7 +1609,7 @@ export function buildTowerClashWorld(): TowerWorld3D {
   // Center lane diamond crest
   const centerLine = new THREE.Mesh(
     new THREE.PlaneGeometry(0.28, 36),
-    new THREE.MeshBasicMaterial({ color: 0xf59e0b, transparent: true, opacity: 0.45 })
+    new THREE.MeshBasicMaterial({ color: 0xe2b86b, transparent: true, opacity: 0.35 })
   );
   centerLine.rotation.x = -Math.PI / 2;
   centerLine.position.set(0, 0.02, -18);
@@ -1356,6 +1627,7 @@ export function buildTowerClashWorld(): TowerWorld3D {
   });
   applyPBRTextureSetToMaterial(towerArmorMat, 'steel_deck_industrial', 2, 2, 0.65, {
     applyAlbedo: false,
+    isMobile,
     envMapIntensity: 0.9,
   });
   const crimsonGlowMat = new THREE.MeshStandardMaterial({
@@ -1369,13 +1641,13 @@ export function buildTowerClashWorld(): TowerWorld3D {
   // Heavy octagonal armored pedestal & shaft
   const base = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 2.8, 1.4, 8), towerArmorMat);
   base.position.y = 0.7;
-  base.castShadow = true;
-  base.receiveShadow = true;
+  base.castShadow = !isMobile;
+  base.receiveShadow = !isMobile;
   turretGroup.add(base);
 
   const shaft = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.65, 3.6, 8), towerArmorMat);
   shaft.position.y = 3.1;
-  shaft.castShadow = true;
+  shaft.castShadow = !isMobile;
   turretGroup.add(shaft);
 
   // Rotating Turret Head with Twin Laser Prongs
@@ -1446,7 +1718,7 @@ export function buildTowerClashWorld(): TowerWorld3D {
   orbitalRing.visible = false;
   envGroup.add(orbitalRing);
 
-  const dispose = attachAutoCancelCleanup(envGroup, glbSwaps, abortController);
+  const dispose = attachAutoCancelCleanup(envGroup, glbSwaps, abortController, skyRef);
 
   return {
     envGroup,
@@ -1456,6 +1728,7 @@ export function buildTowerClashWorld(): TowerWorld3D {
     turretShield,
     orbitalBeam,
     orbitalRing,
+    applySky,
     dispose,
   };
 }

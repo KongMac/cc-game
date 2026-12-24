@@ -1,14 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { Crosshair } from 'lucide-react';
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import type { TacticalWeaponSpec } from '../data/gameCatalog';
-import {
-  getDeltaWeatherSpec,
-  type DeltaMapId,
-  type DeltaWeatherId,
-} from '../data/battlefieldMaps';
+import type { DeltaMapId, DeltaWeatherId } from '../data/battlefieldMaps';
 import {
   getDeltaSkinSpec,
   type WeaponCharmId,
@@ -20,6 +15,7 @@ import { SFX } from '../utils/sound';
 import {
   buildBattlefieldEnvironment3D,
   type BattlefieldEnvHandle,
+  type BattlefieldEnvOptions,
 } from './environmentBuilder3D';
 import {
   buildDroneSiegeWorld,
@@ -53,10 +49,14 @@ import {
 } from './weapons3d';
 import {
   applyPBRTextureSetToMaterial,
+  applyPanoramicSkyEnvironment,
   configurePhotorealRenderer,
   createPhotorealComposer,
+  disposePanoramicSkyCache,
+  type AtmosphericEnvResult,
 } from './PhotorealPBR';
 import {
+  GLB_ASSET_REGISTRY,
   GLB_MATERIAL_SLOTS,
   mountGlbSwap,
   type GlbSwapHandle,
@@ -499,30 +499,58 @@ function createHeadshotGongTexture(): THREE.CanvasTexture {
   c.height = 128;
   const ctx = c.getContext('2d')!;
 
-  ctx.fillStyle = '#291504';
+  // Matte ballistic gunmetal steel plate (zero cartoon arcade yellow-red box)
+  const bg = ctx.createLinearGradient(0, 0, 0, 128);
+  bg.addColorStop(0, '#1c2228');
+  bg.addColorStop(1, '#111519');
+  ctx.fillStyle = bg;
   ctx.fillRect(0, 0, 256, 128);
 
-  ctx.strokeStyle = '#f59e0b';
-  ctx.lineWidth = 10;
-  ctx.strokeRect(5, 5, 246, 118);
+  // Subtle brushed horizontal grain
+  ctx.fillStyle = 'rgba(210, 220, 230, 0.04)';
+  for (let y = 6; y < 124; y += 6) {
+    ctx.fillRect(8, y, 240, 1);
+  }
 
-  // Bullseye circle
-  ctx.strokeStyle = '#fde047';
-  ctx.lineWidth = 5;
+  // Thin weathered olive-steel border + muted amber tactical corner ticks
+  ctx.strokeStyle = '#53606a';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(4, 4, 248, 120);
+
+  ctx.strokeStyle = '#d4a24c';
+  ctx.lineWidth = 4;
+  const tick = 16;
   ctx.beginPath();
-  ctx.arc(68, 64, 34, 0, Math.PI * 2);
+  ctx.moveTo(4, 4 + tick); ctx.lineTo(4, 4); ctx.lineTo(4 + tick, 4);
+  ctx.moveTo(252 - tick, 4); ctx.lineTo(252, 4); ctx.lineTo(252, 4 + tick);
+  ctx.moveTo(4, 124 - tick); ctx.lineTo(4, 124); ctx.lineTo(4 + tick, 124);
+  ctx.moveTo(252 - tick, 124); ctx.lineTo(252, 124); ctx.lineTo(252, 124 - tick);
   ctx.stroke();
 
-  ctx.fillStyle = '#ef4444';
+  // Subdued ballistic sight reticle
+  ctx.strokeStyle = '#c89b4b';
+  ctx.lineWidth = 3;
   ctx.beginPath();
-  ctx.arc(68, 64, 12, 0, Math.PI * 2);
+  ctx.arc(66, 64, 28, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.moveTo(66, 28); ctx.lineTo(66, 44);
+  ctx.moveTo(66, 84); ctx.lineTo(66, 100);
+  ctx.moveTo(30, 64); ctx.lineTo(46, 64);
+  ctx.moveTo(86, 64); ctx.lineTo(102, 64);
+  ctx.stroke();
+
+  ctx.fillStyle = '#c89b4b';
+  ctx.beginPath();
+  ctx.arc(66, 64, 6, 0, Math.PI * 2);
   ctx.fill();
 
-  ctx.fillStyle = '#fde047';
-  ctx.font = '900 58px "JetBrains Mono", sans-serif';
+  ctx.fillStyle = '#e5c176';
+  ctx.font = '800 50px "JetBrains Mono", sans-serif';
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
-  ctx.fillText('×2', 120, 68);
+  ctx.fillText('×2', 118, 66);
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -530,7 +558,8 @@ function createHeadshotGongTexture(): THREE.CanvasTexture {
 }
 
 /**
- * Unlit high-contrast tactical OLED target display (ZERO spotlight washout!).
+ * Delta Force matte ballistic dark-slate stencil target display
+ * (zero glowing neon cyan arcade borders, razor-sharp warm-ivory word contrast).
  */
 function paintTargetPlate(
   rig: TargetRig3D,
@@ -551,115 +580,142 @@ function paintTargetPlate(
 
   ctx.clearRect(0, 0, w, h);
 
+  // Matte ballistic charcoal-slate surface
   const bg = ctx.createLinearGradient(0, 0, 0, h);
   if (status === 'hit') {
-    bg.addColorStop(0, '#093828');
-    bg.addColorStop(1, '#062118');
+    bg.addColorStop(0, '#122921');
+    bg.addColorStop(1, '#0b1a15');
   } else if (status === 'miss') {
-    bg.addColorStop(0, '#4a1118');
-    bg.addColorStop(1, '#28080c');
+    bg.addColorStop(0, '#301417');
+    bg.addColorStop(1, '#1d0b0d');
   } else if (status === 'emp') {
-    bg.addColorStop(0, '#102438');
-    bg.addColorStop(1, '#08131f');
+    bg.addColorStop(0, '#141e26');
+    bg.addColorStop(1, '#0d141a');
   } else if (hovered) {
-    bg.addColorStop(0, '#182b40');
-    bg.addColorStop(1, '#0f1d2c');
+    bg.addColorStop(0, '#1c232a');
+    bg.addColorStop(1, '#12171d');
   } else {
-    bg.addColorStop(0, '#0f1926');
-    bg.addColorStop(1, '#09111b');
+    bg.addColorStop(0, '#151a20');
+    bg.addColorStop(1, '#0e1216');
   }
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, w, h);
 
-  // Subtle tactical cross-lines
-  ctx.strokeStyle = 'rgba(148, 163, 184, 0.1)';
-  ctx.lineWidth = 2;
+  // Subtle brushed dark steel micro-texture lines
+  ctx.fillStyle = 'rgba(215, 224, 232, 0.025)';
+  for (let y = 58; y < h - 12; y += 8) {
+    ctx.fillRect(14, y, w - 28, 1);
+  }
+
+  // Understated ballistic silhouette crosshair guide
+  ctx.strokeStyle = 'rgba(155, 168, 178, 0.08)';
+  ctx.lineWidth = 1.5;
   ctx.beginPath();
-  ctx.moveTo(w / 2, 66);
-  ctx.lineTo(w / 2, h - 18);
-  ctx.moveTo(20, h * 0.62);
-  ctx.lineTo(w - 20, h * 0.62);
+  ctx.moveTo(w / 2, 62);
+  ctx.lineTo(w / 2, h - 16);
+  ctx.moveTo(22, h * 0.62);
+  ctx.lineTo(w - 22, h * 0.62);
   ctx.stroke();
 
+  // Razor-thin matte steel/olive bevel frame (zero neon arcade glow!)
   const borderCol =
     status === 'hit'
-      ? '#34d399'
+      ? '#34a878'
       : status === 'miss'
-        ? '#fb7185'
+        ? '#c9545c'
         : status === 'emp'
-          ? '#38bdf8'
-          : hoverHead
-            ? '#f59e0b'
-            : hovered
-              ? accentHex
-              : '#3b82f6';
+          ? '#6f8596'
+          : hoverHead || hovered
+            ? '#d4a24c'
+            : '#4a555e';
   ctx.strokeStyle = borderCol;
-  ctx.lineWidth = hovered ? 12 : 7;
-  ctx.strokeRect(8, 8, w - 16, h - 16);
+  ctx.lineWidth = hovered ? 4 : 3;
+  ctx.strokeRect(5, 5, w - 10, h - 10);
 
-  // Header bar
+  // Compact precision corner L-brackets
+  const bracketCol =
+    status === 'hit'
+      ? '#4ec493'
+      : status === 'miss'
+        ? '#df6c74'
+        : hovered || hoverHead
+          ? '#e2b86b'
+          : '#7b8a82';
+  ctx.strokeStyle = bracketCol;
+  ctx.lineWidth = 4;
+  const br = 20;
+  ctx.beginPath();
+  ctx.moveTo(5, 5 + br); ctx.lineTo(5, 5); ctx.lineTo(5 + br, 5);
+  ctx.moveTo(w - 5 - br, 5); ctx.lineTo(w - 5, 5); ctx.lineTo(w - 5, 5 + br);
+  ctx.moveTo(5, h - 5 - br); ctx.lineTo(5, h - 5); ctx.lineTo(5 + br, h - 5);
+  ctx.moveTo(w - 5 - br, h - 5); ctx.lineTo(w - 5, h - 5); ctx.lineTo(w - 5, h - 5 - br);
+  ctx.stroke();
+
+  // Matte steel stencil header strip
   ctx.fillStyle =
     status === 'hit'
-      ? 'rgba(16, 185, 129, 0.25)'
+      ? 'rgba(52, 168, 120, 0.16)'
       : status === 'miss'
-        ? 'rgba(244, 63, 94, 0.28)'
-        : hoverHead
-          ? 'rgba(245, 158, 11, 0.34)'
-          : hovered
-            ? 'rgba(56, 189, 248, 0.24)'
-            : 'rgba(15, 32, 54, 0.92)';
-  ctx.fillRect(14, 14, w - 28, 52);
+        ? 'rgba(201, 84, 92, 0.2)'
+        : hoverHead || hovered
+          ? 'rgba(212, 162, 76, 0.16)'
+          : 'rgba(28, 34, 41, 0.94)';
+  ctx.fillRect(9, 9, w - 18, 46);
+  ctx.fillStyle = 'rgba(130, 145, 158, 0.24)';
+  ctx.fillRect(9, 55, w - 18, 1.5);
 
-  ctx.fillStyle = '#fde047';
-  ctx.font = '900 32px "JetBrains Mono", monospace';
+  // Stencil callsign (SEC-01 // TARGET)
+  ctx.fillStyle = hovered || hoverHead ? '#e5c176' : '#b8c2cb';
+  ctx.font = '800 22px "JetBrains Mono", monospace';
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
-  ctx.fillText(status === 'lobby' ? `0${hotkey}` : `[${hotkey}]`, 28, 40);
+  const callsign = status === 'lobby' ? `SEC-0${hotkey} // TARGET` : `[${hotkey}] SEC-0${hotkey}`;
+  ctx.fillText(callsign, 22, 33);
 
   ctx.fillStyle =
     status === 'hit'
       ? '#6ee7b7'
       : status === 'miss'
-        ? '#fda4af'
+        ? '#f5a3a9'
         : status === 'emp'
-          ? '#7dd3fc'
+          ? '#9cb0c0'
           : hoverHead
-            ? '#fde047'
+            ? '#e5c176'
             : hovered
-              ? '#ffffff'
-              : '#93c5fd';
-  ctx.font = '800 23px "JetBrains Mono", monospace';
+              ? '#e5c176'
+              : '#84929e';
+  ctx.font = '700 18px "JetBrains Mono", monospace';
   ctx.textAlign = 'right';
   ctx.fillText(
     status === 'hit'
-      ? 'ELIMINATED'
+      ? 'CLEARED'
       : status === 'miss'
-        ? 'RICOCHET'
+        ? 'DEFLECTED'
         : status === 'emp'
-          ? 'EMP DISABLED'
+          ? 'JAMMED'
           : hoverHead
-            ? 'HEADSHOT ×2'
+            ? 'CRIT ×2'
             : hovered
-              ? 'LOCKED · FIRE'
+              ? 'LOCKED'
               : status === 'lobby'
-                ? 'LIVE TARGET'
-                : 'SHOOT',
-    w - 28,
-    40
+                ? 'ARMED'
+                : 'READY',
+    w - 22,
+    33
   );
 
-  // Oversized crisp pure-white English or Chinese target label
+  // Crisp high-contrast warm-ivory English or Chinese target text
   const isCjk = /[\u4e00-\u9fff]/.test(word);
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillStyle =
     status === 'emp'
-      ? 'rgba(125, 211, 252, 0.35)'
+      ? 'rgba(156, 176, 192, 0.42)'
       : status === 'hit'
-        ? '#a7f3d0'
+        ? '#b8f3da'
         : status === 'miss'
-          ? '#fecdd3'
-          : '#ffffff';
+          ? '#f6ccd0'
+          : '#f3efe6';
 
   if (isCjk) {
     const cleanZh = word.trim();
@@ -685,8 +741,8 @@ function paintTargetPlate(
   }
 
   if (status === 'emp') {
-    ctx.strokeStyle = '#38bdf8';
-    ctx.lineWidth = 6;
+    ctx.strokeStyle = '#7b94a8';
+    ctx.lineWidth = 5;
     ctx.beginPath();
     ctx.moveTo(48, h * 0.63);
     ctx.lineTo(w - 48, h * 0.63);
@@ -917,13 +973,6 @@ export function TacticalRange3D({
     scene.background = new THREE.Color(0x111722);
     scene.fog = new THREE.FogExp2(0x111722, 0.0085);
 
-    // Fallback Studio IBL via RoomEnvironment (used in indoor Siege / Extraction / Tower modes)
-    const pmrem = new THREE.PMREMGenerator(renderer);
-    const envRT = pmrem.fromScene(new RoomEnvironment(), 0.04);
-    scene.environment = envRT.texture;
-    scene.environmentIntensity = 0.58;
-    pmrem.dispose();
-
     const initAspect = width / height;
     const initPortrait = initAspect < 0.95;
     const camera = new THREE.PerspectiveCamera(initPortrait ? 66 : 50, initAspect, 0.08, 600);
@@ -958,13 +1007,47 @@ export function TacticalRange3D({
     const muzzleFlashLight = new THREE.PointLight(0xffb547, 0, 14, 1.4);
     scene.add(muzzleFlashLight);
 
-    // ==================== LIVE APEX LEXICON BATTLEFIELD ENVIRONMENT & DYNAMIC WEATHER ====================
-    let activeWeatherFogHex = 0x111722;
-    let activeWeatherFogDensity = 0.0085;
-    let activeWeatherBgHex = 0x111722;
-    let activeBattlefieldEnvMap: THREE.Texture | null = null;
+    // ==================== LIVE APEX LEXICON BATTLEFIELD ENVIRONMENT & PANORAMIC SKY IBL ====================
+    const mpMode = isWeChatMpLearningMode();
+    const rangeGlbAbort = new AbortController();
+    const rangeGlbSwaps: GlbSwapHandle[] = [];
+    let panoEnvHandle: AtmosphericEnvResult | null = null;
+    let panoAbortController: AbortController | null = null;
+    let activeModeSkyHandle: AtmosphericEnvResult | null = null;
     let appliedEnvThemeKey = '';
     let currentEnvKey = '';
+
+    const disposeOutdoorPanoramicSky = () => {
+      if (panoAbortController) {
+        panoAbortController.abort();
+        panoAbortController = null;
+      }
+      if (panoEnvHandle) {
+        panoEnvHandle.dispose();
+        panoEnvHandle = null;
+      }
+    };
+
+    const disposeModePanoramicSky = () => {
+      if (activeModeSkyHandle) {
+        activeModeSkyHandle.dispose();
+        activeModeSkyHandle = null;
+      }
+    };
+
+    const applyOutdoorPanoramicSky = (nextMapId: DeltaMapId, nextWeatherId: DeltaWeatherId) => {
+      disposeModePanoramicSky();
+      disposeOutdoorPanoramicSky();
+      panoAbortController = new AbortController();
+      const panoEnv = applyPanoramicSkyEnvironment(renderer, scene, nextWeatherId, {
+        mapId: nextMapId,
+        isMobile: isTouchDevice,
+        signal: panoAbortController.signal,
+      });
+      panoEnvHandle = panoEnv;
+      renderer.toneMappingExposure = Math.min(panoEnv.exposure, 0.92);
+      scene.environmentIntensity = 0.68;
+    };
 
     const setEnvironment = (nextMapId: DeltaMapId, nextWeatherId: DeltaWeatherId) => {
       const nextKey = `${nextMapId}:${nextWeatherId}`;
@@ -974,23 +1057,23 @@ export function TacticalRange3D({
         envHandleRef.current.dispose();
         envHandleRef.current = null;
       }
-      const nextEnv = buildBattlefieldEnvironment3D(scene, {
+      const envOpts: BattlefieldEnvOptions & { isSciFiMp?: boolean } = {
         mapId: nextMapId,
         weatherId: nextWeatherId,
         arenaMode: 'range',
         isMobile: isTouchDevice,
-        renderer,
-      });
+        isSciFiMp: mpMode,
+      };
+      const nextEnv = buildBattlefieldEnvironment3D(scene, envOpts);
+      // Hide legacy procedural sky sphere/box so the 1536x768 photographic panoramic skybox renders unobstructed
+      const legacySky = nextEnv.root.getObjectByName('battlefield_sky_dome');
+      if (legacySky) legacySky.visible = false;
+      const legacyPhysSky = nextEnv.root.getObjectByName('photoreal_physical_sky');
+      if (legacyPhysSky) legacyPhysSky.visible = false;
       envHandleRef.current = nextEnv;
-      // Keep cinematic exposure & IBL balanced so daytime skies stay deep cobalt and white ceramic never clips
-      renderer.toneMappingExposure = Math.min(renderer.toneMappingExposure, 0.92);
-      scene.environmentIntensity = 0.58;
-      activeBattlefieldEnvMap = scene.environment;
-      const wSpec = getDeltaWeatherSpec(nextWeatherId);
-      activeWeatherFogHex = parseInt(wSpec.fogHex.replace('#', ''), 16) || 0x111722;
-      activeWeatherFogDensity = wSpec.fogDensity;
-      activeWeatherBgHex = parseInt(wSpec.skyHorizonHex.replace('#', ''), 16) || 0x111722;
-      appliedEnvThemeKey = '';
+
+      applyOutdoorPanoramicSky(nextMapId, nextWeatherId);
+      appliedEnvThemeKey = 'battlefield';
     };
 
     setEnvironment(stateRef.current.mapId, stateRef.current.weatherId);
@@ -1113,26 +1196,55 @@ export function TacticalRange3D({
       });
     };
 
+    // Fallback pedestal (automatically hidden once env_gunsmith_armory.glb bunker bay mounts)
+    const pedestalFallbackGroup = new THREE.Group();
+    pedestalFallbackGroup.name = 'armory_pedestal_fallback';
     const pedBase = new THREE.Mesh(
       new THREE.CylinderGeometry(0.9, 1.1, 0.18, 8),
       new THREE.MeshStandardMaterial({ color: 0x1e2733, metalness: 0.85, roughness: 0.26 })
     );
     pedBase.position.set(0, 1.18, -1.45);
-    armoryPedestalGroup.add(pedBase);
+    pedestalFallbackGroup.add(pedBase);
 
     const pedGlowRing = new THREE.Mesh(
       new THREE.TorusGeometry(0.86, 0.016, 12, 48),
-      new THREE.MeshBasicMaterial({ color: 0xf59e0b })
+      new THREE.MeshBasicMaterial({ color: 0xd4a24c })
     );
     pedGlowRing.rotation.x = Math.PI / 2;
     pedGlowRing.position.set(0, 1.28, -1.45);
-    armoryPedestalGroup.add(pedGlowRing);
+    pedestalFallbackGroup.add(pedGlowRing);
+    armoryPedestalGroup.add(pedestalFallbackGroup);
+
+    // Authentic Delta Force Gunsmith Armory Bunker Bay (bolted steel workbench, concrete walls, pegboard, Pelican case, 5.56 cans)
+    // Scale 1.12 aligns pivot_weapon_anchor [0, 1.52, 0.05] dead-center at world (0, 1.80, -1.45) & occludes outdoor backdrop!
+    const armoryBayAnchor = new THREE.Group();
+    armoryBayAnchor.name = 'gunsmith_armory_bay_anchor';
+    armoryBayAnchor.position.set(0, 0.098, -1.506);
+    armoryPedestalGroup.add(armoryBayAnchor);
+    rangeGlbSwaps.push(
+      mountGlbSwap(
+        armoryBayAnchor,
+        pedestalFallbackGroup,
+        GLB_ASSET_REGISTRY.env_gunsmith_armory,
+        undefined,
+        {
+          signal: rangeGlbAbort.signal,
+          freezeStatic: true,
+          castShadow: false,
+          receiveShadow: !isTouchDevice,
+          isMobile: isTouchDevice,
+          scale: 1.12,
+          pbrRepeat: 2,
+          envMapIntensity: 0.92,
+        }
+      )
+    );
 
     const armoryPivot = new THREE.Group();
     armoryPivot.position.set(0, 1.78, -1.45);
     armoryPedestalGroup.add(armoryPivot);
 
-    // ==================== 4 MOTORIZED 3D TARGETS WITH GLOWING HEADSHOT ×2 GONGS! ====================
+    // ==================== 4 BALLISTIC MIL-SIM 3D TARGET STANDS + STENCIL DISPLAYS ====================
     const targetsGroup = new THREE.Group();
     scene.add(targetsGroup);
 
@@ -1158,7 +1270,15 @@ export function TacticalRange3D({
         root.position.set(laneXs[i], 0, -10.5);
       }
 
-      // Floor trolley + vertical struts grouped cleanly so upper portrait row hides them (ZERO overlap!)
+      // Grounded ballistic stand hinge (y = 0 aligns env_range_target_stand.glb flush with floor & pivots!)
+      const hinge = new THREE.Group();
+      hinge.position.set(0, 0, 0);
+      root.add(hinge);
+
+      // Instant procedural fallback (hidden automatically once env_range_target_stand.glb mounts)
+      const standFallbackGroup = new THREE.Group();
+      standFallbackGroup.name = `target_stand_fallback_${i}`;
+
       const baseMount = new THREE.Group();
       if (initNarrow && isTopRow) baseMount.visible = false;
       const baseBox = new THREE.Mesh(new RoundedBoxGeometry(1.16, 0.22, 0.7, 2, 0.03), railMountMat);
@@ -1166,29 +1286,45 @@ export function TacticalRange3D({
       baseMount.add(baseBox);
 
       for (const sx of [-0.42, 0.42]) {
-        const strut = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.0, 0.08), steelMat);
-        strut.position.set(sx, 0.64, 0);
+        const strut = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.15, 0.08), steelMat);
+        strut.position.set(sx, 0.72, 0);
         baseMount.add(strut);
       }
-      root.add(baseMount);
-
-      const hinge = new THREE.Group();
-      hinge.position.set(0, 0.24, 0);
-      root.add(hinge);
+      standFallbackGroup.add(baseMount);
 
       const frameMat = new THREE.MeshStandardMaterial({
-        color: 0x364354,
+        color: 0x2c343d,
         metalness: 0.82,
-        roughness: 0.3,
+        roughness: 0.34,
       });
       const torsoFrame = new THREE.Mesh(new RoundedBoxGeometry(2.14, 1.32, 0.14, 2, 0.03), frameMat);
       torsoFrame.position.set(0, 1.54, 0);
-      hinge.add(torsoFrame);
+      standFallbackGroup.add(torsoFrame);
 
-      // GLOWING GOLDEN HEADSHOT ×2 CRITICAL BULLSEYE GONG!
       const headFrame = new THREE.Mesh(new RoundedBoxGeometry(0.84, 0.44, 0.11, 2, 0.03), steelMat);
       headFrame.position.set(0, 2.42, 0);
-      hinge.add(headFrame);
+      standFallbackGroup.add(headFrame);
+
+      hinge.add(standFallbackGroup);
+
+      // Mount Blender heavy-steel motorized ballistic target stand (pivot_screen [0,1.54,0.082], pivot_gong [0,2.42,0])
+      rangeGlbSwaps.push(
+        mountGlbSwap(
+          hinge,
+          standFallbackGroup,
+          GLB_ASSET_REGISTRY.env_range_target_stand,
+          undefined,
+          {
+            signal: rangeGlbAbort.signal,
+            freezeStatic: true,
+            castShadow: !isTouchDevice,
+            receiveShadow: !isTouchDevice,
+            isMobile: isTouchDevice,
+            pbrRepeat: 2,
+            envMapIntensity: 0.95,
+          }
+        )
+      );
 
       const headMat = new THREE.MeshBasicMaterial({
         map: headGongTex,
@@ -1196,27 +1332,27 @@ export function TacticalRange3D({
         toneMapped: false,
       });
       const headCore = new THREE.Mesh(new THREE.PlaneGeometry(0.74, 0.34), headMat);
-      headCore.position.set(0, 2.42, 0.062);
+      headCore.position.set(0, 2.42, 0.086);
       hinge.add(headCore);
 
-      // UNLIT OLED WORD DISPLAY (ZERO spotlight glare / 100% razor-sharp readability!)
+      // Matte ballistic dark-slate stencil word display aligned 1:1 to GLB pivot_screen
       const canvas = document.createElement('canvas');
       canvas.width = 512;
       canvas.height = 300;
       const ctx = canvas.getContext('2d')!;
       const texture = new THREE.CanvasTexture(canvas);
       texture.colorSpace = THREE.SRGBColorSpace;
-      texture.anisotropy = 4;
+      texture.anisotropy = isTouchDevice ? 2 : 4;
 
       const plateMat = new THREE.MeshBasicMaterial({
         map: texture,
         toneMapped: false,
       });
       const plate = new THREE.Mesh(new THREE.PlaneGeometry(2.02, 1.18), plateMat);
-      plate.position.set(0, 1.54, 0.082);
+      plate.position.set(0, 1.54, 0.088);
       hinge.add(plate);
 
-      // Separate Body & Headshot Raycast Hitboxes so aiming at the golden gong scores HEADSHOT ×2!
+      // Separate Body & Headshot Raycast Hitboxes so aiming at the upper gong scores HEADSHOT ×2!
       const bodyHitbox = new THREE.Mesh(
         new THREE.BoxGeometry(2.22, 1.46, 0.36),
         new THREE.MeshBasicMaterial({ visible: false })
@@ -1328,13 +1464,14 @@ export function TacticalRange3D({
     let empWaveLife = 0;
 
     // ==================== 3 ADDITIONAL FULL 3D GAME WORLDS (SIEGE / EXTRACTION / TOWER CLASH!) ====================
-    const siegeWorld = buildDroneSiegeWorld();
+    const modeWorldOpts = { isMobile: isTouchDevice, isSciFiMp: mpMode };
+    const siegeWorld = buildDroneSiegeWorld(modeWorldOpts);
     scene.add(siegeWorld.envGroup);
 
-    const vaultWorld = buildExtractionVaultWorld();
+    const vaultWorld = buildExtractionVaultWorld(modeWorldOpts);
     scene.add(vaultWorld.envGroup);
 
-    const towerWorld = buildTowerClashWorld();
+    const towerWorld = buildTowerClashWorld(modeWorldOpts);
     scene.add(towerWorld.envGroup);
 
     // Move flying drone fleet into its own top-level group so Siege, Extraction ambush & Tower minions share it seamlessly!
@@ -1372,7 +1509,6 @@ export function TacticalRange3D({
     const weaponRig = new THREE.Group();
     camera.add(weaponRig);
 
-    const mpMode = isWeChatMpLearningMode();
     const initWp = stateRef.current.weapon;
     let builtWeapon: BuiltWeapon3D = mpMode
       ? buildSciFiStarlightDecoder3D(getMpSafeBlasterInfo(initWp.id), isTouchDevice)
@@ -2381,32 +2517,35 @@ export function TacticalRange3D({
       armorCoreGroup.visible = gMode === 'range' && curMode === 'spell';
       siegeWorld.mothershipGroup.visible = gMode === 'siege' && curMode === 'spell';
 
-      // Dynamic Sky / Fog / IBL Tint per 3D World (preserves physical Sky PMREM in Range & Gunsmith!)
+      // Dynamic Photographic Panoramic Sky / Fog / IBL per 3D World
+      // - Range / Gunsmith: map+weather panoramic skybox
+      // - Siege: moonlit storm clouds (`sky_night_storm.jpg`) via `siegeWorld.applySky`
+      // - Extraction / Tower: alpine dawn clouds (`sky_zerodam_dawn.jpg`) via `vaultWorld/towerWorld.applySky`
+      // Always disposes prior handle BEFORE mounting next so mobile 1-sky LRU cache evicts with 0 extra VRAM!
       const envThemeKey = useBattlefieldEnv ? 'battlefield' : gMode;
       if (appliedEnvThemeKey !== envThemeKey) {
         appliedEnvThemeKey = envThemeKey;
         if (useBattlefieldEnv) {
-          if (activeBattlefieldEnvMap) {
-            scene.environment = activeBattlefieldEnvMap;
-          }
-          if (scene.background instanceof THREE.Color) {
-            scene.background.setHex(activeWeatherBgHex);
-          }
-          if (scene.fog instanceof THREE.FogExp2) {
-            scene.fog.color.setHex(activeWeatherFogHex);
-            scene.fog.density = activeWeatherFogDensity;
+          if (!panoEnvHandle) {
+            applyOutdoorPanoramicSky(st.mapId, st.weatherId);
+          } else {
+            disposeModePanoramicSky();
           }
         } else {
-          scene.environment = envRT.texture;
-          const wantBgHex =
-            gMode === 'siege' ? 0x0a1324 : gMode === 'extraction' ? 0x141219 : 0x111829;
-          if (scene.background instanceof THREE.Color) {
-            scene.background.setHex(wantBgHex);
-          }
-          if (scene.fog instanceof THREE.FogExp2) {
-            scene.fog.color.setHex(wantBgHex);
-            scene.fog.density = 0.0085;
-          }
+          disposeOutdoorPanoramicSky();
+          disposeModePanoramicSky();
+          const activeModeWorld =
+            gMode === 'siege' ? siegeWorld : gMode === 'extraction' ? vaultWorld : towerWorld;
+          const nextModeSky = activeModeWorld.applySky
+            ? activeModeWorld.applySky(renderer, scene, isTouchDevice)
+            : applyPanoramicSkyEnvironment(
+                renderer,
+                scene,
+                gMode === 'siege' ? 'blizzard_night' : 'clear_day',
+                { isMobile: isTouchDevice, applyFog: true }
+              );
+          activeModeSkyHandle = nextModeSky;
+          renderer.toneMappingExposure = Math.min(nextModeSky.exposure, 0.92);
         }
       }
 
@@ -2433,10 +2572,12 @@ export function TacticalRange3D({
       }
 
       // Sync Gunsmith studio metallic reflection intensity whenever showcase toggles, weather switches, or async GLB mounts
-      const showcaseEnvKey = `${isShowcase ? 1 : 0}:${currentEnvKey}:${builtWeapon.root.uuid}:${builtWeapon.root.children.length}`;
+      const activeSkyHandle = useBattlefieldEnv ? panoEnvHandle : activeModeSkyHandle;
+      const panoReadyBit = activeSkyHandle?.isPanoramicLoaded ? 1 : 0;
+      const showcaseEnvKey = `${isShowcase ? 1 : 0}:${envThemeKey}:${currentEnvKey}:${panoReadyBit}:${builtWeapon.root.uuid}:${builtWeapon.root.children.length}`;
       if (lastShowcaseEnvSyncKey !== showcaseEnvKey) {
         lastShowcaseEnvSyncKey = showcaseEnvKey;
-        scene.environmentIntensity = isShowcase ? 0.78 : 0.58;
+        scene.environmentIntensity = isShowcase ? 0.88 : 0.68;
         syncShowcaseWeaponEnvIntensity(builtWeapon.root, isShowcase);
       }
 
@@ -3089,6 +3230,14 @@ export function TacticalRange3D({
       dom.removeEventListener('contextmenu', onContextMenu);
       for (const fx of activeGadgetFx) fx.dispose();
       activeGadgetFx.length = 0;
+      rangeGlbAbort.abort();
+      for (const sw of rangeGlbSwaps) sw.cancel();
+      rangeGlbSwaps.length = 0;
+      disposeModePanoramicSky();
+      disposeOutdoorPanoramicSky();
+      siegeWorld.dispose?.();
+      vaultWorld.dispose?.();
+      towerWorld.dispose?.();
       if (envHandleRef.current) {
         envHandleRef.current.dispose();
         envHandleRef.current = null;
@@ -3154,7 +3303,7 @@ export function TacticalRange3D({
       for (const m of disposedMats) m.dispose();
       for (const tx of disposedTexs) tx.dispose();
       composer.dispose();
-      envRT.dispose();
+      disposePanoramicSkyCache(renderer);
       renderer.dispose();
     };
   }, []);

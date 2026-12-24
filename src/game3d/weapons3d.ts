@@ -171,28 +171,28 @@ function getWeaponPalette(): WeaponPBRPalette {
   const carbonMap = createCarbonWeaveMap();
 
   const gunmetalMat = new THREE.MeshStandardMaterial({
-    color: 0x455160,
+    color: 0xc8d2dc,
     metalness: 0.88,
-    roughness: 0.26,
-    bumpMap: brushed,
-    bumpScale: 0.005,
-    roughnessMap: brushed,
+    roughness: 0.88,
   });
   const matteReceiverMat = new THREE.MeshStandardMaterial({
-    color: 0x262e38,
-    metalness: 0.76,
-    roughness: 0.36,
-    bumpMap: fineGrain,
-    bumpScale: 0.004,
+    color: 0x8a94a0,
+    metalness: 0.84,
+    roughness: 0.96,
   });
-  // Overlay seamless 512px brushed gunmetal PBR normal/roughness micro-grain on fallback steel
-  applyPBRTextureSetToMaterial(gunmetalMat, 'gunmetal_brushed', 2, 2, 0.45, {
-    applyAlbedo: false,
-    envMapIntensity: 1.25,
+  // Bind shared photographic Megascans gunmetal_brushed (albedo + normal + roughness)
+  // Roughness multiplier 0.88/0.96 pairs with roughnessMap (0.24-0.46) for realistic CNC steel sheen
+  applyPBRTextureSetToMaterial(gunmetalMat, 'gunmetal_brushed', 2, 2, 0.56, {
+    applyAlbedo: true,
+    metalness: 0.88,
+    roughness: 0.88,
+    envMapIntensity: 1.28,
   });
-  applyPBRTextureSetToMaterial(matteReceiverMat, 'gunmetal_brushed', 2, 2, 0.36, {
-    applyAlbedo: false,
-    envMapIntensity: 1.1,
+  applyPBRTextureSetToMaterial(matteReceiverMat, 'gunmetal_brushed', 2, 2, 0.48, {
+    applyAlbedo: true,
+    metalness: 0.84,
+    roughness: 0.96,
+    envMapIntensity: 1.12,
   });
 
   cachedPalette = {
@@ -2337,7 +2337,39 @@ export function buildTacticalWeapon3D(
     proceduralFallback,
     glbPath,
     (instance: GlbInstanceResult) => {
-      // Cache factory GLB material colors so restoring 'default' skin always recovers factory PBR
+      // Bind shared photographic Megascans gunmetal_brushed (albedo + normal + roughness)
+      // onto all Blender weapon metal slots (zero VRAM duplication via PhotorealPBR cache).
+      // MP Star Decoder keeps its clean aerospace titanium albedo while receiving brushed micro-grain.
+      const primaryMetalMats = instance.materialsBySlot.mat_metal_primary || [];
+      for (const m of primaryMetalMats) {
+        if (!(m instanceof THREE.MeshStandardMaterial)) continue;
+        if (!useMpDecoderGlb) {
+          m.color.setHex(0xc8d2dc);
+        }
+        applyPBRTextureSetToMaterial(m, 'gunmetal_brushed', 2, 2, useMpDecoderGlb ? 0.42 : 0.56, {
+          isMobile: isTouchMobile,
+          applyAlbedo: !useMpDecoderGlb,
+          metalness: useMpDecoderGlb ? 0.84 : 0.88,
+          roughness: useMpDecoderGlb ? 0.82 : 0.88,
+          envMapIntensity: 1.28,
+        });
+      }
+      const darkMetalMats = instance.materialsBySlot.mat_metal_dark || [];
+      for (const m of darkMetalMats) {
+        if (!(m instanceof THREE.MeshStandardMaterial)) continue;
+        if (!useMpDecoderGlb) {
+          m.color.setHex(0x8a94a0);
+        }
+        applyPBRTextureSetToMaterial(m, 'gunmetal_brushed', 2, 2, useMpDecoderGlb ? 0.38 : 0.48, {
+          isMobile: isTouchMobile,
+          applyAlbedo: !useMpDecoderGlb,
+          metalness: 0.84,
+          roughness: 0.96,
+          envMapIntensity: 1.14,
+        });
+      }
+
+      // Cache factory GLB material colors/maps so restoring 'default' skin always recovers photographic PBR
       instance.root.traverse((node) => {
         if (node instanceof THREE.Mesh) {
           node.userData.__isGlbMesh = true;
@@ -3042,12 +3074,29 @@ function restoreGlbDefaultMaterials(built: BuiltWeapon3D): void {
 function applyPaletteToMountedGlb(built: BuiltWeapon3D, palette: WeaponGlbSkinPalette): void {
   const glbInstance = built.root.userData.__glbInstance as GlbInstanceResult | undefined;
   if (!glbInstance) return;
-  applyWeaponSkinToGlb(glbInstance.root, palette);
+  const effectivePalette: WeaponGlbSkinPalette = {
+    ...palette,
+    // Keep photographic gunmetal albedo detail under color tint when no custom spray is applied;
+    // scale roughness multiplier cleanly because gunmetal_brushed roughnessMap encodes 0.24-0.46.
+    sprayTexture: palette.sprayTexture === null ? undefined : palette.sprayTexture,
+    roughness:
+      typeof palette.roughness === 'number'
+        ? Math.min(1.0, Math.max(0.56, palette.roughness * 2.4))
+        : 0.86,
+  };
+  applyWeaponSkinToGlb(glbInstance.root, effectivePalette);
   if (glbInstance.pivots.pivot_bolt) {
-    applyWeaponSkinToGlb(glbInstance.pivots.pivot_bolt, palette);
+    applyWeaponSkinToGlb(glbInstance.pivots.pivot_bolt, effectivePalette);
   }
   if (glbInstance.pivots.pivot_mag) {
-    applyWeaponSkinToGlb(glbInstance.pivots.pivot_mag, palette);
+    applyWeaponSkinToGlb(glbInstance.pivots.pivot_mag, effectivePalette);
+  }
+  // Ensure mat_metal_dark keeps realistic satin CNC roughness (0.94 * roughnessMap ~0.24-0.44)
+  for (const m of glbInstance.materialsBySlot.mat_metal_dark || []) {
+    if (m instanceof THREE.MeshStandardMaterial && m.roughnessMap) {
+      m.roughness = 0.94;
+      m.needsUpdate = true;
+    }
   }
 }
 

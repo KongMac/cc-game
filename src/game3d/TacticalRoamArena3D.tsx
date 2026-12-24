@@ -91,13 +91,17 @@ import {
   type BuiltWeapon3D,
 } from './weapons3d';
 import {
+  applyPanoramicSkyEnvironment,
   applyPBRTextureSetToMaterial,
   configurePhotorealRenderer,
   createContactShadowDisc,
   createPhotorealComposer,
+  resolvePanoramicSkyPreset,
 } from './PhotorealPBR';
 import {
+  GLB_ASSET_REGISTRY,
   GLB_MATERIAL_SLOTS,
+  mountGlbAsync,
   mountGlbSwap,
   type GlbSwapHandle,
 } from './glbLoader';
@@ -443,7 +447,10 @@ interface Crate3D {
   index: number;
   root: THREE.Group;
   lidPivot: THREE.Object3D;
-  beacon: THREE.Mesh;
+  beacon: THREE.Object3D;
+  arRing?: THREE.Object3D;
+  irLedMat?: THREE.MeshBasicMaterial;
+  ringMat?: THREE.MeshBasicMaterial;
   opened: boolean;
   openAngle: number;
   x: number;
@@ -1449,18 +1456,149 @@ export function TacticalRoamArena3D({
       radius: 0.24,
     });
 
-    // Photorealistic PBR Apex Lexicon Battlefield, Physical Sky + PMREM IBL, Landmarks, Cover GLBs & Dynamic Weather!
+    const mpMode = isWeChatMpLearningMode();
+    const crateAbortController = new AbortController();
+    const crateGlbSwaps: GlbSwapHandle[] = [];
+
+    // Photorealistic PBR Apex Lexicon Battlefield, Landmarks, Cover GLBs & Dynamic Weather!
     const envHandle = buildBattlefieldEnvironment3D(scene, {
       mapId,
       weatherId,
       arenaMode: 'roam',
       isMobile: isTouch,
+      isSciFiMp: mpMode,
       renderer,
     });
-    renderer.toneMappingExposure = Math.min(renderer.toneMappingExposure, 0.92);
-    scene.environmentIntensity = 0.58;
 
-    const mpMode = isWeChatMpLearningMode();
+    // Enforce <=1024 shadow map budget on all directional lights for crisp 60fps
+    envHandle.root.traverse((obj) => {
+      if (obj instanceof THREE.DirectionalLight && obj.castShadow) {
+        obj.shadow.mapSize.set(
+          Math.min(1024, obj.shadow.mapSize.x || 1024),
+          Math.min(1024, obj.shadow.mapSize.y || 1024)
+        );
+      }
+    });
+
+    // v17 Photographic 1536x768 Equirectangular Panoramic Sky + Real-Sky LRU PMREM IBL
+    const skyPreset = resolvePanoramicSkyPreset(weatherId, mapId);
+    const skyEnv = applyPanoramicSkyEnvironment(renderer, scene, skyPreset, {
+      mapId,
+      isMobile: isTouch,
+      applyFog: true,
+      signal: crateAbortController.signal,
+    });
+
+    // Mount v17 Zero Dam Mil-Sim architecture & LZ tactical cover (zero duplication with environmentBuilder3D!)
+    const hasEnvNamed = (needle: string): boolean => {
+      let found = false;
+      envHandle.root.traverse((o) => {
+        if (o.name && o.name.toLowerCase().includes(needle)) found = true;
+      });
+      return found;
+    };
+
+    const roamMilSimGroup = new THREE.Group();
+    roamMilSimGroup.name = 'v17_roam_milsim_props';
+    scene.add(roamMilSimGroup);
+
+    if (!hasEnvNamed('zero_dam_backdrop') && !hasEnvNamed('env_zero_dam')) {
+      const damAnchor = new THREE.Group();
+      damAnchor.name = 'roam_env_zero_dam_backdrop';
+      damAnchor.position.set(0, 0, -96);
+      roamMilSimGroup.add(damAnchor);
+      crateGlbSwaps.push(
+        mountGlbAsync(damAnchor, null, GLB_ASSET_REGISTRY.env_zero_dam_backdrop, undefined, {
+          isMobile: isTouch,
+          castShadow: false,
+          receiveShadow: false,
+          freezeStatic: true,
+          envMapIntensity: 0.72,
+          signal: crateAbortController.signal,
+        })
+      );
+    }
+
+    if (!hasEnvNamed('combat_terrain_ring') && !hasEnvNamed('terrain_ring')) {
+      const terrainAnchor = new THREE.Group();
+      terrainAnchor.name = 'roam_env_combat_terrain_ring';
+      terrainAnchor.position.set(0, -0.4, 0);
+      roamMilSimGroup.add(terrainAnchor);
+      crateGlbSwaps.push(
+        mountGlbAsync(terrainAnchor, null, GLB_ASSET_REGISTRY.env_combat_terrain_ring, undefined, {
+          isMobile: isTouch,
+          castShadow: false,
+          receiveShadow: false,
+          freezeStatic: true,
+          envMapIntensity: 0.65,
+          signal: crateAbortController.signal,
+        })
+      );
+    }
+
+    if (!hasEnvNamed('watchtower')) {
+      for (const [wx, wz, wyaw] of [
+        [-29.5, -27.5, 0.42],
+        [29.5, -27.5, -0.42],
+      ] as const) {
+        const wtAnchor = new THREE.Group();
+        wtAnchor.name = 'roam_env_military_watchtower';
+        wtAnchor.position.set(wx, 0, wz);
+        wtAnchor.rotation.y = wyaw;
+        roamMilSimGroup.add(wtAnchor);
+        crateGlbSwaps.push(
+          mountGlbAsync(wtAnchor, null, GLB_ASSET_REGISTRY.env_military_watchtower, undefined, {
+            isMobile: isTouch,
+            castShadow: !isTouch,
+            receiveShadow: !isTouch,
+            freezeStatic: true,
+            envMapIntensity: 0.85,
+            signal: crateAbortController.signal,
+          })
+        );
+      }
+    }
+
+    // Hero Roam LZ tactical cover (Humvee + Hesco Bastion flanking North Extraction apron; strictly omitted in MP mode!)
+    if (!mpMode) {
+      if (!hasEnvNamed('humvee')) {
+        const humveeAnchor = new THREE.Group();
+        humveeAnchor.name = 'roam_prop_military_humvee';
+        humveeAnchor.position.set(-15.4, 0, -21.8);
+        humveeAnchor.rotation.y = 0.56;
+        roamMilSimGroup.add(humveeAnchor);
+        crateGlbSwaps.push(
+          mountGlbAsync(humveeAnchor, null, GLB_ASSET_REGISTRY.prop_military_humvee, undefined, {
+            isMobile: isTouch,
+            castShadow: !isTouch,
+            receiveShadow: !isTouch,
+            freezeStatic: true,
+            applyGunmetalPbr: true,
+            envMapIntensity: 0.95,
+            signal: crateAbortController.signal,
+          })
+        );
+      }
+
+      if (!hasEnvNamed('hesco')) {
+        const hescoAnchor = new THREE.Group();
+        hescoAnchor.name = 'roam_prop_hesco_bunker';
+        hescoAnchor.position.set(14.6, 0, -21.4);
+        hescoAnchor.rotation.y = -0.42;
+        roamMilSimGroup.add(hescoAnchor);
+        crateGlbSwaps.push(
+          mountGlbAsync(hescoAnchor, null, GLB_ASSET_REGISTRY.prop_hesco_bunker, undefined, {
+            isMobile: isTouch,
+            castShadow: !isTouch,
+            receiveShadow: !isTouch,
+            freezeStatic: true,
+            envMapIntensity: 0.85,
+            signal: crateAbortController.signal,
+          })
+        );
+      }
+    }
+
     const muzzleFlashLight = new THREE.PointLight(mpMode ? 0x38bdf8 : 0xffb84d, 0, 8, 1.8);
     muzzleFlashLight.position.set(0.2, -0.05, -1.0);
     camera.add(muzzleFlashLight);
@@ -1490,42 +1628,160 @@ export function TacticalRoamArena3D({
       maxZ: b.maxZ + PLAYER_COVER_PAD,
     }));
 
-    // Subtle vertical Emerald Extraction LZ Sky Beacon over the env's Helipad
-    const padRing = new THREE.Mesh(
-      new THREE.RingGeometry(2.9, 3.35, 32),
-      new THREE.MeshBasicMaterial({ color: 0x2dd48a, side: THREE.DoubleSide, toneMapped: false })
-    );
-    padRing.rotation.x = -Math.PI / 2;
-    padRing.position.set(EXTRACT_POS.x, 0.08, EXTRACT_POS.z);
-    scene.add(padRing);
-    const padBeam = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.9, 1.4, 18, 16, 1, true),
+    // ==================== AUTHENTIC DELTA FORCE EXTRACTION LZ & GREEN SMOKE FLARE ====================
+    // Painted matte concrete helipad perimeter ring (replaces arcade 18m neon-green sky cylinder!)
+    const padRing = new THREE.Group();
+    padRing.position.set(EXTRACT_POS.x, 0.045, EXTRACT_POS.z);
+    const paintedRingMesh = new THREE.Mesh(
+      new THREE.RingGeometry(2.92, 3.24, 36),
       new THREE.MeshBasicMaterial({
-        color: 0x2dd48a,
+        color: 0x38a870,
         transparent: true,
-        opacity: 0.22,
+        opacity: 0.68,
         side: THREE.DoubleSide,
-        blending: THREE.AdditiveBlending,
         depthWrite: false,
       })
     );
-    padBeam.position.set(EXTRACT_POS.x, 9, EXTRACT_POS.z);
-    scene.add(padBeam);
+    paintedRingMesh.rotation.x = -Math.PI / 2;
+    padRing.add(paintedRingMesh);
 
-    // ==================== 8-10 COLOR-CODED PELICAN ARMORED 3D SUPPLY CRATES ====================
+    const innerStencilRing = new THREE.Mesh(
+      new THREE.RingGeometry(2.58, 2.66, 36),
+      new THREE.MeshBasicMaterial({
+        color: 0xcbd5c0,
+        transparent: true,
+        opacity: 0.42,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      })
+    );
+    innerStencilRing.rotation.x = -Math.PI / 2;
+    padRing.add(innerStencilRing);
+
+    const tickGeo = new THREE.PlaneGeometry(0.16, 0.62);
+    const tickMat = new THREE.MeshBasicMaterial({
+      color: 0x52c488,
+      transparent: true,
+      opacity: 0.74,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    for (let k = 0; k < 4; k++) {
+      const ang = (k * Math.PI) / 2;
+      const tick = new THREE.Mesh(tickGeo, tickMat);
+      tick.rotation.x = -Math.PI / 2;
+      tick.rotation.z = -ang;
+      tick.position.set(Math.sin(ang) * 3.42, 0.004, Math.cos(ang) * 3.42);
+      padRing.add(tick);
+    }
+    scene.add(padRing);
+
+    // Grounded Military Green Smoke Flare Canister + Layered Rising Olive-Green Smoke Plume
+    const flareOriginX = EXTRACT_POS.x + 1.85;
+    const flareOriginZ = EXTRACT_POS.z + 1.15;
+    const flareCanisterGroup = new THREE.Group();
+    flareCanisterGroup.position.set(flareOriginX, 0, flareOriginZ);
+    const canisterBody = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.068, 0.068, 0.24, 12),
+      new THREE.MeshStandardMaterial({
+        color: 0x3b4838,
+        metalness: 0.62,
+        roughness: 0.48,
+      })
+    );
+    canisterBody.position.y = 0.12;
+    flareCanisterGroup.add(canisterBody);
+    const canisterCap = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.072, 0.072, 0.036, 12),
+      new THREE.MeshStandardMaterial({
+        color: 0xb89a5a,
+        metalness: 0.82,
+        roughness: 0.28,
+      })
+    );
+    canisterCap.position.y = 0.245;
+    flareCanisterGroup.add(canisterCap);
+    const flareEmber = new THREE.Mesh(
+      new THREE.SphereGeometry(0.048, 8, 8),
+      new THREE.MeshBasicMaterial({
+        color: 0x6ee7b7,
+        toneMapped: false,
+      })
+    );
+    flareEmber.position.y = 0.275;
+    flareCanisterGroup.add(flareEmber);
+    scene.add(flareCanisterGroup);
+
+    // Procedural radial smoke puff texture for realistic soft translucent extraction plume
+    const smokeCanvas = document.createElement('canvas');
+    smokeCanvas.width = 128;
+    smokeCanvas.height = 128;
+    const sCtx = smokeCanvas.getContext('2d');
+    if (sCtx) {
+      const grad = sCtx.createRadialGradient(64, 64, 6, 64, 64, 60);
+      grad.addColorStop(0.0, 'rgba(130, 196, 152, 0.78)');
+      grad.addColorStop(0.45, 'rgba(72, 138, 98, 0.44)');
+      grad.addColorStop(0.8, 'rgba(46, 94, 68, 0.14)');
+      grad.addColorStop(1.0, 'rgba(34, 68, 52, 0.0)');
+      sCtx.fillStyle = grad;
+      sCtx.fillRect(0, 0, 128, 128);
+    }
+    const extractSmokeTex = new THREE.CanvasTexture(smokeCanvas);
+    extractSmokeTex.colorSpace = THREE.SRGBColorSpace;
+
+    interface ExtractSmokePuff {
+      sprite: THREE.Sprite;
+      mat: THREE.SpriteMaterial;
+      phase: number;
+      driftX: number;
+      driftZ: number;
+      baseScale: number;
+      speed: number;
+    }
+    const extractSmokePuffs: ExtractSmokePuff[] = [];
+    const puffCount = isTouch ? 8 : 14;
+    for (let i = 0; i < puffCount; i++) {
+      const mat = new THREE.SpriteMaterial({
+        map: extractSmokeTex,
+        color: i % 3 === 0 ? 0x66b384 : 0x458b62,
+        transparent: true,
+        opacity: 0.42,
+        depthWrite: false,
+      });
+      const sprite = new THREE.Sprite(mat);
+      sprite.position.set(flareOriginX, 0.35 + (i / puffCount) * 4.8, flareOriginZ);
+      scene.add(sprite);
+      extractSmokePuffs.push({
+        sprite,
+        mat,
+        phase: i / puffCount,
+        driftX: 0.45 + ((i * 19) % 7) * 0.11,
+        driftZ: -0.25 + (((i * 13) % 5) - 2) * 0.14,
+        baseScale: 0.95 + (i % 4) * 0.22,
+        speed: 0.22 + (i % 3) * 0.035,
+      });
+    }
+
+    // ==================== 8-10 PELICAN ARMORED 3D SUPPLY CRATES + TACTICAL AR SIGNIFIERS ====================
     const crates3D: Crate3D[] = [];
     const crateHitboxes: THREE.Mesh[] = [];
-    const crateGlbSwaps: GlbSwapHandle[] = [];
-    const crateAbortController = new AbortController();
+
+    const TACTICAL_LOOT_HEX: Record<CrateSupplyType, number> = {
+      mythic_vault: 0xc9525b,
+      shield_breaker: 0xe2b86b,
+      medkit: 0x3ea87b,
+      ammo: 0x6a9ab8,
+      gear: 0xc99c58,
+    };
 
     cratesRef.current.forEach((cd, idx) => {
-      const col = CRATE_SUPPLY_META[cd.supplyType].colorHex;
+      const col = TACTICAL_LOOT_HEX[cd.supplyType] ?? CRATE_SUPPLY_META[cd.supplyType].colorHex;
       const shellTintHex =
         cd.supplyType === 'mythic_vault'
-          ? 0x45121d
+          ? 0x3a2024
           : cd.supplyType === 'shield_breaker'
-            ? 0x3f2e12
-            : 0x1e293b;
+            ? 0x3a3222
+            : 0x262f38;
       const root = new THREE.Group();
       root.position.set(cd.x, 0, cd.z);
 
@@ -1534,16 +1790,22 @@ export function TacticalRoamArena3D({
 
       const boxMat = new THREE.MeshStandardMaterial({
         color: shellTintHex,
-        metalness: 0.68,
-        roughness: 0.36,
+        metalness: 0.62,
+        roughness: 0.44,
       });
       applyPBRTextureSetToMaterial(boxMat, 'steel_deck_industrial', 2, 2, 0.65, {
         isMobile: isTouch,
         applyAlbedo: false,
-        roughness: 0.36,
-        metalness: 0.68,
+        roughness: 0.44,
+        metalness: 0.62,
       });
-      const glowMat = new THREE.MeshBasicMaterial({ color: col, toneMapped: false });
+      const accentTrimMat = new THREE.MeshStandardMaterial({
+        color: col,
+        emissive: col,
+        emissiveIntensity: 0.45,
+        metalness: 0.72,
+        roughness: 0.32,
+      });
 
       const base = new THREE.Mesh(new RoundedBoxGeometry(1.4, 0.76, 0.96, 2, 0.05), boxMat);
       base.position.y = 0.38;
@@ -1551,8 +1813,8 @@ export function TacticalRoamArena3D({
       base.receiveShadow = !isTouch;
       fallbackGroup.add(base);
 
-      const trim = new THREE.Mesh(new THREE.BoxGeometry(1.46, 0.11, 1.0), glowMat);
-      trim.position.y = 0.7;
+      const trim = new THREE.Mesh(new THREE.BoxGeometry(1.44, 0.07, 0.98), accentTrimMat);
+      trim.position.y = 0.71;
       fallbackGroup.add(trim);
 
       const lidPivot = new THREE.Group();
@@ -1562,7 +1824,7 @@ export function TacticalRoamArena3D({
       lid.castShadow = !isTouch;
       lid.receiveShadow = !isTouch;
       lidPivot.add(lid);
-      const lockBadge = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.16, 0.08), glowMat);
+      const lockBadge = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.12, 0.06), accentTrimMat);
       lockBadge.position.set(0, 0.08, 0.95);
       lidPivot.add(lockBadge);
       fallbackGroup.add(lidPivot);
@@ -1573,19 +1835,69 @@ export function TacticalRoamArena3D({
         root.add(createContactShadowDisc(0.92, 0.72, 0.52));
       }
 
-      const beacon = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.16, 0.36, 8.2, 12, 1, true),
+      // Authentic Delta Force Tactical Loot Signifier (flat ground AR ring + blinking lid IR LED + low <=1.54m glint!)
+      const beaconGroup = new THREE.Group();
+      beaconGroup.name = `crate_tactical_signifier_${idx}`;
+
+      const arRingGroup = new THREE.Group();
+      arRingGroup.position.y = 0.038;
+      const ringMat = new THREE.MeshBasicMaterial({
+        color: col,
+        transparent: true,
+        opacity: 0.56,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+      const arOuterRing = new THREE.Mesh(new THREE.RingGeometry(1.06, 1.18, 32), ringMat);
+      arOuterRing.rotation.x = -Math.PI / 2;
+      arRingGroup.add(arOuterRing);
+
+      const arTickGeo = new THREE.PlaneGeometry(0.08, 0.26);
+      for (let tIdx = 0; tIdx < 4; tIdx++) {
+        const ang = (tIdx * Math.PI) / 2;
+        const arTick = new THREE.Mesh(arTickGeo, ringMat);
+        arTick.rotation.x = -Math.PI / 2;
+        arTick.rotation.z = -ang;
+        arTick.position.set(Math.sin(ang) * 1.24, 0.004, Math.cos(ang) * 1.24);
+        arRingGroup.add(arTick);
+      }
+      beaconGroup.add(arRingGroup);
+
+      // Compact Military IR Strobe Beacon Housing + Blinking LED on crate lid
+      const irBase = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.055, 0.068, 0.045, 10),
+        new THREE.MeshStandardMaterial({ color: 0x1e242c, metalness: 0.75, roughness: 0.35 })
+      );
+      irBase.position.set(0.42, 0.99, 0.0);
+      beaconGroup.add(irBase);
+
+      const irLedMat = new THREE.MeshBasicMaterial({
+        color: col,
+        transparent: true,
+        opacity: 0.95,
+        toneMapped: false,
+      });
+      const irLed = new THREE.Mesh(new THREE.SphereGeometry(0.038, 8, 8), irLedMat);
+      irLed.position.set(0.42, 1.032, 0.0);
+      beaconGroup.add(irLed);
+
+      // Low understated tactical glint shroud (max height y = 1.54m <= 1.6m, zero 8.2m rainbow pillar!)
+      const lowGlint = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.07, 0.44, 1.22, 14, 1, true),
         new THREE.MeshBasicMaterial({
           color: col,
           transparent: true,
-          opacity: 0.32,
+          opacity: 0.11,
           side: THREE.DoubleSide,
           blending: THREE.AdditiveBlending,
           depthWrite: false,
         })
       );
-      beacon.position.y = 4.4;
-      root.add(beacon);
+      lowGlint.position.y = 0.92;
+      beaconGroup.add(lowGlint);
+
+      beaconGroup.visible = !cd.opened;
+      root.add(beaconGroup);
 
       const tapHitbox = new THREE.Mesh(
         new THREE.BoxGeometry(2.2, 2.5, 1.9),
@@ -1601,7 +1913,10 @@ export function TacticalRoamArena3D({
         index: idx,
         root,
         lidPivot,
-        beacon,
+        beacon: beaconGroup,
+        arRing: arRingGroup,
+        irLedMat,
+        ringMat,
         opened: cd.opened,
         openAngle: cd.opened ? -1.65 : 0,
         x: cd.x,
@@ -1624,9 +1939,9 @@ export function TacticalRoamArena3D({
             applyPBRTextureSetToMaterial(std, 'steel_deck_industrial', 2, 2, 0.65, {
               isMobile: isTouch,
               applyAlbedo: false,
-              roughness: 0.36,
-              metalness: 0.68,
-              envMapIntensity: 1.12,
+              roughness: 0.42,
+              metalness: 0.64,
+              envMapIntensity: 1.05,
             });
           }
           const emissiveMats = inst.materialsBySlot[GLB_MATERIAL_SLOTS.EMISSIVE] || [];
@@ -1635,8 +1950,7 @@ export function TacticalRoamArena3D({
             if (!std.isMeshStandardMaterial) continue;
             std.color.setHex(col);
             std.emissive.setHex(col);
-            std.emissiveIntensity = 1.85;
-            std.toneMapped = false;
+            std.emissiveIntensity = 1.15;
             std.needsUpdate = true;
           }
           const glbLid = inst.pivots['pivot_lid'] || inst.pivots['lid'];
@@ -1650,7 +1964,8 @@ export function TacticalRoamArena3D({
           castShadow: !isTouch,
           receiveShadow: !isTouch,
           isMobile: isTouch,
-          envMapIntensity: 1.1,
+          envMapIntensity: 1.05,
+          disposeFallbackOnSwap: true,
         }
       );
       crateGlbSwaps.push(crateSwap);
@@ -3046,17 +3361,30 @@ export function TacticalRoamArena3D({
         }
       }
 
-      // Animate Supply Crates & detect nearest locked crate (brighter beacons during Recon Scan!)
+      // Animate Supply Crates (flat AR ring rotation + blinking military IR lid LED) & Extraction Green Smoke Flare
       let nearestIdx = -1;
       let nearestDist = 5.0;
-      const reconBeaconScale = reconSecRef.current > 0 ? 1.45 + Math.sin(t * 7) * 0.2 : 1;
+      const reconActive = reconSecRef.current > 0;
+      const reconRingScale = reconActive ? 1.18 + Math.sin(t * 6.5) * 0.1 : 1.0;
       for (const c3 of crates3D) {
         const wantLid = c3.opened ? -1.65 : 0;
         c3.openAngle += (wantLid - c3.openAngle) * Math.min(1, dt * 6);
         c3.lidPivot.rotation.x = c3.openAngle;
         if (!c3.opened) {
-          c3.beacon.rotation.y += dt * (reconSecRef.current > 0 ? 3.2 : 1.6);
-          c3.beacon.scale.set(reconBeaconScale, 1, reconBeaconScale);
+          if (c3.arRing) {
+            c3.arRing.rotation.y += dt * (reconActive ? 1.5 : 0.65);
+            c3.arRing.scale.set(reconRingScale, 1, reconRingScale);
+          }
+          if (c3.ringMat) {
+            c3.ringMat.opacity = reconActive
+              ? 0.72 + Math.sin(t * 7 + c3.index) * 0.16
+              : 0.48 + Math.sin(t * 2.8 + c3.index) * 0.12;
+          }
+          if (c3.irLedMat) {
+            // Crisp military strobe blink cadence (~1.4 Hz)
+            const blink = Math.sin(t * 8.5 + c3.index * 1.7) > 0.25 ? 1.0 : 0.18;
+            c3.irLedMat.opacity = blink;
+          }
           const d = Math.hypot(player.x - c3.x, player.z - c3.z);
           if (d < nearestDist) {
             nearestDist = d;
@@ -3069,7 +3397,25 @@ export function TacticalRoamArena3D({
         setNearbyCrateIdx(nearestIdx);
       }
 
-      padRing.rotation.z = t * 0.9;
+      // Gently rotate extraction LZ stencil ticks & animate layered rising green smoke flare plume
+      padRing.rotation.y = t * 0.24;
+      flareEmber.scale.setScalar(0.88 + Math.sin(t * 16) * 0.18);
+      for (const puff of extractSmokePuffs) {
+        const life = (puff.phase + t * puff.speed) % 1;
+        const heightY = 0.3 + life * 5.2;
+        const sway = Math.sin(t * 1.4 + puff.phase * 12) * 0.24 * life;
+        puff.sprite.position.set(
+          flareOriginX + life * puff.driftX * 2.2 + sway,
+          heightY,
+          flareOriginZ + life * puff.driftZ * 2.2
+        );
+        const s = puff.baseScale * (0.45 + life * 2.35);
+        puff.sprite.scale.set(s, s, 1);
+        const fadeIn = Math.min(1, life * 5.0);
+        const fadeOut = Math.max(0, 1 - Math.pow(life, 1.45));
+        puff.mat.opacity = 0.42 * fadeIn * fadeOut;
+      }
+
       const onPad = Math.hypot(player.x - EXTRACT_POS.x, player.z - EXTRACT_POS.z) < 4.0;
       if (onPad !== lastAtPad) {
         lastAtPad = onPad;
@@ -3589,6 +3935,13 @@ export function TacticalRoamArena3D({
       cancelWeaponGlbSwap(builtWeapon);
       disposeBuiltWeapon3D(builtWeapon);
       builtWeaponRef.current = null;
+      for (const puff of extractSmokePuffs) {
+        scene.remove(puff.sprite);
+        puff.mat.dispose();
+      }
+      extractSmokePuffs.length = 0;
+      extractSmokeTex.dispose();
+      skyEnv.dispose();
       envHandle.dispose();
 
       // Dispose all remaining locally-created meshes (crates & LZ sky beam) while preserving shared module caches

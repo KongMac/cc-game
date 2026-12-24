@@ -8,22 +8,24 @@ import type {
   DeltaWeatherSpec,
 } from '../data/battlefieldMaps';
 import {
+  applyPanoramicSkyEnvironment,
   applyPBRTextureSetToMaterial,
-  buildPhotorealSkyAndIBL,
   configureDirectionalShadow,
   createContactShadowDisc,
+  freezeStaticHierarchy,
   getGroundPBRPreset,
-  type PhotorealSkyHandle,
+  type AtmosphericEnvResult,
 } from './PhotorealPBR';
 import {
   GLB_MATERIAL_SLOTS,
+  mountGlbAsync,
   mountGlbSwap,
   type GlbSwapHandle,
 } from './glbLoader';
 
 // ============================================================================
-// 《苍穹行动 · 战术词域》 PHOTOREALISTIC PBR 3D BATTLEFIELD ENVIRONMENT & WEATHER ENGINE
-// Seamless 512px PBR Maps · Blender GLB Cover Props · Physical Sky PMREM · Zero-GC 60fps
+// 《苍穹行动 · 战术词域》 DELTA FORCE: ZERO DAM PHOTOREALISTIC PBR 3D ENVIRONMENT ENGINE
+// Seamless Megascans PBR · Blender 4.0 Architecture GLBs · 360° Panoramic Sky PMREM · 60fps
 // ============================================================================
 
 export interface CoverBox3D {
@@ -39,8 +41,10 @@ export interface BattlefieldEnvOptions {
   weatherId: DeltaWeatherId;
   arenaMode: 'range' | 'roam';
   isMobile?: boolean;
-  /** Optional WebGLRenderer enables physical Preetham Sky + HDR PMREM IBL reflections */
+  /** Optional WebGLRenderer enables 360° photographic panoramic sky + LRU-cached PMREM IBL */
   renderer?: THREE.WebGLRenderer;
+  /** When true (WeChat MP learning compliance mode), omits Humvee & Hesco military props */
+  isSciFiMp?: boolean;
 }
 
 export interface BattlefieldEnvHandle {
@@ -193,9 +197,9 @@ type ContainerPaletteId = 'olive' | 'navy' | 'rust' | 'slate' | 'sand' | 'arctic
 
 const CONTAINER_PALETTES: Record<ContainerPaletteId, { base: string; trim: string; text: string }> = {
   olive: { base: '#3d5642', trim: '#f59e0b', text: '#e5e7eb' },
-  navy: { base: '#27496d', trim: '#38bdf8', text: '#f1f5f9' },
+  navy: { base: '#2a3c4e', trim: '#8b9aa8', text: '#d8dee6' },
   rust: { base: '#964b2a', trim: '#fbbf24', text: '#fef3c7' },
-  slate: { base: '#435163', trim: '#22d3ee', text: '#e2e8f0' },
+  slate: { base: '#434d58', trim: '#9aa6b2', text: '#d8dee6' },
   sand: { base: '#91744e', trim: '#fb923c', text: '#fef9c3' },
   arctic: { base: '#b84c20', trim: '#e0f2fe', text: '#ffffff' },
 };
@@ -369,80 +373,76 @@ function generateBuildingTexture(
       const wh = floorH * 0.48;
 
       if (mapSpec.id === 'zero_dam') {
-        // Recessed concrete ops windows & industrial louver vents
-        const isVent = (f + c) % 3 === 0;
-        ctx.fillStyle = '#0f172a';
+        // Brutalist Zero Dam recessed dark ballistic louver vents & shadowed concrete slits (ZERO neon cyan!)
+        const isVent = (f + c) % 2 === 0;
+        ctx.fillStyle = '#0d1116';
         ctx.fillRect(wx - 2, wy - 2, ww + 4, wh + 4);
         if (isVent) {
-          ctx.fillStyle = '#334155';
+          ctx.fillStyle = '#242b33';
           ctx.fillRect(wx, wy, ww, wh);
-          ctx.fillStyle = '#0f172a';
-          for (let l = 0; l < 5; l++) {
-            ctx.fillRect(wx + 2, wy + 3 + l * (wh / 5.2), ww - 4, 2);
+          ctx.fillStyle = '#0c1015';
+          for (let l = 0; l < 6; l++) {
+            ctx.fillRect(wx + 2, wy + 2 + l * (wh / 6.2), ww - 4, 2);
           }
         } else {
-          const lit = rng() > 0.42;
-          ctx.fillStyle = lit ? '#38bdf8' : '#1e293b';
+          const faintWarm = rng() > 0.84;
+          ctx.fillStyle = faintWarm ? '#3a372f' : '#141a21';
           ctx.fillRect(wx, wy, ww, wh);
-          if (lit) {
-            ctx.fillStyle = 'rgba(224, 242, 254, 0.45)';
-            ctx.fillRect(wx + 2, wy + 2, ww - 4, wh * 0.35);
-          }
+          ctx.fillStyle = 'rgba(205, 214, 224, 0.08)';
+          ctx.fillRect(wx + 2, wy + 2, ww - 4, wh * 0.24);
         }
       } else if (mapSpec.id === 'layali_grove') {
-        // Warm Mediterranean arched villa windows with terracotta shutters
-        ctx.fillStyle = '#7c3a26';
-        ctx.fillRect(wx - ww * 0.16, wy, ww * 0.15, wh);
-        ctx.fillRect(wx + ww + 1, wy, ww * 0.15, wh);
-        ctx.fillStyle = '#291d18';
+        // Sun-weathered Mediterranean stone masonry with recessed dark shuttered arches
+        ctx.fillStyle = '#5c3424';
+        ctx.fillRect(wx - ww * 0.14, wy, ww * 0.13, wh);
+        ctx.fillRect(wx + ww + 1, wy, ww * 0.13, wh);
+        ctx.fillStyle = '#1d1714';
         ctx.fillRect(wx, wy + wh * 0.22, ww, wh * 0.78);
         ctx.beginPath();
         ctx.arc(wx + ww * 0.5, wy + wh * 0.26, ww * 0.5, Math.PI, 0);
         ctx.fill();
-        if (rng() > 0.35) {
-          ctx.fillStyle = 'rgba(253, 211, 118, 0.78)';
-          ctx.fillRect(wx + 3, wy + wh * 0.28, ww - 6, wh * 0.66);
+        if (rng() > 0.78) {
+          ctx.fillStyle = 'rgba(176, 148, 102, 0.32)';
+          ctx.fillRect(wx + 3, wy + wh * 0.30, ww - 6, wh * 0.62);
         }
       } else if (mapSpec.id === 'space_city') {
-        // Sleek composite panels + cyan-glowing ribbon windows
-        ctx.fillStyle = '#0b1829';
-        ctx.fillRect(x + 4, wy + wh * 0.1, colW - 8, wh * 0.76);
-        const lit = rng() > 0.25;
-        ctx.fillStyle = lit ? 'rgba(56, 189, 248, 0.72)' : '#1e3a5f';
-        ctx.fillRect(x + 6, wy + wh * 0.16, colW - 12, wh * 0.55);
-        ctx.fillStyle = 'rgba(224, 242, 254, 0.55)';
-        ctx.fillRect(x + 6, wy + wh * 0.16, colW - 12, 3);
+        // Aerospace composite armor panels + recessed smoked observation glass (ZERO neon cyan!)
+        ctx.fillStyle = '#121821';
+        ctx.fillRect(x + 4, wy + wh * 0.1, colW - 8, wh * 0.72);
+        const subtleInterior = rng() > 0.8;
+        ctx.fillStyle = subtleInterior ? '#2a3746' : '#18212c';
+        ctx.fillRect(x + 6, wy + wh * 0.16, colW - 12, wh * 0.52);
+        ctx.fillStyle = 'rgba(190, 206, 224, 0.12)';
+        ctx.fillRect(x + 6, wy + wh * 0.16, colW - 12, 2);
       } else if (mapSpec.id === 'brakkesh') {
-        // Sandstone desert kasbah masonry + recessed narrow arched slit windows
-        ctx.fillStyle = '#3b2614';
-        const sw = ww * 0.48;
+        // Weathered sandstone desert fortress masonry + deep shadowed firing slits
+        ctx.fillStyle = '#291e14';
+        const sw = ww * 0.44;
         const sx = x + (colW - sw) * 0.5;
         ctx.fillRect(sx, wy + wh * 0.2, sw, wh * 0.8);
         ctx.beginPath();
         ctx.arc(sx + sw * 0.5, wy + wh * 0.24, sw * 0.5, Math.PI, 0);
         ctx.fill();
-        if (rng() > 0.45) {
-          ctx.fillStyle = 'rgba(251, 191, 36, 0.65)';
-          ctx.fillRect(sx + 2, wy + wh * 0.32, sw - 4, wh * 0.58);
+        if (rng() > 0.82) {
+          ctx.fillStyle = 'rgba(168, 134, 82, 0.30)';
+          ctx.fillRect(sx + 2, wy + wh * 0.34, sw - 4, wh * 0.54);
         }
-        // Timber beam peg holes typical of kasbahs
-        ctx.fillStyle = '#4a2e19';
+        ctx.fillStyle = '#3d2a1b';
         ctx.fillRect(x + 6, y + floorH * 0.12, 5, 5);
         ctx.fillRect(x + colW - 11, y + floorH * 0.12, 5, 5);
       } else {
-        // arctic_outpost: insulated armored steel cladding + glowing warm amber thermal windows
-        ctx.fillStyle = '#0f172a';
-        ctx.fillRect(wx - 2, wy - 2, ww + 4, wh * 0.72 + 4);
-        const warmLit = rng() > 0.28;
-        ctx.fillStyle = warmLit ? '#fb923c' : '#1e3a5f';
-        ctx.fillRect(wx, wy, ww, wh * 0.72);
-        if (warmLit) {
-          ctx.fillStyle = 'rgba(254, 240, 138, 0.82)';
-          ctx.fillRect(wx + 3, wy + 3, ww - 6, wh * 0.4);
+        // arctic_outpost: insulated armored steel cladding + recessed dark ballistic glass
+        ctx.fillStyle = '#10151c';
+        ctx.fillRect(wx - 2, wy - 2, ww + 4, wh * 0.68 + 4);
+        const dimWarm = rng() > 0.78;
+        ctx.fillStyle = dimWarm ? '#6b5336' : '#1a232e';
+        ctx.fillRect(wx, wy, ww, wh * 0.68);
+        if (dimWarm) {
+          ctx.fillStyle = 'rgba(210, 182, 132, 0.28)';
+          ctx.fillRect(wx + 3, wy + 3, ww - 6, wh * 0.36);
         }
-        // Frost trim along window sill
-        ctx.fillStyle = 'rgba(224, 242, 254, 0.72)';
-        ctx.fillRect(wx - 2, wy + wh * 0.72, ww + 4, 3);
+        ctx.fillStyle = 'rgba(195, 208, 222, 0.28)';
+        ctx.fillRect(wx - 2, wy + wh * 0.68, ww + 4, 2);
       }
     }
   }
@@ -832,208 +832,164 @@ interface LandmarkBuildContext {
   isMobile: boolean;
   textures: EnvTextureRegistry;
   anims: EnvAnimHooks;
+  glbSwaps: GlbSwapHandle[];
+  abortSignal: AbortSignal;
+  isSciFiMp: boolean;
+}
+
+function mountWatchtowerGlb(
+  parent: THREE.Group,
+  ctx: LandmarkBuildContext,
+  x: number,
+  z: number,
+  yawRad: number,
+  scaleScalar = 1.0
+): void {
+  const towerAnchor = new THREE.Group();
+  towerAnchor.position.set(x, 0, z);
+  towerAnchor.rotation.y = yawRad;
+  towerAnchor.name = `watchtower_${Math.round(x)}_${Math.round(z)}`;
+
+  // Minimal dark concrete silhouette fallback while GLB streams (<40ms)
+  const fallback = new THREE.Group();
+  const baseMat = new THREE.MeshStandardMaterial({
+    color: 0x5c6166,
+    roughness: 0.9,
+    metalness: 0.05,
+  });
+  const baseBox = new THREE.Mesh(new THREE.BoxGeometry(4.4, 9.6, 4.4), baseMat);
+  baseBox.position.y = 4.8;
+  fallback.add(baseBox);
+  towerAnchor.add(fallback);
+  parent.add(towerAnchor);
+
+  const swap = mountGlbAsync(
+    towerAnchor,
+    fallback,
+    'env_military_watchtower',
+    undefined,
+    {
+      signal: ctx.abortSignal,
+      isMobile: ctx.isMobile,
+      castShadow: !ctx.isMobile,
+      receiveShadow: !ctx.isMobile,
+      freezeStatic: true,
+      scale: scaleScalar,
+      envMapIntensity: 0.95,
+    }
+  );
+  ctx.glbSwaps.push(swap);
 }
 
 function buildZeroDamLandmarks(ctx: LandmarkBuildContext): void {
-  const { root, mapSpec, arenaMode, isMobile, textures, anims } = ctx;
-  const texSize = isMobile ? 256 : 512;
+  const { root, arenaMode, isMobile, glbSwaps, abortSignal } = ctx;
   const damGroup = new THREE.Group();
   damGroup.name = 'landmark_zero_dam';
 
-  const buildingTex = textures.acquire(`building:zero_dam:${texSize}`, () =>
-    generateBuildingTexture(mapSpec, 3, 2, texSize)
+  const isRoam = arenaMode === 'roam';
+  // Roam keeps its 10/10 placement (-43, 1.48x); Range pulls back to -58 at 1.18x/1.06x so full dam + ochre cranes + 30% dawn clouds frame cleanly!
+  const damZ = isRoam ? -43 : -58;
+  const damScale: [number, number, number] = isRoam ? [1.48, 1.32, 1.32] : [1.18, 1.06, 1.12];
+
+  // 1. Monumental Blender 4.0 Delta Force Zero Dam Hydroelectric Superstructure
+  const damAnchor = new THREE.Group();
+  damAnchor.position.set(0, 0, damZ);
+  damAnchor.name = 'zero_dam_glb_anchor';
+
+  // Instant subtle raw-concrete silhouette fallback while GLB streams (ZERO bright teal / cyan boxes!)
+  const damFallback = new THREE.Group();
+  const fallbackMat = new THREE.MeshStandardMaterial({
+    color: 0x5f656a,
+    roughness: 0.9,
+    metalness: 0.05,
+  });
+  applyPBRTextureSetToMaterial(fallbackMat, 'concrete_weathered', 8, 3, 0.9, {
+    isMobile,
+    applyAlbedo: true,
+    roughness: 0.9,
+    metalness: 0.04,
+  });
+  const wallSil = new THREE.Mesh(
+    new THREE.BoxGeometry(isRoam ? 64 : 52, isRoam ? 19 : 15, 8),
+    fallbackMat
   );
-  const hazardTex = textures.acquire(`hazard:4:${texSize}`, () => generateHazardTexture(4, texSize));
-  const darkConcreteMat = new THREE.MeshStandardMaterial({
-    map: buildingTex,
-    roughness: 0.82,
-    metalness: 0.14,
-  });
-  const concreteTrimMat = new THREE.MeshStandardMaterial({
-    color: 0x4b5563,
-    roughness: 0.78,
-    metalness: 0.18,
-  });
-  const hazardMat = new THREE.MeshStandardMaterial({
-    map: hazardTex,
-    roughness: 0.55,
-    metalness: 0.25,
-  });
-  const craneYellowMat = new THREE.MeshStandardMaterial({
-    color: 0xd99b18,
-    roughness: 0.44,
-    metalness: 0.52,
-  });
-  const steelMat = new THREE.MeshStandardMaterial({
-    color: 0x263140,
-    roughness: 0.42,
-    metalness: 0.68,
-  });
-  const gateDarkMat = new THREE.MeshStandardMaterial({
-    color: 0x111a24,
-    roughness: 0.65,
-    metalness: 0.5,
-  });
+  wallSil.position.set(0, isRoam ? 9.5 : 7.5, -2.5);
+  damFallback.add(wallSil);
+  damAnchor.add(damFallback);
+  damGroup.add(damAnchor);
+
+  const damSwap = mountGlbAsync(
+    damAnchor,
+    damFallback,
+    'env_zero_dam_backdrop',
+    undefined,
+    {
+      signal: abortSignal,
+      isMobile,
+      castShadow: false,
+      receiveShadow: !isMobile,
+      freezeStatic: true,
+      scale: damScale,
+      envMapIntensity: 0.92,
+    }
+  );
+  glbSwaps.push(damSwap);
+
+  // 2. Realistic dark steel-gray tailrace reservoir water reflecting panoramic sky (ZERO neon teal / cyan foam!)
   const waterMat = new THREE.MeshStandardMaterial({
-    color: 0x0d9488,
-    emissive: 0x094945,
-    emissiveIntensity: 0.42,
-    roughness: 0.16,
-    metalness: 0.36,
+    color: 0x243038,
+    roughness: 0.14,
+    metalness: 0.44,
+    envMapIntensity: 1.25,
   });
-  anims.waterMat = waterMat;
-
-  const damZ = arenaMode === 'roam' ? -43 : -44;
-
-  // Massive sloped concrete hydroelectric dam wall
-  const mainDam = new THREE.Mesh(new THREE.BoxGeometry(74, 24, 9), darkConcreteMat);
-  mainDam.position.set(0, 11.5, damZ - 3.5);
-  mainDam.rotation.x = 0.16;
-  damGroup.add(mainDam);
-
-  // Crest roadway & hazard lip atop dam wall
-  const damCrest = new THREE.Mesh(new THREE.BoxGeometry(76, 1.8, 7.5), concreteTrimMat);
-  damCrest.position.set(0, 23.2, damZ - 5.2);
-  damGroup.add(damCrest);
-
-  const crestHazard = new THREE.Mesh(new THREE.BoxGeometry(74, 0.75, 0.5), hazardMat);
-  crestHazard.position.set(0, 22.8, damZ - 1.3);
-  damGroup.add(crestHazard);
-
-  // 4 heavy angled buttress piers + 3 recessed floodgate spillway bays
-  const pierGeo = new THREE.BoxGeometry(4.2, 23.5, 9.6);
-  const pierXs = [-21, -7, 7, 21];
-  for (let i = 0; i < pierXs.length; i++) {
-    const pier = new THREE.Mesh(pierGeo, concreteTrimMat);
-    pier.position.set(pierXs[i], 11.2, damZ + 0.6);
-    pier.rotation.x = 0.2;
-    damGroup.add(pier);
-  }
-
-  const bayXs = [-14, 0, 14];
-  const gateGeo = new THREE.BoxGeometry(8.8, 12.2, 1.4);
-  const bayHazardGeo = new THREE.BoxGeometry(9.6, 0.85, 0.8);
-  const spillwayFlowGeo = new THREE.BoxGeometry(7.6, 9.5, 0.6);
-  const foamMat = new THREE.MeshBasicMaterial({
-    color: 0x99f6e4,
-    transparent: true,
-    opacity: 0.52,
-  });
-
-  for (let i = 0; i < bayXs.length; i++) {
-    const bx = bayXs[i];
-    const gate = new THREE.Mesh(gateGeo, gateDarkMat);
-    gate.position.set(bx, 6.2, damZ + 0.7);
-    damGroup.add(gate);
-
-    const bayHazard = new THREE.Mesh(bayHazardGeo, hazardMat);
-    bayHazard.position.set(bx, 13.0, damZ + 1.5);
-    damGroup.add(bayHazard);
-
-    // Cascading turquoise spillway chute water
-    const cascade = new THREE.Mesh(spillwayFlowGeo, waterMat);
-    cascade.position.set(bx, 4.4, damZ + 2.4);
-    cascade.rotation.x = 0.34;
-    damGroup.add(cascade);
-
-    const foam = new THREE.Mesh(new THREE.PlaneGeometry(7.8, 1.4), foamMat);
-    foam.rotation.x = -Math.PI / 2;
-    foam.position.set(bx, 0.16, damZ + 4.4);
-    damGroup.add(foam);
-  }
-
-  // Turquoise reservoir / tailrace spillway water strip at dam base
-  const spillwayBasin = new THREE.Mesh(new THREE.PlaneGeometry(76, 11.5), waterMat);
+  const spillwayBasin = new THREE.Mesh(new THREE.PlaneGeometry(76, 10.5), waterMat);
   spillwayBasin.rotation.x = -Math.PI / 2;
-  spillwayBasin.position.set(0, 0.1, damZ + 8.6);
+  spillwayBasin.position.set(0, 0.08, damZ + 8.8);
+  spillwayBasin.receiveShadow = !isMobile;
   damGroup.add(spillwayBasin);
 
-  // Overhead yellow industrial gantry crane atop dam crest (instanced legs!)
-  const craneGroup = new THREE.Group();
-  craneGroup.position.set(-6, 24.0, damZ - 4.8);
-  const legGeo = new THREE.BoxGeometry(1.1, 8.8, 1.1);
-  craneGroup.add(
-    createInstancedBoxes(legGeo, craneYellowMat, [
-      { x: -8.5, y: 4.4, z: -2.2 },
-      { x: -8.5, y: 4.4, z: 2.2 },
-      { x: 8.5, y: 4.4, z: -2.2 },
-      { x: 8.5, y: 4.4, z: 2.2 },
-    ])
-  );
-  const girder = new THREE.Mesh(new THREE.BoxGeometry(24, 1.8, 5.2), craneYellowMat);
-  girder.position.set(0, 9.2, 0);
-  craneGroup.add(girder);
+  // 3. Flanking Reinforced-Concrete Military Watchtowers (Blender 4.0 GLB, freezeStatic)
+  const watchtowerSpots: Array<[number, number, number]> = isRoam
+    ? [
+        [-31.5, -30.5, 0.42],
+        [31.5, -30.5, -0.42],
+      ]
+    : [
+        [-26.5, -39.5, 0.34],
+        [26.5, -39.5, -0.34],
+      ];
+  const watchtowerScale = isRoam ? 1.08 : 0.96;
+  for (const [tx, tz, yaw] of watchtowerSpots) {
+    mountWatchtowerGlb(damGroup, ctx, tx, tz, yaw, watchtowerScale);
+  }
 
-  const trolleyCab = new THREE.Mesh(new THREE.BoxGeometry(4.2, 2.2, 3.6), steelMat);
-  trolleyCab.position.set(2.8, 7.6, 0.8);
-  craneGroup.add(trolleyCab);
-
-  const beaconMat = new THREE.MeshBasicMaterial({ color: 0xf59e0b, transparent: true, opacity: 0.95 });
-  const craneBeacon = new THREE.Mesh(new THREE.SphereGeometry(0.45, 8, 6), beaconMat);
-  craneBeacon.position.set(-10.5, 10.6, 0);
-  craneGroup.add(craneBeacon);
-  anims.blinkers.push({ mat: beaconMat, phase: 0.3, speed: 3.1, minOp: 0.25, maxOp: 1.0 });
-  damGroup.add(craneGroup);
-
-  // Perimeter Concrete Watchtowers (InstancedMesh batched across all towers!)
-  const watchtowerCoords: Array<[number, number]> =
-    arenaMode === 'roam'
-      ? [
-          [-32, -31],
-          [32, -31],
-          [-33, 29],
-          [33, 29],
-        ]
-      : [
-          [-23, -30],
-          [23, -30],
-        ];
-  const glassGlowMat = new THREE.MeshBasicMaterial({ color: 0x7dd3fc });
-  damGroup.add(
-    createInstancedBoxes(
-      new THREE.BoxGeometry(4.2, 13.5, 4.2),
-      darkConcreteMat,
-      watchtowerCoords.map(([x, z]) => ({ x, y: 6.75, z }))
-    )
-  );
-  damGroup.add(
-    createInstancedBoxes(
-      new THREE.BoxGeometry(6.0, 3.4, 6.0),
-      concreteTrimMat,
-      watchtowerCoords.map(([x, z]) => ({ x, y: 14.8, z }))
-    )
-  );
-  damGroup.add(
-    createInstancedBoxes(
-      new THREE.BoxGeometry(6.16, 1.05, 6.16),
-      glassGlowMat,
-      watchtowerCoords.map(([x, z]) => ({ x, y: 15.1, z }))
-    )
-  );
-  damGroup.add(
-    createInstancedBoxes(
-      new THREE.BoxGeometry(6.5, 0.6, 6.5),
-      steelMat,
-      watchtowerCoords.map(([x, z]) => ({ x, y: 16.7, z }))
-    )
-  );
-
-  // Roam side powerhouse turbine blocks & intake pipes outside East/West walls
+  // 4. Roam side brutalist turbine powerhouse walls bound to shared Megascans bunker_facade PBR (ZERO cyan windows!)
   if (arenaMode === 'roam') {
-    const sideBuildingGeo = new THREE.BoxGeometry(10, 14, 24);
-    for (const sx of [-37, 37]) {
-      const powerhouse = new THREE.Mesh(sideBuildingGeo, darkConcreteMat);
-      powerhouse.position.set(sx, 7, -4);
+    const bunkerMat = new THREE.MeshStandardMaterial({
+      color: 0x6b7075,
+      roughness: 0.88,
+      metalness: 0.08,
+    });
+    applyPBRTextureSetToMaterial(bunkerMat, 'bunker_facade', 3, 2, 0.92, {
+      isMobile,
+      applyAlbedo: true,
+      roughness: 0.88,
+      metalness: 0.08,
+    });
+    const sideBuildingGeo = new THREE.BoxGeometry(10, 13.5, 24);
+    for (const sx of [-37.5, 37.5]) {
+      const powerhouse = new THREE.Mesh(sideBuildingGeo, bunkerMat);
+      powerhouse.position.set(sx, 6.75, -4);
+      powerhouse.receiveShadow = !isMobile;
       damGroup.add(powerhouse);
-      const stripe = new THREE.Mesh(new THREE.BoxGeometry(10.3, 0.9, 24.2), hazardMat);
-      stripe.position.set(sx, 12.2, -4);
-      damGroup.add(stripe);
     }
-    const southDamBlock = new THREE.Mesh(new THREE.BoxGeometry(46, 12, 9), darkConcreteMat);
-    southDamBlock.position.set(0, 6, 38);
+    const southDamBlock = new THREE.Mesh(new THREE.BoxGeometry(46, 11.5, 9), bunkerMat);
+    southDamBlock.position.set(0, 5.75, 38);
+    southDamBlock.receiveShadow = !isMobile;
     damGroup.add(southDamBlock);
   }
 
+  freezeStaticHierarchy(damGroup, { castShadow: false, receiveShadow: !isMobile });
   root.add(damGroup);
 }
 
@@ -1130,9 +1086,9 @@ function buildLayaliGroveLandmarks(ctx: LandmarkBuildContext): void {
   towerRoof.rotation.y = Math.PI / 4;
   groveGroup.add(towerRoof);
 
-  // Hilltop Tactical Radar Relay Station on West Ridge
-  const radarHill = new THREE.Mesh(new THREE.ConeGeometry(13, 8.5, 6), cliffMat);
-  radarHill.position.set(-28, 4.0, villaZ - 2);
+  // Armored Concrete Radar Bunker Plinth on West Ridge (replaces ConeGeometry pyramid)
+  const radarHill = new THREE.Mesh(new THREE.BoxGeometry(7.2, 6.8, 7.2), cliffMat);
+  radarHill.position.set(-28, 3.4, villaZ - 2);
   groveGroup.add(radarHill);
 
   const radarSteelMat = new THREE.MeshStandardMaterial({
@@ -1141,17 +1097,17 @@ function buildLayaliGroveLandmarks(ctx: LandmarkBuildContext): void {
     metalness: 0.65,
   });
   const radarPed = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 1.35, 5.2, 8), radarSteelMat);
-  radarPed.position.set(-28, 10.6, villaZ - 2);
+  radarPed.position.set(-28, 9.4, villaZ - 2);
   groveGroup.add(radarPed);
 
   const radarSpinPivot = new THREE.Group();
-  radarSpinPivot.position.set(-28, 13.8, villaZ - 2);
+  radarSpinPivot.position.set(-28, 12.6, villaZ - 2);
   const dishBowl = new THREE.Mesh(
     new THREE.SphereGeometry(3.4, 14, 9, 0, Math.PI * 2, 0, Math.PI * 0.44),
     new THREE.MeshStandardMaterial({
-      color: 0xdbe4ee,
-      roughness: 0.36,
-      metalness: 0.45,
+      color: 0xcbd3dc,
+      roughness: 0.4,
+      metalness: 0.42,
       side: THREE.DoubleSide,
     })
   );
@@ -1164,36 +1120,7 @@ function buildLayaliGroveLandmarks(ctx: LandmarkBuildContext): void {
   groveGroup.add(radarSpinPivot);
   anims.rotators.push({ obj: radarSpinPivot, speedY: 0.55 });
 
-  // Coastal Cliff Horizon Silhouettes
-  const cliffCoords: Array<[number, number, number, number]> =
-    arenaMode === 'roam'
-      ? [
-          [-44, -38, 16, 17],
-          [-16, -50, 20, 19],
-          [18, -50, 21, 18],
-          [44, -36, 17, 16],
-          [-44, 4, 15, 14],
-          [44, 6, 16, 15],
-          [-26, 42, 18, 14],
-          [26, 42, 18, 15],
-        ]
-      : [
-          [-38, -46, 18, 18],
-          [-12, -52, 22, 19],
-          [18, -52, 20, 17],
-          [40, -45, 18, 16],
-        ];
-  const cliffGeo = new THREE.ConeGeometry(1, 1, 6);
-  const cliffTransforms = cliffCoords.map(([x, z, r, h], idx) => ({
-    x,
-    y: h * 0.46,
-    z,
-    ry: idx * 0.72,
-    sx: r,
-    sy: h,
-    sz: r * 0.85,
-  }));
-  groveGroup.add(createInstancedBoxes(cliffGeo, cliffMat, cliffTransforms));
+  // Perimeter rocky canyon horizon is now provided globally by Blender env_combat_terrain_ring.glb!
 
   // Instanced Mediterranean Cypress Tree Groves (trunks + 2-tier layered tapered foliage cones)
   const treeCoords: Array<[number, number, number]> =
@@ -1306,16 +1233,22 @@ function buildSpaceCityLandmarks(ctx: LandmarkBuildContext): void {
   });
   const buildingMat = new THREE.MeshStandardMaterial({
     map: facadeTex,
-    roughness: 0.46,
-    metalness: 0.34,
+    roughness: 0.64,
+    metalness: 0.28,
+  });
+  applyPBRTextureSetToMaterial(buildingMat, 'bunker_facade', 2, 2, 0.8, {
+    isMobile,
+    applyAlbedo: false,
+    roughness: 0.64,
+    metalness: 0.28,
   });
   const hazardMat = new THREE.MeshStandardMaterial({
     map: hazardTex,
     roughness: 0.5,
     metalness: 0.25,
   });
-  const cyanGlowMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
-  const redBeaconMat = new THREE.MeshBasicMaterial({ color: 0xfb7185, transparent: true, opacity: 0.95 });
+  const cyanGlowMat = new THREE.MeshBasicMaterial({ color: 0xb89348 });
+  const redBeaconMat = new THREE.MeshBasicMaterial({ color: 0xd94638, transparent: true, opacity: 0.92 });
 
   const padZ = arenaMode === 'roam' ? -44 : -42;
 
@@ -1681,87 +1614,38 @@ function buildArcticOutpostLandmarks(ctx: LandmarkBuildContext): void {
   );
   const hazardTex = textures.acquire(`hazard:3:${texSize}`, () => generateHazardTexture(3, texSize));
 
-  const glacierMat = new THREE.MeshStandardMaterial({
-    color: 0x6ea8d6,
-    roughness: 0.42,
-    metalness: 0.16,
-  });
-  const snowPeakMat = new THREE.MeshStandardMaterial({
-    color: 0xdbeeff,
-    roughness: 0.55,
-    metalness: 0.08,
-  });
   const domeSteelMat = new THREE.MeshStandardMaterial({
-    color: 0x3b4d63,
-    roughness: 0.44,
+    color: 0x3b4856,
+    roughness: 0.48,
     metalness: 0.62,
   });
   const fuelOrangeMat = new THREE.MeshStandardMaterial({
-    color: 0xf97316,
-    roughness: 0.36,
+    color: 0xb0622d,
+    roughness: 0.46,
     metalness: 0.32,
   });
   const baseBuildingMat = new THREE.MeshStandardMaterial({
     map: baseTex,
-    roughness: 0.54,
-    metalness: 0.44,
+    roughness: 0.66,
+    metalness: 0.34,
+  });
+  applyPBRTextureSetToMaterial(baseBuildingMat, 'bunker_facade', 2, 2, 0.85, {
+    isMobile,
+    applyAlbedo: false,
+    roughness: 0.66,
+    metalness: 0.34,
   });
   const hazardMat = new THREE.MeshStandardMaterial({
     map: hazardTex,
     roughness: 0.5,
     metalness: 0.25,
   });
-  const warmAmberGlowMat = new THREE.MeshBasicMaterial({ color: 0xfde047 });
-  const cyanPylonMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.92 });
-  anims.blinkers.push({ mat: cyanPylonMat, phase: 0.8, speed: 2.2, minOp: 0.45, maxOp: 1.0 });
+  const warmAmberGlowMat = new THREE.MeshBasicMaterial({ color: 0xd4a65a });
+  const cyanPylonMat = new THREE.MeshBasicMaterial({ color: 0xb89348, transparent: true, opacity: 0.86 });
+  anims.blinkers.push({ mat: cyanPylonMat, phase: 0.8, speed: 2.2, minOp: 0.38, maxOp: 0.92 });
 
   const baseZ = arenaMode === 'roam' ? -38 : -36;
-
-  // Glacial Ice-Blue Mountain Peaks Horizon Ring
-  const peakGeo = new THREE.ConeGeometry(1, 1, 5);
-  const peakCapGeo = new THREE.ConeGeometry(0.48, 0.44, 5);
-  const peakList: Array<[number, number, number, number]> =
-    arenaMode === 'roam'
-      ? [
-          [-44, -46, 17, 26],
-          [-20, -52, 20, 31],
-          [8, -54, 22, 34],
-          [34, -48, 19, 28],
-          [48, -22, 16, 22],
-          [48, 18, 17, 23],
-          [-48, -16, 17, 24],
-          [-48, 22, 16, 21],
-          [-22, 48, 20, 22],
-          [22, 48, 20, 24],
-        ]
-      : [
-          [-38, -48, 17, 26],
-          [-16, -54, 21, 32],
-          [10, -55, 22, 34],
-          [36, -48, 18, 27],
-        ];
-  arcticGroup.add(
-    createInstancedBoxes(
-      peakGeo,
-      glacierMat,
-      peakList.map(([x, z, r, h], i) => ({ x, y: h * 0.48, z, ry: i * 0.65, sx: r, sy: h, sz: r }))
-    )
-  );
-  arcticGroup.add(
-    createInstancedBoxes(
-      peakCapGeo,
-      snowPeakMat,
-      peakList.map(([x, z, r, h], i) => ({
-        x,
-        y: h * 0.78,
-        z,
-        ry: i * 0.65,
-        sx: r,
-        sy: h,
-        sz: r,
-      }))
-    )
-  );
+  // Alpine mountain perimeter is now rendered globally by Blender sculpted env_combat_terrain_ring.glb!
 
   // Reinforced Steel Geodesic Research Domes with Warm Amber Thermal Windows
   const domeCoords: Array<[number, number, number]> = [
@@ -2038,12 +1922,12 @@ function addShippingContainer(
         const std = m as THREE.MeshStandardMaterial;
         if (!std.isMeshStandardMaterial) continue;
         std.color.setHex(tintHex);
-        applyPBRTextureSetToMaterial(std, 'steel_deck_industrial', 2, 1, 0.72, {
+        applyPBRTextureSetToMaterial(std, 'corrugated_steel', 2, 1, 0.78, {
           isMobile: kit.isMobile,
           applyAlbedo: false,
-          roughness: 0.48,
+          roughness: 0.56,
           metalness: 0.58,
-          envMapIntensity: 1.12,
+          envMapIntensity: 0.96,
         });
       }
     },
@@ -2051,9 +1935,10 @@ function addShippingContainer(
       signal: kit.abortSignal,
       castShadow: !kit.isMobile,
       receiveShadow: !kit.isMobile,
+      freezeStatic: true,
       isMobile: kit.isMobile,
       scale: scaleVec,
-      envMapIntensity: 1.1,
+      envMapIntensity: 0.96,
     }
   );
   kit.glbSwaps.push(swap);
@@ -2067,6 +1952,137 @@ function addShippingContainer(
       minZ: cz - d * 0.5,
       maxZ: cz + d * 0.5,
       height: h,
+    });
+  }
+}
+
+function addMilitaryHumvee(
+  kit: CoverBuilderKit,
+  cx: number,
+  cz: number,
+  yawRad: number,
+  recordCollision: boolean
+): void {
+  const group = new THREE.Group();
+  group.position.set(cx, 0, cz);
+  group.rotation.y = yawRad;
+  group.name = `prop_humvee_${Math.round(cx)}_${Math.round(cz)}`;
+
+  const fallback = new THREE.Group();
+  const hullMat = new THREE.MeshStandardMaterial({
+    color: kit.mapSpec.id === 'brakkesh' || kit.mapSpec.id === 'layali_grove' ? 0x87775c : 0x4b5345,
+    roughness: 0.72,
+    metalness: 0.28,
+  });
+  const hull = new THREE.Mesh(new RoundedBoxGeometry(2.15, 1.45, 4.45, 2, 0.08), hullMat);
+  hull.position.y = 0.92;
+  fallback.add(hull);
+  group.add(fallback);
+
+  if (kit.isMobile) {
+    group.add(createContactShadowDisc(1.45, 2.55, 0.54));
+  }
+
+  const desertTint = kit.mapSpec.id === 'brakkesh' || kit.mapSpec.id === 'layali_grove';
+  const swap = mountGlbAsync(
+    group,
+    fallback,
+    'prop_military_humvee',
+    (inst) => {
+      if (desertTint) {
+        for (const m of inst.materialsBySlot[GLB_MATERIAL_SLOTS.METAL_PRIMARY] || []) {
+          const std = m as THREE.MeshStandardMaterial;
+          if (std.isMeshStandardMaterial) std.color.setHex(0x8c7b60);
+        }
+      }
+    },
+    {
+      signal: kit.abortSignal,
+      isMobile: kit.isMobile,
+      castShadow: !kit.isMobile,
+      receiveShadow: !kit.isMobile,
+      freezeStatic: true,
+      envMapIntensity: 0.95,
+    }
+  );
+  kit.glbSwaps.push(swap);
+  kit.root.add(group);
+
+  if (recordCollision) {
+    kit.coverBoxes.push({
+      minX: cx - 1.95,
+      maxX: cx + 1.95,
+      minZ: cz - 2.25,
+      maxZ: cz + 2.25,
+      height: 2.1,
+    });
+  }
+}
+
+function addHescoBunker(
+  kit: CoverBuilderKit,
+  cx: number,
+  cz: number,
+  yawRad: number,
+  scaleX = 1.0,
+  recordCollision = false
+): void {
+  const group = new THREE.Group();
+  group.position.set(cx, 0, cz);
+  group.rotation.y = yawRad;
+  group.name = `prop_hesco_${Math.round(cx)}_${Math.round(cz)}`;
+
+  const fallback = new THREE.Group();
+  const wall = new THREE.Mesh(new RoundedBoxGeometry(3.6 * scaleX, 1.35, 1.2, 2, 0.06), kit.sandbagMat);
+  wall.position.y = 0.68;
+  fallback.add(wall);
+  group.add(fallback);
+
+  if (kit.isMobile) {
+    group.add(createContactShadowDisc(1.95 * scaleX, 0.85, 0.5));
+  }
+
+  const swap = mountGlbAsync(
+    group,
+    fallback,
+    'prop_hesco_bunker',
+    (inst) => {
+      const burlapSlots = [
+        ...(inst.materialsBySlot[GLB_MATERIAL_SLOTS.FABRIC_SKIN] || []),
+        ...(inst.materialsBySlot[GLB_MATERIAL_SLOTS.BURLAP] || []),
+      ];
+      for (const m of burlapSlots) {
+        const std = m as THREE.MeshStandardMaterial;
+        if (!std.isMeshStandardMaterial) continue;
+        applyPBRTextureSetToMaterial(std, 'burlap_sandbag', 2, 1, 1.05, {
+          isMobile: kit.isMobile,
+          applyAlbedo: true,
+          roughness: 0.95,
+          metalness: 0.0,
+        });
+      }
+    },
+    {
+      signal: kit.abortSignal,
+      isMobile: kit.isMobile,
+      castShadow: !kit.isMobile,
+      receiveShadow: !kit.isMobile,
+      freezeStatic: true,
+      scale: [scaleX, 1.0, 1.0],
+      envMapIntensity: 0.88,
+    }
+  );
+  kit.glbSwaps.push(swap);
+  kit.root.add(group);
+
+  if (recordCollision) {
+    const hw = 1.85 * scaleX;
+    kit.coverBoxes.push({
+      minX: cx - hw,
+      maxX: cx + hw,
+      minZ: cz - 0.72,
+      maxZ: cz + 0.72,
+      height: 1.45,
     });
   }
 }
@@ -2170,9 +2186,10 @@ function addJerseyBarrier(
       signal: kit.abortSignal,
       castShadow: !kit.isMobile,
       receiveShadow: !kit.isMobile,
+      freezeStatic: true,
       isMobile: kit.isMobile,
       scale: [w / 2.4, targetH / 1.15, d / 0.78],
-      envMapIntensity: 0.95,
+      envMapIntensity: 0.92,
     }
   );
   kit.glbSwaps.push(swap);
@@ -2377,7 +2394,14 @@ function createWeatherEngine(
   skyMat: THREE.MeshBasicMaterial
 ): WeatherEngineHandle {
   const rawCount = isMobile ? weather.particleCountMobile : weather.particleCountDesktop;
-  const maxCap = isMobile ? 240 : 520;
+  const maxCap =
+    weather.particleType === 'rain'
+      ? isMobile
+        ? 110
+        : 260
+      : isMobile
+        ? 48
+        : 120;
   const count = weather.particleType === 'none' ? 0 : Math.min(maxCap, Math.max(0, rawCount));
 
   // Spawn bounds tuned for immediate cinematic presence in both Roam and Range
@@ -2459,19 +2483,19 @@ function createWeatherEngine(
     const pointSize =
       weather.particleType === 'snow'
         ? isMobile
-          ? 0.3
-          : 0.26
+          ? 0.14
+          : 0.12
         : weather.particleType === 'sand'
           ? isMobile
-            ? 0.42
-            : 0.36
-          : 0.2;
+            ? 0.22
+            : 0.18
+          : 0.12;
     const mat = new THREE.PointsMaterial({
       color: weather.particleColorHex,
       map: spriteTex,
       size: pointSize,
       transparent: true,
-      opacity: weather.particleType === 'dust' ? 0.5 : 0.78,
+      opacity: weather.particleType === 'dust' ? 0.24 : 0.42,
       depthWrite: false,
       sizeAttenuation: true,
     });
@@ -2635,6 +2659,7 @@ export function buildBattlefieldEnvironment3D(
   const weather = getDeltaWeatherSpec(options.weatherId);
   const arenaMode = options.arenaMode;
   const isMobile = Boolean(options.isMobile);
+  const isSciFiMp = Boolean(options.isSciFiMp);
   const texSize = isMobile ? 256 : 512;
 
   const textures = new EnvTextureRegistry(isMobile);
@@ -2650,37 +2675,37 @@ export function buildBattlefieldEnvironment3D(
   const glbSwaps: GlbSwapHandle[] = [];
   const glbAbortController = new AbortController();
 
-  // ---------- 1. EXPONENTIAL FOG, PHYSICAL ATMOSPHERIC SKY & PMREM IBL ----------
+  // ---------- 1. 360° PHOTOGRAPHIC PANORAMIC SKY, HORIZON FOG & LRU-CACHED PMREM IBL ----------
   const prevFog = scene.fog && !ENV_OWNED_FOGS.has(scene.fog) ? scene.fog : null;
   const prevBackground =
     scene.background && !ENV_OWNED_BACKGROUNDS.has(scene.background) ? scene.background : null;
 
-  let skyHandle: PhotorealSkyHandle | null = null;
+  let skyHandle: AtmosphericEnvResult | null = null;
+  let appliedFog: THREE.FogExp2 | null = null;
+  let appliedBackground: THREE.Color | null = null;
+
   if (options.renderer) {
-    skyHandle = buildPhotorealSkyAndIBL(scene, options.renderer, {
-      preset: weather.id,
+    skyHandle = applyPanoramicSkyEnvironment(options.renderer, scene, weather.id, {
       mapId: mapSpec.id,
-      addSkyMeshToScene: weather.id !== 'blizzard_night',
+      isMobile,
+      applyFog: true,
+      signal: glbAbortController.signal,
     });
     options.renderer.toneMappingExposure = skyHandle.exposure;
-    if (skyHandle.skyMesh) {
-      skyHandle.skyMesh.scale.setScalar(220);
-      skyHandle.skyMesh.renderOrder = -100;
-      root.add(skyHandle.skyMesh);
+    if (scene.fog instanceof THREE.FogExp2) {
+      appliedFog = scene.fog;
+      ENV_OWNED_FOGS.add(appliedFog);
     }
+  } else {
+    appliedFog = new THREE.FogExp2(weather.fogHex, weather.fogDensity);
+    appliedBackground = new THREE.Color(weather.skyHorizonHex);
+    ENV_OWNED_FOGS.add(appliedFog);
+    ENV_OWNED_BACKGROUNDS.add(appliedBackground);
+    scene.fog = appliedFog;
+    scene.background = appliedBackground;
   }
 
-  const appliedFog = new THREE.FogExp2(
-    skyHandle ? skyHandle.fogColor : weather.fogHex,
-    skyHandle ? skyHandle.fogDensity : weather.fogDensity
-  );
-  const appliedBackground = new THREE.Color(weather.skyHorizonHex);
-  ENV_OWNED_FOGS.add(appliedFog);
-  ENV_OWNED_BACKGROUNDS.add(appliedBackground);
-  scene.fog = appliedFog;
-  scene.background = appliedBackground;
-
-  // ---------- 2. SMOOTH VERTICAL GRADIENT SKY DOME (ACTIVE IN NIGHT / FALLBACK MODE) ----------
+  // ---------- 2. FALLBACK GRADIENT SKY DOME (ONLY WHEN NO RENDERER PROVIDED) ----------
   const skyRadius = arenaMode === 'roam' ? 88 : 82;
   const skyW = isMobile ? 256 : 512;
   const skyH = isMobile ? 128 : 256;
@@ -2699,42 +2724,21 @@ export function buildBattlefieldEnvironment3D(
   );
   skyDome.renderOrder = -100;
   skyDome.name = 'battlefield_sky_dome';
-  // When physical Preetham Sky mesh is active in scene, keep legacy gradient dome hidden
-  skyDome.visible = !skyHandle?.skyMesh;
+  // Hide legacy cartoon sky sphere whenever panoramic photographic sky is active
+  skyDome.visible = !skyHandle;
   root.add(skyDome);
-
-  // Faint floating northern aurora halo ring in blizzard_night for subtle motion
-  if (weather.id === 'blizzard_night') {
-    const auroraMat = new THREE.MeshBasicMaterial({
-      color: 0x34d399,
-      transparent: true,
-      opacity: 0.16,
-      side: THREE.DoubleSide,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-      fog: false,
-    });
-    const auroraRing = new THREE.Mesh(
-      new THREE.CylinderGeometry(skyRadius * 0.72, skyRadius * 0.76, 11, 28, 1, true),
-      auroraMat
-    );
-    auroraRing.position.set(0, 28, -10);
-    auroraRing.renderOrder = -95;
-    root.add(auroraRing);
-    anims.auroraRing = auroraRing;
-  }
 
   // ---------- 3. CALIBRATED 3-POINT TACTICAL LIGHTING RIG + DESKTOP SOFT SHADOWS ----------
   const hemiLight = new THREE.HemisphereLight(
     skyHandle ? skyHandle.hemiSkyColor : weather.hemiSkyHex,
     skyHandle ? skyHandle.hemiGroundColor : weather.hemiGroundHex,
-    skyHandle ? skyHandle.hemiIntensity * 0.92 : weather.hemiIntensity * 0.95
+    skyHandle ? skyHandle.hemiIntensity * 0.9 : weather.hemiIntensity * 0.9
   );
   root.add(hemiLight);
 
   const ambientLight = new THREE.AmbientLight(
     weather.ambientColorHex,
-    weather.ambientIntensity * 0.36
+    weather.ambientIntensity * 0.34
   );
   root.add(ambientLight);
 
@@ -2751,32 +2755,32 @@ export function buildBattlefieldEnvironment3D(
   configureDirectionalShadow(sunLight, isMobile, arenaMode === 'roam' ? 28 : 14);
   root.add(sunLight);
 
-  // Subtle counter-angled cool/accent tactical rim light for crisp 3D edge separation
+  // Desaturated cinematic counter-angled sky bounce rim light (ZERO neon cyan!)
   const rimHex =
     weather.id === 'golden_dusk'
-      ? '#60a5fa'
+      ? '#7b95b3'
       : weather.id === 'blizzard_night'
-        ? '#38bdf8'
+        ? '#7898b8'
         : weather.id === 'sandstorm'
-          ? '#fdba74'
-          : '#93c5fd';
-  const rimLight = new THREE.DirectionalLight(rimHex, weather.id === 'blizzard_night' ? 0.65 : 0.46);
+          ? '#d6b48a'
+          : '#8da4bc';
+  const rimLight = new THREE.DirectionalLight(rimHex, weather.id === 'blizzard_night' ? 0.58 : 0.42);
   rimLight.position.set(-sunLight.position.x * 0.7, 16, -sunLight.position.z * 0.85);
   root.add(rimLight);
 
-  // ---------- 4. SEAMLESS 512px PBR GROUND PLANE, TACTICAL MARKINGS & EXTRACTION PAD ----------
+  // ---------- 4. SEAMLESS MEGASCANS PBR GROUND PLANE, TACTICAL MARKINGS & EXTRACTION PAD ----------
   const isWet = weather.id === 'storm_rain';
   const groundPreset = getGroundPBRPreset(mapSpec.id, weather.id);
   const groundRepeat = arenaMode === 'roam' ? groundPreset.repeat : Math.round(groundPreset.repeat * 0.85);
   const groundTintByMap: Record<DeltaMapId, number> = {
-    zero_dam: 0xd4dde6,
-    layali_grove: 0xddd7c6,
-    space_city: 0xcbd5e1,
-    brakkesh: 0xedd8be,
-    arctic_outpost: 0xe6f0fa,
+    zero_dam: 0xc8ced4,
+    layali_grove: 0xd4ccb8,
+    space_city: 0xbec6cf,
+    brakkesh: 0xdcc8ad,
+    arctic_outpost: 0xd9e3ec,
   };
   const groundMat = new THREE.MeshStandardMaterial({
-    color: isWet ? 0xbecad6 : groundTintByMap[mapSpec.id],
+    color: isWet ? 0xb4bec8 : groundTintByMap[mapSpec.id],
     roughness: groundPreset.roughness,
     metalness: groundPreset.metalness,
   });
@@ -2791,81 +2795,80 @@ export function buildBattlefieldEnvironment3D(
       applyAlbedo: true,
       roughness: groundPreset.roughness,
       metalness: groundPreset.metalness,
-      envMapIntensity: isWet ? 1.38 : 0.96,
+      envMapIntensity: isWet ? 1.25 : 0.88,
     }
   );
-  // Keep procedural fallback ground available if wet puddle overlay needed
   if (isWet) {
-    groundMat.roughness = Math.min(groundMat.roughness, 0.36);
+    groundMat.roughness = Math.min(groundMat.roughness, 0.34);
   }
 
-  const groundSize = arenaMode === 'roam' ? 132 : 112;
+  const groundSize = arenaMode === 'roam' ? 148 : 156;
   const groundMesh = new THREE.Mesh(new THREE.PlaneGeometry(groundSize, groundSize), groundMat);
   groundMesh.rotation.x = -Math.PI / 2;
-  groundMesh.position.set(0, 0, arenaMode === 'roam' ? 0 : -24);
+  groundMesh.position.set(0, 0, arenaMode === 'roam' ? 0 : -26);
   groundMesh.receiveShadow = !isMobile;
   groundMesh.name = 'battlefield_ground';
   root.add(groundMesh);
 
-  // Shared tactical props materials enhanced with 512px PBR normal/roughness micro-detail
-  const accentGlowMat = new THREE.MeshBasicMaterial({ color: mapSpec.accentHex, toneMapped: false });
+  // Subdued tactical stencil paint & PBR material kit (ZERO neon cyan arcade stripes!)
+  const accentGlowMat = new THREE.MeshBasicMaterial({ color: 0xb89348 });
   const laneLineMat = new THREE.MeshBasicMaterial({
-    color: mapSpec.accentHex,
+    color: 0x8a9299,
     transparent: true,
-    opacity: 0.42,
+    opacity: 0.24,
   });
   const hazardTex2 = textures.acquire(`hazard:2:${texSize}`, () => generateHazardTexture(2, texSize));
   const hazardMat = new THREE.MeshStandardMaterial({
     map: hazardTex2,
-    roughness: 0.48,
-    metalness: 0.28,
+    roughness: 0.56,
+    metalness: 0.24,
   });
   const barrierPbrName =
     mapSpec.id === 'brakkesh' || mapSpec.id === 'layali_grove'
       ? 'desert_sandstone'
       : 'concrete_weathered';
   const barrierTex = textures.acquire(`barrier:${mapSpec.accentHex}:${texSize}`, () =>
-    generateBarrierTexture(mapSpec.accentHex, texSize)
+    generateBarrierTexture('#9e8854', texSize)
   );
   const barrierMat = new THREE.MeshStandardMaterial({
     map: barrierTex,
-    roughness: isWet ? 0.45 : 0.86,
-    metalness: 0.06,
+    roughness: isWet ? 0.45 : 0.88,
+    metalness: 0.05,
   });
-  applyPBRTextureSetToMaterial(barrierMat, barrierPbrName, 2, 1, 0.85, {
+  applyPBRTextureSetToMaterial(barrierMat, barrierPbrName, 2, 1, 0.88, {
     isMobile,
     applyAlbedo: false,
-    roughness: isWet ? 0.45 : 0.86,
-    metalness: 0.06,
+    roughness: isWet ? 0.45 : 0.88,
+    metalness: 0.05,
   });
 
   const sandbagMat = new THREE.MeshStandardMaterial({
-    color: 0xdccbb0,
-    roughness: 0.94,
+    color: 0xcbbba0,
+    roughness: 0.95,
     metalness: 0.0,
   });
   applyPBRTextureSetToMaterial(sandbagMat, 'burlap_sandbag', 2, 2, 1.08, {
     isMobile,
     applyAlbedo: true,
-    roughness: 0.94,
+    roughness: 0.95,
     metalness: 0.0,
   });
 
   const steelDarkMat = new THREE.MeshStandardMaterial({
-    color: 0x2a3647,
+    color: 0x262c33,
     roughness: 0.44,
-    metalness: 0.72,
+    metalness: 0.76,
   });
   applyPBRTextureSetToMaterial(steelDarkMat, 'steel_deck_industrial', 2, 2, 0.75, {
     isMobile,
     applyAlbedo: false,
     roughness: 0.44,
-    metalness: 0.72,
-    envMapIntensity: 1.15,
+    metalness: 0.76,
+    envMapIntensity: 1.0,
   });
 
   const crateMat = new THREE.MeshStandardMaterial({
-    color: mapSpec.id === 'brakkesh' ? 0x6b563a : mapSpec.id === 'arctic_outpost' ? 0x3b4d63 : 0x3f4f3c,
+    color: mapSpec.id === 'brakkesh' ? 0x6b563a : mapSpec.id === 'arctic_outpost' ? 0x3b4856 : 0x3f4c3d,
     roughness: 0.56,
     metalness: 0.38,
   });
@@ -2876,7 +2879,6 @@ export function buildBattlefieldEnvironment3D(
     metalness: 0.38,
   });
 
-  // Map-tuned container color palettes with crisp stencil numbering
   const mapContainerPalettes: Record<DeltaMapId, Array<{ pal: ContainerPaletteId; code: string }>> = {
     zero_dam: [
       { pal: 'olive', code: 'CL-01' },
@@ -2906,12 +2908,12 @@ export function buildBattlefieldEnvironment3D(
   };
 
   const containerPaletteTintHex: Record<ContainerPaletteId, number> = {
-    olive: 0x3f5241,
-    navy: 0x2d4a6e,
-    rust: 0x8f4931,
-    slate: 0x4b5b6e,
-    sand: 0x9b7c54,
-    arctic: 0x5c758f,
+    olive: 0x3f4e3f,
+    navy: 0x324558,
+    rust: 0x7c4430,
+    slate: 0x48525d,
+    sand: 0x8b7250,
+    arctic: 0x55677a,
   };
 
   const containerTintHexes = mapContainerPalettes[mapSpec.id].map(
@@ -2924,21 +2926,20 @@ export function buildBattlefieldEnvironment3D(
     );
     const mat = new THREE.MeshStandardMaterial({
       map: tex,
-      roughness: isWet ? 0.32 : 0.48,
-      metalness: 0.52,
+      roughness: isWet ? 0.36 : 0.54,
+      metalness: 0.56,
     });
-    applyPBRTextureSetToMaterial(mat, 'steel_deck_industrial', 2, 1, 0.72, {
+    applyPBRTextureSetToMaterial(mat, 'corrugated_steel', 2, 1, 0.78, {
       isMobile,
       applyAlbedo: false,
-      roughness: isWet ? 0.32 : 0.48,
-      metalness: 0.52,
-      envMapIntensity: 1.12,
+      roughness: isWet ? 0.36 : 0.54,
+      metalness: 0.56,
+      envMapIntensity: 0.96,
     });
     return mat;
   });
 
   if (arenaMode === 'roam') {
-    // Painted tactical lane lines guiding from South spawn toward North Boss courtyard & LZ
     const laneLineGeo = new THREE.PlaneGeometry(0.18, 44);
     for (const lx of [-12.5, 0, 12.5]) {
       const line = new THREE.Mesh(laneLineGeo, laneLineMat);
@@ -2947,13 +2948,11 @@ export function buildBattlefieldEnvironment3D(
       root.add(line);
     }
 
-    // Center Courtyard Tactical Compass Ring
     const compassRing = new THREE.Mesh(new THREE.RingGeometry(4.6, 4.95, 36), laneLineMat);
     compassRing.rotation.x = -Math.PI / 2;
     compassRing.position.set(0, 0.016, 0);
     root.add(compassRing);
 
-    // Helipad / Extraction LZ Painted Pad & Animated Pulse Ring at (0, -22.2)
     const helipadTex = textures.acquire(`helipad:${mapSpec.id}:${texSize}`, () =>
       generateHelipadTexture(mapSpec, texSize)
     );
@@ -2970,35 +2969,31 @@ export function buildBattlefieldEnvironment3D(
     root.add(helipadDecal);
 
     const lzPulseRing = new THREE.Mesh(
-      new THREE.RingGeometry(3.85, 4.18, 32),
+      new THREE.RingGeometry(3.85, 4.14, 32),
       new THREE.MeshBasicMaterial({
-        color: 0x2dd48a,
+        color: 0x4f9d76,
         transparent: true,
-        opacity: 0.58,
+        opacity: 0.44,
         side: THREE.DoubleSide,
         depthWrite: false,
-        toneMapped: false,
       })
     );
     lzPulseRing.rotation.x = -Math.PI / 2;
     lzPulseRing.position.set(0, 0.026, EXTRACT_Z);
     root.add(lzPulseRing);
-    anims.pulses.push({ obj: lzPulseRing, baseScale: 1, amp: 0.06, speed: 2.4, phase: 0 });
+    anims.pulses.push({ obj: lzPulseRing, baseScale: 1, amp: 0.05, speed: 2.2, phase: 0 });
 
-    // Map-styled Compound Perimeter Boundary Walls with PBR normal/roughness
-    const perimeterWallTex = textures.acquire(`building:${mapSpec.id}:perim:${texSize}`, () =>
-      generateBuildingTexture(mapSpec, 6, 1, texSize)
-    );
+    // Brutalist Compound Perimeter Boundary Walls bound to shared Megascans bunker_facade PBR
     const perimeterWallMat = new THREE.MeshStandardMaterial({
-      map: perimeterWallTex,
-      roughness: 0.8,
-      metalness: 0.14,
+      color: 0x6b7075,
+      roughness: 0.88,
+      metalness: 0.08,
     });
-    applyPBRTextureSetToMaterial(perimeterWallMat, barrierPbrName, 6, 1, 0.82, {
+    applyPBRTextureSetToMaterial(perimeterWallMat, 'bunker_facade', 6, 1, 0.88, {
       isMobile,
-      applyAlbedo: false,
-      roughness: 0.8,
-      metalness: 0.14,
+      applyAlbedo: true,
+      roughness: 0.88,
+      metalness: 0.08,
     });
     const wallH = 3.1;
     const addPerimeterSegment = (x: number, z: number, w: number, d: number) => {
@@ -3016,7 +3011,6 @@ export function buildBattlefieldEnvironment3D(
     addPerimeterSegment(-ARENA_HALF - 0.6, 0, 1.2, ARENA_HALF * 2 + 2.2);
     addPerimeterSegment(ARENA_HALF + 0.6, 0, 1.2, ARENA_HALF * 2 + 2.2);
 
-    // Periodic armored concrete wall pilasters (InstancedMesh!)
     const pilasterGeo = new THREE.BoxGeometry(1.6, wallH + 0.85, 1.6);
     const pilasterTransforms: Array<{ x: number; y: number; z: number }> = [];
     for (let p = -ARENA_HALF; p <= ARENA_HALF; p += 13) {
@@ -3029,22 +3023,21 @@ export function buildBattlefieldEnvironment3D(
     }
     root.add(createInstancedBoxes(pilasterGeo, steelDarkMat, pilasterTransforms));
   } else {
-    // RANGE MODE: Crisp outdoor shooting corridor markings & distance lines (keeps x ∈ [-7,7] unobstructed!)
-    const sideStripGeo = new THREE.PlaneGeometry(0.18, 32);
+    // RANGE MODE: Crisp outdoor concrete range lane lines (keeps x ∈ [-7,7] unobstructed!)
+    const sideStripGeo = new THREE.PlaneGeometry(0.16, 32);
     for (const sx of [-6.8, 6.8]) {
       const strip = new THREE.Mesh(sideStripGeo, laneLineMat);
       strip.rotation.x = -Math.PI / 2;
       strip.position.set(sx, 0.016, -15);
       root.add(strip);
     }
-    const distLineGeo = new THREE.PlaneGeometry(13.6, 0.14);
+    const distLineGeo = new THREE.PlaneGeometry(13.6, 0.12);
     for (const dz of [-6, -10.5, -16, -22]) {
       const line = new THREE.Mesh(distLineGeo, laneLineMat);
       line.rotation.x = -Math.PI / 2;
       line.position.set(0, 0.015, dz);
       root.add(line);
     }
-    // Helipad / extraction sightline marker downrange near sniper bunker
     const helipadTex = textures.acquire(`helipad:${mapSpec.id}:${texSize}`, () =>
       generateHelipadTexture(mapSpec, texSize)
     );
@@ -3053,7 +3046,7 @@ export function buildBattlefieldEnvironment3D(
       new THREE.MeshBasicMaterial({
         map: helipadTex,
         transparent: true,
-        opacity: 0.72,
+        opacity: 0.52,
         depthWrite: false,
       })
     );
@@ -3062,7 +3055,58 @@ export function buildBattlefieldEnvironment3D(
     root.add(rangePad);
   }
 
-  // ---------- 5. BESPOKE PERIMETER LANDMARKS FOR ALL 5 APEX LEXICON MAPS ----------
+  // ---------- 5. 360° CRAGGY CANYON MOUNTAIN PERIMETER RING (REPLACES ALL CONE PYRAMIDS!) ----------
+  const terrainRingAnchor = new THREE.Group();
+  terrainRingAnchor.position.set(0, -0.35, arenaMode === 'roam' ? 0 : -22);
+  terrainRingAnchor.name = 'env_combat_terrain_ring_anchor';
+  root.add(terrainRingAnchor);
+  const terrainPbr =
+    mapSpec.id === 'brakkesh' || mapSpec.id === 'layali_grove'
+      ? 'desert_sandstone'
+      : mapSpec.id === 'arctic_outpost'
+        ? 'alpine_snow_rock'
+        : 'concrete_weathered';
+  const terrainTint =
+    mapSpec.id === 'brakkesh' || mapSpec.id === 'layali_grove'
+      ? 0xb69c7a
+      : mapSpec.id === 'arctic_outpost'
+        ? 0x9aa9b8
+        : 0x76746e;
+  const terrainSwap = mountGlbAsync(
+    terrainRingAnchor,
+    null,
+    'env_combat_terrain_ring',
+    (inst) => {
+      const rockSlots = [
+        ...(inst.materialsBySlot[GLB_MATERIAL_SLOTS.CONCRETE] || []),
+        ...(inst.materialsBySlot[GLB_MATERIAL_SLOTS.ROCK] || []),
+      ];
+      for (const m of rockSlots) {
+        const std = m as THREE.MeshStandardMaterial;
+        if (!std.isMeshStandardMaterial) continue;
+        std.color.setHex(terrainTint);
+        applyPBRTextureSetToMaterial(std, terrainPbr, 4, 2, 0.95, {
+          isMobile,
+          applyAlbedo: true,
+          roughness: 0.93,
+          metalness: 0.02,
+          envMapIntensity: 0.65,
+        });
+      }
+    },
+    {
+      signal: glbAbortController.signal,
+      isMobile,
+      castShadow: false,
+      receiveShadow: !isMobile,
+      freezeStatic: true,
+      scale: [1.04, 1.08, 1.04],
+      envMapIntensity: 0.72,
+    }
+  );
+  glbSwaps.push(terrainSwap);
+
+  // ---------- 6. BESPOKE PERIMETER LANDMARKS FOR ALL 5 APEX LEXICON MAPS ----------
   const landmarkCtx: LandmarkBuildContext = {
     root,
     mapSpec,
@@ -3071,6 +3115,9 @@ export function buildBattlefieldEnvironment3D(
     isMobile,
     textures,
     anims,
+    glbSwaps,
+    abortSignal: glbAbortController.signal,
+    isSciFiMp,
   };
   switch (mapSpec.landmarkType) {
     case 'dam':
@@ -3090,7 +3137,7 @@ export function buildBattlefieldEnvironment3D(
       break;
   }
 
-  // ---------- 6. REFINED TACTICAL COVER OBJECTS & FOREGROUND DRESSING ----------
+  // ---------- 7. REFINED TACTICAL COVER OBJECTS, HUMVEE & HESCO FORTIFICATIONS ----------
   const coverKit: CoverBuilderKit = {
     root,
     coverBoxes,
@@ -3120,13 +3167,20 @@ export function buildBattlefieldEnvironment3D(
     addShippingContainer(coverKit, -15.5, -7.8, 2.4, 2.6, 5.2, 2, true);
     addShippingContainer(coverKit, 15.5, -7.8, 2.4, 2.6, 5.2, 0, true);
 
-    // 4 Beveled Concrete Jersey Barriers with Hazard Chevrons & Tactical Sandbags
+    // 4 Beveled Concrete Jersey Barriers with Tactical Sandbags
     addJerseyBarrier(coverKit, -6.5, -4.5, 2.9, 1.32, 1.08, true, true);
     addJerseyBarrier(coverKit, 6.5, -4.5, 2.9, 1.32, 1.08, true, true);
     addJerseyBarrier(coverKit, 3.4, 13.0, 3.0, 1.24, 1.0, false, true);
     addJerseyBarrier(coverKit, 0.0, -8.5, 3.8, 1.4, 1.15, true, true);
 
-    // 2 South Flank Sandbag & Supply Crate Clusters (clear of crates & reinforcement drops!)
+    // Hero Military Humvee & Hesco Bastion Bunkers (strictly omitted in WeChat MP sci-fi compliance mode!)
+    if (!isSciFiMp) {
+      addMilitaryHumvee(coverKit, -18.5, -16.8, 0.56, true);
+      addHescoBunker(coverKit, -10.8, -14.2, 0.24, 1.0, true);
+      addHescoBunker(coverKit, 10.8, -14.2, -0.24, 1.0, true);
+    }
+
+    // 2 South Flank Sandbag & Supply Crate Clusters
     addSandbagCrateCluster(coverKit, -15.8, 14.8, false, true);
     addSandbagCrateCluster(coverKit, 15.8, 14.8, true, true);
 
@@ -3134,20 +3188,26 @@ export function buildBattlefieldEnvironment3D(
     addRadarPylonCover(coverKit, -11.8, -18.2, true);
     addRadarPylonCover(coverKit, 11.8, -18.2, true);
   } else {
-    // RANGE MODE: Crisp flanking tactical cover dressing outside shooting corridor (x = ±9..±15)
-    addShippingContainer(coverKit, -11.4, -13.5, 2.5, 2.6, 5.4, 0, false, 0.14);
-    addShippingContainer(coverKit, 11.4, -13.5, 2.5, 2.6, 5.4, 1, false, -0.14);
-    addShippingContainer(coverKit, -13.2, -23.5, 5.2, 2.6, 2.4, 2, false, 0.35);
-    addShippingContainer(coverKit, 13.2, -23.5, 5.2, 2.6, 2.4, 0, false, -0.35);
+    // RANGE MODE: Crisp flanking Delta Force compound cover outside shooting corridor (x = ±9..±15)
+    addShippingContainer(coverKit, -12.4, -14.2, 2.5, 2.6, 5.4, 0, false, 0.14);
+    addShippingContainer(coverKit, 12.4, -14.2, 2.5, 2.6, 5.4, 1, false, -0.14);
+    addShippingContainer(coverKit, -14.2, -24.5, 5.2, 2.6, 2.4, 2, false, 0.35);
+    addShippingContainer(coverKit, 14.2, -24.5, 5.2, 2.6, 2.4, 0, false, -0.35);
 
     addJerseyBarrier(coverKit, -8.8, -6.4, 3.2, 1.25, 1.02, true, false, 0.28);
     addJerseyBarrier(coverKit, 8.8, -6.4, 3.2, 1.25, 1.02, true, false, -0.28);
     addJerseyBarrier(coverKit, 0, -28.0, 11.2, 1.35, 1.08, true, false, 0);
 
-    addSandbagCrateCluster(coverKit, -9.8, -19.2, true, false);
-    addSandbagCrateCluster(coverKit, 9.8, -19.2, false, false);
-    addRadarPylonCover(coverKit, -14.8, -8.5, false);
-    addRadarPylonCover(coverKit, 14.8, -8.5, false);
+    // Hero Military Humvee & Hesco Bastion Bunkers flanking the outdoor range apron (omitted in WeChat MP mode!)
+    if (!isSciFiMp) {
+      addMilitaryHumvee(coverKit, -11.6, -20.0, 0.48, false);
+      addHescoBunker(coverKit, -10.0, -9.8, 0.22, 0.96, false);
+      addHescoBunker(coverKit, 10.0, -9.8, -0.22, 0.96, false);
+    }
+
+    addSandbagCrateCluster(coverKit, 10.2, -19.5, false, false);
+    addRadarPylonCover(coverKit, -15.4, -8.5, false);
+    addRadarPylonCover(coverKit, 15.4, -8.5, false);
   }
 
   flushCoverInstancedBatches(coverKit);
@@ -3280,10 +3340,10 @@ export function buildBattlefieldEnvironment3D(
     root.clear();
     scene.remove(root);
 
-    if (scene.fog === appliedFog) {
+    if (appliedFog && scene.fog === appliedFog) {
       scene.fog = prevFog;
     }
-    if (scene.background === appliedBackground) {
+    if (appliedBackground && scene.background === appliedBackground) {
       scene.background = prevBackground;
     }
   };

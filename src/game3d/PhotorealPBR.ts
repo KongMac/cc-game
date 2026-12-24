@@ -1,10 +1,12 @@
 // ============================================================================
-// PHOTOREALISTIC PBR RENDERING CORE (UNREAL / HDRP-CLASS THREE.JS PIPELINE)
-// - ACES Filmic tone mapping + physically normalized atmospheric Sky shader
-// - Clamped HDR PMREM IBL reflection baking ([0.08..1.35] linear — ZERO whitewash!)
-// - Desktop HalfFloat EffectComposer + restrained UnrealBloomPass (threshold 1.55)
-// - Mobile zero-bloom direct render + DPR <= 1.5 + cached contact-shadow discs
-// - Seamless 512x512 PBR texture set loader (import.meta.env.BASE_URL aware)
+// PHOTOREALISTIC PBR RENDERING CORE (DELTA FORCE UE5 / HDRP-CLASS THREE.JS)
+// - Photographic 1536x768 Equirectangular Panoramic Sky + PMREM IBL Streaming
+// - Strictly bounded LRU sky cache (1 on mobile, 2 on desktop) + mipmap-free
+//   sky texture (saves 33% VRAM + zero mipmap stutter)
+// - Instant Frame-0 calibrated gradient sky fallback (zero white/black flash)
+// - Desktop HalfFloat EffectComposer + restrained UnrealBloomPass (1.55)
+// - Mobile zero-bloom direct render + DPR <= 1.5 + shadow cap 1024 + static
+//   hierarchy matrix freeze (`freezeStaticHierarchy`) for locked 60fps
 // ============================================================================
 
 import * as THREE from 'three';
@@ -17,6 +19,8 @@ import type { DeltaMapId, DeltaWeatherId } from '../data/battlefieldMaps';
 export type PBRTextureSetName =
   | 'concrete_weathered'
   | 'asphalt_wet'
+  | 'bunker_facade'
+  | 'corrugated_steel'
   | 'desert_sandstone'
   | 'alpine_snow_rock'
   | 'steel_deck_industrial'
@@ -24,8 +28,14 @@ export type PBRTextureSetName =
   | 'burlap_sandbag'
   | 'parquet_oak_marble';
 
+/** Alias requested by v17 spec & scene builders */
+export type PbrMaterialName = PBRTextureSetName;
+
+export type PanoramicSkyPresetId = 'zerodam_dawn' | 'desert_ops' | 'night_storm';
+
 export type PhotorealLightingPresetId =
   | DeltaWeatherId
+  | PanoramicSkyPresetId
   | 'starlight_cafe'
   | 'starlight_sunset'
   | 'starlight_night';
@@ -40,6 +50,7 @@ export interface PBRTextureSet {
 export interface PBRTextureLoadOptions {
   isMobile?: boolean;
   anisotropy?: number;
+  maxAnisotropy?: number;
 }
 
 export interface PBRMaterialApplyOptions {
@@ -78,6 +89,24 @@ export interface PhotorealSkyHandle {
   dispose: () => void;
 }
 
+export interface PanoramicSkyOptions {
+  mapId?: DeltaMapId;
+  isMobile?: boolean;
+  isGunsmith?: boolean;
+  environmentIntensity?: number;
+  backgroundIntensity?: number;
+  /** Automatically applies matching horizon FogExp2 to scene (default true) */
+  applyFog?: boolean;
+  /** Optional abort signal to cancel pending async panoramic texture swap */
+  signal?: AbortSignal;
+}
+
+export interface AtmosphericEnvResult extends PhotorealSkyHandle {
+  readonly panoramicPreset: PanoramicSkyPresetId;
+  readonly panoramicUrl: string;
+  readonly isPanoramicLoaded: boolean;
+}
+
 export interface PhotorealComposerOptions {
   threshold?: number;
   strength?: number;
@@ -97,6 +126,27 @@ export interface GroundPBRPreset {
   roughness: number;
   metalness: number;
   normalScale: number;
+}
+
+export interface FreezeStaticOptions {
+  castShadow?: boolean;
+  receiveShadow?: boolean;
+}
+
+/**
+ * Lightweight coarse-pointer / touch mobile heuristic used as a defensive
+ * fallback when a caller omits `isMobile`.
+ */
+export function detectIsMobileDevice(): boolean {
+  try {
+    if (typeof window === 'undefined') return false;
+    if (typeof window.matchMedia === 'function') {
+      if (window.matchMedia('(pointer: coarse)').matches) return true;
+    }
+    return window.innerWidth <= 820;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -120,26 +170,52 @@ export function resolvePublicAssetUrl(relativePath: string): string {
   return `${base}${clean}`;
 }
 
+/**
+ * Freezes world matrices across a static 3D environment hierarchy to eliminate
+ * per-frame matrix traversal overhead on mobile, and optionally disables
+ * expensive `castShadow` on massive backdrop shells.
+ */
+export function freezeStaticHierarchy(
+  obj: THREE.Object3D,
+  options?: FreezeStaticOptions
+): void {
+  obj.updateMatrixWorld(true);
+  obj.traverse((node) => {
+    node.updateMatrix();
+    node.matrixAutoUpdate = false;
+    const mesh = node as THREE.Mesh;
+    if (mesh.isMesh) {
+      if (typeof options?.castShadow === 'boolean') {
+        mesh.castShadow = options.castShadow;
+      }
+      if (typeof options?.receiveShadow === 'boolean') {
+        mesh.receiveShadow = options.receiveShadow;
+      }
+    }
+  });
+}
+
 // ============================================================================
-// 1. RENDERER & SHADOW CALIBRATION
+// 1. RENDERER & SHADOW CALIBRATION (STRICT MOBILE 60FPS CAP)
 // ============================================================================
 
 /**
  * Configures a Three.js WebGLRenderer for ACES Filmic PBR cinematography while
- * capping mobile DPR to <= 1.5 and keeping mobile shadows lightweight/disabled.
+ * capping mobile DPR <= 1.5 and skipping expensive mobile shadow maps.
  */
 export function configurePhotorealRenderer(
   renderer: THREE.WebGLRenderer,
   isMobile: boolean,
   options?: PhotorealRendererOptions
 ): void {
+  const effectiveMobile = isMobile || detectIsMobileDevice();
   const rawDpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
-  renderer.setPixelRatio(Math.min(rawDpr, isMobile ? 1.5 : 2));
+  renderer.setPixelRatio(Math.min(rawDpr, effectiveMobile ? 1.5 : 2));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = options?.exposure ?? 0.94;
 
-  if (!isMobile || options?.enableMobileShadows) {
+  if (!effectiveMobile || options?.enableMobileShadows) {
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = options?.shadowType ?? THREE.PCFSoftShadowMap;
   } else {
@@ -148,7 +224,8 @@ export function configurePhotorealRenderer(
 }
 
 /**
- * Configures tight shadow camera frustum and acne-free shadow bias for a key sun light.
+ * Configures tight shadow camera frustum and acne-free bias, strictly capping
+ * shadow map resolution <= 1024 for sustained high frame rates.
  */
 export function configureDirectionalShadow(
   light: THREE.DirectionalLight,
@@ -160,7 +237,8 @@ export function configureDirectionalShadow(
   light.castShadow = enableShadow;
   if (!enableShadow) return;
 
-  const size = mapSize ?? (isMobile ? 512 : 1024);
+  const requested = mapSize ?? (isMobile ? 512 : 1024);
+  const size = Math.min(1024, Math.max(256, requested));
   light.shadow.mapSize.width = size;
   light.shadow.mapSize.height = size;
   light.shadow.bias = -0.0005;
@@ -175,9 +253,7 @@ export function configureDirectionalShadow(
 }
 
 // ============================================================================
-// 2. CALIBRATED ATMOSPHERIC SKY DOME SHADER + CLAMPED HDR PMREM IBL
-//    - Strictly bounded linear radiance [0.08..1.35] during PMREM baking
-//      so white weapons, ivory Starlight cafés & daylight sky NEVER blow out!
+// 2. CALIBRATED ATMOSPHERIC SKY DOME + BOUNDED PMREM + PHOTOGRAPHIC PANORAMAS
 // ============================================================================
 
 interface CalibratedSkyPreset {
@@ -208,135 +284,213 @@ interface CalibratedSkyPreset {
 }
 
 const SKY_PRESET_TABLE: Record<PhotorealLightingPresetId, CalibratedSkyPreset> = {
-  clear_day: {
-    elevationDeg: 40,
-    azimuthDeg: 38,
-    zenithHex: 0x164a96,
-    midSkyHex: 0x3b7ec4,
-    horizonHex: 0x9fc2de,
-    groundHex: 0x3b444f,
-    sunDiscHex: 0xffe8bd,
-    sunHaloPower: 18,
-    sunHaloStrength: 0.34,
-    sunDiscStrength: 0.42,
-    cloudStrength: 0.34,
-    exposure: 0.92,
-    sunColor: 0xfff3de,
-    sunIntensity: 1.9,
-    hemiSkyColor: 0x8ec0f2,
-    hemiGroundColor: 0x3b434d,
+  zerodam_dawn: {
+    elevationDeg: 34,
+    azimuthDeg: 40,
+    zenithHex: 0x3b4d63,
+    midSkyHex: 0x677a8c,
+    horizonHex: 0x9aa4ab,
+    groundHex: 0x363b40,
+    sunDiscHex: 0xffdcb0,
+    sunHaloPower: 16,
+    sunHaloStrength: 0.3,
+    sunDiscStrength: 0.34,
+    cloudStrength: 0.38,
+    exposure: 0.96,
+    sunColor: 0xffdcb0,
+    sunIntensity: 1.95,
+    hemiSkyColor: 0x8ca6c2,
+    hemiGroundColor: 0x3c4146,
     hemiIntensity: 0.62,
-    fogColor: 0x7da4c4,
-    fogDensity: 0.0038,
-    keyCardHex: 0xfff0d4,
-    keyCardBoost: 1.38,
-    rimCardHex: 0x7cb8f2,
-    rimCardBoost: 1.2,
-    envIntensity: 0.58,
+    fogColor: 0x8a96a0,
+    fogDensity: 0.0046,
+    keyCardHex: 0xffdfb8,
+    keyCardBoost: 1.32,
+    rimCardHex: 0x89a4be,
+    rimCardBoost: 1.15,
+    envIntensity: 0.66,
+  },
+  desert_ops: {
+    elevationDeg: 28,
+    azimuthDeg: 54,
+    zenithHex: 0x5c6876,
+    midSkyHex: 0x9a8c78,
+    horizonHex: 0xc5b293,
+    groundHex: 0x524534,
+    sunDiscHex: 0xffd7a0,
+    sunHaloPower: 11,
+    sunHaloStrength: 0.32,
+    sunDiscStrength: 0.28,
+    cloudStrength: 0.26,
+    exposure: 0.95,
+    sunColor: 0xffd49a,
+    sunIntensity: 1.85,
+    hemiSkyColor: 0xd5be9b,
+    hemiGroundColor: 0x544432,
+    hemiIntensity: 0.62,
+    fogColor: 0xc5b293,
+    fogDensity: 0.0064,
+    keyCardHex: 0xfad7a4,
+    keyCardBoost: 1.3,
+    rimCardHex: 0xc4ae8c,
+    rimCardBoost: 1.12,
+    envIntensity: 0.64,
+  },
+  night_storm: {
+    elevationDeg: 20,
+    azimuthDeg: -130,
+    zenithHex: 0x0d1520,
+    midSkyHex: 0x162230,
+    horizonHex: 0x263547,
+    groundHex: 0x11171f,
+    sunDiscHex: 0x8fb0d0,
+    sunHaloPower: 14,
+    sunHaloStrength: 0.18,
+    sunDiscStrength: 0.14,
+    cloudStrength: 0.44,
+    exposure: 0.94,
+    sunColor: 0x96b4d2,
+    sunIntensity: 1.32,
+    hemiSkyColor: 0x556c86,
+    hemiGroundColor: 0x182029,
+    hemiIntensity: 0.62,
+    fogColor: 0x1a2330,
+    fogDensity: 0.0068,
+    keyCardHex: 0x9ab8d4,
+    keyCardBoost: 1.32,
+    rimCardHex: 0x5b7a98,
+    rimCardBoost: 1.18,
+    envIntensity: 0.64,
+  },
+  clear_day: {
+    elevationDeg: 38,
+    azimuthDeg: 38,
+    zenithHex: 0x2b4b73,
+    midSkyHex: 0x567ba0,
+    horizonHex: 0x8a96a0,
+    groundHex: 0x383e44,
+    sunDiscHex: 0xffdcb0,
+    sunHaloPower: 18,
+    sunHaloStrength: 0.3,
+    sunDiscStrength: 0.36,
+    cloudStrength: 0.34,
+    exposure: 0.94,
+    sunColor: 0xffdfb8,
+    sunIntensity: 1.9,
+    hemiSkyColor: 0x8ca6c2,
+    hemiGroundColor: 0x3b4148,
+    hemiIntensity: 0.6,
+    fogColor: 0x8a96a0,
+    fogDensity: 0.0044,
+    keyCardHex: 0xffdfb8,
+    keyCardBoost: 1.34,
+    rimCardHex: 0x86a3bf,
+    rimCardBoost: 1.16,
+    envIntensity: 0.64,
   },
   golden_dusk: {
     elevationDeg: 13,
     azimuthDeg: -52,
-    zenithHex: 0x1a2852,
-    midSkyHex: 0x7d4c60,
-    horizonHex: 0xd98952,
-    groundHex: 0x38282b,
-    sunDiscHex: 0xffb666,
+    zenithHex: 0x1c2842,
+    midSkyHex: 0x6b4b56,
+    horizonHex: 0xc28658,
+    groundHex: 0x35292a,
+    sunDiscHex: 0xffbc75,
     sunHaloPower: 12,
-    sunHaloStrength: 0.42,
-    sunDiscStrength: 0.48,
-    cloudStrength: 0.38,
+    sunHaloStrength: 0.38,
+    sunDiscStrength: 0.42,
+    cloudStrength: 0.36,
     exposure: 0.95,
-    sunColor: 0xffa85c,
-    sunIntensity: 2.0,
-    hemiSkyColor: 0xeba773,
-    hemiGroundColor: 0x36272e,
+    sunColor: 0xffb36b,
+    sunIntensity: 1.95,
+    hemiSkyColor: 0xdba57b,
+    hemiGroundColor: 0x35292e,
     hemiIntensity: 0.58,
-    fogColor: 0x7a5143,
-    fogDensity: 0.0052,
-    keyCardHex: 0xffb870,
-    keyCardBoost: 1.45,
-    rimCardHex: 0x5d8ce8,
-    rimCardBoost: 1.25,
-    envIntensity: 0.6,
+    fogColor: 0x7c5c4b,
+    fogDensity: 0.0054,
+    keyCardHex: 0xffbd7c,
+    keyCardBoost: 1.38,
+    rimCardHex: 0x6784b8,
+    rimCardBoost: 1.2,
+    envIntensity: 0.64,
   },
   storm_rain: {
     elevationDeg: 32,
     azimuthDeg: 130,
-    zenithHex: 0x16212e,
-    midSkyHex: 0x2c3c4f,
-    horizonHex: 0x56697d,
-    groundHex: 0x1d2530,
-    sunDiscHex: 0x9bb2c9,
+    zenithHex: 0x131d28,
+    midSkyHex: 0x243242,
+    horizonHex: 0x455668,
+    groundHex: 0x192028,
+    sunDiscHex: 0x90a6bd,
     sunHaloPower: 10,
-    sunHaloStrength: 0.16,
+    sunHaloStrength: 0.14,
     sunDiscStrength: 0.08,
-    cloudStrength: 0.52,
+    cloudStrength: 0.5,
     exposure: 0.92,
-    sunColor: 0xb8cde0,
+    sunColor: 0xaec2d6,
     sunIntensity: 1.25,
-    hemiSkyColor: 0x62778f,
-    hemiGroundColor: 0x212933,
-    hemiIntensity: 0.65,
-    fogColor: 0x3b4a59,
+    hemiSkyColor: 0x5c7085,
+    hemiGroundColor: 0x1e262f,
+    hemiIntensity: 0.64,
+    fogColor: 0x253240,
     fogDensity: 0.0072,
-    keyCardHex: 0xaac4dc,
-    keyCardBoost: 1.32,
-    rimCardHex: 0x6e94ba,
-    rimCardBoost: 1.2,
-    envIntensity: 0.62,
+    keyCardHex: 0xa2b8ce,
+    keyCardBoost: 1.28,
+    rimCardHex: 0x6885a3,
+    rimCardBoost: 1.18,
+    envIntensity: 0.64,
   },
   sandstorm: {
     elevationDeg: 24,
     azimuthDeg: 58,
-    zenithHex: 0x6c4d2d,
-    midSkyHex: 0x9b7142,
-    horizonHex: 0xc99c62,
-    groundHex: 0x523b23,
-    sunDiscHex: 0xffd28c,
+    zenithHex: 0x6a5337,
+    midSkyHex: 0x987a52,
+    horizonHex: 0xc5b293,
+    groundHex: 0x4f3e29,
+    sunDiscHex: 0xffd496,
     sunHaloPower: 9,
-    sunHaloStrength: 0.3,
-    sunDiscStrength: 0.24,
+    sunHaloStrength: 0.28,
+    sunDiscStrength: 0.22,
     cloudStrength: 0.28,
-    exposure: 0.92,
-    sunColor: 0xffcf88,
+    exposure: 0.93,
+    sunColor: 0xffd18f,
     sunIntensity: 1.65,
-    hemiSkyColor: 0xd9a86c,
-    hemiGroundColor: 0x523d26,
+    hemiSkyColor: 0xd3ad79,
+    hemiGroundColor: 0x4f3d29,
     hemiIntensity: 0.62,
-    fogColor: 0x9e7445,
-    fogDensity: 0.0095,
-    keyCardHex: 0xfad296,
-    keyCardBoost: 1.32,
-    rimCardHex: 0xdba96b,
-    rimCardBoost: 1.15,
-    envIntensity: 0.56,
+    fogColor: 0xb39a74,
+    fogDensity: 0.0082,
+    keyCardHex: 0xfad49b,
+    keyCardBoost: 1.3,
+    rimCardHex: 0xd2ad78,
+    rimCardBoost: 1.14,
+    envIntensity: 0.62,
   },
   blizzard_night: {
     elevationDeg: 18,
     azimuthDeg: -135,
-    zenithHex: 0x071222,
-    midSkyHex: 0x102540,
-    horizonHex: 0x214466,
-    groundHex: 0x101c2b,
-    sunDiscHex: 0x8ccfff,
+    zenithHex: 0x0a1320,
+    midSkyHex: 0x142438,
+    horizonHex: 0x243b54,
+    groundHex: 0x101926,
+    sunDiscHex: 0x8fb0d0,
     sunHaloPower: 16,
-    sunHaloStrength: 0.24,
-    sunDiscStrength: 0.25,
-    cloudStrength: 0.22,
-    exposure: 0.95,
-    sunColor: 0x8fd0ff,
+    sunHaloStrength: 0.2,
+    sunDiscStrength: 0.2,
+    cloudStrength: 0.24,
+    exposure: 0.94,
+    sunColor: 0x92b8da,
     sunIntensity: 1.3,
-    hemiSkyColor: 0x458fc4,
-    hemiGroundColor: 0x152232,
+    hemiSkyColor: 0x4d789e,
+    hemiGroundColor: 0x15202e,
     hemiIntensity: 0.62,
-    fogColor: 0x132234,
+    fogColor: 0x1a2330,
     fogDensity: 0.0068,
-    keyCardHex: 0x9fd8ff,
-    keyCardBoost: 1.4,
-    rimCardHex: 0x5eead4,
-    rimCardBoost: 1.3,
-    envIntensity: 0.62,
+    keyCardHex: 0x9bc0de,
+    keyCardBoost: 1.34,
+    rimCardHex: 0x628ea8,
+    rimCardBoost: 1.22,
+    envIntensity: 0.64,
   },
   starlight_cafe: {
     elevationDeg: 28,
@@ -418,6 +572,67 @@ const SKY_PRESET_TABLE: Record<PhotorealLightingPresetId, CalibratedSkyPreset> =
   },
 };
 
+const PANORAMIC_SKY_CONFIG: Record<
+  PanoramicSkyPresetId,
+  {
+    relativePath: string;
+    backgroundIntensity: number;
+    envIntensity: number;
+    gunsmithEnvIntensity: number;
+    fogColor: number;
+    fogDensity: number;
+    exposure: number;
+  }
+> = {
+  zerodam_dawn: {
+    relativePath: 'textures/env/sky_zerodam_dawn.jpg',
+    backgroundIntensity: 0.92,
+    envIntensity: 0.7,
+    gunsmithEnvIntensity: 0.92,
+    fogColor: 0x8a96a0,
+    fogDensity: 0.0046,
+    exposure: 0.96,
+  },
+  desert_ops: {
+    relativePath: 'textures/env/sky_desert_ops.jpg',
+    backgroundIntensity: 0.9,
+    envIntensity: 0.68,
+    gunsmithEnvIntensity: 0.9,
+    fogColor: 0xc5b293,
+    fogDensity: 0.0062,
+    exposure: 0.95,
+  },
+  night_storm: {
+    relativePath: 'textures/env/sky_night_storm.jpg',
+    backgroundIntensity: 0.85,
+    envIntensity: 0.66,
+    gunsmithEnvIntensity: 0.88,
+    fogColor: 0x1a2330,
+    fogDensity: 0.0068,
+    exposure: 0.94,
+  },
+};
+
+/**
+ * Resolves any map + weather preset cleanly to one of the 3 lightweight
+ * 1536x768 photographic Delta Force panoramic skyboxes.
+ */
+export function resolvePanoramicSkyPreset(
+  preset: PhotorealLightingPresetId,
+  mapId?: DeltaMapId
+): PanoramicSkyPresetId {
+  if (preset === 'zerodam_dawn' || preset === 'desert_ops' || preset === 'night_storm') {
+    return preset;
+  }
+  if (preset === 'sandstorm' || mapId === 'brakkesh') {
+    return 'desert_ops';
+  }
+  if (preset === 'storm_rain' || preset === 'blizzard_night' || mapId === 'space_city') {
+    return 'night_storm';
+  }
+  return 'zerodam_dawn';
+}
+
 const CALIBRATED_SKY_VERT = /* glsl */ `
 varying vec3 vWorldDir;
 void main() {
@@ -492,7 +707,7 @@ void main() {
     float wisps = smoothstep(0.50, 0.78, n)
       * smoothstep(0.03, 0.24, y)
       * (1.0 - smoothstep(0.75, 1.0, y));
-    vec3 cloudTint = mix(uHorizonColor * 1.12, uSunColor * 1.04, pow(sunDot, 3.0) * 0.55);
+    vec3 cloudTint = mix(uHorizonColor * 1.1, uSunColor * 1.02, pow(sunDot, 3.0) * 0.5);
     col = mix(col, cloudTint, wisps * uCloudStrength);
   }
 
@@ -529,8 +744,12 @@ function createCalibratedSkyDome(
       uSunColor: { value: new THREE.Color(params.sunDiscHex) },
       uSunDir: { value: sunVec.clone() },
       uSunHaloPower: { value: params.sunHaloPower },
-      uSunHaloStrength: { value: forPmremBake ? params.sunHaloStrength * 0.65 : params.sunHaloStrength },
-      uSunDiscStrength: { value: forPmremBake ? params.sunDiscStrength * 0.5 : params.sunDiscStrength },
+      uSunHaloStrength: {
+        value: forPmremBake ? params.sunHaloStrength * 0.65 : params.sunHaloStrength,
+      },
+      uSunDiscStrength: {
+        value: forPmremBake ? params.sunDiscStrength * 0.5 : params.sunDiscStrength,
+      },
       uCloudStrength: { value: forPmremBake ? 0.0 : params.cloudStrength },
       uMinLinear: { value: forPmremBake ? 0.08 : 0.01 },
       uMaxLinear: { value: forPmremBake ? 1.25 : 1.02 },
@@ -543,26 +762,21 @@ function createCalibratedSkyDome(
 }
 
 /**
- * Builds a physically calibrated atmospheric gradient sky dome and bakes a
- * strictly bounded HDR PMREM environment reflection map (`[0.08..1.35]` linear)
- * onto `scene.environment` so metals reflect crisp sky/sun highlights without
- * ever washing out ivory/white surfaces.
- * Always call `handle.dispose()` when switching weather or unmounting.
+ * Builds a calibrated atmospheric gradient sky dome + bounded PMREM IBL.
+ * Used as instant Frame-0 sky and for indoor Starlight ArchViz lighting.
  */
 export function buildPhotorealSkyAndIBL(
   scene: THREE.Scene,
   renderer: THREE.WebGLRenderer,
   options: PhotorealSkyOptions
 ): PhotorealSkyHandle {
-  const params = SKY_PRESET_TABLE[options.preset] || SKY_PRESET_TABLE.clear_day;
+  const params = SKY_PRESET_TABLE[options.preset] || SKY_PRESET_TABLE.zerodam_dawn;
   const sunDirection = computeSunVector(params.elevationDeg, params.azimuthDeg);
 
-  // Isolated temporary bake scene with strictly bounded sky dome + restrained studio softbox cards
   const bakeScene = new THREE.Scene();
   const bakeSky = createCalibratedSkyDome(params, sunDirection, 450, true);
   bakeScene.add(bakeSky);
 
-  // Subtle specular softbox cards (1.20–1.55 linear) for crisp gunmetal, scope & brass reflections
   const cardGeo = new THREE.PlaneGeometry(34, 14);
   const keyCardMat = new THREE.MeshBasicMaterial({
     color: new THREE.Color(params.keyCardHex).multiplyScalar(params.keyCardBoost),
@@ -584,7 +798,7 @@ export function buildPhotorealSkyAndIBL(
   bakeScene.add(rimCard);
 
   const topCardMat = new THREE.MeshBasicMaterial({
-    color: new THREE.Color(params.midSkyHex).multiplyScalar(1.22),
+    color: new THREE.Color(params.midSkyHex).multiplyScalar(1.2),
     side: THREE.DoubleSide,
   });
   const topCard = new THREE.Mesh(cardGeo, topCardMat);
@@ -597,7 +811,6 @@ export function buildPhotorealSkyAndIBL(
   const envRenderTarget = pmremGenerator.fromScene(bakeScene, 0.04);
   pmremGenerator.dispose();
 
-  // Immediately dispose temporary bake resources
   bakeSky.geometry.dispose();
   bakeSky.material.dispose();
   cardGeo.dispose();
@@ -649,14 +862,252 @@ export function buildPhotorealSkyAndIBL(
 }
 
 // ============================================================================
+// 2B. PHOTOGRAPHIC PANORAMIC SKYBOX + STRICT LRU PMREM CACHE (MOBILE VRAM SAFE)
+// ============================================================================
+
+interface CachedPanoramicEntry {
+  key: string;
+  skyTex: THREE.Texture;
+  pmremTarget: THREE.WebGLRenderTarget;
+  refCount: number;
+  lastUsedMs: number;
+}
+
+const rendererSkyLruCaches = new WeakMap<THREE.WebGLRenderer, Map<string, CachedPanoramicEntry>>();
+
+function getRendererSkyCache(
+  renderer: THREE.WebGLRenderer
+): Map<string, CachedPanoramicEntry> {
+  let cache = rendererSkyLruCaches.get(renderer);
+  if (!cache) {
+    cache = new Map();
+    rendererSkyLruCaches.set(renderer, cache);
+  }
+  return cache;
+}
+
+function evictPanoramicCacheIfNeeded(
+  renderer: THREE.WebGLRenderer,
+  maxEntries: number,
+  protectedKey?: string
+): void {
+  const cache = getRendererSkyCache(renderer);
+  if (cache.size <= maxEntries) return;
+
+  const evictable = Array.from(cache.values())
+    .filter((entry) => entry.key !== protectedKey && entry.refCount <= 0)
+    .sort((a, b) => a.lastUsedMs - b.lastUsedMs);
+
+  for (const entry of evictable) {
+    if (cache.size <= maxEntries) break;
+    cache.delete(entry.key);
+    entry.pmremTarget.dispose();
+    entry.skyTex.dispose();
+  }
+}
+
+/**
+ * Releases all unreferenced panoramic sky textures & PMREM targets held for a renderer.
+ */
+export function disposePanoramicSkyCache(renderer: THREE.WebGLRenderer): void {
+  const cache = rendererSkyLruCaches.get(renderer);
+  if (!cache) return;
+  for (const entry of cache.values()) {
+    entry.pmremTarget.dispose();
+    entry.skyTex.dispose();
+  }
+  cache.clear();
+}
+
+/**
+ * Streams a single lightweight 1536x768 photographic Delta Force panoramic skybox
+ * (`textures/env/sky_{zerodam_dawn,desert_ops,night_storm}.jpg`) with:
+ * - Instant Frame-0 calibrated gradient sky fallback (0 blank frames)
+ * - Mipmap-free LinearFilter sky texture (saves 33% GPU VRAM)
+ * - Strictly bounded LRU PMREM cache (`1` on mobile, `2` on desktop)
+ * - Horizon-matched `FogExp2` so terrain & dam structures melt seamlessly into the sky
+ */
+export function applyPanoramicSkyEnvironment(
+  renderer: THREE.WebGLRenderer,
+  scene: THREE.Scene,
+  preset: PhotorealLightingPresetId,
+  options?: PanoramicSkyOptions
+): AtmosphericEnvResult {
+  const isMobile = options?.isMobile ?? detectIsMobileDevice();
+  const panoPreset = resolvePanoramicSkyPreset(preset, options?.mapId);
+  const panoCfg = PANORAMIC_SKY_CONFIG[panoPreset];
+  const panoUrl = resolvePublicAssetUrl(panoCfg.relativePath);
+  const maxCacheEntries = isMobile ? 1 : 2;
+
+  const targetEnvIntensity =
+    options?.environmentIntensity ??
+    (options?.isGunsmith ? panoCfg.gunsmithEnvIntensity : panoCfg.envIntensity);
+  const targetBgIntensity = options?.backgroundIntensity ?? panoCfg.backgroundIntensity;
+
+  // Frame 0: instantaneous calibrated gradient fallback + PMREM (zero white/black flash)
+  const fallbackHandle = buildPhotorealSkyAndIBL(scene, renderer, {
+    preset: preset in SKY_PRESET_TABLE ? preset : panoPreset,
+    mapId: options?.mapId,
+    addSkyMeshToScene: true,
+    environmentIntensity: targetEnvIntensity,
+  });
+
+  if (options?.applyFog !== false) {
+    scene.fog = new THREE.FogExp2(panoCfg.fogColor, panoCfg.fogDensity);
+  }
+
+  let disposed = false;
+  let panoramicLoaded = false;
+  let activeEnvMap: THREE.Texture = fallbackHandle.envMap;
+  let boundEntry: CachedPanoramicEntry | null = null;
+
+  const applyLoadedEntry = (entry: CachedPanoramicEntry) => {
+    if (disposed || options?.signal?.aborted) return;
+
+    entry.refCount += 1;
+    entry.lastUsedMs = Date.now();
+    boundEntry = entry;
+    panoramicLoaded = true;
+    activeEnvMap = entry.pmremTarget.texture;
+
+    // Hide Frame-0 procedural dome once the real photographic panorama takes over
+    if (fallbackHandle.skyMesh) {
+      fallbackHandle.skyMesh.visible = false;
+    }
+
+    scene.background = entry.skyTex;
+    if ('backgroundIntensity' in scene) {
+      (scene as THREE.Scene & { backgroundIntensity: number }).backgroundIntensity =
+        targetBgIntensity;
+    }
+    scene.environment = entry.pmremTarget.texture;
+    if ('environmentIntensity' in scene) {
+      (scene as THREE.Scene & { environmentIntensity: number }).environmentIntensity =
+        targetEnvIntensity;
+    }
+
+    evictPanoramicCacheIfNeeded(renderer, maxCacheEntries, entry.key);
+  };
+
+  const cache = getRendererSkyCache(renderer);
+  const cached = cache.get(panoPreset);
+
+  if (cached) {
+    applyLoadedEntry(cached);
+  } else if (!options?.signal?.aborted) {
+    const loader = getTextureLoader();
+    loader.load(
+      panoUrl,
+      (skyTex) => {
+        if (disposed || options?.signal?.aborted) {
+          skyTex.dispose();
+          return;
+        }
+        skyTex.mapping = THREE.EquirectangularReflectionMapping;
+        skyTex.colorSpace = THREE.SRGBColorSpace;
+        skyTex.generateMipmaps = false;
+        skyTex.minFilter = THREE.LinearFilter;
+        skyTex.magFilter = THREE.LinearFilter;
+        skyTex.userData.__sharedResource = true;
+        skyTex.needsUpdate = true;
+
+        try {
+          const pmrem = new THREE.PMREMGenerator(renderer);
+          pmrem.compileEquirectangularShader();
+          const pmremTarget = pmrem.fromEquirectangular(skyTex);
+          pmrem.dispose();
+
+          const freshEntry: CachedPanoramicEntry = {
+            key: panoPreset,
+            skyTex,
+            pmremTarget,
+            refCount: 0,
+            lastUsedMs: Date.now(),
+          };
+          const existingNow = cache.get(panoPreset);
+          if (existingNow) {
+            pmremTarget.dispose();
+            skyTex.dispose();
+            applyLoadedEntry(existingNow);
+          } else {
+            cache.set(panoPreset, freshEntry);
+            applyLoadedEntry(freshEntry);
+          }
+        } catch {
+          skyTex.dispose();
+        }
+      },
+      undefined,
+      () => {
+        // Offline/404 fallback cleanly retains Frame-0 calibrated atmospheric dome
+      }
+    );
+  }
+
+  const cleanup = () => {
+    if (disposed) return;
+    disposed = true;
+    if (boundEntry) {
+      boundEntry.refCount = Math.max(0, boundEntry.refCount - 1);
+      if (scene.background === boundEntry.skyTex) {
+        scene.background = null;
+      }
+      if (scene.environment === boundEntry.pmremTarget.texture) {
+        scene.environment = null;
+      }
+      boundEntry = null;
+      evictPanoramicCacheIfNeeded(renderer, maxCacheEntries);
+    }
+    fallbackHandle.dispose();
+  };
+
+  if (options?.signal) {
+    if (options.signal.aborted) {
+      cleanup();
+    } else {
+      options.signal.addEventListener('abort', cleanup, { once: true });
+    }
+  }
+
+  return {
+    skyMesh: fallbackHandle.skyMesh,
+    get envMap() {
+      return activeEnvMap;
+    },
+    sunDirection: fallbackHandle.sunDirection,
+    sunColor: fallbackHandle.sunColor,
+    sunIntensity: fallbackHandle.sunIntensity,
+    hemiSkyColor: fallbackHandle.hemiSkyColor,
+    hemiGroundColor: fallbackHandle.hemiGroundColor,
+    hemiIntensity: fallbackHandle.hemiIntensity,
+    fogColor: panoCfg.fogColor,
+    fogDensity: panoCfg.fogDensity,
+    exposure: panoCfg.exposure,
+    panoramicPreset: panoPreset,
+    panoramicUrl: panoUrl,
+    get isPanoramicLoaded() {
+      return panoramicLoaded;
+    },
+    dispose: () => {
+      if (options?.signal) {
+        options.signal.removeEventListener('abort', cleanup);
+      }
+      cleanup();
+    },
+  };
+}
+
+/** Alias preserving full caller compatibility */
+export const applyPhotorealEnvironment = applyPanoramicSkyEnvironment;
+
+// ============================================================================
 // 3. HALF-FLOAT HDR DESKTOP UNREAL BLOOM (ZERO WHITEWASH · MOBILE ZERO-OVERHEAD)
 // ============================================================================
 
 /**
  * Creates a desktop-only HalfFloat EffectComposer with restrained UnrealBloomPass
  * (`threshold: 1.55, strength: 0.14, radius: 0.24`) + OutputPass so ONLY true HDR
- * emissive surfaces (`> 1.55` linear) glow while white rifles, walls, and skies
- * stay razor-crisp. Mobile bypasses EffectComposer completely for locked 60fps.
+ * emissive surfaces (`> 1.55` linear) glow. Mobile ALWAYS bypasses EffectComposer.
  */
 export function createPhotorealComposer(
   renderer: THREE.WebGLRenderer,
@@ -667,10 +1118,11 @@ export function createPhotorealComposer(
   isMobile: boolean,
   options?: PhotorealComposerOptions
 ): PhotorealComposerHandle {
+  const effectiveMobile = isMobile || detectIsMobileDevice();
   const safeW = Math.max(1, Math.floor(width || 1));
   const safeH = Math.max(1, Math.floor(height || 1));
 
-  if (isMobile) {
+  if (effectiveMobile) {
     return {
       isBloomEnabled: false,
       render: () => {
@@ -745,7 +1197,7 @@ export function createPhotorealComposer(
 }
 
 // ============================================================================
-// 4. SEAMLESS 512x512 PBR TEXTURE SET LOADER (SHARED CACHE · ZERO DUPLICATES)
+// 4. SEAMLESS 512x512 PHOTOREALISTIC PBR TEXTURE SET CACHE (ZERO DUPLICATES)
 // ============================================================================
 
 let sharedTextureLoader: THREE.TextureLoader | null = null;
@@ -766,14 +1218,17 @@ function loadRepeatTexture(
   anisotropy: number
 ): THREE.Texture {
   const url = resolvePublicAssetUrl(relativePath);
-  const tex = getTextureLoader().load(
-    url,
-    undefined,
-    undefined,
-    () => {
-      // Graceful silent fallback if offline/missing; material color still renders cleanly
-    }
-  );
+  const tex =
+    typeof document === 'undefined'
+      ? new THREE.Texture()
+      : getTextureLoader().load(
+          url,
+          undefined,
+          undefined,
+          () => {
+            // Graceful silent fallback if offline/missing; material color still renders cleanly
+          }
+        );
   tex.colorSpace = colorSpace;
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
@@ -787,9 +1242,9 @@ function loadRepeatTexture(
 }
 
 /**
- * Loads and caches a seamless 512x512 PBR texture triplet
- * (`public/textures/pbr/<name>_{albedo,normal,roughness}.jpg`) with proper
- * sRGB/Linear color spaces, RepeatWrapping, and anisotropic filtering.
+ * Loads and caches a seamless photographic 512x512 PBR texture triplet
+ * (`public/textures/pbr/<name>_{albedo,normal,roughness}.jpg`) with strict
+ * mobile anisotropy cap (`2` mobile / `<= 8` desktop).
  */
 export function loadPBRTextureSet(
   name: PBRTextureSetName,
@@ -799,7 +1254,10 @@ export function loadPBRTextureSet(
 ): PBRTextureSet {
   const rx = Number.isFinite(repeatX) && repeatX > 0 ? repeatX : 1;
   const ry = Number.isFinite(repeatY) && repeatY > 0 ? repeatY : 1;
-  const anisotropy = options?.anisotropy ?? (options?.isMobile ? 2 : 8);
+  const effectiveMobile = options?.isMobile ?? detectIsMobileDevice();
+  const maxAniso = options?.maxAnisotropy ?? 8;
+  const anisotropy =
+    options?.anisotropy ?? (effectiveMobile ? 2 : Math.min(8, Math.max(1, maxAniso)));
   const cacheKey = `${name}:${rx}:${ry}:${anisotropy}`;
 
   const cached = pbrSetCache.get(cacheKey);
@@ -831,6 +1289,9 @@ export function loadPBRTextureSet(
   pbrSetCache.set(cacheKey, set);
   return set;
 }
+
+/** Shared Megascans PBR cache accessor alias requested by v17 spec */
+export const getSharedPbrSet = loadPBRTextureSet;
 
 /**
  * Applies a cached seamless PBR texture set to a MeshStandardMaterial or MeshPhysicalMaterial.
@@ -864,7 +1325,7 @@ export function applyPBRTextureSetToMaterial(
 }
 
 /**
- * Returns the Section 4 seamless PBR ground texture preset for any battlefield map + weather.
+ * Returns the seamless PBR ground texture preset for any battlefield map + weather.
  */
 export function getGroundPBRPreset(
   mapId: DeltaMapId,
@@ -874,9 +1335,9 @@ export function getGroundPBRPreset(
     return {
       setName: 'asphalt_wet',
       repeat: 14,
-      roughness: 0.38,
+      roughness: 0.34,
       metalness: 0.18,
-      normalScale: 0.72,
+      normalScale: 0.78,
     };
   }
   switch (mapId) {
@@ -886,7 +1347,7 @@ export function getGroundPBRPreset(
         repeat: 14,
         roughness: 0.44,
         metalness: 0.16,
-        normalScale: 0.72,
+        normalScale: 0.78,
       };
     case 'brakkesh':
     case 'layali_grove':
@@ -901,18 +1362,18 @@ export function getGroundPBRPreset(
       return {
         setName: 'alpine_snow_rock',
         repeat: 14,
-        roughness: 0.56,
-        metalness: 0.1,
-        normalScale: 0.85,
+        roughness: 0.58,
+        metalness: 0.08,
+        normalScale: 0.88,
       };
     case 'zero_dam':
     default:
       return {
         setName: 'concrete_weathered',
         repeat: 14,
-        roughness: 0.88,
-        metalness: 0.05,
-        normalScale: 0.9,
+        roughness: 0.9,
+        metalness: 0.04,
+        normalScale: 0.92,
       };
   }
 }

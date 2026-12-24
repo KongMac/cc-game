@@ -1,16 +1,19 @@
 """
 Blender 4.0.2 Headless Photoreal Hard-Surface Generator — Group C (Vehicles & Battlefield Props)
-Produces 6 production glTF 2.0 (.glb) assets strictly conforming to docs/REALISTIC_3D_V16_PIPELINE.md:
+Produces 8 production glTF 2.0 (.glb) assets strictly conforming to docs/REALISTIC_3D_V16_PIPELINE.md
+and docs/DELTA_FORCE_V17_REALISM_SPEC.md:
   1. public/models/vehicles/veh_mbt_tank.glb
   2. public/models/vehicles/veh_attack_gunship.glb
   3. public/models/vehicles/veh_stealth_uav.glb
   4. public/models/props/prop_supply_crate.glb
   5. public/models/props/prop_jersey_barrier.glb
   6. public/models/props/prop_cargo_container.glb
+  7. public/models/props/prop_military_humvee.glb
+  8. public/models/props/prop_hesco_bunker.glb
 
 Coordinate Law (export_yup=True):
   Three.js (+X right, +Y up, +Z forward)  <==>  Blender (bx = tx, by = -tz, bz = ty)
-  All 6 models face Three.js +Z (built facing Blender -Y).
+  All models face Three.js +Z (built facing Blender -Y) and rest flush on y = 0.
 """
 
 import math
@@ -23,7 +26,7 @@ from mathutils import Euler, Matrix, Vector
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 VEHICLES_DIR = os.path.join(REPO_ROOT, "public", "models", "vehicles")
 PROPS_DIR = os.path.join(REPO_ROOT, "public", "models", "props")
-PREVIEW_DIR = "/home/antigravity/.gemini/jetski/brain/af91f4c88906b2b187072ccacbee35cd/scratch/v16_vehicles_preview"
+PREVIEW_DIR = "/home/antigravity/.gemini/jetski/brain/56482e6e9abdb784c1e970ea948497b5/scratch/v17_props_preview"
 
 os.makedirs(VEHICLES_DIR, exist_ok=True)
 os.makedirs(PROPS_DIR, exist_ok=True)
@@ -959,6 +962,44 @@ def build_prop_supply_crate():
     render_preview_png("prop_supply_crate", (1.8, 1.35, 2.0), (0.0, 0.48, 0.0))
 
 
+def bm_add_sculpted_sandbag(
+    bm_dst: bmesh.types.BMesh,
+    center_t3: tuple[float, float, float],
+    size_t3: tuple[float, float, float],
+    rot_euler_b: tuple[float, float, float] = (0.0, 0.0, 0.0),
+    seed: float = 0.0,
+    subdivs: int = 2,
+):
+    """Sculpt an organically creased, sagging, pinched-corner military burlap sandbag (NOT a smooth pillow)."""
+    bw, bh, bd = size_t3
+    sub_bm = bmesh.new()
+    bmesh.ops.create_icosphere(sub_bm, subdivisions=subdivs, radius=1.0)
+    for v in sub_bm.verts:
+        ux, uy, uz = v.co.x, v.co.y, v.co.z
+        # Pinched stitched corner ears + flat heavy gravity-settled belly + diagonal cloth fold creases
+        pinch = 1.0 - 0.36 * (ux ** 4)
+        ear_flair = 1.0 + 0.14 * (ux ** 4) * (uy ** 2)
+        crease_a = 0.075 * math.sin(ux * 9.5 + uy * 4.2 + seed * 3.1)
+        crease_b = 0.055 * math.cos(ux * 5.0 - uy * 8.5 + seed * 1.7)
+        sag = -0.08 * (1.0 - ux * ux) * max(0.0, uz)
+
+        px = ux * (bw * 0.52)
+        py_raw = (uz * (bh * 0.54) * pinch) * (1.0 + crease_a + crease_b) + sag * bh
+        # Flatten bottom firmly so bag settles heavily onto concrete / Hesco fill without floating
+        py = py_raw * 0.58 if uz < 0 else py_raw
+        pz = uy * (bd * 0.52) * (0.86 + 0.14 * pinch) * ear_flair * (1.0 + 0.04 * math.sin(ux * 6.0 + seed))
+        v.co = Vector(t2b(px, py, pz))
+
+    rot_m = Euler(rot_euler_b, "XYZ").to_matrix().to_4x4()
+    xform = Matrix.Translation(Vector(t2b(*center_t3))) @ rot_m
+    bmesh.ops.transform(sub_bm, matrix=xform, verts=sub_bm.verts)
+    tmp_mesh = bpy.data.meshes.new("_tmp_bag")
+    sub_bm.to_mesh(tmp_mesh)
+    sub_bm.free()
+    bm_dst.from_mesh(tmp_mesh)
+    bpy.data.meshes.remove(tmp_mesh)
+
+
 # =============================================================================
 # MODEL 5: prop_jersey_barrier.glb (2.40m W x 1.15m H x 0.78m D, y=0)
 # =============================================================================
@@ -966,13 +1007,13 @@ def build_prop_supply_crate():
 def build_prop_jersey_barrier():
     reset_scene()
     mats = build_canonical_materials({
-        "mat_metal_primary": {"color": "#888C8E", "metallic": 0.05, "roughness": 0.88},
-        "mat_metal_dark": {"color": "#383D42", "metallic": 0.40, "roughness": 0.65},
-        "mat_accent": {"color": "#C99A3B", "metallic": 0.20, "roughness": 0.55},
-        "mat_fabric_skin": {"color": "#9E8D72", "metallic": 0.0, "roughness": 0.94},
+        "mat_metal_primary": {"color": "#74797E", "metallic": 0.02, "roughness": 0.92},
+        "mat_metal_dark": {"color": "#34393E", "metallic": 0.55, "roughness": 0.62},
+        "mat_accent": {"color": "#B38A3E", "metallic": 0.12, "roughness": 0.68},
+        "mat_fabric_skin": {"color": "#877A64", "metallic": 0.0, "roughness": 0.96},
     })
 
-    # Authentic DOT F-Shape Tapered Concrete Jersey Barrier (clean continuous main body + 3 ground feet for forklift slots!)
+    # Authentic DOT F-Shape Tapered Concrete Jersey Barrier (metric UV scale 0.667 => 1.5m Megascans tile!)
     bm_conc = bmesh.new()
     upper_body_profile = [
         (-0.39, 0.12),
@@ -987,56 +1028,36 @@ def build_prop_jersey_barrier():
     bm_add_box_t3(bm_conc, (-0.99, 0.065, 0.0), (0.42, 0.13, 0.78))
     bm_add_box_t3(bm_conc, (0.00, 0.065, 0.0), (0.90, 0.13, 0.78))
     bm_add_box_t3(bm_conc, (0.99, 0.065, 0.0), (0.42, 0.13, 0.78))
-    finalize_mesh_obj("mesh_jersey_concrete", bm_conc, mats["mat_metal_primary"], bevel_width=0.018, bevel_segments=2, auto_smooth_deg=32.0, uv_scale=0.65)
+    finalize_mesh_obj("mesh_jersey_concrete", bm_conc, mats["mat_metal_primary"], bevel_width=0.018, bevel_segments=2, auto_smooth_deg=32.0, uv_scale=0.667)
 
     bm_steel = bmesh.new()
     for sx in (-0.98, 0.98):
         bm_add_cyl_t3(bm_steel, (sx, 0.84, 0.148), 0.030, 0.030, 0.03, segments=10, axis="Z")
-    finalize_mesh_obj("mesh_jersey_anchors", bm_steel, mats["mat_metal_dark"])
+    finalize_mesh_obj("mesh_jersey_anchors", bm_steel, mats["mat_metal_dark"], uv_scale=1.0)
 
     bm_rubber = bmesh.new()
     for sx in (-0.99, 0.0, 0.99):
         bm_add_box_t3(bm_rubber, (sx, 0.015, 0.385), (0.28, 0.03, 0.025))
-    finalize_mesh_obj("mesh_jersey_bumpers", bm_rubber, mats["mat_polymer"])
+    finalize_mesh_obj("mesh_jersey_bumpers", bm_rubber, mats["mat_polymer"], uv_scale=1.0)
 
     bm_warn = bmesh.new()
     for wx in (-0.62, 0.0, 0.62):
         bm_add_box_t3(bm_warn, (wx, 0.66, 0.178), (0.28, 0.10, 0.016), rot_euler_b=(math.radians(-9.0), 0.0, 0.0))
-    finalize_mesh_obj("mesh_jersey_marker", bm_warn, mats["mat_accent"])
+    finalize_mesh_obj("mesh_jersey_marker", bm_warn, mats["mat_accent"], uv_scale=1.0)
 
-    # 5 Smooth Organically Sculpted Pillowed Burlap Sandbags (subdivided icosphere pillows!)
+    # 5 Creased, Gravity-Settled Burlap Sandbags (tight 2.0 UV scale for crisp woven hessian grain!)
     bm_bags = bmesh.new()
     bag_specs = [
-        (-0.84, 0.98, 0.01, 0.56, 0.19, 0.34, 0.03, 0.06),
-        (-0.28, 0.99, -0.015, 0.58, 0.20, 0.35, -0.02, -0.05),
-        (0.28, 0.98, 0.015, 0.56, 0.19, 0.34, 0.04, 0.05),
-        (0.84, 0.98, -0.01, 0.56, 0.19, 0.34, -0.03, -0.06),
-        (0.00, 1.09, 0.00, 0.60, 0.17, 0.32, 0.02, 0.07),
+        (-0.84, 0.965, 0.01, 0.56, 0.19, 0.34, 0.03, 0.06, 1.1),
+        (-0.28, 0.975, -0.015, 0.58, 0.20, 0.35, -0.02, -0.05, 2.3),
+        (0.28, 0.965, 0.015, 0.56, 0.19, 0.34, 0.04, 0.05, 3.7),
+        (0.84, 0.965, -0.01, 0.56, 0.19, 0.34, -0.03, -0.06, 4.9),
+        (0.00, 1.075, 0.00, 0.60, 0.17, 0.32, 0.02, 0.07, 6.2),
     ]
-    for (bx, by, bz, bw, bh, bd, roll, yaw) in bag_specs:
-        sub_bm = bmesh.new()
-        bmesh.ops.create_icosphere(sub_bm, subdivisions=2, radius=1.0)
-        for v in sub_bm.verts:
-            ux, uy, uz = v.co.x, v.co.y, v.co.z  # unit sphere [-1..1]
-            # Flatten bottom slightly to sit flush on concrete ridge + subtle cinched sewn end seams
-            pinch = 1.0 - 0.30 * (ux ** 4)
-            ripple = 1.0 + 0.04 * math.sin(ux * 7.0 + bx * 4.0) * math.cos(uy * 4.0)
-            px = ux * (bw * 0.52)
-            py_raw = uz * (bh * 0.52) * pinch * ripple
-            # Gently hug the concrete top ridge underneath
-            py = py_raw * 0.72 if uz < 0 else py_raw
-            pz = uy * (bd * 0.52) * (0.88 + 0.12 * pinch)
-            v.co = Vector(t2b(px, py, pz))
-        rot_m = Euler((roll, 0.0, yaw), "XYZ").to_matrix().to_4x4()
-        xform = Matrix.Translation(Vector(t2b(bx, by, bz))) @ rot_m
-        bmesh.ops.transform(sub_bm, matrix=xform, verts=sub_bm.verts)
-        tmp_mesh = bpy.data.meshes.new("_tmp_bag")
-        sub_bm.to_mesh(tmp_mesh)
-        sub_bm.free()
-        bm_bags.from_mesh(tmp_mesh)
-        bpy.data.meshes.remove(tmp_mesh)
+    for (bx, by, bz, bw, bh, bd, roll, yaw, seed) in bag_specs:
+        bm_add_sculpted_sandbag(bm_bags, (bx, by, bz), (bw, bh, bd), (roll, 0.0, yaw), seed=seed, subdivs=2)
 
-    finalize_mesh_obj("mesh_jersey_sandbags", bm_bags, mats["mat_fabric_skin"], auto_smooth_deg=75.0, uv_scale=1.2)
+    finalize_mesh_obj("mesh_jersey_sandbags", bm_bags, mats["mat_fabric_skin"], auto_smooth_deg=65.0, uv_scale=2.0)
 
     out_path = os.path.join(PROPS_DIR, "prop_jersey_barrier.glb")
     export_glb(out_path)
@@ -1050,16 +1071,16 @@ def build_prop_jersey_barrier():
 def build_prop_cargo_container():
     reset_scene()
     mats = build_canonical_materials({
-        "mat_metal_primary": {"color": "#3E5469", "metallic": 0.68, "roughness": 0.44},
-        "mat_metal_dark": {"color": "#202832", "metallic": 0.82, "roughness": 0.36},
-        "mat_polymer": {"color": "#14181E", "metallic": 0.06, "roughness": 0.84},
-        "mat_accent": {"color": "#C8A458", "metallic": 0.86, "roughness": 0.28},
+        "mat_metal_primary": {"color": "#424E45", "metallic": 0.55, "roughness": 0.58},
+        "mat_metal_dark": {"color": "#272C31", "metallic": 0.78, "roughness": 0.44},
+        "mat_polymer": {"color": "#16191D", "metallic": 0.06, "roughness": 0.86},
+        "mat_accent": {"color": "#A88B4E", "metallic": 0.42, "roughness": 0.52},
     })
 
     W, H, D = 6.00, 2.60, 2.44
     hw, hd = W * 0.5, D * 0.5
 
-    # Corrugated ISO Steel Panels (trapezoidal ribs ARE natural chamfers -> zero redundant bevel bloat!)
+    # Corrugated ISO Steel Panels (metric UV scale 0.50 => exact 2.0m tile for 1024px corrugated_steel PBR!)
     bm_body = bmesh.new()
     bm_add_box_t3(bm_body, (0.0, H * 0.5, 0.0), (W - 0.18, H - 0.20, D - 0.14))
 
@@ -1107,7 +1128,7 @@ def build_prop_cargo_container():
         for sz in (-hd + 0.09, hd - 0.09):
             bm_add_box_t3(bm_body, (sx, H * 0.5, sz), (0.16, H - 0.34, 0.16))
 
-    finalize_mesh_obj("mesh_container_corrugated", bm_body, mats["mat_metal_primary"], auto_smooth_deg=32.0, uv_scale=0.35)
+    finalize_mesh_obj("mesh_container_corrugated", bm_body, mats["mat_metal_primary"], auto_smooth_deg=32.0, uv_scale=0.50)
 
     bm_dark = bmesh.new()
     for sx in (-hw + 0.09, hw - 0.09):
@@ -1121,11 +1142,11 @@ def build_prop_cargo_container():
     for sz in (-hd + 0.02, hd - 0.02):
         for fx in (-1.05, 1.05):
             bm_add_box_t3(bm_dark, (fx, 0.10, sz), (0.38, 0.12, 0.06))
-    finalize_mesh_obj("mesh_container_hardware", bm_dark, mats["mat_metal_dark"])
+    finalize_mesh_obj("mesh_container_hardware", bm_dark, mats["mat_metal_dark"], uv_scale=0.50)
 
     bm_poly = bmesh.new()
     bm_add_box_t3(bm_poly, (hw - 0.02, H * 0.5, 0.0), (0.03, H - 0.34, 0.04))
-    finalize_mesh_obj("mesh_container_gasket", bm_poly, mats["mat_polymer"])
+    finalize_mesh_obj("mesh_container_gasket", bm_poly, mats["mat_polymer"], uv_scale=0.50)
 
     bm_acc = bmesh.new()
     for sz in (-1.08, 1.08):
@@ -1134,7 +1155,7 @@ def build_prop_cargo_container():
     for lz in (-0.82, -0.26, 0.26, 0.82):
         bm_add_box_t3(bm_acc, (hw + 0.04, 0.96, lz + 0.08), (0.03, 0.04, 0.22))
     bm_add_box_t3(bm_acc, (1.85, 2.08, hd + 0.002), (0.86, 0.22, 0.012))
-    finalize_mesh_obj("mesh_container_accents", bm_acc, mats["mat_accent"])
+    finalize_mesh_obj("mesh_container_accents", bm_acc, mats["mat_accent"], uv_scale=0.50)
 
     out_path = os.path.join(PROPS_DIR, "prop_cargo_container.glb")
     export_glb(out_path)
@@ -1142,15 +1163,415 @@ def build_prop_cargo_container():
 
 
 # =============================================================================
+# MODEL 7: prop_military_humvee.glb (4.60m L x 2.20m W x 2.10m H, y=0, +Z fwd)
+# =============================================================================
+
+def _add_knobby_offroad_wheel(
+    bm_rubber: bmesh.types.BMesh,
+    bm_rim: bmesh.types.BMesh,
+    bm_hub: bmesh.types.BMesh,
+    center_t3: tuple[float, float, float],
+    radius: float = 0.43,
+    width: float = 0.32,
+    axis: str = "X",
+    lugs: int = 14,
+):
+    """Build a realistic military off-road wheel with flush tangent tread lugs, recessed beadlock rim dish & lug hub."""
+    cx, cy, cz = center_t3
+    # Slightly narrower outer sidewall + slightly wider tread crown for authentic military tire profile
+    tire_r = radius - 0.016
+    bm_add_cyl_t3(bm_rubber, center_t3, tire_r - 0.014, tire_r - 0.014, width * 0.94, segments=16, axis=axis)
+    bm_add_cyl_t3(bm_rubber, center_t3, tire_r, tire_r, width * 0.80, segments=16, axis=axis)
+
+    # Flush tangent knobby Mud-Terrain tread lugs (radial height 0.016m -> exact outer radius = `radius`!)
+    for i in range(lugs):
+        ang = (i / lugs) * math.tau
+        ca, sa = math.cos(ang), math.sin(ang)
+        r_lug = tire_r + 0.006
+        if axis == "X":
+            # In Blender (by=-lz, bz=ly): point at (0, -cos a, sin a); rotating by (-a, 0, 0) aligns +Z along tangent!
+            ly = cy + sa * r_lug
+            lz = cz + ca * r_lug
+            x_off = (0.042 if i % 2 == 0 else -0.042)
+            bm_add_box_t3(
+                bm_rubber,
+                (cx + x_off, ly, lz),
+                (width * 0.54, 0.094, 0.022),
+                rot_euler_b=(-ang, 0.0, 0.0),
+            )
+        else:
+            # Rear spare tire facing Z axis -> circle in XY plane
+            lx = cx + ca * r_lug
+            ly = cy + sa * r_lug
+            bm_add_box_t3(
+                bm_rubber,
+                (lx, ly, cz),
+                (0.022, 0.090, width * 0.66),
+                rot_euler_b=(0.0, 0.0, ang),
+            )
+
+    # Clearly visible recessed heavy steel military beadlock rim + outer lip + central 8-lug hub!
+    if axis == "X":
+        side = 1.0 if cx >= 0 else -1.0
+        bm_add_cyl_t3(bm_rim, (cx + side * 0.025, cy, cz), radius * 0.56, radius * 0.56, width * 0.94, segments=14, axis="X")
+        bm_add_cyl_t3(bm_hub, (cx + side * (width * 0.45), cy, cz), radius * 0.59, radius * 0.57, 0.036, segments=14, axis="X")
+        bm_add_cyl_t3(bm_rim, (cx + side * (width * 0.465), cy, cz), radius * 0.45, radius * 0.42, 0.028, segments=12, axis="X")
+        bm_add_cyl_t3(bm_hub, (cx + side * (width * 0.475), cy, cz), radius * 0.22, radius * 0.18, 0.068, segments=10, axis="X")
+        bx = cx + side * (width * 0.48)
+        for b in range(6):
+            ba = (b / 6.0) * math.tau
+            bm_add_cyl_t3(bm_hub, (bx, cy + math.sin(ba) * radius * 0.34, cz + math.cos(ba) * radius * 0.34), 0.020, 0.020, 0.032, segments=6, axis="X")
+    else:
+        bm_add_cyl_t3(bm_rim, (cx, cy, cz - 0.02), radius * 0.56, radius * 0.56, width * 0.95, segments=14, axis="Z")
+        bm_add_cyl_t3(bm_hub, (cx, cy, cz - width * 0.46), radius * 0.24, radius * 0.20, 0.07, segments=10, axis="Z")
+
+
+def build_prop_military_humvee():
+    """Realistic Weathered Armored 4x4 Tactical MRAP / Humvee (4.60m L x 2.20m W x 2.10m H, y=0)."""
+    reset_scene()
+    mats = build_canonical_materials({
+        # Desaturated Delta Force Zero Dam olive-drab / dusty military matte armor
+        "mat_metal_primary": {"color": "#555B4B", "metallic": 0.28, "roughness": 0.64},
+        "mat_metal_dark": {"color": "#262B31", "metallic": 0.72, "roughness": 0.46},
+        "mat_polymer": {"color": "#181B1F", "metallic": 0.04, "roughness": 0.90},
+        "mat_accent": {"color": "#7B6C4E", "metallic": 0.32, "roughness": 0.58},
+        "mat_glass": {"color": "#24373A", "metallic": 0.12, "roughness": 0.08, "alpha": 0.52},
+        "mat_emissive": {"color": "#D4A45A", "metallic": 0.15, "roughness": 0.25, "emission": "#D4A45A", "emission_strength": 1.4},
+    })
+
+    bm_armor = bmesh.new()
+    bm_dark = bmesh.new()
+    bm_rubber = bmesh.new()
+    bm_accent = bmesh.new()
+    bm_glass = bmesh.new()
+    bm_glow = bmesh.new()
+
+    # 1. Heavy Steel Ladder Chassis, Solid Axles, Differential Pumpkins & Underbody Skid Plate
+    for sx in (-0.54, 0.54):
+        bm_add_box_t3(bm_dark, (sx, 0.48, 0.0), (0.14, 0.16, 4.10))
+    bm_add_box_t3(bm_dark, (0.0, 0.42, 1.55), (1.12, 0.08, 0.78), rot_euler_b=(math.radians(14.0), 0.0, 0.0))
+    for az in (-1.42, 1.44):
+        bm_add_cyl_t3(bm_dark, (0.0, 0.44, az), 0.075, 0.075, 1.82, segments=10, axis="X")
+        bm_add_cyl_t3(bm_dark, (0.0, 0.44, az), 0.14, 0.14, 0.26, segments=10, axis="Z")
+        for sx in (-0.70, 0.70):
+            bm_add_cyl_t3(bm_dark, (sx, 0.62, az), 0.055, 0.055, 0.36, segments=8, axis="Y")
+
+    # 2. Lower Armored Tub & Sloped Ballistic Hood (z = -1.96 to +2.02, y = 0.56 to 1.24)
+    lower_hull_pts = [
+        (-1.96, 0.56),
+        (2.04, 0.58),
+        (2.08, 0.92),
+        (1.94, 1.14),
+        (0.76, 1.26),
+        (-1.96, 1.24),
+    ]
+    bm_add_extruded_profile_x(bm_armor, lower_hull_pts, -0.96, 0.96)
+
+    hood_bulge_pts = [
+        (0.76, 1.25), (1.92, 1.13), (1.88, 1.20), (0.80, 1.32),
+    ]
+    bm_add_extruded_profile_x(bm_armor, hood_bulge_pts, -0.58, 0.58)
+    for iz in (1.12, 1.24, 1.36, 1.48):
+        bm_add_box_t3(bm_dark, (0.0, 1.26 - (iz - 1.12) * 0.09, iz), (0.84, 0.03, 0.055))
+    bm_add_box_t3(bm_dark, (0.0, 0.94, 2.06), (1.28, 0.34, 0.06))
+    for gx in (-0.48, -0.32, -0.16, 0.0, 0.16, 0.32, 0.48):
+        bm_add_box_t3(bm_armor, (gx, 0.94, 2.08), (0.055, 0.32, 0.04))
+
+    for sx in (-1.02, 1.02):
+        bm_add_box_t3(bm_dark, (sx * 0.96, 0.50, 0.0), (0.14, 0.07, 1.72))
+        for wz in (-1.42, 1.44):
+            bm_add_box_t3(bm_dark, (sx, 0.98, wz), (0.14, 0.08, 0.86))
+            bm_add_box_t3(bm_dark, (sx, 0.80, wz - 0.45), (0.14, 0.36, 0.075), rot_euler_b=(math.radians(-22.0), 0.0, 0.0))
+            bm_add_box_t3(bm_dark, (sx, 0.80, wz + 0.45), (0.14, 0.36, 0.075), rot_euler_b=(math.radians(22.0), 0.0, 0.0))
+
+    # 3. Armored Cab Superstructure + Slant-Back Fastback Cargo Hatch (y = 1.22 to 1.74)
+    cab_pts = [
+        (-1.92, 1.22),
+        (0.76, 1.22),
+        (0.56, 1.74),
+        (-0.88, 1.74),
+        (-1.86, 1.28),
+    ]
+    bm_add_extruded_profile_x(bm_armor, cab_pts, -0.92, 0.92)
+
+    for sz in (-1.14, -1.34, -1.54):
+        ly = 1.62 - (-1.14 - sz) * 0.48
+        bm_add_box_t3(bm_dark, (0.0, ly, sz), (1.16, 0.045, 0.08), rot_euler_b=(math.radians(26.0), 0.0, 0.0))
+    for sx in (-0.82, 0.82):
+        bm_add_box_t3(bm_dark, (sx, 1.78, -0.18), (0.04, 0.06, 1.28))
+
+    for wx in (-0.40, 0.40):
+        bm_add_box_t3(bm_dark, (wx, 1.49, 0.67), (0.72, 0.40, 0.05), rot_euler_b=(math.radians(-21.0), 0.0, 0.0))
+        bm_add_box_t3(bm_glass, (wx, 1.49, 0.688), (0.64, 0.32, 0.025), rot_euler_b=(math.radians(-21.0), 0.0, 0.0))
+    for sx_sign in (-1.0, 1.0):
+        dx = sx_sign * 0.935
+        for wz in (0.14, -0.58):
+            bm_add_box_t3(bm_dark, (dx, 1.47, wz), (0.045, 0.36, 0.56))
+            bm_add_box_t3(bm_glass, (dx + sx_sign * 0.012, 1.47, wz), (0.025, 0.28, 0.48))
+            bm_add_box_t3(bm_dark, (dx + sx_sign * 0.02, 1.08, wz - 0.18), (0.035, 0.09, 0.14))
+            for hy in (0.82, 1.14):
+                bm_add_box_t3(bm_dark, (dx + sx_sign * 0.025, hy, wz + 0.28), (0.04, 0.06, 0.07))
+        bm_add_box_t3(bm_dark, (sx_sign * 1.02, 1.38, 0.66), (0.16, 0.035, 0.035))
+        bm_add_box_t3(bm_dark, (sx_sign * 1.08, 1.44, 0.65), (0.05, 0.24, 0.13))
+
+    bm_add_cyl_t3(bm_dark, (0.98, 1.46, 0.68), 0.048, 0.048, 0.66, segments=10, axis="Y", rot_euler_b=(math.radians(-18.0), 0.0, 0.0))
+    bm_add_box_t3(bm_dark, (0.98, 1.80, 0.56), (0.11, 0.12, 0.16))
+
+    # 4. Heavy Tubular Steel Front Brush Guard / Bullbar + Front/Rear Bumpers + Winch + Tow Shackles
+    bm_add_box_t3(bm_dark, (0.0, 0.64, 2.16), (1.96, 0.22, 0.20))
+    bm_add_cyl_t3(bm_dark, (0.0, 0.68, 2.22), 0.09, 0.09, 0.36, segments=10, axis="X")
+    for sx in (-0.54, 0.54):
+        bm_add_box_t3(bm_dark, (sx, 0.94, 2.23), (0.075, 0.62, 0.09))
+        bm_add_box_t3(bm_accent, (sx, 0.62, 2.28), (0.09, 0.11, 0.09))
+    for by in (0.82, 1.02, 1.18):
+        bm_add_cyl_t3(bm_dark, (0.0, by, 2.25), 0.028, 0.028, 1.78, segments=8, axis="X")
+    for sx in (-0.88, 0.88):
+        bm_add_cyl_t3(bm_dark, (sx, 0.99, 2.18), 0.026, 0.026, 0.42, segments=8, axis="Y")
+    for hx in (-0.74, 0.74):
+        bm_add_cyl_t3(bm_dark, (hx, 0.96, 2.04), 0.11, 0.11, 0.08, segments=12, axis="Z")
+        bm_add_cyl_t3(bm_glow, (hx, 0.96, 2.06), 0.082, 0.082, 0.03, segments=12, axis="Z")
+        bm_add_cyl_t3(bm_glass, (hx, 0.96, 2.08), 0.095, 0.095, 0.02, segments=12, axis="Z")
+
+    bm_add_box_t3(bm_dark, (0.0, 0.62, -2.06), (1.96, 0.22, 0.18))
+    for rx in (-0.78, 0.78):
+        bm_add_box_t3(bm_dark, (rx, 0.92, -1.98), (0.20, 0.12, 0.06))
+        bm_add_box_t3(bm_glow, (rx, 0.92, -2.01), (0.14, 0.07, 0.03))
+
+    # 5. Roof Gunner Turret Ring + Angled 3-Panel Ballistic Gun Shield (top y = 2.10m!)
+    turret_z = -0.22
+    bm_add_cyl_t3(bm_dark, (0.0, 1.78, turret_z), 0.56, 0.54, 0.10, segments=14, axis="Y")
+    bm_add_cyl_t3(bm_armor, (0.0, 1.83, turret_z), 0.48, 0.46, 0.06, segments=14, axis="Y")
+    bm_add_box_t3(bm_armor, (0.0, 1.98, turret_z + 0.44), (0.56, 0.26, 0.045), rot_euler_b=(math.radians(-14.0), 0.0, 0.0))
+    bm_add_box_t3(bm_glass, (0.0, 2.02, turret_z + 0.45), (0.24, 0.09, 0.055), rot_euler_b=(math.radians(-14.0), 0.0, 0.0))
+    for side in (-1.0, 1.0):
+        bm_add_box_t3(
+            bm_armor,
+            (side * 0.40, 1.97, turret_z + 0.28),
+            (0.045, 0.26, 0.38),
+            rot_euler_b=(0.0, 0.0, side * math.radians(34.0)),
+        )
+    bm_add_cyl_t3(bm_dark, (0.0, 1.96, turret_z + 0.24), 0.035, 0.042, 0.28, segments=8, axis="Y")
+    bm_add_box_t3(bm_accent, (-0.18, 1.96, turret_z + 0.22), (0.16, 0.14, 0.26))
+
+    # 6. Rear-Mounted Full-Size Spare Tire + Dual Military Jerry Cans + Tactical Antenna Whip
+    bm_add_box_t3(bm_dark, (0.28, 0.94, -2.06), (0.12, 0.52, 0.14))
+    _add_knobby_offroad_wheel(bm_rubber, bm_dark, bm_accent, (0.28, 1.04, -2.14), radius=0.38, width=0.26, axis="Z", lugs=12)
+
+    for idx, jx in enumerate((-0.42, -0.64)):
+        bm_add_box_t3(bm_accent, (jx, 0.96, -2.10), (0.17, 0.46, 0.32))
+        bm_add_box_t3(bm_dark, (jx, 1.21, -2.04), (0.07, 0.06, 0.18))
+        bm_add_box_t3(bm_dark, (jx, 0.96, -2.26), (0.18, 0.05, 0.02))
+        if idx == 0:
+            bm_add_box_t3(bm_dark, (-0.53, 0.72, -2.10), (0.48, 0.05, 0.36))
+
+    bm_add_cyl_t3(bm_dark, (-0.86, 1.66, -1.86), 0.014, 0.006, 0.88, segments=6, axis="Y", rot_euler_b=(math.radians(8.0), 0.0, 0.0))
+
+    # 7. Four Full-Size Deep-Tread Knobby Off-Road Wheels (resting FLUSH at exact y = 0.000!)
+    wheel_r = 0.435
+    for sx in (-0.91, 0.91):
+        for wz in (-1.42, 1.44):
+            _add_knobby_offroad_wheel(bm_rubber, bm_dark, bm_accent, (sx, wheel_r, wz), radius=wheel_r, width=0.32, axis="X", lugs=14)
+
+    # Shift all parts slightly if any tread corner dips < 0.0 so minY == 0.000 EXACT!
+    min_bz = min((v.co.z for v in bm_rubber.verts), default=0.0)
+    if min_bz < 0.0:
+        lift = -min_bz
+        for bm_part in (bm_armor, bm_dark, bm_rubber, bm_accent, bm_glass, bm_glow):
+            bmesh.ops.translate(bm_part, verts=bm_part.verts, vec=(0.0, 0.0, lift))
+
+    # Materialize cleanly with crisp 1-seg armor chamfers & lean mobile-friendly tri count (~240 KB!)
+    finalize_mesh_obj("mesh_humvee_armor", bm_armor, mats["mat_metal_primary"], bevel_width=0.010, bevel_segments=1, auto_smooth_deg=36.0, uv_scale=0.50)
+    finalize_mesh_obj("mesh_humvee_steel", bm_dark, mats["mat_metal_dark"], bevel_width=0.0, auto_smooth_deg=38.0, uv_scale=0.75)
+    finalize_mesh_obj("mesh_humvee_tires", bm_rubber, mats["mat_polymer"], auto_smooth_deg=48.0, uv_scale=1.2)
+    finalize_mesh_obj("mesh_humvee_gear", bm_accent, mats["mat_accent"], bevel_width=0.0, auto_smooth_deg=35.0, uv_scale=1.0)
+    finalize_mesh_obj("mesh_humvee_glass", bm_glass, mats["mat_glass"], auto_smooth_deg=30.0, uv_scale=1.0)
+    finalize_mesh_obj("mesh_humvee_lamps", bm_glow, mats["mat_emissive"], auto_smooth_deg=45.0, uv_scale=1.0)
+
+    out_path = os.path.join(PROPS_DIR, "prop_military_humvee.glb")
+    export_glb(out_path)
+    render_preview_png("prop_military_humvee", (4.6, 2.4, 4.4), (0.0, 0.95, 0.0))
+
+
+# =============================================================================
+# MODEL 8: prop_hesco_bunker.glb (3.60m W x 1.45m H x 1.20m D, y=0)
+# =============================================================================
+
+def build_prop_hesco_bunker():
+    """Realistic Military Hesco Bastion Earthwork Fortification (3.60m W x 1.45m H x 1.20m D, y=0)."""
+    reset_scene()
+    mats = build_canonical_materials({
+        "mat_fabric_skin": {"color": "#7E725C", "metallic": 0.0, "roughness": 0.96},   # matte dusty Hesco geotextile + burlap
+        "mat_polymer": {"color": "#4E473D", "metallic": 0.0, "roughness": 0.96},       # packed rocky earth-gravel fill
+        "mat_metal_dark": {"color": "#353B42", "metallic": 0.78, "roughness": 0.48},   # galvanized gabion mesh & steel pickets
+        "mat_metal_primary": {"color": "#58616B", "metallic": 0.84, "roughness": 0.38},  # razor-wire concertina hoops
+        "mat_accent": {"color": "#8C7B5A", "metallic": 0.15, "roughness": 0.82},       # tie straps / stencil tag
+    })
+
+    bm_fabric = bmesh.new()
+    bm_earth = bmesh.new()
+    bm_cage = bmesh.new()
+    bm_wire = bmesh.new()
+    bm_accent = bmesh.new()
+
+    cell_centers_x = (-1.18, 0.0, 1.18)
+    cell_w, cell_h, cell_d = 1.14, 1.04, 1.10
+
+    # 1. Three Linked Earth-Bulging Hesco Bastion Geotextile Cells
+    for idx, cx in enumerate(cell_centers_x):
+        sub_cell = bmesh.new()
+        bmesh.ops.create_cube(sub_cell, size=1.0)
+        bmesh.ops.subdivide_edges(sub_cell, edges=list(sub_cell.edges), cuts=3, use_grid_fill=True)
+        for v in sub_cell.verts:
+            ux, uy, uz = v.co.x * 2.0, v.co.y * 2.0, v.co.z * 2.0  # [-1..1]
+            height_t = (uz + 1.0) * 0.5  # 0 at ground, 1 at top
+            bulge = math.sin(height_t * math.pi) * 0.045
+            wrinkle = 0.012 * math.sin(ux * 6.0 + uz * 8.0 + idx * 1.9) * math.cos(uy * 5.0)
+            px = cx + ux * (cell_w * 0.5) * (1.0 + bulge * 0.65)
+            py = height_t * cell_h + (0.018 * math.sin(ux * 3.0 + idx) if height_t > 0.9 else 0.0)
+            pz = uy * (cell_d * 0.5) * (1.0 + bulge) + wrinkle
+            v.co = Vector(t2b(px, py, pz))
+        tmp_m = bpy.data.meshes.new("_tmp_hesco")
+        sub_cell.to_mesh(tmp_m)
+        sub_cell.free()
+        bm_fabric.from_mesh(tmp_m)
+        bpy.data.meshes.remove(tmp_m)
+
+        # Packed Uneven Rocky Gravel-Earth Fill Mound inside the open top of each Hesco cell
+        sub_fill = bmesh.new()
+        bmesh.ops.create_icosphere(sub_fill, subdivisions=2, radius=1.0)
+        for v in sub_fill.verts:
+            ux, uy, uz = v.co.x, v.co.y, v.co.z
+            crag = 0.045 * math.sin(ux * 7.5 + uy * 6.0 + idx * 2.4) + 0.03 * math.cos(ux * 11.0 - uy * 9.0)
+            px = cx + ux * (cell_w * 0.46)
+            py = cell_h - 0.04 + (max(0.0, uz) * 0.14 + crag * max(0.0, uz))
+            pz = uy * (cell_d * 0.46)
+            v.co = Vector(t2b(px, py, pz))
+        tmp_f = bpy.data.meshes.new("_tmp_fill")
+        sub_fill.to_mesh(tmp_f)
+        sub_fill.free()
+        bm_earth.from_mesh(tmp_f)
+        bpy.data.meshes.remove(tmp_f)
+
+        for r_i in range(4):
+            ang = r_i * 1.55 + idx * 1.1
+            rx = cx + math.cos(ang) * 0.30
+            rz = math.sin(ang) * 0.28
+            bm_add_box_t3(bm_earth, (rx, cell_h + 0.05, rz), (0.14, 0.07, 0.12), rot_euler_b=(0.3 * r_i, 0.4 * idx, ang))
+
+    # 2. Welded Galvanized Steel Wire-Mesh Gabion Cage Wrapping All 3 Cells
+    wire_r = 0.009
+    hx_all = 1.78
+    hz_all = 0.585
+    for hy in (0.03, 0.28, 0.54, 0.79, 1.03):
+        for sz in (-hz_all, hz_all):
+            bm_add_cyl_t3(bm_cage, (0.0, hy, sz), wire_r, wire_r, hx_all * 2.0, segments=5, axis="X")
+        for sx in (-hx_all, -0.59, 0.59, hx_all):
+            bm_add_cyl_t3(bm_cage, (sx, hy, 0.0), wire_r, wire_r, hz_all * 2.0, segments=5, axis="Z")
+    for vx in (-1.78, -1.48, -1.18, -0.88, -0.59, -0.29, 0.0, 0.29, 0.59, 0.88, 1.18, 1.48, 1.78):
+        is_joint = abs(abs(vx) - 0.59) < 0.02 or abs(abs(vx) - 1.78) < 0.02
+        vr = 0.015 if is_joint else wire_r
+        for sz in (-hz_all, hz_all):
+            bm_add_cyl_t3(bm_cage, (vx, 0.53, sz), vr, vr, 1.04, segments=5, axis="Y")
+    for vz in (-0.30, 0.0, 0.30):
+        for sx in (-hx_all, hx_all):
+            bm_add_cyl_t3(bm_cage, (sx, 0.53, vz), wire_r, wire_r, 1.04, segments=5, axis="Y")
+
+    for cx in cell_centers_x:
+        bm_add_box_t3(bm_accent, (cx, 0.68, hz_all - 0.01), (0.34, 0.14, 0.012))
+
+    # 3. Staggered Overlapping Realistic Creased Tactical Sandbags Crowning Bastion Crest
+    crest_bags = [
+        (-1.38, 1.08, -0.18, 0.58, 0.18, 0.36, 0.04, 0.08, 1.2),
+        (-0.82, 1.09, -0.15, 0.58, 0.19, 0.36, -0.03, -0.06, 2.5),
+        (-0.26, 1.08, -0.20, 0.58, 0.18, 0.35, 0.03, 0.05, 3.8),
+        (0.30, 1.09, -0.16, 0.58, 0.19, 0.36, -0.04, -0.08, 5.1),
+        (0.86, 1.08, -0.19, 0.58, 0.18, 0.35, 0.02, 0.07, 6.4),
+        (1.40, 1.08, -0.16, 0.56, 0.18, 0.35, -0.03, -0.05, 7.7),
+        (-1.10, 1.21, -0.18, 0.58, 0.17, 0.34, 0.03, -0.07, 9.0),
+        (0.02, 1.20, -0.22, 0.56, 0.16, 0.33, -0.02, 0.06, 10.3),
+        (1.12, 1.21, -0.18, 0.58, 0.17, 0.34, 0.04, 0.08, 11.6),
+    ]
+    for (bx, by, bz, bw, bh, bd, roll, yaw, seed) in crest_bags:
+        bm_add_sculpted_sandbag(bm_fabric, (bx, by, bz), (bw, bh, bd), (roll, 0.0, yaw), seed=seed, subdivs=2)
+
+    # 4. Angled Steel Pickets + Coiled Concertina Razor-Wire Hoops along Front Bastion Rim (top y = 1.45m!)
+    for px in (-1.62, -0.54, 0.54, 1.62):
+        bm_add_box_t3(
+            bm_cage,
+            (px, 1.18, 0.44),
+            (0.038, 0.52, 0.038),
+            rot_euler_b=(math.radians(16.0), 0.0, 0.0),
+        )
+
+    num_coils = 8
+    coil_r = 0.205
+    coil_y = 1.245
+    coil_z = 0.36
+    coil_segs = 12
+    tube_r = 0.0085
+    for c_i in range(num_coils):
+        cx = -1.52 + (c_i / (num_coils - 1)) * 3.04
+        tilt_y = math.radians(24.0 if c_i % 2 == 0 else -20.0)
+        tilt_x = math.radians(10.0)
+        ring_pts = []
+        for s in range(coil_segs):
+            a = (s / coil_segs) * math.tau
+            p_local = Vector((0.0, math.sin(a) * coil_r, math.cos(a) * coil_r))
+            p_rot = Euler((tilt_x, tilt_y, 0.0), "XYZ").to_matrix() @ p_local
+            ring_pts.append((cx + p_rot.x, coil_y + p_rot.y, coil_z + p_rot.z))
+        for s in range(coil_segs):
+            p0 = ring_pts[s]
+            p1 = ring_pts[(s + 1) % coil_segs]
+            v0 = Vector(t2b(*p0))
+            v1 = Vector(t2b(*p1))
+            seg_vec = v1 - v0
+            seg_len = seg_vec.length
+            if seg_len < 1e-4:
+                continue
+            mid = (v0 + v1) * 0.5
+            quat = seg_vec.normalized().to_track_quat("Z", "Y")
+            mat = Matrix.Translation(mid) @ quat.to_matrix().to_4x4()
+            bmesh.ops.create_cone(bm_wire, cap_ends=False, segments=4, radius1=tube_r, radius2=tube_r, depth=seg_len, matrix=mat)
+            if s % 3 == 0:
+                bmesh.ops.create_cube(
+                    bm_wire,
+                    size=1.0,
+                    matrix=Matrix.Translation(mid) @ quat.to_matrix().to_4x4() @ Matrix.Diagonal((0.030, 0.007, 0.020, 1.0)),
+                )
+
+    finalize_mesh_obj("mesh_hesco_fabric", bm_fabric, mats["mat_fabric_skin"], auto_smooth_deg=60.0, uv_scale=1.6)
+    finalize_mesh_obj("mesh_hesco_earth", bm_earth, mats["mat_polymer"], auto_smooth_deg=48.0, uv_scale=1.4)
+    finalize_mesh_obj("mesh_hesco_cage", bm_cage, mats["mat_metal_dark"], auto_smooth_deg=35.0, uv_scale=1.0)
+    finalize_mesh_obj("mesh_hesco_concertina", bm_wire, mats["mat_metal_primary"], auto_smooth_deg=40.0, uv_scale=1.5)
+    finalize_mesh_obj("mesh_hesco_tags", bm_accent, mats["mat_accent"], auto_smooth_deg=35.0, uv_scale=1.0)
+
+    out_path = os.path.join(PROPS_DIR, "prop_hesco_bunker.glb")
+    export_glb(out_path)
+    render_preview_png("prop_hesco_bunker", (3.6, 1.9, 3.3), (0.0, 0.72, 0.0))
+
+
+# =============================================================================
 # MAIN ENTRYPOINT
 # =============================================================================
 
 if __name__ == "__main__":
-    print("=== Building Group C: 3 Realistic Tactical Vehicles + 3 Battlefield Props ===")
-    build_veh_mbt_tank()
-    build_veh_attack_gunship()
-    build_veh_stealth_uav()
-    build_prop_supply_crate()
-    build_prop_jersey_barrier()
-    build_prop_cargo_container()
-    print("=== ALL 6 GROUP-C .GLB ASSETS BUILT & PREVIEWED SUCCESSFULLY ===")
+    props_only = "--props-only" in sys.argv
+    if props_only:
+        print("=== Re-building v17 Battlefield Props (5 .glb assets) ===")
+        build_prop_supply_crate()
+        build_prop_jersey_barrier()
+        build_prop_cargo_container()
+        build_prop_military_humvee()
+        build_prop_hesco_bunker()
+        print("=== ALL 5 BATTLEFIELD PROP .GLB ASSETS BUILT & PREVIEWED SUCCESSFULLY ===")
+    else:
+        print("=== Building Group C: 3 Realistic Tactical Vehicles + 5 Battlefield Props ===")
+        build_veh_mbt_tank()
+        build_veh_attack_gunship()
+        build_veh_stealth_uav()
+        build_prop_supply_crate()
+        build_prop_jersey_barrier()
+        build_prop_cargo_container()
+        build_prop_military_humvee()
+        build_prop_hesco_bunker()
+        print("=== ALL 8 GROUP-C .GLB ASSETS BUILT & PREVIEWED SUCCESSFULLY ===")

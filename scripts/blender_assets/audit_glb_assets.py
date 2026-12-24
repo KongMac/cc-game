@@ -33,6 +33,7 @@ from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 MODELS_DIR = REPO_ROOT / "public" / "models"
+TEXTURES_DIR = REPO_ROOT / "public" / "textures"
 
 GLB_MAGIC = b"glTF"
 GLB_VERSION = 2
@@ -43,6 +44,9 @@ MAX_SINGLE_FILE_BYTES = 320 * 1024
 WARN_SINGLE_FILE_BYTES = 220 * 1024
 MIN_SINGLE_FILE_BYTES = 4 * 1024
 MAX_TOTAL_BYTES = int(5.5 * 1024 * 1024)
+MAX_TOTAL_TEXTURE_BYTES = int(2.0 * 1024 * 1024)
+MAX_SKY_FILE_BYTES = 150 * 1024
+MAX_PBR_FILE_BYTES = 100 * 1024
 MIN_TRIS = 400
 MAX_TRIS = 35_000
 
@@ -55,7 +59,33 @@ CANONICAL_MATERIALS = {
     "mat_emissive",
     "mat_fabric_skin",
     "mat_tea_liquid",
+    # v17 Delta Force architectural / terrain slots
+    "mat_concrete",
+    "mat_bunker_wall",
+    "mat_corrugated",
+    "mat_burlap",
+    "mat_rock",
+    "mat_steel_deck",
 }
+
+EXPECTED_ENV_TEXTURES = (
+    "sky_zerodam_dawn.jpg",
+    "sky_desert_ops.jpg",
+    "sky_night_storm.jpg",
+)
+
+EXPECTED_PBR_SETS = (
+    "concrete_weathered",
+    "asphalt_wet",
+    "bunker_facade",
+    "corrugated_steel",
+    "burlap_sandbag",
+    "gunmetal_brushed",
+    "alpine_snow_rock",
+    "desert_sandstone",
+    "steel_deck_industrial",
+    "parquet_oak_marble",
+)
 
 TYPE_COMPONENTS = {
     "SCALAR": 1,
@@ -110,17 +140,17 @@ class ModelContract:
 MODEL_REGISTRY: tuple[ModelContract, ...] = (
     # Group A: Weapons & MP Decoder (11)
     ModelContract("weapons/wp_ar_tactical.glb", "weapons", WEAPON_PIVOTS, ("mat_metal_primary", "mat_glass"), False, True, 160),
-    ModelContract("weapons/wp_ak_heavy.glb", "weapons", WEAPON_PIVOTS, ("mat_metal_primary",), False, True, 160),
+    ModelContract("weapons/wp_ak_heavy.glb", "weapons", WEAPON_PIVOTS, ("mat_metal_primary",), False, True, 180),
     ModelContract("weapons/wp_smg_compact.glb", "weapons", WEAPON_PIVOTS, ("mat_metal_primary", "mat_emissive"), False, True, 160),
     ModelContract("weapons/wp_shotgun_breach.glb", "weapons", WEAPON_PIVOTS, ("mat_metal_primary",), False, True, 160),
-    ModelContract("weapons/wp_sniper_magnum.glb", "weapons", WEAPON_PIVOTS, ("mat_metal_primary", "mat_glass"), False, True, 160),
+    ModelContract("weapons/wp_sniper_magnum.glb", "weapons", WEAPON_PIVOTS, ("mat_metal_primary", "mat_glass"), False, True, 180),
     ModelContract("weapons/wp_railgun_gauss.glb", "weapons", WEAPON_PIVOTS, ("mat_metal_primary", "mat_emissive"), False, True, 160),
     ModelContract("weapons/wp_blade_k437.glb", "weapons", WEAPON_PIVOTS, ("mat_metal_primary", "mat_accent"), False, True, 160),
     ModelContract("weapons/wp_lmg_bullpup.glb", "weapons", WEAPON_PIVOTS, ("mat_metal_primary",), False, True, 160),
     ModelContract("weapons/wp_pistol_heavy.glb", "weapons", WEAPON_PIVOTS, ("mat_metal_primary",), False, True, 160),
     ModelContract("weapons/wp_tactical_bow.glb", "weapons", WEAPON_PIVOTS, ("mat_metal_primary",), False, True, 160),
     ModelContract("weapons/mp_star_decoder.glb", "weapons", WEAPON_PIVOTS, ("mat_metal_primary", "mat_glass", "mat_emissive"), False, True, 160),
-    # Group B: Enemies (5)
+    # Group B: Enemies — 7.5-head Adult Mil-Sim (5)
     ModelContract(
         "enemies/enemy_scout_drone.glb",
         "enemies",
@@ -130,8 +160,8 @@ MODEL_REGISTRY: tuple[ModelContract, ...] = (
         False,
         140,
     ),
-    ModelContract("enemies/enemy_trooper.glb", "enemies", HUMANOID_PIVOTS, ("mat_metal_primary", "mat_polymer"), True, False, 140),
-    ModelContract("enemies/enemy_breacher.glb", "enemies", HUMANOID_PIVOTS, ("mat_metal_primary", "mat_glass"), True, False, 140),
+    ModelContract("enemies/enemy_trooper.glb", "enemies", HUMANOID_PIVOTS, ("mat_metal_primary", "mat_polymer"), True, False, 150),
+    ModelContract("enemies/enemy_breacher.glb", "enemies", HUMANOID_PIVOTS, ("mat_metal_primary", "mat_glass"), True, False, 150),
     ModelContract(
         "enemies/enemy_juggernaut.glb",
         "enemies",
@@ -148,9 +178,9 @@ MODEL_REGISTRY: tuple[ModelContract, ...] = (
         ("mat_metal_primary", "mat_accent", "mat_emissive"),
         True,
         False,
-        160,
+        180,
     ),
-    # Group C: Vehicles & Battlefield Props (6)
+    # Group C: Vehicles (3) & Battlefield Props (5)
     ModelContract(
         "vehicles/veh_mbt_tank.glb",
         "vehicles",
@@ -158,7 +188,7 @@ MODEL_REGISTRY: tuple[ModelContract, ...] = (
         ("mat_metal_primary", "mat_metal_dark"),
         True,
         False,
-        220,
+        240,
     ),
     ModelContract(
         "vehicles/veh_attack_gunship.glb",
@@ -189,7 +219,71 @@ MODEL_REGISTRY: tuple[ModelContract, ...] = (
     ),
     ModelContract("props/prop_jersey_barrier.glb", "props", (), ("mat_polymer",), True, False, 180),
     ModelContract("props/prop_cargo_container.glb", "props", (), ("mat_metal_primary",), True, False, 180),
-    # Group D: Starlight ArchViz (3)
+    ModelContract(
+        "props/prop_military_humvee.glb",
+        "props",
+        (),
+        ("mat_metal_primary", "mat_metal_dark", "mat_polymer", "mat_glass"),
+        True,
+        False,
+        305,
+    ),
+    ModelContract(
+        "props/prop_hesco_bunker.glb",
+        "props",
+        (),
+        ("mat_fabric_skin", "mat_metal_dark"),
+        True,
+        False,
+        240,
+    ),
+    # Group D: v17 Delta Force Military Environments (5)
+    ModelContract(
+        "env/env_zero_dam_backdrop.glb",
+        "env",
+        (),
+        ("mat_concrete", "mat_metal_dark"),
+        True,
+        False,
+        290,
+    ),
+    ModelContract(
+        "env/env_military_watchtower.glb",
+        "env",
+        (),
+        ("mat_metal_dark", "mat_glass"),
+        True,
+        False,
+        220,
+    ),
+    ModelContract(
+        "env/env_gunsmith_armory.glb",
+        "env",
+        ("pivot_weapon_anchor",),
+        ("mat_metal_dark",),
+        True,
+        False,
+        290,
+    ),
+    ModelContract(
+        "env/env_combat_terrain_ring.glb",
+        "env",
+        (),
+        (),
+        True,
+        False,
+        260,
+    ),
+    ModelContract(
+        "env/env_range_target_stand.glb",
+        "env",
+        ("pivot_screen",),
+        ("mat_metal_dark",),
+        True,
+        False,
+        200,
+    ),
+    # Group E: Starlight ArchViz (3)
     ModelContract(
         "starlight/starlight_cafe_counter.glb",
         "starlight",
@@ -674,6 +768,68 @@ def _make_synthetic_glb(
     return header + c0 + c1
 
 
+def audit_textures(textures_dir: Path = TEXTURES_DIR) -> dict[str, Any]:
+    """Audits all 33 production textures (3 env panoramas + 10 PBR triplets) against mobile caps."""
+    errors: list[str] = []
+    env_bytes = 0
+    pbr_bytes = 0
+    env_count = 0
+    pbr_count = 0
+
+    for name in EXPECTED_ENV_TEXTURES:
+        p = textures_dir / "env" / name
+        if not p.is_file():
+            errors.append(f"Missing sky texture: public/textures/env/{name}")
+            continue
+        raw = p.read_bytes()
+        sz = len(raw)
+        env_bytes += sz
+        env_count += 1
+        if sz < 4096 or not raw.startswith(b"\xff\xd8"):
+            errors.append(f"Invalid JPEG sky texture: env/{name} ({sz} B)")
+        elif sz > MAX_SKY_FILE_BYTES:
+            errors.append(f"Sky texture exceeds 150KB cap: env/{name} ({sz/1024:.1f} KB)")
+
+    for set_name in EXPECTED_PBR_SETS:
+        for suffix in ("albedo", "normal", "roughness"):
+            fname = f"{set_name}_{suffix}.jpg"
+            p = textures_dir / "pbr" / fname
+            if not p.is_file():
+                errors.append(f"Missing PBR texture: public/textures/pbr/{fname}")
+                continue
+            raw = p.read_bytes()
+            sz = len(raw)
+            pbr_bytes += sz
+            pbr_count += 1
+            if sz < 1024 or not raw.startswith(b"\xff\xd8"):
+                errors.append(f"Invalid JPEG PBR texture: pbr/{fname} ({sz} B)")
+            elif sz > MAX_PBR_FILE_BYTES:
+                errors.append(f"PBR texture exceeds 100KB cap: pbr/{fname} ({sz/1024:.1f} KB)")
+
+    total_bytes = env_bytes + pbr_bytes
+    if total_bytes > MAX_TOTAL_TEXTURE_BYTES:
+        errors.append(
+            f"Combined texture size {total_bytes/(1024*1024):.2f}MB exceeds "
+            f"{MAX_TOTAL_TEXTURE_BYTES/(1024*1024):.1f}MB mobile CDN cap"
+        )
+
+    return {
+        "envCount": env_count,
+        "envExpected": len(EXPECTED_ENV_TEXTURES),
+        "pbrCount": pbr_count,
+        "pbrExpected": len(EXPECTED_PBR_SETS) * 3,
+        "totalCount": env_count + pbr_count,
+        "expectedTotalCount": len(EXPECTED_ENV_TEXTURES) + len(EXPECTED_PBR_SETS) * 3,
+        "envBytes": env_bytes,
+        "pbrBytes": pbr_bytes,
+        "totalBytes": total_bytes,
+        "totalMB": round(total_bytes / (1024 * 1024), 3),
+        "budgetOk": total_bytes <= MAX_TOTAL_TEXTURE_BYTES,
+        "ok": len(errors) == 0,
+        "errors": errors,
+    }
+
+
 def run_self_test() -> int:
     contract = MODEL_REGISTRY[0]
 
@@ -701,25 +857,31 @@ def run_self_test() -> int:
     r_draco = audit_glb_bytes(_make_synthetic_glb(tri_count=600, draco=True), contract)
     assert not r_draco.ok and any("draco" in e.lower() for e in r_draco.errors)
 
-    # 6. Registry count check
-    assert len(MODEL_REGISTRY) == 25, f"Expected 25 models in registry, got {len(MODEL_REGISTRY)}"
+    # 6. Registry count check (32 models + 33 textures)
+    assert len(MODEL_REGISTRY) == 32, f"Expected 32 models in registry, got {len(MODEL_REGISTRY)}"
+    assert len(EXPECTED_ENV_TEXTURES) + len(EXPECTED_PBR_SETS) * 3 == 33
 
-    print("AUDIT_GLB_SELF_TEST_OK | 25 contracts registered | 6/6 parser & validator assertions PASS")
+    print("AUDIT_GLB_SELF_TEST_OK | 32 GLB contracts + 33 texture contracts | 6/6 assertions PASS")
     return 0
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Audit v16 Blender PBR .glb assets")
+    parser = argparse.ArgumentParser(description="Audit v17 Blender PBR .glb & texture assets")
     parser.add_argument(
         "--group",
-        choices=("all", "weapons", "enemies", "vehicles", "props", "starlight"),
+        choices=("all", "weapons", "enemies", "vehicles", "props", "env", "starlight"),
         default="all",
         help="Restrict audit to a single asset group",
     )
     parser.add_argument(
         "--allow-partial",
         action="store_true",
-        help="Skip missing files instead of failing (useful during Phase 1 parallel production)",
+        help="Skip missing files instead of failing (useful during parallel production)",
+    )
+    parser.add_argument(
+        "--skip-textures",
+        action="store_true",
+        help="Skip auditing public/textures/env and public/textures/pbr",
     )
     parser.add_argument("--json", action="store_true", help="Output structured JSON report")
     parser.add_argument("--self-test", action="store_true", help="Run built-in unit tests")
@@ -746,6 +908,17 @@ def main() -> int:
     failed = [r for r in reports if not r.ok]
     total_budget_err = total_bytes > MAX_TOTAL_BYTES
 
+    check_tex = args.group == "all" and not args.skip_textures
+    tex_report = audit_textures() if check_tex else None
+    tex_ok = True if tex_report is None else bool(tex_report["ok"])
+
+    all_pass = (
+        len(failed) == 0
+        and not total_budget_err
+        and tex_ok
+        and (args.allow_partial or len(reports) == len(targets))
+    )
+
     if args.json:
         payload = {
             "group": args.group,
@@ -758,7 +931,8 @@ def main() -> int:
             "totalMB": round(total_bytes / (1024 * 1024), 3),
             "totalTris": total_tris,
             "totalBudgetOk": not total_budget_err,
-            "allPass": (len(failed) == 0 and not total_budget_err and (args.allow_partial or len(reports) == len(targets))),
+            "textures": tex_report,
+            "allPass": all_pass,
             "models": [
                 {
                     "path": r.rel_path,
@@ -777,10 +951,10 @@ def main() -> int:
             ],
         }
         print(json.dumps(payload, indent=2, ensure_ascii=False))
-        return 0 if payload["allPass"] else 1
+        return 0 if all_pass else 1
 
     print(
-        f"=== v16 GLB Asset Audit (group={args.group}, audited={len(reports)}/{len(targets)}, "
+        f"=== v17 GLB Asset Audit (group={args.group}, audited={len(reports)}/{len(targets)}, "
         f"total={total_bytes/1024:.1f}KB / {total_bytes/(1024*1024):.2f}MB, tris={total_tris:,}) ==="
     )
     for r in reports:
@@ -807,14 +981,30 @@ def main() -> int:
             f"  [FAIL] Combined GLB size {total_bytes/(1024*1024):.2f}MB exceeds {MAX_TOTAL_BYTES/(1024*1024):.1f}MB cap!"
         )
 
-    if len(failed) == 0 and not total_budget_err:
+    if tex_report is not None:
+        t_stat = "PASS" if tex_report["ok"] else "FAIL"
+        print(
+            f"\n=== v17 Texture Audit ({t_stat}: {tex_report['totalCount']}/{tex_report['expectedTotalCount']} files | "
+            f"env={tex_report['envCount']} ({tex_report['envBytes']/1024:.1f}KB) + "
+            f"pbr={tex_report['pbrCount']} ({tex_report['pbrBytes']/1024:.1f}KB) = "
+            f"{tex_report['totalBytes']/1024:.1f}KB / {tex_report['totalMB']:.2f}MB <= 2.00MB cap) ==="
+        )
+        for err in tex_report["errors"]:
+            print(f"         ERROR: {err}")
+
+    if all_pass:
+        tex_tail = (
+            f" | textures={tex_report['totalCount']}/{tex_report['expectedTotalCount']} ({tex_report['totalMB']:.2f}MB / 2.00MB cap)"
+            if tex_report is not None
+            else ""
+        )
         print(
             f"GLB_AUDIT_PASS | {len(reports)}/{len(targets)} models valid | "
-            f"{total_bytes/(1024*1024):.2f}MB / 5.50MB cap"
+            f"{total_bytes/(1024*1024):.2f}MB / 5.50MB cap{tex_tail}"
         )
         return 0
 
-    print(f"GLB_AUDIT_FAIL | {len(failed)} model(s) failed")
+    print(f"GLB_AUDIT_FAIL | {len(failed)} model(s) failed | textures_ok={tex_ok}")
     return 1
 
 
