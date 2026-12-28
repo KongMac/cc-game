@@ -28,7 +28,16 @@ import {
   isSpeechRecognitionSupported,
   type SpeakingCommandItem,
 } from '../data/sentenceSpeakingDeck';
+import {
+  resolveModuleIdForUnit,
+  synthesizeParametricGrammarBatch,
+} from '../engine/parametricGrammarEngine';
 import type { SectorId, SkillDimension, WrongBounty } from '../types/game';
+import {
+  recordConceptTransferPass,
+  recordDynamicMutationServed,
+  shuffleOptionsBalanced,
+} from '../utils/antiMemorizeEngine';
 import { SFX, speakDialogue, speakEnglish, stopSpeech } from '../utils/sound';
 import { getActiveAccountId } from '../utils/storage';
 import { splitSyllables } from '../utils/syllables';
@@ -142,48 +151,82 @@ export function TacticalTrialModal({
   onPass,
   onClose,
 }: TacticalTrialModalProps) {
+  const accountId = getActiveAccountId() || 'default';
   const resolvedExamConfig = useMemo<ParentExamConfig>(() => {
     if (examConfig) return examConfig;
     try {
-      const acc = getActiveAccountId() || 'default';
-      return loadTournamentState(acc).examConfig || DEFAULT_PARENT_EXAM_CONFIG;
+      return loadTournamentState(accountId).examConfig || DEFAULT_PARENT_EXAM_CONFIG;
     } catch {
       return DEFAULT_PARENT_EXAM_CONFIG;
     }
-  }, [examConfig]);
+  }, [accountId, examConfig]);
 
   const mixProfile = useMemo(() => getGamePlayMixProfile(resolvedExamConfig), [resolvedExamConfig]);
 
-  // Mix 4-choice exam sentences (default ON) & optional capped speaking cards (default OFF) cleanly without changing total length
+  // Balanced-shuffle ALL choice tasks + inject dynamic parametric grammar / shuffled speaking cards
   const effectiveTasks = useMemo<EffectiveTrialTask[]>(() => {
-    const list: EffectiveTrialTask[] = tasks.map((t) => ({ ...t }));
+    const list: EffectiveTrialTask[] = tasks.map((t, i) => {
+      if (t.options && t.options.length >= 2 && typeof t.answerIndex === 'number') {
+        const sh = shuffleOptionsBalanced(t.options, t.answerIndex, `trial:${t.id}:${i}`);
+        return { ...t, options: sh.options, answerIndex: sh.answerIndex };
+      }
+      return { ...t };
+    });
     if (list.length < 2) return list;
 
     const usedSlots = new Set<number>([0]); // Keep Q1 as the primary focused task
 
     if (mixProfile.sentenceRatio > 0) {
-      const sentItems = getSentenceExamTasks(gradeLevel, 1);
-      if (sentItems.length > 0) {
-        const s = sentItems[0];
-        let targetSlot = list.findIndex((t, i) => i > 0 && t.kind !== 'spell');
-        if (targetSlot < 0) targetSlot = list.length - 1;
-        usedSlots.add(targetSlot);
+      let targetSlot = list.findIndex((t, i) => i > 0 && t.kind !== 'spell');
+      if (targetSlot < 0) targetSlot = list.length - 1;
+      usedSlots.add(targetSlot);
+
+      // Prefer dynamic parametric grammar synthesis for grade 7-8; fall back to balanced-shuffled sentence deck
+      if (gradeLevel >= 7 && gradeLevel <= 9) {
+        const modId = resolveModuleIdForUnit(sector);
+        const [item] = synthesizeParametricGrammarBatch(modId, 1);
+        const sh = shuffleOptionsBalanced(item.options, item.answerIndex, `trial-param:${item.ruleId}`);
+        recordDynamicMutationServed(accountId, 1);
         list[targetSlot] = {
-          id: `trial-${s.id}`,
+          id: `trial-pg-${item.id}`,
           kind: 'grammar',
           dimension: 'grammar',
-          codename: `战术暗号 · ${s.examTag}`,
-          examBadge: s.examTag,
-          subPrompt: s.examTag,
-          prompt: s.prompt,
-          sentenceTemplate: s.sentenceTemplate,
-          options: [...s.options],
-          answerIndex: s.answerIndex,
-          explanation: s.explanation,
-          audioText: s.speakText,
-          hint: s.phoneticHint,
+          codename: `构装精炼 · ${item.ruleLabel}`,
+          subPrompt: item.ruleLabel,
+          prompt: item.prompt,
+          options: sh.options,
+          answerIndex: sh.answerIndex,
+          explanation: item.explanation,
+          hint: item.tacticalTip,
           silentBeforeAnswer: true,
+          moduleId: item.moduleId,
+          ruleId: item.ruleId,
+          lexicalKey: item.lexicalKey,
+          formatMode: item.formatMode,
+          fingerprint: item.fingerprint,
         };
+      } else {
+        const sentItems = getSentenceExamTasks(gradeLevel, 1);
+        if (sentItems.length > 0) {
+          const s = sentItems[0];
+          const sh = shuffleOptionsBalanced(s.options, s.answerIndex, `trial-sent:${s.id}`);
+          list[targetSlot] = {
+            id: `trial-${s.id}`,
+            kind: 'grammar',
+            dimension: 'grammar',
+            codename: `战术暗号 · ${s.examTag}`,
+            examBadge: s.examTag,
+            subPrompt: s.examTag,
+            prompt: s.prompt,
+            sentenceTemplate: s.sentenceTemplate,
+            options: sh.options,
+            answerIndex: sh.answerIndex,
+            explanation: s.explanation,
+            audioText: s.speakText,
+            hint: s.phoneticHint,
+            silentBeforeAnswer: true,
+          };
+        }
       }
     }
 
@@ -198,6 +241,11 @@ export function TacticalTrialModal({
         if (usedSlots.has(i) && list.length > 2) continue;
         const sp = speakItems[injected++];
         usedSlots.add(i);
+        const sh = shuffleOptionsBalanced(
+          sp.fallbackOptions,
+          sp.fallbackAnswerIndex,
+          `trial-spk:${sp.id}`
+        );
         list[i] = {
           id: `trial-${sp.id}`,
           kind: 'listening',
@@ -206,8 +254,8 @@ export function TacticalTrialModal({
           examBadge: sp.examTag,
           subPrompt: sp.examTag,
           prompt: sp.targetSentence,
-          options: [...sp.fallbackOptions],
-          answerIndex: sp.fallbackAnswerIndex,
+          options: sh.options,
+          answerIndex: sh.answerIndex,
           explanation: `${sp.targetSentence} — ${sp.chineseCue}（${sp.phoneticTips}）`,
           audioText: sp.targetSentence,
           hint: sp.phoneticTips,
@@ -218,7 +266,7 @@ export function TacticalTrialModal({
     }
 
     return list;
-  }, [tasks, mixProfile.sentenceRatio, mixProfile.speakingMaxPerMission, gradeLevel]);
+  }, [accountId, tasks, mixProfile.sentenceRatio, mixProfile.speakingMaxPerMission, gradeLevel, sector]);
 
   const micSupported = useMemo(() => isSpeechRecognitionSupported(), []);
   const [idx, setIdx] = useState(0);
@@ -486,6 +534,15 @@ export function TacticalTrialModal({
       if ((task.kind === 'vocab_silent' || task.sentenceTemplate) && task.audioText) {
         speakEnglish(task.audioText, speechRate);
       }
+      const conceptId = task.ruleId || task.vocabId || task.id;
+      const conceptType = task.dimension === 'vocab' ? 'vocab' : 'grammar';
+      recordConceptTransferPass(accountId, {
+        conceptId,
+        conceptType,
+        modalityOrFormat: task.formatMode || task.modality || task.kind,
+        fingerprint: task.fingerprint || task.id,
+        isIsomorphicRetest: Boolean(task.isIsomorphicRetest || mode === 'rematch'),
+      });
       setFeedback({
         ok: true,
         chosenIdx: optIdx,
@@ -527,6 +584,12 @@ export function TacticalTrialModal({
             ruleOrTip: task.explanation,
             options: task.options,
             rewardCoins: 1800,
+            moduleId: task.moduleId,
+            ruleId: task.ruleId,
+            lexicalKey: task.lexicalKey,
+            formatMode: task.formatMode,
+            wordId: task.vocabId,
+            modality: task.modality,
           },
     });
 
@@ -551,6 +614,15 @@ export function TacticalTrialModal({
     if (ok) {
       SFX.hit(4);
       if (task.audioText) speakEnglish(task.audioText, speechRate);
+      if (task.vocabId) {
+        recordConceptTransferPass(accountId, {
+          conceptId: task.vocabId,
+          conceptType: 'vocab',
+          modalityOrFormat: 'zh2en',
+          fingerprint: task.fingerprint || `spell:${task.vocabId}`,
+          isIsomorphicRetest: Boolean(task.isIsomorphicRetest || mode === 'rematch'),
+        });
+      }
       setFeedback({
         ok: true,
         correctAnswerText: task.spellTarget,
@@ -589,6 +661,8 @@ export function TacticalTrialModal({
             userAnswer: clean,
             ruleOrTip: task.explanation,
             rewardCoins: 2400,
+            wordId: task.vocabId,
+            modality: 'zh2en',
           },
     });
 

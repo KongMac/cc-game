@@ -14,10 +14,25 @@ import {
 } from 'lucide-react';
 import { SECTORS } from '../data/sectors';
 import { VOCAB_LIST } from '../data/vocab';
+import { resolveModuleIdForUnit } from '../engine/parametricGrammarEngine';
 import type { PlayerState, SectorId, SkillDimension, VocabWord, WrongBounty } from '../types/game';
+import {
+  pickSmartVocabDistractors,
+  recordConceptTransferPass,
+  shuffleOptionsBalanced,
+} from '../utils/antiMemorizeEngine';
 import { SFX, speakEnglish, stopSpeech } from '../utils/sound';
-import { pickSmartVocab } from '../utils/storage';
+import { getActiveAccountId, pickSmartVocab } from '../utils/storage';
 import { HaidianOpsLab, type HaidianOpsSubMode } from './HaidianOpsLab';
+
+function fisherYates<T>(items: readonly T[]): T[] {
+  const copy = [...items];
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
 
 interface VocabArmoryProps {
   state: PlayerState;
@@ -133,6 +148,7 @@ export function VocabArmory({
   initialSector = 'U1',
   onRecordAnswer,
 }: VocabArmoryProps) {
+  const accountId = getActiveAccountId() || 'default';
   const [sectorFilter, setSectorFilter] = useState<SectorId | 'ALL'>('ALL');
   const [statusFilter, setStatusFilter] = useState<'all' | 'unspelled' | 'weak'>('all');
   const [query, setQuery] = useState('');
@@ -182,13 +198,29 @@ export function VocabArmory({
 
   const makeTilesForWord = (word: string) => {
     const extras = 'aeiourstnlc';
-    return [
+    const raw = [
       ...word.toLowerCase().split(''),
       extras[Math.floor(Math.random() * extras.length)],
       extras[Math.floor(Math.random() * extras.length)],
-    ]
-      .sort(() => Math.random() - 0.5)
-      .map((char) => ({ char, used: false }));
+    ];
+    return fisherYates(raw).map((char) => ({ char, used: false }));
+  };
+
+  const buildSmartListeningOptions = (target: VocabWord): VocabWord[] => {
+    const sectorPool = VOCAB_LIST.filter((w) => w.sector === target.sector);
+    const distractors = pickSmartVocabDistractors(
+      target,
+      sectorPool.length >= 6 ? sectorPool : VOCAB_LIST,
+      3,
+      { modality: 'audio_only', fallbackPool: VOCAB_LIST }
+    );
+    const raw = [target, ...distractors];
+    const sh = shuffleOptionsBalanced(
+      raw.map((w) => w.id),
+      0,
+      `armory-audio:${target.id}`
+    );
+    return sh.originalOptionOrder.map((origIdx) => raw[origIdx] || target);
   };
 
   const startBlitz = (mode: 'spelling' | 'listening', tier: 1 | 2 | 3 = dictationTier) => {
@@ -207,10 +239,7 @@ export function VocabArmory({
     setDrillMode(mode);
 
     if (mode === 'listening') {
-      const others = VOCAB_LIST.filter((w) => w.id !== list[0].id)
-        .sort(() => Math.random() - 0.5)
-        .slice(0, 3);
-      setDrillOptions([list[0], ...others].sort(() => Math.random() - 0.5));
+      setDrillOptions(buildSmartListeningOptions(list[0]));
     }
     speakEnglish(list[0].word, state.speechRate);
   };
@@ -221,9 +250,7 @@ export function VocabArmory({
       sectorFilter === 'ALL'
         ? GRAMMAR_MORPH_TASKS
         : GRAMMAR_MORPH_TASKS.filter((t) => t.sector === sectorFilter || t.sector === 'G7');
-    const picked = [...(pool.length >= 4 ? pool : GRAMMAR_MORPH_TASKS)]
-      .sort(() => Math.random() - 0.5)
-      .slice(0, 6);
+    const picked = fisherYates(pool.length >= 4 ? pool : GRAMMAR_MORPH_TASKS).slice(0, 6);
     setMorphQueue(picked);
     setDrillIdx(0);
     setDrillInput('');
@@ -236,7 +263,7 @@ export function VocabArmory({
 
   const startErrorSniper = () => {
     SFX.click();
-    const picked = [...ERROR_SNIPER_TASKS].sort(() => Math.random() - 0.5).slice(0, 6);
+    const picked = fisherYates(ERROR_SNIPER_TASKS).slice(0, 6);
     setSniperQueue(picked);
     setDrillIdx(0);
     setSniperPicked(null);
@@ -273,6 +300,12 @@ export function VocabArmory({
       SFX.hit(drillScore + 1);
       setDrillScore((s) => s + 1);
       setDrillResult({ correct: true, answer: currentDrill.word });
+      recordConceptTransferPass(accountId, {
+        conceptId: currentDrill.id,
+        conceptType: 'vocab',
+        modalityOrFormat: 'zh2en',
+        fingerprint: `armory-spell:${currentDrill.id}:t${dictationTier}`,
+      });
       onRecordAnswer({
         dimension: 'vocab',
         correct: true,
@@ -301,6 +334,8 @@ export function VocabArmory({
           userAnswer: drillInput.trim(),
           ruleOrTip: currentDrill.tip,
           rewardCoins: 2200,
+          wordId: currentDrill.id,
+          modality: 'zh2en',
         },
       });
     }
@@ -329,6 +364,12 @@ export function VocabArmory({
       SFX.hit(drillScore + 1);
       setDrillScore((s) => s + 1);
       setDrillResult({ correct: true, answer: currentMorph.answer });
+      recordConceptTransferPass(accountId, {
+        conceptId: currentMorph.id,
+        conceptType: 'grammar',
+        modalityOrFormat: 'morph_typed',
+        fingerprint: `armory-morph:${currentMorph.id}`,
+      });
       onRecordAnswer({ dimension: 'grammar', correct: true, coinsBonus: 700 });
     } else {
       SFX.damage();
@@ -346,6 +387,7 @@ export function VocabArmory({
           userAnswer: drillInput.trim(),
           ruleOrTip: currentMorph.formula,
           rewardCoins: 2400,
+          moduleId: resolveModuleIdForUnit(currentMorph.sector),
         },
       });
     }
@@ -358,6 +400,12 @@ export function VocabArmory({
     if (correct) {
       SFX.hit(drillScore + 2);
       setDrillScore((s) => s + 1);
+      recordConceptTransferPass(accountId, {
+        conceptId: currentSniper.id,
+        conceptType: 'grammar',
+        modalityOrFormat: 'error_spot',
+        fingerprint: `armory-sniper:${currentSniper.id}`,
+      });
     } else {
       SFX.ricochet();
     }
@@ -375,6 +423,8 @@ export function VocabArmory({
             userAnswer: currentSniper.tokens[tokenIdx],
             ruleOrTip: currentSniper.formula,
             rewardCoins: 2400,
+            moduleId: resolveModuleIdForUnit(currentSniper.sector),
+            formatMode: 'error_spot',
           },
     });
   };
@@ -390,6 +440,12 @@ export function VocabArmory({
     if (correct) {
       SFX.hit(drillScore + 1);
       setDrillScore((s) => s + 1);
+      recordConceptTransferPass(accountId, {
+        conceptId: currentDrill.id,
+        conceptType: 'vocab',
+        modalityOrFormat: 'audio_only',
+        fingerprint: `armory-audio:${currentDrill.id}`,
+      });
     } else {
       SFX.damage();
       speakEnglish(currentDrill.word, 0.75);
@@ -400,6 +456,20 @@ export function VocabArmory({
       vocabId: currentDrill.id,
       vocabMode: 'recognition',
       coinsBonus: correct ? 300 : 0,
+      wrongBounty: correct
+        ? undefined
+        : {
+            sourceType: 'vocab',
+            sector: currentDrill.sector,
+            prompt: `声纹盲听狙击：${currentDrill.zh}`,
+            correctAnswer: currentDrill.word,
+            userAnswer: choice.word,
+            ruleOrTip: currentDrill.tip,
+            options: drillOptions.map((o) => o.word),
+            rewardCoins: 1800,
+            wordId: currentDrill.id,
+            modality: 'audio_only',
+          },
     });
   };
 
@@ -438,10 +508,7 @@ export function VocabArmory({
       setHealFixMode(false);
       setHealRetryNote('');
       if (drillMode === 'listening') {
-        const others = VOCAB_LIST.filter((w) => w.id !== nextW.id)
-          .sort(() => Math.random() - 0.5)
-          .slice(0, 3);
-        setDrillOptions([nextW, ...others].sort(() => Math.random() - 0.5));
+        setDrillOptions(buildSmartListeningOptions(nextW));
       }
       speakEnglish(nextW.word, state.speechRate);
     } else {

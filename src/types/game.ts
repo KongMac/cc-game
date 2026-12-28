@@ -183,6 +183,18 @@ export interface GearDef {
   coinCost: number;
 }
 
+export type VocabModality =
+  | 'en2zh'
+  | 'zh2en'
+  | 'audio_only'
+  | 'context_cloze'
+  | 'morph_form'
+  | 'usage_judge';
+
+export type TransferMasteryTier = 'unseen' | 'exposed' | 'transfer_verified' | 'mastered';
+
+export type GrammarFormatMode = 'fill_blank' | 'mini_dialogue' | 'polarity_flip' | 'error_spot';
+
 export interface VocabMasteryRecord {
   wordId: string;
   recognitionHits: number;
@@ -192,6 +204,14 @@ export interface VocabMasteryRecord {
   level: number; // 0-5
   nextReviewAt: number;
   lastPracticedAt: number;
+  /** Distinct transfer modalities passed on first try (proves cross-modal mastery) */
+  modalitiesPassed?: VocabModality[];
+  /** Distinct YYYY-MM-DD calendar days passed (proves spaced retention) */
+  distinctDaysPassed?: string[];
+  /** Most recent modality attempted so the engine rotates formats cleanly */
+  lastModality?: VocabModality;
+  /** Count of missed concepts later recovered on a fresh isomorphic variant */
+  isomorphicRetestPassed?: number;
 }
 
 export interface WrongBounty {
@@ -206,6 +226,14 @@ export interface WrongBounty {
   createdAt: number;
   defeated: boolean;
   rewardCoins: number;
+  /** Optional parametric grammar concept linkage for isomorphic re-testing */
+  moduleId?: string;
+  ruleId?: string;
+  lexicalKey?: string;
+  formatMode?: GrammarFormatMode;
+  /** Optional vocab linkage for cross-modal isomorphic re-testing */
+  wordId?: string;
+  modality?: VocabModality;
 }
 
 export interface DailyStudyLog {

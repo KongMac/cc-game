@@ -7,11 +7,15 @@ import {
 import { READING_PASSAGES } from './reading';
 import { getExpandedGrammarPoolForModule } from './realExamTwinBank';
 import { SECTOR_MAP } from './sectors';
+import { synthesizeParametricGrammarBatch } from '../engine/parametricGrammarEngine';
 import type { SectorId } from '../types/game';
 import {
+  loadSeenQuestionIds,
   markQuestionsSeen,
+  recordConceptTransferPass,
+  recordDynamicMutationServed,
   selectAntiMemorizeSession,
-  shuffleOptionsForQuestion,
+  shuffleOptionsBalanced,
   type ChoiceQuestionLike,
 } from '../utils/antiMemorizeEngine';
 
@@ -2651,15 +2655,57 @@ export function generateUnitFullMission(
     }
   }
 
+  function pickRotatedSectorForReplay(
+    primary: SectorId,
+    scope: string,
+    attemptOffset: number,
+    avoidSector?: SectorId
+  ): SectorId {
+    if (attemptOffset <= 0 && primary !== avoidSector) return primary;
+    const seen = new Set(loadSeenQuestionIds(safeAccount, scope));
+    const startIdx = Math.max(0, ALL_SECTORS.indexOf(primary));
+    // Prefer an unseen sector other than primary/avoidSector on replay
+    for (let step = 1; step <= ALL_SECTORS.length; step += 1) {
+      const candidate = ALL_SECTORS[(startIdx + step + Math.max(0, attemptOffset - 1)) % ALL_SECTORS.length];
+      if (candidate === avoidSector) continue;
+      if (!seen.has(candidate) && (attemptOffset === 0 || candidate !== primary)) {
+        return candidate;
+      }
+    }
+    // Fallback: deterministic rotation avoiding primary & avoidSector
+    for (let step = 1; step <= ALL_SECTORS.length; step += 1) {
+      const candidate = ALL_SECTORS[(startIdx + step + attemptOffset) % ALL_SECTORS.length];
+      if (candidate !== avoidSector && candidate !== primary) return candidate;
+    }
+    return primary;
+  }
+
+  function applyBalancedShuffle<T extends ChoiceQuestionLike>(
+    item: T,
+    conceptKey: string,
+    seed: number
+  ): T & { options: [string, string, string, string]; answerIndex: number } {
+    const shuffled = shuffleOptionsBalanced(item.options, item.answerIndex, conceptKey, { seed });
+    return {
+      ...item,
+      options: shuffled.options,
+      answerIndex: shuffled.answerIndex,
+    };
+  }
+
+  let dynamicMutationsThisPaper = 0;
+
   const pickedListening = selectAntiMemorizeSession(
     safeAccount,
     `unit_mission:${sectorId}:listening`,
     listeningPool,
     6,
     { allowSurfaceVariation: false, sessionNonce: nonce + 11 }
+  ).map((q, idx) =>
+    applyBalancedShuffle(q, `um:${sectorId}:listen:${q.id}`, nonce + 11 + idx * 13)
   );
 
-  // ---------- Phase 2: Grammar (10 × 2 pts = 20 pts) ----------
+  // ---------- Phase 2: Grammar (10 × 2 pts = 20 pts — Blended Curated + Live Parametric!) ----------
   const gramMap = SECTOR_GRAMMAR_MAP[sectorId];
   const moduleLookup = new Map(ALL_GRAMMAR_MODULES.map((m) => [m.id, m]));
 
@@ -2686,28 +2732,100 @@ export function generateUnitFullMission(
 
   const primaryGramPool = collectGrammarPool(gramMap.primary);
   const prereqGramPool = collectGrammarPool(gramMap.prereq);
+  const seenPrimaryGram = new Set(loadSeenQuestionIds(safeAccount, `unit_mission:${sectorId}:grammar_primary`));
+  const seenPrereqGram = new Set(loadSeenQuestionIds(safeAccount, `unit_mission:${sectorId}:grammar_prereq`));
 
-  const pickedPrimaryGram = selectAntiMemorizeSession(
+  const synthParametricFromModules = (
+    moduleIds: string[],
+    count: number,
+    seenSet: Set<string>,
+    seedBase: number,
+    tagLabel: string
+  ): ChoiceQuestionLike[] => {
+    const out: ChoiceQuestionLike[] = [];
+    const safeMods = moduleIds.length > 0 ? moduleIds : ['g8a-u1'];
+    const perMod = Math.max(1, Math.ceil(count / safeMods.length));
+    for (let mIdx = 0; mIdx < safeMods.length && out.length < count; mIdx += 1) {
+      const modId = safeMods[mIdx];
+      const need = Math.min(perMod, count - out.length);
+      const batch = synthesizeParametricGrammarBatch(modId, need, {
+        excludeFingerprints: seenSet,
+        seed: seedBase + mIdx * 313,
+      });
+      for (const p of batch) {
+        seenSet.add(p.fingerprint);
+        out.push({
+          id: p.fingerprint || p.id,
+          prompt: sanitizeChildMissionText(p.prompt),
+          options: p.options,
+          answerIndex: p.answerIndex,
+          explanation: sanitizeChildMissionText(p.explanation),
+          ruleHint: sanitizeChildMissionText(p.tacticalTip || p.ruleLabel),
+          sourceTag: `${tagLabel} · ${p.ruleLabel}`,
+        });
+      }
+    }
+    return out.slice(0, count);
+  };
+
+  // Attempt 1: 3 curated + 3 live parametric primary, 2 curated + 2 live parametric prereq
+  // Replay (Attempt 2+): 1 curated + 5 live parametric primary, 1 curated + 3 live parametric prereq!
+  const curatedPrimaryNeed = priorAttempts === 0 ? 3 : 1;
+  const paramPrimaryNeed = 6 - curatedPrimaryNeed;
+  const curatedPrereqNeed = priorAttempts === 0 ? 2 : 1;
+  const paramPrereqNeed = 4 - curatedPrereqNeed;
+
+  const pickedPrimaryCurated = selectAntiMemorizeSession(
     safeAccount,
     `unit_mission:${sectorId}:grammar_primary`,
     primaryGramPool,
-    6,
+    curatedPrimaryNeed,
     { allowSurfaceVariation: true, sessionNonce: nonce + 23 }
   );
-  const pickedPrereqGram = selectAntiMemorizeSession(
+  const pickedPrimaryParam = synthParametricFromModules(
+    gramMap.primary,
+    paramPrimaryNeed,
+    seenPrimaryGram,
+    nonce + 41,
+    `动态参数真题 ${sectorId}`
+  );
+  const pickedPrereqCurated = selectAntiMemorizeSession(
     safeAccount,
     `unit_mission:${sectorId}:grammar_prereq`,
     prereqGramPool,
-    4,
+    curatedPrereqNeed,
     { allowSurfaceVariation: true, sessionNonce: nonce + 37 }
   );
-  const pickedGrammar = [...pickedPrimaryGram, ...pickedPrereqGram];
+  const pickedPrereqParam = synthParametricFromModules(
+    gramMap.prereq,
+    paramPrereqNeed,
+    seenPrereqGram,
+    nonce + 73,
+    `前置夯实动态真题`
+  );
+  dynamicMutationsThisPaper += pickedPrimaryParam.length + pickedPrereqParam.length;
 
-  // ---------- Phase 3: Cloze (8 × 2 pts = 16 pts) ----------
+  const pickedGrammar = [
+    ...pickedPrimaryCurated,
+    ...pickedPrimaryParam,
+    ...pickedPrereqCurated,
+    ...pickedPrereqParam,
+  ].map((q, idx) =>
+    applyBalancedShuffle(q, `um:${sectorId}:gram:${q.id}`, nonce + 89 + idx * 19)
+  );
+
+  // ---------- Phase 3: Cloze (8 × 2 pts = 16 pts — Cross-Unit Rotation on Replay!) ----------
+  const clozeSector = pickRotatedSectorForReplay(
+    sectorId,
+    `unit_mission:${sectorId}:cloze_sectors`,
+    priorAttempts
+  );
   const baseCloze =
-    CLOZE_PASSAGES.find((c) => c.sector === sectorId) ?? CLOZE_PASSAGES[0];
-  const clozeExtra = CLOZE_EXTRAS[sectorId];
-  const fullClozeTitle = sanitizeChildMissionText(baseCloze.title);
+    CLOZE_PASSAGES.find((c) => c.sector === clozeSector) ?? CLOZE_PASSAGES[0];
+  const clozeExtra = CLOZE_EXTRAS[clozeSector] ?? CLOZE_EXTRAS[sectorId];
+  const fullClozeTitle = sanitizeChildMissionText(
+    clozeSector === sectorId ? baseCloze.title : `${baseCloze.title}（跨星区变式）`
+  );
   const fullClozeBody = sanitizeChildMissionText(
     `${baseCloze.template}${clozeExtra.continuation}`
   );
@@ -2720,7 +2838,7 @@ export function generateUnitFullMission(
       answerIndex: b.answerIndex,
       explanation: sanitizeChildMissionText(b.explanation),
       ruleHint: `线索定位：${sanitizeChildMissionText(b.clueText)}`,
-      sourceTag: `海淀八上 ${sectorId} 完形填空型`,
+      sourceTag: `海淀八上 ${clozeSector} 完形填空型`,
     })),
     ...clozeExtra.blanks.map((b) => ({
       id: `${baseCloze.id}-b${b.index}`,
@@ -2729,19 +2847,34 @@ export function generateUnitFullMission(
       answerIndex: b.answerIndex,
       explanation: sanitizeChildMissionText(b.explanation),
       ruleHint: sanitizeChildMissionText(b.ruleHint),
-      sourceTag: `海淀八上 ${sectorId} 完形延伸型`,
+      sourceTag: `海淀八上 ${clozeSector} 完形延伸型`,
     })),
   ];
 
-  // Preserve reading order 1..8 while shuffling A/B/C/D options per attempt
+  // Preserve reading order 1..8 while position-balanced shuffling A/B/C/D per attempt
   const shuffledCloze = rawClozeItems.map((item, idx) =>
-    shuffleOptionsForQuestion(item, nonce + 101 + idx * 17)
+    applyBalancedShuffle(item, `um:${clozeSector}:cloze:${item.id}`, nonce + 101 + idx * 17)
   );
 
-  // ---------- Phase 4: Dual Reading A + B (8 × 3 pts = 24 pts) ----------
+  // ---------- Phase 4: Dual Reading A + B (8 × 3 pts = 24 pts — Cross-Unit Rotation on Replay!) ----------
+  const readingASector = pickRotatedSectorForReplay(
+    sectorId,
+    `unit_mission:${sectorId}:reading_a_sectors`,
+    priorAttempts
+  );
+  const readingBSector =
+    priorAttempts === 0
+      ? sectorId
+      : pickRotatedSectorForReplay(
+          sectorId,
+          `unit_mission:${sectorId}:reading_b_sectors`,
+          priorAttempts + 1,
+          readingASector
+        );
+
   const baseReadingA =
-    READING_PASSAGES.find((r) => r.sector === sectorId) ?? READING_PASSAGES[0];
-  const readingAQ4 = READING_A_Q4[sectorId];
+    READING_PASSAGES.find((r) => r.sector === readingASector) ?? READING_PASSAGES[0];
+  const readingAQ4 = READING_A_Q4[readingASector] ?? READING_A_Q4[sectorId];
   const readingATitle = `Passage A · ${sanitizeChildMissionText(baseReadingA.title)}`;
   const readingABody = sanitizeChildMissionText(baseReadingA.sentences.join(' '));
 
@@ -2753,7 +2886,7 @@ export function generateUnitFullMission(
       answerIndex: q.answerIndex,
       explanation: sanitizeChildMissionText(q.explanation),
       ruleHint: `证据句定位：第 ${q.evidenceSentenceIndex + 1} 句`,
-      sourceTag: `海淀八上 ${sectorId} 阅读 A 篇细节型`,
+      sourceTag: `海淀八上 ${readingASector} 阅读 A 篇细节型`,
     })),
     {
       id: readingAQ4.id,
@@ -2766,14 +2899,14 @@ export function generateUnitFullMission(
     },
   ];
   const shuffledReadingA = rawReadingA.map((item, idx) =>
-    shuffleOptionsForQuestion(item, nonce + 211 + idx * 19)
+    applyBalancedShuffle(item, `um:${readingASector}:readA:${item.id}`, nonce + 211 + idx * 19)
   );
 
-  const readingBSpec = READING_B_PASSAGES[sectorId];
+  const readingBSpec = READING_B_PASSAGES[readingBSector] ?? READING_B_PASSAGES[sectorId];
   const readingBTitle = sanitizeChildMissionText(readingBSpec.title);
   const readingBBody = sanitizeChildMissionText(readingBSpec.body);
   const shuffledReadingB = readingBSpec.questions.map((q, idx) =>
-    shuffleOptionsForQuestion(
+    applyBalancedShuffle(
       {
         id: q.id,
         prompt: sanitizeChildMissionText(q.prompt),
@@ -2783,16 +2916,22 @@ export function generateUnitFullMission(
         ruleHint: sanitizeChildMissionText(q.ruleHint),
         sourceTag: q.sourceTag,
       },
+      `um:${readingBSector}:readB:${q.id}`,
       nonce + 307 + idx * 23
     )
   );
 
-  // ---------- Phase 5: Passage Syntax & Vocabulary (4 × 3 pts = 12 pts) ----------
-  const syntaxSpec = SYNTAX_PASSAGES[sectorId];
+  // ---------- Phase 5: Passage Syntax & Vocabulary (4 × 3 pts = 12 pts — Cross-Unit Rotation on Replay!) ----------
+  const syntaxSector = pickRotatedSectorForReplay(
+    sectorId,
+    `unit_mission:${sectorId}:syntax_sectors`,
+    priorAttempts
+  );
+  const syntaxSpec = SYNTAX_PASSAGES[syntaxSector] ?? SYNTAX_PASSAGES[sectorId];
   const syntaxTitle = sanitizeChildMissionText(syntaxSpec.title);
   const syntaxBody = sanitizeChildMissionText(syntaxSpec.body);
   const shuffledSyntax = syntaxSpec.questions.map((q, idx) =>
-    shuffleOptionsForQuestion(
+    applyBalancedShuffle(
       {
         id: q.id,
         prompt: sanitizeChildMissionText(q.prompt),
@@ -2802,26 +2941,59 @@ export function generateUnitFullMission(
         ruleHint: sanitizeChildMissionText(q.ruleHint),
         sourceTag: q.sourceTag,
       },
+      `um:${syntaxSector}:syntax:${q.id}`,
       nonce + 409 + idx * 29
     )
   );
 
-  // ---------- Phase 6: Writing Expression Builders (5 × 2 pts = 10 pts) ----------
+  // ---------- Phase 6: Writing Expression & Sentence Transfer Builders (5 × 2 pts = 10 pts) ----------
   const writingSpecList = WRITING_BUILDERS[sectorId];
-  const shuffledWriting = writingSpecList.map((q, idx) =>
-    shuffleOptionsForQuestion(
-      {
-        id: q.id,
-        prompt: sanitizeChildMissionText(q.prompt),
-        options: q.options,
-        answerIndex: q.answerIndex,
-        explanation: sanitizeChildMissionText(q.explanation),
-        ruleHint: sanitizeChildMissionText(q.ruleHint),
-        sourceTag: q.sourceTag,
-      },
-      nonce + 521 + idx * 31
-    )
+  const writingPool: ChoiceQuestionLike[] = writingSpecList.map((q) => ({
+    id: q.id,
+    prompt: sanitizeChildMissionText(q.prompt),
+    options: q.options,
+    answerIndex: q.answerIndex,
+    explanation: sanitizeChildMissionText(q.explanation),
+    ruleHint: sanitizeChildMissionText(q.ruleHint),
+    sourceTag: q.sourceTag,
+  }));
+
+  // On replay, blend 2 curated + 3 live parametric sentence-transfer checks (polarity_flip / error_spot / mini_dialogue) so writing NEVER freezes!
+  let selectedWriting: ChoiceQuestionLike[];
+  if (priorAttempts === 0) {
+    selectedWriting = writingPool.slice(0, 5);
+  } else {
+    const curatedW = selectAntiMemorizeSession(
+      safeAccount,
+      `unit_mission:${sectorId}:writing`,
+      writingPool,
+      2,
+      { allowSurfaceVariation: true, sessionNonce: nonce + 503 }
+    );
+    const paramWriting = synthParametricFromModules(
+      gramMap.primary,
+      3,
+      seenPrimaryGram,
+      nonce + 547,
+      `表达迁移构建 ${sectorId}`
+    );
+    dynamicMutationsThisPaper += paramWriting.length;
+    selectedWriting = [...curatedW, ...paramWriting].slice(0, 5);
+  }
+
+  const shuffledWriting = selectedWriting.map((q, idx) =>
+    applyBalancedShuffle(q, `um:${sectorId}:writing:${q.id}`, nonce + 521 + idx * 31)
   );
+
+  if (dynamicMutationsThisPaper > 0) {
+    recordDynamicMutationServed(safeAccount, dynamicMutationsThisPaper);
+  }
+  if (priorAttempts > 0) {
+    markQuestionsSeen(safeAccount, `unit_mission:${sectorId}:cloze_sectors`, [clozeSector]);
+    markQuestionsSeen(safeAccount, `unit_mission:${sectorId}:reading_a_sectors`, [readingASector]);
+    markQuestionsSeen(safeAccount, `unit_mission:${sectorId}:reading_b_sectors`, [readingBSector]);
+    markQuestionsSeen(safeAccount, `unit_mission:${sectorId}:syntax_sectors`, [syntaxSector]);
+  }
 
   // ---------- Assemble Exact 41-Item 100-Point Paper (indexInPaper 1..41) ----------
   let runningIndex = 1;
@@ -3268,6 +3440,14 @@ export function gradeUnitFullMission(
       const chosen = answers[item.id];
       if (typeof chosen === 'number' && chosen === item.answerIndex) {
         secEarned += item.points;
+        if (sec.key === 'grammar' || sec.key === 'syntax') {
+          recordConceptTransferPass(safeAccount, {
+            conceptId: `${safeSector}:${sec.key}:${item.id}`,
+            conceptType: 'grammar',
+            modalityOrFormat: sec.key === 'syntax' ? 'context_syntax' : 'unit_full_mission',
+            fingerprint: item.id,
+          });
+        }
       } else {
         wrongItems.push({
           item,

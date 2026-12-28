@@ -1,9 +1,12 @@
+import { useEffect, useState } from 'react';
 import {
   Coins,
   LogOut,
+  Menu,
   Settings,
   Volume2,
   VolumeX,
+  X,
 } from 'lucide-react';
 import { getPlatformBadgeLabel, isWeChatMiniProgram } from '../platform/platformBridge';
 import type { NavTab, PlayerState } from '../types/game';
@@ -11,10 +14,12 @@ import { isWeChatMpFreeReviewMode, isWeChatMpLearningMode } from '../utils/mpCom
 import { getTodayKey } from '../utils/storage';
 import {
   IconBook,
+  IconCardDeck,
   IconCrate,
   IconCrosshair,
   IconGlobe,
   IconHeadphones,
+  IconKey,
   IconPen,
   IconShield,
   IconStarlight,
@@ -33,6 +38,8 @@ interface TopHudProps {
   onOpenDailyPlan?: () => void;
   onOpenWarehouse?: () => void;
   warehousePendingCount?: number;
+  onOpenGacha?: () => void;
+  gachaKeysCount?: number;
   onSwitchToStarlight?: () => void;
   onSwitchToGlobal?: () => void;
 }
@@ -51,6 +58,13 @@ const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
 const RING_SEG_GAP = 2.6;
 const RING_SEG_LEN = RING_CIRCUMFERENCE / 6 - RING_SEG_GAP;
 
+function matchMediaSafe(query: string, fallback: boolean): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+    return fallback;
+  }
+  return window.matchMedia(query).matches;
+}
+
 export function TopHud({
   state,
   activeTab,
@@ -63,6 +77,8 @@ export function TopHud({
   onOpenDailyPlan,
   onOpenWarehouse,
   warehousePendingCount = 0,
+  onOpenGacha,
+  gachaKeysCount = 0,
   onSwitchToStarlight,
   onSwitchToGlobal,
 }: TopHudProps) {
@@ -70,6 +86,40 @@ export function TopHud({
   const inWeChatMp = isWeChatMiniProgram();
   const mpLearning = isWeChatMpLearningMode();
   const mpFreeReview = isWeChatMpFreeReviewMode();
+
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
+  const [isWideDesktop, setIsWideDesktop] = useState<boolean>(() =>
+    matchMediaSafe('(min-width: 1200px)', true)
+  );
+  const [isMobileViewport, setIsMobileViewport] = useState<boolean>(() =>
+    matchMediaSafe('(max-width: 768px)', false)
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mqWide = window.matchMedia('(min-width: 1200px)');
+    const mqMob = window.matchMedia('(max-width: 768px)');
+    const sync = () => {
+      setIsWideDesktop(mqWide.matches);
+      setIsMobileViewport(mqMob.matches);
+    };
+    sync();
+    mqWide.addEventListener('change', sync);
+    mqMob.addEventListener('change', sync);
+    return () => {
+      mqWide.removeEventListener('change', sync);
+      mqMob.removeEventListener('change', sync);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!moreMenuOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMoreMenuOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [moreMenuOpen]);
 
   const resolvedDimsDone: boolean[] = (() => {
     if (Array.isArray(dailyDimsDone) && dailyDimsDone.length === 6) {
@@ -125,20 +175,54 @@ export function TopHud({
       ? `${(state.havocCoins / 1000).toFixed(1)}k`
       : state.havocCoins.toLocaleString();
 
+  const handleSelectNav = (tab: NavTab) => {
+    setMoreMenuOpen(false);
+    onSelectTab(tab);
+  };
+
+  // Single-row compact WeChat MP mode keeps the entire header cleanly on 1 line left of the native capsule
+  const singleRowMpMobile = inWeChatMp && isMobileViewport;
+  const hasMenuAlertDot = warehousePendingCount > 0 || gachaKeysCount > 0;
+
   return (
     <>
-      <header className={`top-hud ${inWeChatMp ? 'is-wechat-mp' : ''}`}>
-        <div className="top-hud-inner">
-          <div className="top-hud-brand-row">
+      <header className={`top-hud ${inWeChatMp ? 'is-wechat-mp is-single-row-mp' : ''}`}>
+        <div
+          className="top-hud-inner"
+          style={
+            singleRowMpMobile
+              ? {
+                  flexWrap: 'nowrap',
+                  alignItems: 'center',
+                  gap: 4,
+                }
+              : undefined
+          }
+        >
+          <div
+            className="top-hud-brand-row"
+            style={
+              singleRowMpMobile
+                ? {
+                    maxWidth: 'none',
+                    minHeight: 34,
+                    flexShrink: 0,
+                  }
+                : undefined
+            }
+          >
             <div
               className="brand-lockup"
-              onClick={() => onSelectTab('vocab')}
+              onClick={() => handleSelectNav('vocab')}
               role="button"
               tabIndex={0}
-              onKeyDown={(e) => e.key === 'Enter' && onSelectTab('vocab')}
+              onKeyDown={(e) => e.key === 'Enter' && handleSelectNav('vocab')}
             >
               <img src="./assets/operator-avatar.jpg" alt="Operator Emblem" className="brand-emblem" />
-              <div className="brand-text-wrap">
+              <div
+                className="brand-text-wrap"
+                style={singleRowMpMobile ? { display: 'none' } : undefined}
+              >
                 <div className="brand-title">{mpLearning ? '星能词阵' : '苍穹 3D 靶场'}</div>
                 <div className="brand-sub" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                   <span>{mpLearning ? 'STARLEX STUDIO' : 'APEX LEXICON'}</span>
@@ -172,7 +256,7 @@ export function TopHud({
                   id={`nav-${item.id}`}
                   type="button"
                   className={`hud-nav-btn ${activeTab === item.id ? 'active' : ''}`}
-                  onClick={() => onSelectTab(item.id)}
+                  onClick={() => handleSelectNav(item.id)}
                 >
                   <Icon size={15} />
                   <span className="hud-nav-label-full">{item.label}</span>
@@ -185,13 +269,30 @@ export function TopHud({
             })}
           </nav>
 
-          <div className="hud-status-group">
-            {onSwitchToStarlight && (
+          {/* v18 Minimalist Right Cluster: Desktop (>=1200px) shows Starlight + 0/6 Ring + Coins + [⚙ | ☰]; Mobile/MP (<1200px) shows ONLY 0/6 Ring + Coins + [⚙ | ☰] on 1 crisp row! */}
+          <div
+            className="hud-status-group"
+            style={
+              singleRowMpMobile
+                ? {
+                    flex: '1 1 auto',
+                    width: 'auto',
+                    justifyContent: 'flex-end',
+                    marginRight: 'var(--wx-capsule-right)',
+                    gap: 4,
+                  }
+                : undefined
+            }
+          >
+            {isWideDesktop && onSwitchToStarlight && (
               <button
                 id="btn-switch-to-starlight"
                 type="button"
                 className="universe-switcher-pill to-starlight"
-                onClick={onSwitchToStarlight}
+                onClick={() => {
+                  setMoreMenuOpen(false);
+                  onSwitchToStarlight();
+                }}
                 title={
                   mpLearning
                     ? '切换到星穹手账 · 英语情景梦想馆（进度共享）'
@@ -209,7 +310,11 @@ export function TopHud({
               id="btn-hud-daily-ring"
               type="button"
               className={`skill-ring-chip ${resolvedDimCount >= 6 ? 'all-done' : ''}`}
-              onClick={() => (onOpenDailyPlan ? onOpenDailyPlan() : onSelectTab('vocab'))}
+              onClick={() => {
+                setMoreMenuOpen(false);
+                if (onOpenDailyPlan) onOpenDailyPlan();
+                else onSelectTab('vocab');
+              }}
               title={
                 mpLearning
                   ? `今日 6 维词阵进度：${resolvedDimCount}/6（词核·构装·声呐·密文·解译·表达）`
@@ -273,48 +378,237 @@ export function TopHud({
             <span className="hud-v-divider" aria-hidden="true" />
 
             <div className="hud-icon-rail">
-              {onOpenWarehouse && (
+              <button
+                id="btn-parent-panel"
+                type="button"
+                className="hud-icon-btn"
+                onClick={() => handleSelectNav('parent')}
+                title="系统终端设置"
+                aria-label="系统终端设置"
+                style={
+                  activeTab === 'parent'
+                    ? { color: '#E2B86B', background: 'rgba(226, 184, 107, 0.14)' }
+                    : undefined
+                }
+              >
+                <Settings size={15} />
+              </button>
+
+              <button
+                id="btn-hud-more"
+                type="button"
+                className={`hud-icon-btn hud-more-btn ${moreMenuOpen ? 'active' : ''}`}
+                onClick={() => setMoreMenuOpen((v) => !v)}
+                aria-expanded={moreMenuOpen}
+                aria-haspopup="menu"
+                aria-controls="hud-more-menu"
+                title="更多功能与宇宙切换"
+                aria-label="更多功能与宇宙切换"
+                style={{
+                  position: 'relative',
+                  color: moreMenuOpen ? '#E2B86B' : undefined,
+                  background: moreMenuOpen ? 'rgba(226, 184, 107, 0.14)' : undefined,
+                }}
+              >
+                {moreMenuOpen ? <X size={15} /> : <Menu size={15} />}
+                {!moreMenuOpen && hasMenuAlertDot && (
+                  <span
+                    aria-hidden="true"
+                    style={{
+                      position: 'absolute',
+                      top: 6,
+                      right: 6,
+                      width: 6,
+                      height: 6,
+                      borderRadius: 999,
+                      background: '#E2B86B',
+                      boxShadow: '0 0 0 1.5px #0c131f',
+                    }}
+                  />
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Sleek Matte Obsidian Dropdown Popover (Sibling of .top-hud-inner so never clipped by overflow-x:hidden; 0 backdrop-filter for 60fps mobile!) */}
+        {moreMenuOpen && (
+          <>
+            <div
+              className="hud-more-backdrop"
+              onClick={() => setMoreMenuOpen(false)}
+              aria-hidden="true"
+              style={{
+                position: 'fixed',
+                inset: 0,
+                zIndex: 138,
+                background: 'transparent',
+              }}
+            />
+            <div
+              id="hud-more-menu"
+              className="hud-more-menu"
+              role="menu"
+              aria-label="更多功能菜单"
+              style={{
+                position: 'fixed',
+                top: singleRowMpMobile ? 'calc(max(6px, var(--wx-capsule-top)) + 48px)' : 58,
+                right: 10,
+                zIndex: 140,
+                width: 'min(252px, calc(100vw - 20px))',
+                padding: 6,
+                borderRadius: 12,
+                background: '#111620',
+                border: '1px solid rgba(255, 255, 255, 0.13)',
+                boxShadow: '0 18px 44px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.08)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 3,
+              }}
+            >
+              {!isWideDesktop && onSwitchToStarlight && (
                 <button
-                  id="hud-btn-warehouse"
+                  id="btn-switch-to-starlight"
                   type="button"
-                  className="hud-icon-btn"
-                  onClick={onOpenWarehouse}
-                  title={
-                    mpLearning
-                      ? '打开星能储备库（道具 / 技能 / 物资箱）'
-                      : '打开战备仓库（战术道具 / 专属技能 / 战利品宝箱）'
-                  }
-                  aria-label="打开战备仓库"
+                  role="menuitem"
+                  className="hud-more-item"
+                  onClick={() => {
+                    setMoreMenuOpen(false);
+                    onSwitchToStarlight();
+                  }}
                   style={{
-                    position: 'relative',
-                    color: warehousePendingCount > 0 ? '#E2B86B' : undefined,
-                    borderColor:
-                      warehousePendingCount > 0 ? 'rgba(226, 184, 107, 0.42)' : undefined,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 10,
+                    width: '100%',
+                    minHeight: 42,
+                    padding: '8px 11px',
+                    borderRadius: 8,
+                    background: 'rgba(200, 109, 136, 0.12)',
+                    border: '1px solid rgba(229, 152, 174, 0.28)',
+                    color: '#f9d7e3',
+                    fontSize: 13,
+                    fontWeight: 700,
+                    textAlign: 'left',
+                    cursor: 'pointer',
                   }}
                 >
-                  <IconCrate size={15} />
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                    <IconStarlight size={15} color="#f5a7c0" />
+                    <span>切换至星穹手账</span>
+                  </span>
+                  <span style={{ fontSize: 10.5, color: '#e598ae', opacity: 0.9 }}>
+                    {mpLearning ? '梦想馆' : '女生宇宙'}
+                  </span>
+                </button>
+              )}
+
+              {onOpenWarehouse && (
+                <button
+                  id="menu-btn-warehouse"
+                  type="button"
+                  role="menuitem"
+                  className="hud-more-item"
+                  onClick={() => {
+                    setMoreMenuOpen(false);
+                    onOpenWarehouse();
+                  }}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 10,
+                    width: '100%',
+                    minHeight: 42,
+                    padding: '8px 11px',
+                    borderRadius: 8,
+                    background: 'transparent',
+                    border: '1px solid transparent',
+                    color: '#edf2f8',
+                    fontSize: 13,
+                    fontWeight: 600,
+                    textAlign: 'left',
+                    cursor: 'pointer',
+                  }}
+                >
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                    <IconCrate size={15} color="#E2B86B" />
+                    <span>{mpLearning ? '星能储备库' : '战备仓库'}</span>
+                  </span>
                   {warehousePendingCount > 0 && (
                     <span
                       style={{
-                        position: 'absolute',
-                        top: -3,
-                        right: -3,
-                        minWidth: 15,
-                        height: 15,
-                        padding: '0 3px',
+                        minWidth: 20,
+                        height: 20,
+                        padding: '0 6px',
                         borderRadius: 999,
-                        background: '#E2B86B',
-                        color: '#090C11',
-                        fontSize: 9.5,
-                        fontWeight: 800,
+                        background: 'rgba(226, 184, 107, 0.18)',
+                        border: '1px solid rgba(226, 184, 107, 0.42)',
+                        color: '#E2B86B',
                         fontFamily: 'var(--font-mono)',
+                        fontSize: 11,
+                        fontWeight: 800,
                         display: 'inline-flex',
                         alignItems: 'center',
                         justifyContent: 'center',
-                        lineHeight: 1,
                       }}
                     >
                       {warehousePendingCount > 9 ? '9+' : warehousePendingCount}
+                    </span>
+                  )}
+                </button>
+              )}
+
+              {onOpenGacha && (
+                <button
+                  id="menu-btn-gacha"
+                  type="button"
+                  role="menuitem"
+                  className="hud-more-item"
+                  onClick={() => {
+                    setMoreMenuOpen(false);
+                    onOpenGacha();
+                  }}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 10,
+                    width: '100%',
+                    minHeight: 42,
+                    padding: '8px 11px',
+                    borderRadius: 8,
+                    background: 'transparent',
+                    border: '1px solid transparent',
+                    color: '#edf2f8',
+                    fontSize: 13,
+                    fontWeight: 600,
+                    textAlign: 'left',
+                    cursor: 'pointer',
+                  }}
+                >
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                    <IconCardDeck size={15} color="#cbd5e1" />
+                    <span>{mpLearning ? '星穹典藏图鉴' : '王牌空投抽卡'}</span>
+                  </span>
+                  {gachaKeysCount > 0 && (
+                    <span
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 3,
+                        padding: '2px 7px',
+                        borderRadius: 999,
+                        background: 'rgba(226, 184, 107, 0.15)',
+                        color: '#E2B86B',
+                        fontFamily: 'var(--font-mono)',
+                        fontSize: 11,
+                        fontWeight: 800,
+                      }}
+                    >
+                      <IconKey size={11} />
+                      <span>{gachaKeysCount}</span>
                     </span>
                   )}
                 </button>
@@ -324,56 +618,123 @@ export function TopHud({
                 <button
                   id="btn-switch-to-global"
                   type="button"
-                  className="hud-icon-btn"
-                  onClick={onSwitchToGlobal}
-                  title="海外版 App · Global Edition (EN / 日本語 / 한국어 / 繁體中文)"
-                  aria-label="切换至海外版 App"
-                  style={{ color: '#38bdf8' }}
+                  role="menuitem"
+                  className="hud-more-item"
+                  onClick={() => {
+                    setMoreMenuOpen(false);
+                    onSwitchToGlobal();
+                  }}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 10,
+                    width: '100%',
+                    minHeight: 42,
+                    padding: '8px 11px',
+                    borderRadius: 8,
+                    background: 'transparent',
+                    border: '1px solid transparent',
+                    color: '#edf2f8',
+                    fontSize: 13,
+                    fontWeight: 600,
+                    textAlign: 'left',
+                    cursor: 'pointer',
+                  }}
                 >
-                  <IconGlobe size={15} />
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                    <IconGlobe size={15} color="#38bdf8" />
+                    <span>海外版 Global</span>
+                  </span>
+                  <span style={{ fontSize: 10.5, color: '#94a3b8', fontFamily: 'var(--font-mono)' }}>
+                    EN/JA/KO
+                  </span>
                 </button>
               )}
 
               <button
                 id="btn-sound-toggle"
                 type="button"
-                className="hud-icon-btn"
+                role="menuitem"
+                className="hud-more-item"
                 onClick={onToggleSound}
-                title={state.soundEnabled ? '关闭音效' : '开启音效'}
-                aria-label={state.soundEnabled ? '关闭音效' : '开启音效'}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 10,
+                  width: '100%',
+                  minHeight: 42,
+                  padding: '8px 11px',
+                  borderRadius: 8,
+                  background: 'transparent',
+                  border: '1px solid transparent',
+                  color: '#edf2f8',
+                  fontSize: 13,
+                  fontWeight: 600,
+                  textAlign: 'left',
+                  cursor: 'pointer',
+                }}
               >
-                {state.soundEnabled ? <Volume2 size={16} /> : <VolumeX size={16} />}
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                  {state.soundEnabled ? (
+                    <Volume2 size={15} color="#2dd48a" />
+                  ) : (
+                    <VolumeX size={15} color="#94a3b8" />
+                  )}
+                  <span>战场音效</span>
+                </span>
+                <span
+                  style={{
+                    fontSize: 11,
+                    fontWeight: 700,
+                    color: state.soundEnabled ? '#2dd48a' : '#94a3b8',
+                  }}
+                >
+                  {state.soundEnabled ? '已开启' : '已静音'}
+                </span>
               </button>
 
-              <button
-                id="btn-parent-panel"
-                type="button"
-                className="hud-icon-btn"
-                onClick={() => onSelectTab('parent')}
-                title="系统终端设置"
-                aria-label="系统终端设置"
-                style={
-                  activeTab === 'parent'
-                    ? { borderColor: 'var(--accent-amber)', color: 'var(--accent-amber)' }
-                    : undefined
-                }
-              >
-                <Settings size={16} />
-              </button>
+              <div
+                style={{
+                  height: 1,
+                  background: 'rgba(255, 255, 255, 0.08)',
+                  margin: '2px 6px',
+                }}
+              />
 
               <button
                 id="btn-switch-account"
                 type="button"
-                className="hud-icon-btn"
-                onClick={onLogout}
-                title="切换干员账号"
-                aria-label="切换干员账号"
+                role="menuitem"
+                className="hud-more-item"
+                onClick={() => {
+                  setMoreMenuOpen(false);
+                  onLogout();
+                }}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 8,
+                  width: '100%',
+                  minHeight: 42,
+                  padding: '8px 11px',
+                  borderRadius: 8,
+                  background: 'transparent',
+                  border: '1px solid transparent',
+                  color: '#9aa6b8',
+                  fontSize: 13,
+                  fontWeight: 600,
+                  textAlign: 'left',
+                  cursor: 'pointer',
+                }}
               >
                 <LogOut size={15} />
+                <span>切换干员账号</span>
               </button>
             </div>
-          </div>
-        </div>
+          </>
+        )}
       </header>
 
       {/* Native Smartphone Fixed Bottom Tab Bar (outside header so position:fixed anchors cleanly to viewport) */}
@@ -386,7 +747,7 @@ export function TopHud({
               id={`mob-nav-${item.id}`}
               type="button"
               className={`mobile-nav-btn ${activeTab === item.id ? 'active' : ''}`}
-              onClick={() => onSelectTab(item.id)}
+              onClick={() => handleSelectNav(item.id)}
             >
               <Icon size={17} />
               <span>{item.shortLabel}</span>

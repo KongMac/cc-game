@@ -746,6 +746,18 @@ export function TacticalRoamArena3D({
   const [nearbyCrateIdx, setNearbyCrateIdx] = useState<number>(-1);
   const [atExtractPad, setAtExtractPad] = useState(false);
   const [showMobileGuide, setShowMobileGuide] = useState(true);
+  const [isTouchDevice] = useState<boolean>(
+    () =>
+      typeof window !== 'undefined' &&
+      (Boolean(window.matchMedia?.('(pointer: coarse)').matches) || 'ontouchstart' in window)
+  );
+  const [pauseMenuOpen, setPauseMenuOpen] = useState(false);
+  const [pointerLocked, setPointerLocked] = useState(false);
+  const [autoFireAssist, setAutoFireAssist] = useState<boolean>(
+    () =>
+      typeof window !== 'undefined' &&
+      (Boolean(window.matchMedia?.('(pointer: coarse)').matches) || 'ontouchstart' in window)
+  );
 
   // Supply Crate Decryption Terminal State
   const [activeCrateIdx, setActiveCrateIdx] = useState<number | null>(null);
@@ -777,6 +789,11 @@ export function TacticalRoamArena3D({
   const cratesRef = useRef<CrateData[]>(crates);
   const pausedRef = useRef(false);
   const adsRef = useRef(false);
+  const autoFireAssistRef = useRef(autoFireAssist);
+  const pointerLockedRef = useRef(false);
+  const requestPointerLockFnRef = useRef<(() => void) | null>(null);
+  const waypointElRef = useRef<HTMLDivElement | null>(null);
+  const waypointTextRef = useRef<HTMLSpanElement | null>(null);
   const ammoRef = useRef(ammoCfg.start);
   const maxAmmoRef = useRef(ammoCfg.max);
   const ammoBoostRef = useRef(0);
@@ -827,6 +844,23 @@ export function TacticalRoamArena3D({
     firePointerIdRef.current = null;
   }, []);
 
+  const startContinuousFire = useCallback(() => {
+    if (pausedRef.current || finishedRef.current) return;
+    if (fireHoldTimerRef.current !== null) return;
+    fireFnRef.current?.();
+    const intervalMs =
+      ammoBoostRef.current > 0
+        ? Math.max(130, Math.round(ammoCfg.fireIntervalMs * 0.8))
+        : ammoCfg.fireIntervalMs;
+    fireHoldTimerRef.current = window.setInterval(() => {
+      if (pausedRef.current || finishedRef.current) {
+        stopAutoFire();
+        return;
+      }
+      fireFnRef.current?.();
+    }, intervalMs);
+  }, [ammoCfg.fireIntervalMs, stopAutoFire]);
+
   const closeCrateModal = useCallback(() => {
     clearQuizCloseTimer();
     stopSpeech();
@@ -841,8 +875,39 @@ export function TacticalRoamArena3D({
   const dismissWrongQuizFeedback = useCallback(() => {
     SFX.click();
     stopSpeech();
+    // Anti-memorization: reshuffle option positions on retry so child cannot blindly re-tap the same slot!
+    if (activeCrateIdx !== null) {
+      setCrates((prev) =>
+        prev.map((c, i) => {
+          if (i !== activeCrateIdx) return c;
+          const opts = c.task.options;
+          const ansIdx = c.task.answerIndex;
+          if (!opts || opts.length < 2 || typeof ansIdx !== 'number') return c;
+          const correctOpt = opts[ansIdx];
+          const pairs = opts.map((text, origIdx) => ({ text, isCorrect: origIdx === ansIdx }));
+          for (let j = pairs.length - 1; j > 0; j--) {
+            const k = Math.floor(Math.random() * (j + 1));
+            [pairs[j], pairs[k]] = [pairs[k], pairs[j]];
+          }
+          const nextAns = pairs.findIndex((p) => p.isCorrect);
+          if (nextAns === ansIdx && pairs.length > 1) {
+            const swapWith = (ansIdx + 1) % pairs.length;
+            [pairs[nextAns], pairs[swapWith]] = [pairs[swapWith], pairs[nextAns]];
+          }
+          const finalAns = pairs.findIndex((p) => p.text === correctOpt);
+          return {
+            ...c,
+            task: {
+              ...c.task,
+              options: pairs.map((p) => p.text),
+              answerIndex: finalAns >= 0 ? finalAns : 0,
+            },
+          };
+        })
+      );
+    }
     setQuizFeedback(null);
-  }, []);
+  }, [activeCrateIdx]);
 
   useEffect(() => {
     const t = window.setTimeout(() => setShowMobileGuide(false), 5200);
@@ -968,9 +1033,23 @@ export function TacticalRoamArena3D({
   }, [crates]);
 
   useEffect(() => {
-    pausedRef.current = activeCrateIdx !== null;
-    if (activeCrateIdx !== null) stopAutoFire();
-  }, [activeCrateIdx, stopAutoFire]);
+    autoFireAssistRef.current = autoFireAssist;
+  }, [autoFireAssist]);
+
+  useEffect(() => {
+    const isPaused = activeCrateIdx !== null || pauseMenuOpen;
+    pausedRef.current = isPaused;
+    if (isPaused) {
+      stopAutoFire();
+      if (typeof document !== 'undefined' && document.pointerLockElement) {
+        try {
+          document.exitPointerLock?.();
+        } catch {
+          // ignore
+        }
+      }
+    }
+  }, [activeCrateIdx, pauseMenuOpen, stopAutoFire]);
 
   useEffect(() => {
     adsRef.current = adsActive;
@@ -2880,8 +2959,8 @@ export function TacticalRoamArena3D({
         if (nowMs - lastDryFireToastRef.current > 1100) {
           lastDryFireToastRef.current = nowMs;
           SFX.ammoEmpty();
-          flashDmgPopup('弹药耗尽 · 快开箱补弹!', 'shield');
-          showToast('弹药耗尽！', '快找蓝/紫光柱宝箱解码补弹！', 'danger', 2200);
+          flashDmgPopup('弹药耗尽 · 跟随箭头开箱!', 'shield');
+          showToast('弹药耗尽！', '跟随金色指引箭头，开启地面 AR 光环补给箱补弹！', 'danger', 2200);
         }
         return;
       }
@@ -2891,7 +2970,7 @@ export function TacticalRoamArena3D({
       setAmmo(nextAmmo);
       if (nextAmmo === 0 && !cratesRef.current.every((c) => c.opened)) {
         lastDryFireToastRef.current = nowMs;
-        showToast('最后一发已打空！', '快找蓝/紫光柱宝箱解码补弹！', 'danger', 2200);
+        showToast('最后一发已打空！', '跟随金色指引箭头，靠近地面 AR 光环补给箱按 E/F 补弹！', 'danger', 2200);
       }
 
       const wp = weaponRef.current;
@@ -3062,7 +3141,7 @@ export function TacticalRoamArena3D({
             : `护盾免疫 -${finalDmg}（开破盾箱或电磁C4!）`;
           if (nowMs - lastShieldWarnToastRef.current > 2400) {
             lastShieldWarnToastRef.current = nowMs;
-            showToast('护盾免疫！', '开黄/红光柱破盾箱或引爆电磁C4击穿护盾！', 'gold', 1900);
+            showToast('BOSS 护盾激活！', '跟随金色箭头开启【破盾箱】或引爆电磁C4击穿护盾！', 'gold', 2100);
           }
         } else if (enemy.isBoss && enemy.stunTimer > 0) {
           const stunMul = isK437Blade ? 2.4 : 2.2;
@@ -3098,15 +3177,15 @@ export function TacticalRoamArena3D({
 
     const addLookDelta = (dx: number, dy: number) => {
       if (pausedRef.current || finishedRef.current) return;
-      const sensX = adsRef.current ? 0.0024 : 0.0052;
-      const sensY = adsRef.current ? 0.0018 : 0.0036;
+      const sensX = adsRef.current ? 0.0022 : 0.0044;
+      const sensY = adsRef.current ? 0.0017 : 0.0032;
       player.yaw -= dx * sensX;
       // Allow looking up ~50 deg (0.88 rad) so players can aim cleanly at Gunships & Jet Drones overhead!
       player.pitch = Math.max(-0.42, Math.min(0.88, player.pitch - dy * sensY));
     };
     addLookFnRef.current = addLookDelta;
 
-    // Window-Tracked Multi-Touch Look Drag + Tap-to-Open-Crate (Touch NEVER misfires gunshots!)
+    // ==================== ZERO-CONFLICT PC FPS (POINTER LOCK + RMB-DRAG / LMB-HOLD FIRE) & MOBILE LOOK ====================
     const dom = renderer.domElement;
     let lookPointerId: number | null = null;
     let lookStartX = 0;
@@ -3114,15 +3193,96 @@ export function TacticalRoamArena3D({
     let lookLastX = 0;
     let lookLastY = 0;
     let lookDragged = false;
+    let rmbPointerId: number | null = null;
+    let rmbStartX = 0;
+    let rmbStartY = 0;
+    let rmbLastX = 0;
+    let rmbLastY = 0;
+    let rmbDragged = false;
+    let lmbHolding = false;
+
+    const requestCanvasPointerLock = () => {
+      if (isTouch || pausedRef.current || finishedRef.current) return;
+      try {
+        dom.requestPointerLock?.();
+      } catch {
+        // Fallback right-drag + left-hold remains 100% playable
+      }
+    };
+    requestPointerLockFnRef.current = requestCanvasPointerLock;
+
+    const onPointerLockChange = () => {
+      const locked = document.pointerLockElement === dom;
+      pointerLockedRef.current = locked;
+      setPointerLocked(locked);
+      if (!locked) {
+        lmbHolding = false;
+        stopAutoFire();
+      }
+    };
+
+    const onLockedMouseMove = (e: MouseEvent) => {
+      if (!pointerLockedRef.current || pausedRef.current || finishedRef.current) return;
+      // Clamp sudden browser pointer-lock spikes
+      const mx = Math.max(-90, Math.min(90, e.movementX || 0));
+      const my = Math.max(-90, Math.min(90, e.movementY || 0));
+      addLookDelta(mx * 0.72, my * 0.72);
+    };
+
+    const tryClickCrateAtClient = (clientX: number, clientY: number): boolean => {
+      const rect = dom.getBoundingClientRect();
+      const tx = ((clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
+      const ty = -(((clientY - rect.top) / Math.max(1, rect.height)) * 2 - 1);
+      tmpRayNdc.set(tx, ty);
+      raycaster.setFromCamera(tmpRayNdc, camera);
+      const crateHits = raycaster.intersectObjects(crateHitboxes, false);
+      if (crateHits.length > 0) {
+        const cIdx = crateHits[0].object.userData.crateIndex as number;
+        const c3 = crates3D[cIdx];
+        if (c3 && !c3.opened && Math.hypot(player.x - c3.x, player.z - c3.z) <= 7.8) {
+          openCrateModalRef.current?.(cIdx);
+          return true;
+        }
+      }
+      return false;
+    };
 
     const onPointerDown = (e: PointerEvent) => {
-      if (pausedRef.current) return;
-      if (e.button === 2) {
-        e.preventDefault();
-        setAdsActive((v) => !v);
+      if (pausedRef.current || finishedRef.current) return;
+
+      // Desktop Mouse Controls — ZERO LMB drag-vs-shoot conflict!
+      if (e.pointerType === 'mouse') {
+        if (e.button === 2) {
+          e.preventDefault();
+          if (pointerLockedRef.current) {
+            setAdsActive((v) => !v);
+            return;
+          }
+          // Unlocked desktop fallback: Right-drag smoothly turns camera; quick right-click toggles ADS!
+          rmbPointerId = e.pointerId;
+          rmbStartX = e.clientX;
+          rmbStartY = e.clientY;
+          rmbLastX = e.clientX;
+          rmbLastY = e.clientY;
+          rmbDragged = false;
+          return;
+        }
+        if (e.button === 0) {
+          // If unlocked & clicking directly onto an unopened crate within range, open it!
+          if (!pointerLockedRef.current && tryClickCrateAtClient(e.clientX, e.clientY)) {
+            return;
+          }
+          // Immediate press-and-hold continuous firing — NEVER swallowed by mouse micro-jitter!
+          lmbHolding = true;
+          startContinuousFire();
+          return;
+        }
         return;
       }
+
+      // Mobile Touch Controls: dedicated screen-drag look + tap-on-crate (no accidental shots!)
       if (e.pointerId === joyPointerIdRef.current || e.pointerId === firePointerIdRef.current) return;
+      setShowMobileGuide(false);
       lookPointerId = e.pointerId;
       lookStartX = e.clientX;
       lookStartY = e.clientY;
@@ -3132,7 +3292,19 @@ export function TacticalRoamArena3D({
     };
 
     const onPointerMove = (e: PointerEvent) => {
-      if (lookPointerId !== e.pointerId || pausedRef.current) return;
+      if (pausedRef.current || finishedRef.current) return;
+      if (rmbPointerId !== null && e.pointerId === rmbPointerId) {
+        const dx = e.clientX - rmbLastX;
+        const dy = e.clientY - rmbLastY;
+        rmbLastX = e.clientX;
+        rmbLastY = e.clientY;
+        if (Math.hypot(e.clientX - rmbStartX, e.clientY - rmbStartY) > 6) {
+          rmbDragged = true;
+        }
+        addLookDelta(dx, dy);
+        return;
+      }
+      if (lookPointerId !== e.pointerId) return;
       const dx = e.clientX - lookLastX;
       const dy = e.clientY - lookLastY;
       lookLastX = e.clientX;
@@ -3144,33 +3316,28 @@ export function TacticalRoamArena3D({
     };
 
     const onPointerUp = (e: PointerEvent) => {
+      if (lmbHolding && e.pointerType === 'mouse' && e.button === 0) {
+        lmbHolding = false;
+        stopAutoFire();
+      }
+      if (rmbPointerId !== null && e.pointerId === rmbPointerId) {
+        rmbPointerId = null;
+        if (!rmbDragged && !pausedRef.current) {
+          setAdsActive((v) => !v);
+        }
+        return;
+      }
       if (lookPointerId !== e.pointerId) return;
       lookPointerId = null;
       if (!lookDragged && !pausedRef.current) {
-        const rect = dom.getBoundingClientRect();
-        const tx = ((e.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
-        const ty = -(((e.clientY - rect.top) / Math.max(1, rect.height)) * 2 - 1);
-        tmpRayNdc.set(tx, ty);
-        raycaster.setFromCamera(tmpRayNdc, camera);
-        const crateHits = raycaster.intersectObjects(crateHitboxes, false);
-        if (crateHits.length > 0) {
-          const cIdx = crateHits[0].object.userData.crateIndex as number;
-          const c3 = crates3D[cIdx];
-          if (c3 && !c3.opened && Math.hypot(player.x - c3.x, player.z - c3.z) <= 8.2) {
-            openCrateModalRef.current?.(cIdx);
-            return;
-          }
-        }
-        // Desktop mouse click ALWAYS fires straight down the fixed center crosshair (0,0)!
-        // Mobile touch strictly uses the dedicated FIRE button — zero accidental shots!
-        if (e.pointerType === 'mouse') {
-          fireWeapon();
-        }
+        tryClickCrateAtClient(e.clientX, e.clientY);
       }
     };
 
     const onContextMenu = (e: MouseEvent) => e.preventDefault();
 
+    document.addEventListener('pointerlockchange', onPointerLockChange);
+    window.addEventListener('mousemove', onLockedMouseMove, { passive: true });
     dom.addEventListener('pointerdown', onPointerDown);
     window.addEventListener('pointermove', onPointerMove, { passive: true });
     window.addEventListener('pointerup', onPointerUp, { passive: true });
@@ -3194,8 +3361,10 @@ export function TacticalRoamArena3D({
     let lastAttrSync = 0;
     let lastLockSync = 0;
     let lastMinimapSync = 0;
+    let lastMobileAutoFireAt = 0;
     let cachedMmCanvas: HTMLCanvasElement | null = null;
     let cachedMmCtx: CanvasRenderingContext2D | null = null;
+    const tmpWaypointProj = new THREE.Vector3();
 
     const animate = (now: number) => {
       if (disposed || document.hidden) {
@@ -3209,27 +3378,32 @@ export function TacticalRoamArena3D({
       const t = now * 0.001;
       const isNarrow = camera.aspect < 1.15;
 
-      // Clear any held movement/look state immediately when a supply crate modal pauses combat
+      // Clear any held movement/look state immediately when paused (crate modal or pause menu)
       if (pausedRef.current || finishedRef.current) {
         lookPointerId = null;
+        rmbPointerId = null;
+        if (lmbHolding) {
+          lmbHolding = false;
+          stopAutoFire();
+        }
         joyPointerIdRef.current = null;
         joyVecRef.current = { x: 0, y: 0 };
         for (const k of Object.keys(keysRef.current)) keysRef.current[k] = false;
       }
 
-      // Player Movement (Keyboard WASD/Arrows + Mobile Virtual Joystick)
+      // Player Movement (Keyboard WASD + Shift Sprint + Q/ArrowLeft/ArrowRight Turn + Mobile Virtual Joystick)
       if (!pausedRef.current && !finishedRef.current) {
         const ks = keysRef.current;
-        const turnSpeed = 2.0;
-        if (ks.KeyQ) player.yaw += turnSpeed * dt;
-        if (ks.KeyE) player.yaw -= turnSpeed * dt;
+        const turnSpeed = 2.05;
+        if (ks.KeyQ || ks.ArrowLeft) player.yaw += turnSpeed * dt;
+        if (ks.ArrowRight) player.yaw -= turnSpeed * dt;
 
         let forward = 0;
         let strafe = 0;
         if (ks.KeyW || ks.ArrowUp) forward += 1;
         if (ks.KeyS || ks.ArrowDown) forward -= 1;
-        if (ks.KeyD || ks.ArrowRight) strafe += 1;
-        if (ks.KeyA || ks.ArrowLeft) strafe -= 1;
+        if (ks.KeyD) strafe += 1;
+        if (ks.KeyA) strafe -= 1;
 
         forward += -joyVecRef.current.y;
         strafe += joyVecRef.current.x;
@@ -3237,8 +3411,10 @@ export function TacticalRoamArena3D({
         const mag = Math.hypot(forward, strafe);
         if (mag > 0.06) {
           const norm = mag > 1 ? 1 / mag : 1;
+          const isSprinting = Boolean(ks.ShiftLeft || ks.ShiftRight) && !adsRef.current;
           const stimMul = stimSecRef.current > 0 ? 1.3 : 1;
-          const speed = (adsRef.current ? 4.6 : 7.8) * stimMul * norm;
+          const sprintMul = isSprinting ? 1.28 : 1;
+          const speed = (adsRef.current ? 4.6 : 7.8) * stimMul * sprintMul * norm;
           const sinY = Math.sin(player.yaw);
           const cosY = Math.cos(player.yaw);
           const vx = (-sinY * forward + cosY * strafe) * speed * dt;
@@ -3246,7 +3422,7 @@ export function TacticalRoamArena3D({
 
           if (!collidesWithObstacle(player.x + vx, player.z)) player.x += vx;
           if (!collidesWithObstacle(player.x, player.z + vz)) player.z += vz;
-          walkBob += dt * (stimSecRef.current > 0 ? 14 : 11);
+          walkBob += dt * (stimSecRef.current > 0 || isSprinting ? 14 : 11);
         }
       }
 
@@ -3326,7 +3502,7 @@ export function TacticalRoamArena3D({
         if (damageTimer === 0) setDamageFlash(false);
       }
 
-      // Live Center Reticle Target Lock HUD (throttled ~12Hz for zero jank!)
+      // Live Center Reticle Target Lock HUD (throttled ~12Hz for zero jank!) + Mobile Auto-Fire Assist
       if (!pausedRef.current && now - lastLockSync > 85) {
         lastLockSync = now;
         const aimed = findAimedTarget(0, 0);
@@ -3359,11 +3535,27 @@ export function TacticalRoamArena3D({
             });
           }
         }
+        // Mobile effortless 2-thumb Auto-Fire-on-Target-Lock (never wastes ammo on immune Boss shield!)
+        if (
+          isTouch &&
+          autoFireAssistRef.current &&
+          !finishedRef.current &&
+          aimed &&
+          aimed.enemy.alive &&
+          ammoRef.current > 0 &&
+          !(aimed.enemy.isBoss && aimed.enemy.shieldLayers > 0)
+        ) {
+          const autoInterval = Math.max(210, ammoCfg.fireIntervalMs + 40);
+          if (now - lastMobileAutoFireAt >= autoInterval) {
+            lastMobileAutoFireAt = now;
+            fireWeapon();
+          }
+        }
       }
 
-      // Animate Supply Crates (flat AR ring rotation + blinking military IR lid LED) & Extraction Green Smoke Flare
+      // Animate Supply Crates (flat AR ring rotation + blinking military IR lid LED) & Unified 7.2m Proximity
       let nearestIdx = -1;
-      let nearestDist = 5.0;
+      let nearestDist = 7.2;
       const reconActive = reconSecRef.current > 0;
       const reconRingScale = reconActive ? 1.18 + Math.sin(t * 6.5) * 0.1 : 1.0;
       for (const c3 of crates3D) {
@@ -3395,6 +3587,107 @@ export function TacticalRoamArena3D({
       if (nearestIdx !== lastNearbyIdx) {
         lastNearbyIdx = nearestIdx;
         setNearbyCrateIdx(nearestIdx);
+      }
+
+      // 60FPS Screen-Projected Directional Objective Waypoint Chevron (zero React re-renders!)
+      const wpEl = waypointElRef.current;
+      const wpTxt = waypointTextRef.current;
+      if (wpEl && wpTxt) {
+        if (pausedRef.current || finishedRef.current) {
+          wpEl.style.opacity = '0';
+        } else {
+          const openedNow = crates3D.filter((c) => c.opened).length;
+          const reqCrates = Math.min(crates3D.length, stageDef.minCratesToExtract || 4);
+          const findNearestCrate = (filter?: (c: Crate3D) => boolean): Crate3D | null => {
+            let best: Crate3D | null = null;
+            let bestD = Infinity;
+            for (const c of crates3D) {
+              if (c.opened) continue;
+              if (filter && !filter(c)) continue;
+              const dd = Math.hypot(c.x - player.x, c.z - player.z);
+              if (dd < bestD) {
+                bestD = dd;
+                best = c;
+              }
+            }
+            return best;
+          };
+
+          let tx = EXTRACT_POS.x;
+          let ty = 1.4;
+          let tz = EXTRACT_POS.z;
+          let tag = mpMode ? '星门撤离' : '绿烟撤离';
+          let accent = '#2dd48a';
+
+          if (ammoRef.current <= 0) {
+            const c = findNearestCrate();
+            if (c) {
+              tx = c.x;
+              tz = c.z;
+              tag = '补弹箱';
+              accent = '#f59e0b';
+            }
+          } else if (bossEnemy.alive && bossEnemy.shieldLayers > 0) {
+            const shieldCrate =
+              findNearestCrate(
+                (c) => c.supplyType === 'shield_breaker' || c.supplyType === 'mythic_vault'
+              ) || findNearestCrate();
+            if (shieldCrate) {
+              tx = shieldCrate.x;
+              tz = shieldCrate.z;
+              tag = '破盾箱';
+              accent = '#e2b86b';
+            }
+          } else if (openedNow < reqCrates) {
+            const c = findNearestCrate();
+            if (c) {
+              tx = c.x;
+              tz = c.z;
+              tag = '补给箱';
+              accent = '#38bdf8';
+            }
+          } else if (bossEnemy.alive) {
+            tx = bossEnemy.x;
+            ty = bossEnemy.unitKind === 'tank' ? 2.4 : 2.1;
+            tz = bossEnemy.z;
+            tag = 'BOSS';
+            accent = '#f43f5e';
+          }
+
+          const distM = Math.max(1, Math.round(Math.hypot(tx - player.x, tz - player.z)));
+          tmpWaypointProj.set(tx, ty, tz).project(camera);
+          const inFront = tmpWaypointProj.z > -1 && tmpWaypointProj.z < 1;
+          let sx = (tmpWaypointProj.x * 0.5 + 0.5) * 100;
+          let sy = (-tmpWaypointProj.y * 0.5 + 0.5) * 100;
+
+          // Compute signed horizontal bearing so behind-camera targets pin cleanly to left/right edge
+          const fwdX = -Math.sin(player.yaw);
+          const fwdZ = -Math.cos(player.yaw);
+          const rightX = Math.cos(player.yaw);
+          const rightZ = -Math.sin(player.yaw);
+          const relX = tx - player.x;
+          const relZ = tz - player.z;
+          const dotFwd = relX * fwdX + relZ * fwdZ;
+          const dotRight = relX * rightX + relZ * rightZ;
+
+          let labelText = `◆ ${tag} ${distM}m`;
+          if (!inFront || dotFwd < 0 || sx < 10 || sx > 90 || sy < 16 || sy > 78) {
+            const pinRight = dotRight >= 0;
+            sx = pinRight ? 90 : 10;
+            sy = Math.max(24, Math.min(68, inFront ? sy : 46));
+            labelText = pinRight ? `${tag} ${distM}m ▶` : `◀ ${distM}m ${tag}`;
+          } else {
+            sx = Math.max(12, Math.min(88, sx));
+            sy = Math.max(18, Math.min(76, sy));
+          }
+
+          wpEl.style.opacity = '1';
+          wpEl.style.left = `${sx.toFixed(1)}%`;
+          wpEl.style.top = `${sy.toFixed(1)}%`;
+          wpEl.style.borderColor = accent;
+          wpEl.style.color = accent;
+          wpTxt.textContent = labelText;
+        }
       }
 
       // Gently rotate extraction LZ stencil ticks & animate layered rising green smoke flare plume
@@ -3902,11 +4195,21 @@ export function TacticalRoamArena3D({
       if (rafId) cancelAnimationFrame(rafId);
       document.removeEventListener('visibilitychange', onVisibilityChange);
       resizeObs.disconnect();
+      document.removeEventListener('pointerlockchange', onPointerLockChange);
+      window.removeEventListener('mousemove', onLockedMouseMove);
       dom.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);
       window.removeEventListener('pointercancel', onPointerUp);
       dom.removeEventListener('contextmenu', onContextMenu);
+      requestPointerLockFnRef.current = null;
+      if (document.pointerLockElement === dom) {
+        try {
+          document.exitPointerLock?.();
+        } catch {
+          // ignore
+        }
+      }
       crateAbortController.abort();
       for (const sw of crateGlbSwaps) sw.cancel();
       crateGlbSwaps.length = 0;
@@ -3944,7 +4247,7 @@ export function TacticalRoamArena3D({
       skyEnv.dispose();
       envHandle.dispose();
 
-      // Dispose all remaining locally-created meshes (crates & LZ sky beam) while preserving shared module caches
+      // Dispose all remaining locally-created meshes (crates & LZ smoke flare) while preserving shared module caches
       const disposedGeos = new Set<THREE.BufferGeometry>();
       const disposedMats = new Set<THREE.Material>();
       const disposedTexs = new Set<THREE.Texture>();
@@ -3988,9 +4291,20 @@ export function TacticalRoamArena3D({
       composer.dispose();
       renderer.dispose();
     };
-  }, [stageDef, mapId, weatherId, diffTuning, addAmmo, flashDmgPopup, showToast, stopAutoFire]);
+  }, [
+    stageDef,
+    mapId,
+    weatherId,
+    diffTuning,
+    ammoCfg.fireIntervalMs,
+    addAmmo,
+    flashDmgPopup,
+    showToast,
+    startContinuousFire,
+    stopAutoFire,
+  ]);
 
-  // Desktop Keyboard Controls (WASD, F to interact, Space to shoot, G/V/X/C/B for gadgets, 1-4 / Space / Enter in quiz modal)
+  // Desktop Keyboard Controls (WASD + Shift sprint, E/F interact, hold Space burst, 1-5 or G/V/X/C/B gadgets, Esc pause)
   useEffect(() => {
     const onDown = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
@@ -4002,6 +4316,19 @@ export function TacticalRoamArena3D({
       ) {
         e.preventDefault();
       }
+
+      if (e.code === 'Escape') {
+        e.preventDefault();
+        if (activeCrateIdx !== null) {
+          closeCrateModal();
+        } else {
+          setPauseMenuOpen((open) => !open);
+        }
+        return;
+      }
+
+      if (pauseMenuOpen) return;
+
       keysRef.current[e.code] = true;
 
       if (activeCrateIdx !== null && activeCrate) {
@@ -4021,33 +4348,36 @@ export function TacticalRoamArena3D({
 
       if (e.code === 'Space') {
         e.preventDefault();
-        fireFnRef.current?.();
-      } else if (e.code === 'KeyF') {
+        if (!e.repeat) startContinuousFire();
+      } else if (e.code === 'KeyE' || e.code === 'KeyF') {
         e.preventDefault();
         if (nearbyCrateIdx >= 0) {
           openCrateModal(nearbyCrateIdx);
         } else if (atExtractPad && canExtract) {
           triggerExtraction(true, false);
         }
-      } else if (e.code === 'KeyG') {
+      } else if (e.code === 'KeyG' || e.code === 'Digit1') {
         e.preventDefault();
         triggerGadget('frag_grenade');
-      } else if (e.code === 'KeyV') {
+      } else if (e.code === 'KeyV' || e.code === 'Digit2') {
         e.preventDefault();
         triggerGadget('smoke_grenade');
-      } else if (e.code === 'KeyX') {
+      } else if (e.code === 'KeyX' || e.code === 'Digit3') {
         e.preventDefault();
         triggerGadget('recon_arrow');
-      } else if (e.code === 'KeyC') {
+      } else if (e.code === 'KeyC' || e.code === 'Digit4') {
         e.preventDefault();
         triggerGadget('combat_stim');
-      } else if (e.code === 'KeyB') {
+      } else if (e.code === 'KeyB' || e.code === 'Digit5') {
         e.preventDefault();
         triggerGadget('emp_c4');
       }
     };
     const onUp = (e: KeyboardEvent) => {
       keysRef.current[e.code] = false;
+      if (e.code === 'Space') {
+        stopAutoFire();
+      }
     };
     const onBlur = () => {
       keysRef.current = {};
@@ -4094,6 +4424,68 @@ export function TacticalRoamArena3D({
       : null;
   const bossHpPct = Math.max(0, Math.round((bossHud.hp / Math.max(1, bossHud.maxHp)) * 100));
 
+  // Dynamic 1-line mission objective guidance
+  const liveObjective = (() => {
+    if (ammo === 0 && openedCount < crates.length) {
+      return {
+        text: mpLearning
+          ? '能量耗尽 · 跟随箭头开启地面 AR 光环补给箱充能'
+          : '弹药告急 · 跟随箭头开启地面 AR 光环补给箱补弹',
+        color: '#f59e0b',
+      };
+    }
+    if (!bossHud.defeated && bossHud.shieldLayers > 0) {
+      return {
+        text: mpLearning
+          ? `领主护盾 (${bossHud.shieldLayers}层) · 跟随金色箭头开启破盾箱或脉冲破盾`
+          : `BOSS 护盾激活 (${bossHud.shieldLayers}层) · 跟随金色箭头开【破盾箱】或电磁C4`,
+        color: '#e2b86b',
+      };
+    }
+    if (openedCount < minCratesRequired) {
+      return {
+        text: mpLearning
+          ? `当前目标：解锁能量补给箱 (${openedCount}/${minCratesRequired})`
+          : `当前目标：开启补给箱 (${openedCount}/${minCratesRequired})`,
+        color: '#7dd3fc',
+      };
+    }
+    if (!bossHud.defeated) {
+      return {
+        text: bossHud.stunned
+          ? mpLearning
+            ? '护盾瓦解！集中星能脉冲净化领主 (2.2×)'
+            : 'BOSS 破盾虚弱！集火击杀 (2.2× 暴击)'
+          : mpLearning
+            ? '护盾已碎 · 跟随红色箭头净化战区领主'
+            : '护盾已破 · 跟随红色箭头击杀战区 BOSS',
+        color: '#fb7185',
+      };
+    }
+    return {
+      text: mpLearning
+        ? '任务达成 · 跟随绿色箭头前往跃迁撤离点'
+        : '任务达成 · 跟随绿色箭头前往绿烟撤离点',
+      color: '#2dd48a',
+    };
+  })();
+
+  // Hide empty x0 gadgets completely to eliminate HUD clutter!
+  const visibleGadgets = TACTICAL_GADGETS.filter((spec) => {
+    const stock = effectiveGadgetStock[spec.id] || 0;
+    const activeSec =
+      spec.id === 'smoke_grenade'
+        ? smokeSec
+        : spec.id === 'recon_arrow'
+          ? reconSec
+          : spec.id === 'combat_stim'
+            ? stimSec
+            : 0;
+    return stock > 0 || activeSec > 0;
+  });
+
+  const isOverlayPaused = activeCrateIdx !== null || pauseMenuOpen;
+
   return (
     <section className="range3d-stage-shell combat-tall roam3d-shell">
       {/* LIVE 3D FREE-ROAM WEBGL CANVAS */}
@@ -4101,8 +4493,36 @@ export function TacticalRoamArena3D({
         <div ref={hostRef} className="range3d-webgl-mount" />
         {damageFlash && <div className="range3d-damage-rim" aria-hidden="true" />}
 
+        {/* 60FPS SCREEN-PROJECTED DIRECTIONAL OBJECTIVE WAYPOINT CHEVRON */}
+        <div
+          id="roam-waypoint-badge"
+          ref={waypointElRef}
+          aria-hidden="true"
+          style={{
+            position: 'absolute',
+            left: '50%',
+            top: '32%',
+            transform: 'translate(-50%, -50%)',
+            zIndex: 14,
+            pointerEvents: 'none',
+            opacity: 0,
+            padding: '3px 9px',
+            borderRadius: 999,
+            background: 'rgba(11, 15, 22, 0.86)',
+            border: '1px solid #e2b86b',
+            color: '#e2b86b',
+            fontSize: 11.5,
+            fontWeight: 700,
+            fontFamily: 'var(--font-mono)',
+            whiteSpace: 'nowrap',
+            transition: 'opacity 0.14s ease',
+          }}
+        >
+          <span ref={waypointTextRef}>◆ 补给箱</span>
+        </div>
+
         {/* CRYSTAL-CLEAR TRANSPARENT HOLOGRAPHIC ADS SCOPE (0% 3D GUN BLOCKING!) */}
-        {activeCrateIdx === null && adsActive && (
+        {!isOverlayPaused && adsActive && (
           <div className="roam3d-ads-scope" aria-hidden="true">
             <div className="roam-scope-ring" />
             <div className="roam-scope-h" />
@@ -4112,7 +4532,7 @@ export function TacticalRoamArena3D({
         )}
 
         {/* RAZOR-SHARP DYNAMIC TACTICAL CROSSHAIR + LIVE TARGET LOCK HUD */}
-        {activeCrateIdx === null && (
+        {!isOverlayPaused && (
           <div
             className={`roam3d-crosshair ${aimLock.locked ? 'target-locked' : ''} ${aimLock.isHead ? 'head-locked' : ''} ${hitmarker !== 'none' ? `hm-${hitmarker}` : ''}`}
             aria-hidden="true"
@@ -4132,8 +4552,7 @@ export function TacticalRoamArena3D({
             {aimLock.locked && (
               <div className={`roam3d-lock-plaque ${aimLock.isHead ? 'head' : ''}`}>
                 <span>
-                  {aimLock.isHead ? '弱点锁定' : '目标锁定'} · {aimLock.name}
-                  {aimLock.roleBadge ? ` [${aimLock.roleBadge}]` : ''} ({aimLock.hpPct}%)
+                  {aimLock.isHead ? '弱点锁定' : '目标锁定'} · {aimLock.name} ({aimLock.hpPct}%)
                 </span>
                 {aimLock.isBoss && aimLock.shieldLayers > 0 && (
                   <span className="lock-shield-warn">护盾×{aimLock.shieldLayers} · 开破盾箱!</span>
@@ -4144,10 +4563,10 @@ export function TacticalRoamArena3D({
         )}
       </div>
 
-      {/* TOP STACKED HUD: RADAR + HEALTH/ARMOR/AMMO/CRATES + WAR MACHINES & GADGET BUFFS */}
+      {/* MINIMALIST TOP HUD: COMPACT MINIMAP + SINGLE VITAL ROW + PAUSE/EXTRACT */}
       <div className="roam3d-top-hud">
         <div className="roam3d-radar-wrap">
-          <canvas ref={minimapRef} width={96} height={96} className="roam3d-minimap" />
+          <canvas ref={minimapRef} width={84} height={84} className="roam3d-minimap" style={{ width: 84, height: 84 }} />
           <div className="roam3d-stats-col">
             <div className="roam3d-stat-row">
               <span className={`range3d-pill ${hp <= 35 ? 'danger' : 'emerald'}`}>
@@ -4160,55 +4579,61 @@ export function TacticalRoamArena3D({
                 id="roam-ammo-pill"
                 className={`roam3d-ammo-pill ${ammo === 0 ? 'empty' : ammo <= 10 ? 'low' : ''}`}
               >
-                <Zap size={12} /> {mpLearning ? '能量槽' : '弹药'} {ammo}/{ammoCfg.max}
+                <Zap size={12} /> {ammo}/{ammoCfg.max}
               </span>
               <span className={`range3d-pill ${openedCount >= minCratesRequired ? 'emerald' : 'hot'}`}>
                 <Package size={12} /> {openedCount}/{minCratesRequired}
               </span>
-              {ammoBoostSec > 0 && (
-                <span className="range3d-pill emerald">
-                  <Flame size={12} /> +55% ({ammoBoostSec}s)
-                </span>
-              )}
-              {stageDmgBoostPct > 0 && (
-                <span className="range3d-pill hot">
-                  {mpLearning ? '星能' : '火力'}+{stageDmgBoostPct}%
-                </span>
-              )}
-              {smokeSec > 0 && (
-                <span className="range3d-pill">
-                  <Cloud size={12} /> {mpLearning ? '星雾隐匿' : '烟幕隐身'} {smokeSec}s
-                </span>
-              )}
-              {reconSec > 0 && (
-                <span className="range3d-pill emerald">
-                  <Radar size={12} /> {mpLearning ? '共振' : '弱点'}+35% ({reconSec}s)
-                </span>
-              )}
-              {stimSec > 0 && (
-                <span className="range3d-pill hot">
-                  <Syringe size={12} /> 疾跑 {stimSec}s
-                </span>
-              )}
             </div>
-            <div className="roam3d-stat-row">
-              <span className="range3d-pill muted">
-                <span className="roam3d-wp-code">
-                  {stageDef.shortTitle} · {sanitizeTacticalCopyForMp(stageTheme.badge)} ·{' '}
-                </span>
-                {mpLearning ? '净化' : '击杀'} {kills} · +{bagCoins.toLocaleString()}币
-                {reinforcementsSpawned ? ' · 增援已至' : ''}
-              </span>
-              {aircraftAliveCount > 0 && (
-                <span className="range3d-pill danger">
-                  <Plane size={11} /> {mpLearning ? '星域无人机' : '空中战机'} ×{aircraftAliveCount}
-                </span>
-              )}
-            </div>
+            {(ammoBoostSec > 0 || stageDmgBoostPct > 0 || smokeSec > 0 || reconSec > 0 || stimSec > 0 || aircraftAliveCount > 0) && (
+              <div className="roam3d-stat-row">
+                {ammoBoostSec > 0 && (
+                  <span className="range3d-pill emerald">
+                    <Flame size={11} /> +55% {ammoBoostSec}s
+                  </span>
+                )}
+                {stageDmgBoostPct > 0 && (
+                  <span className="range3d-pill hot">
+                    {mpLearning ? '星能' : '火力'}+{stageDmgBoostPct}%
+                  </span>
+                )}
+                {smokeSec > 0 && (
+                  <span className="range3d-pill">
+                    <Cloud size={11} /> 隐匿 {smokeSec}s
+                  </span>
+                )}
+                {reconSec > 0 && (
+                  <span className="range3d-pill emerald">
+                    <Radar size={11} /> 弱点+35% {reconSec}s
+                  </span>
+                )}
+                {stimSec > 0 && (
+                  <span className="range3d-pill hot">
+                    <Syringe size={11} /> 疾跑 {stimSec}s
+                  </span>
+                )}
+                {aircraftAliveCount > 0 && (
+                  <span className="range3d-pill danger">
+                    <Plane size={11} /> 空中×{aircraftAliveCount}
+                  </span>
+                )}
+              </div>
+            )}
           </div>
         </div>
 
         <div className="range3d-hud-cluster">
+          {!isTouchDevice && !isOverlayPaused && (
+            <button
+              id="btn-roam-fps-lock"
+              type="button"
+              className={`btn btn-sm ${pointerLocked ? 'btn-emerald' : 'btn-secondary'}`}
+              onClick={() => requestPointerLockFnRef.current?.()}
+              title="开启鼠标锁定 360° 第一人称视角（Esc 解锁）"
+            >
+              <Crosshair size={13} /> {pointerLocked ? 'FPS 已锁' : 'FPS 锁屏'}
+            </button>
+          )}
           {canExtract && (
             <button
               id="btn-roam-quick-extract"
@@ -4219,61 +4644,73 @@ export function TacticalRoamArena3D({
               <PlaneTakeoff size={14} /> 胜利撤离
             </button>
           )}
-          <button type="button" className="btn btn-secondary btn-sm" onClick={onAbort}>
-            <RotateCcw size={13} /> 撤出
+          <button
+            id="btn-roam-pause"
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={() => setPauseMenuOpen(true)}
+          >
+            <RotateCcw size={13} /> 暂停
           </button>
         </div>
       </div>
 
-      {/* COMPACT LIVE BOSS SHIELD & HP BAR */}
-      {activeCrateIdx === null && !bossHud.defeated && (
-        <div className={`roam3d-boss-bar ${bossHud.stunned ? 'stunned' : ''}`}>
-          <div className="boss-bar-top">
-            <span className="boss-bar-name">
-              <Skull size={12} />{' '}
-              {stageTheme.hasTank
-                ? `${stageDef.bossName} · ${mpLearning ? '星能机甲核心' : '主战坦克'}`
-                : stageDef.bossName}
+      {/* UNIFIED 1-LINE LIVE OBJECTIVE + SLIM BOSS BAR (ZERO STACKED BANNER CLUTTER!) */}
+      {!isOverlayPaused && (
+        <div
+          id="roam-objective-strip"
+          className={`roam3d-boss-bar ${bossHud.stunned ? 'stunned' : ''}`}
+          style={{ padding: '6px 12px' }}
+        >
+          <div className="boss-bar-top" style={{ gap: 8 }}>
+            <span
+              style={{
+                fontSize: 12,
+                fontWeight: 700,
+                color: liveObjective.color,
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              {liveObjective.text}
             </span>
-            <span className="boss-bar-shield">
-              {bossHud.stunned
-                ? mpLearning
-                  ? '⚡ 护盾瓦解！星能共振 2.2×'
-                  : '⚡ 破盾虚弱！火力全开 2.2×'
-                : bossHud.shieldLayers > 0
-                  ? mpLearning
-                    ? `🛡 护盾 ${bossHud.shieldLayers}/${bossHud.maxShieldLayers}（开启能量补给箱或脉冲干扰！）`
-                    : `🛡 护盾 ${bossHud.shieldLayers}/${bossHud.maxShieldLayers}（开黄/红破盾箱或电磁C4！）`
-                  : mpLearning
-                    ? '护盾已碎 · 集中脉冲净化！'
-                    : '护盾已碎 · 集火击杀！'}
-            </span>
+            {!bossHud.defeated && (
+              <span
+                className="boss-bar-name"
+                style={{ fontSize: 11, color: '#cbd5e1', flexShrink: 0 }}
+              >
+                <Skull size={11} /> {stageDef.bossName} {bossHpPct}%
+              </span>
+            )}
           </div>
-          <div className="boss-bar-track">
-            <div className="boss-bar-fill" style={{ width: `${bossHpPct}%` }} />
-          </div>
+          {!bossHud.defeated && (
+            <div className="boss-bar-track" style={{ marginTop: 4 }}>
+              <div className="boss-bar-fill" style={{ width: `${bossHpPct}%` }} />
+            </div>
+          )}
         </div>
       )}
 
-      {/* AUTO-FADING MOBILE TOUCH GUIDE */}
-      {showMobileGuide && activeCrateIdx === null && !callout && (
+      {/* AUTO-FADING MOBILE TOUCH GUIDE (STRICTLY MOBILE ONLY!) */}
+      {isTouchDevice && showMobileGuide && !isOverlayPaused && !callout && (
         <div className="roam3d-mobile-tip">
           {mpLearning
-            ? `左手走动 · 右屏滑屏校准 · 开启能量补给箱充能破盾 + 点下方星能组件 · 净化领主并解锁 ${minCratesRequired} 个补给箱撤离！`
-            : `左手走动 · 右屏滑屏瞄准 · 弹药有限！开宝箱补弹破盾 + 点下方战术道具 · 击杀 BOSS 且开够 ${minCratesRequired} 箱撤离！`}
+            ? '左摇杆走动 · 右屏滑屏瞄准（已开启准星锁敌自动开火）· 跟随箭头开补给箱！'
+            : '左摇杆走动 · 右屏滑屏瞄准（已开启锁敌自动开火）· 跟随箭头开补给箱破盾！'}
         </div>
       )}
 
       {/* FLOATING CALLOUT BANNER */}
-      {callout && (
+      {callout && !pauseMenuOpen && (
         <div className={`range3d-streak-callout ${callout.tone}`}>
           <div className="streak-title">{callout.title}</div>
           <div className="streak-sub">{callout.sub}</div>
         </div>
       )}
 
-      {/* CONTEXT INTERACT BUTTON (PURE IMMERSIVE MILITARY SUPPLY LABELS — ZERO "TEXTBOOK" LABELS!) */}
-      {activeCrateIdx === null && nearbyCrate && !nearbyCrate.opened && (
+      {/* UNIFIED 7.2M CONTEXT INTERACT BUTTON */}
+      {!isOverlayPaused && nearbyCrate && !nearbyCrate.opened && (
         <div className="roam3d-interact-bar">
           <button
             id="btn-roam-open-crate"
@@ -4287,16 +4724,15 @@ export function TacticalRoamArena3D({
           >
             <Lock size={16} />
             <span>
-              <span className="roam3d-kbd-prefix">[F] </span>
-              打开{sanitizeTacticalCopyForMp(CRATE_SUPPLY_META[nearbyCrate.supplyType].name)}（
-              {sanitizeTacticalCopyForMp(CRATE_SUPPLY_META[nearbyCrate.supplyType].lockLabel)} ·{' '}
-              {sanitizeTacticalCopyForMp(CRATE_SUPPLY_META[nearbyCrate.supplyType].effectTag)}）
+              {!isTouchDevice && <span className="roam3d-kbd-prefix">[E / F] </span>}
+              打开{sanitizeTacticalCopyForMp(CRATE_SUPPLY_META[nearbyCrate.supplyType].name)} ·{' '}
+              {sanitizeTacticalCopyForMp(CRATE_SUPPLY_META[nearbyCrate.supplyType].effectTag)}
             </span>
           </button>
         </div>
       )}
 
-      {activeCrateIdx === null && !nearbyCrate && atExtractPad && canExtract && (
+      {!isOverlayPaused && !nearbyCrate && atExtractPad && canExtract && (
         <div className="roam3d-interact-bar">
           <button
             id="btn-roam-extract-pad"
@@ -4306,16 +4742,16 @@ export function TacticalRoamArena3D({
           >
             <PlaneTakeoff size={16} />
             <span>
-              <span className="roam3d-kbd-prefix">[F] </span>
+              {!isTouchDevice && <span className="roam3d-kbd-prefix">[E / F] </span>}
               {mpLearning
-                ? `启动跃迁光门安全撤离（+${bagCoins.toLocaleString()}币 + 500 实地撤离奖）`
-                : `呼叫直升机安全撤离（+${bagCoins.toLocaleString()}币 + 500 实地撤离奖）`}
+                ? `启动跃迁光门撤离（+${bagCoins.toLocaleString()}币 + 500 实地奖）`
+                : `呼叫直升机安全撤离（+${bagCoins.toLocaleString()}币 + 500 实地奖）`}
             </span>
           </button>
         </div>
       )}
 
-      {activeCrateIdx === null && !nearbyCrate && atExtractPad && !canExtract && (
+      {!isOverlayPaused && !nearbyCrate && atExtractPad && !canExtract && (
         <div className="roam3d-interact-bar">
           <div
             className="range3d-pill danger"
@@ -4327,21 +4763,21 @@ export function TacticalRoamArena3D({
               {!bossHud.defeated ? (mpLearning ? '需先净化领主' : '需先击杀 BOSS') : ''}
               {!bossHud.defeated && openedCount < minCratesRequired ? ' · ' : ''}
               {openedCount < minCratesRequired
-                ? `还需解码 ${minCratesRequired - openedCount} 个${mpLearning ? '能量补给箱' : '宝箱'} (${openedCount}/${minCratesRequired})`
+                ? `还需解锁 ${minCratesRequired - openedCount} 个补给箱 (${openedCount}/${minCratesRequired})`
                 : ''}
             </span>
           </div>
         </div>
       )}
 
-      {/* APEX LEXICON 5-SLOT TACTICAL GADGET QUICK-BAR (TOUCH + DESKTOP HOTKEYS [G/V/X/C/B]) */}
-      {activeCrateIdx === null && (
+      {/* OWNED-ONLY TACTICAL GADGET BAR (ZERO EMPTY x0 CLUTTER!) */}
+      {!isOverlayPaused && visibleGadgets.length > 0 && (
         <div
           id="roam-gadget-bar"
           className="roam3d-gadget-bar"
           onPointerDown={(e) => e.stopPropagation()}
         >
-          {TACTICAL_GADGETS.map((spec) => {
+          {visibleGadgets.map((spec) => {
             const meta = ROAM_GADGET_KEYS[spec.id];
             const stock = effectiveGadgetStock[spec.id] || 0;
             const cd = gadgetCooldowns[spec.id] || 0;
@@ -4354,13 +4790,7 @@ export function TacticalRoamArena3D({
                     ? stimSec
                     : 0;
             const statusCls =
-              activeSec > 0
-                ? 'active-fx'
-                : stock <= 0
-                  ? 'empty'
-                  : cd > 0
-                    ? 'cooldown'
-                    : 'ready';
+              activeSec > 0 ? 'active-fx' : cd > 0 ? 'cooldown' : 'ready';
             const GadgetIcon =
               spec.id === 'frag_grenade'
                 ? Bomb
@@ -4385,8 +4815,8 @@ export function TacticalRoamArena3D({
                 title={`${sanitizeTacticalCopyForMp(spec.name)} [${meta.key}] · ${sanitizeTacticalCopyForMp(spec.effectDesc)}`}
                 aria-label={`${sanitizeTacticalCopyForMp(spec.name)}（剩余 ${stock}）`}
               >
-                <span className="roam3d-gadget-key">{meta.key}</span>
-                <GadgetIcon size={16} color={stock > 0 || activeSec > 0 ? spec.color : '#64748b'} />
+                {!isTouchDevice && <span className="roam3d-gadget-key">{meta.key}</span>}
+                <GadgetIcon size={16} color={spec.color} />
                 <span className="roam3d-gadget-label">
                   {sanitizeTacticalCopyForMp(meta.shortLabel)}
                 </span>
@@ -4399,8 +4829,8 @@ export function TacticalRoamArena3D({
         </div>
       )}
 
-      {/* DUAL-THUMB TOUCH CONTROLS (GLOWING JOYSTICK + HOLD-TO-FIRE + TRANSPARENT ADS SCOPE) */}
-      {activeCrateIdx === null && (
+      {/* STRICTLY MOBILE-ONLY DUAL-THUMB TOUCH CONTROLS + 1-TAP AUTO-FIRE ASSIST */}
+      {!isOverlayPaused && isTouchDevice && (
         <>
           <div
             id="roam-joystick"
@@ -4418,51 +4848,192 @@ export function TacticalRoamArena3D({
           </div>
 
           <div className="roam3d-action-pad">
-            <button
-              id="btn-roam-ads"
-              type="button"
-              className={`roam3d-ads-btn ${adsActive ? 'active' : ''}`}
-              onPointerDown={(e) => {
-                e.stopPropagation();
-                SFX.click();
-                setAdsActive((v) => !v);
-              }}
-              aria-label={mpLearning ? '全息光学聚焦' : '全息开镜瞄准'}
-            >
-              <Focus size={19} />
-            </button>
-            <button
-              id="btn-roam-fire"
-              type="button"
-              className="roam3d-fire-circle"
-              onPointerDown={(e) => {
-                e.stopPropagation();
-                setShowMobileGuide(false);
-                stopAutoFire();
-                firePointerIdRef.current = e.pointerId;
-                fireLastPosRef.current = { x: e.clientX, y: e.clientY };
-                fireFnRef.current?.();
-                const intervalMs =
-                  ammoBoostRef.current > 0
-                    ? Math.max(130, Math.round(ammoCfg.fireIntervalMs * 0.8))
-                    : ammoCfg.fireIntervalMs;
-                fireHoldTimerRef.current = window.setInterval(() => {
-                  fireFnRef.current?.();
-                }, intervalMs);
-              }}
-              aria-label={mpLearning ? '发射星能脉冲（按住可拖动校准）' : '开火射击（按住可拖动瞄准）'}
-            >
-              <Crosshair size={24} />
-              <span>{ammo === 0 ? (mpLearning ? '充能' : '补弹') : mpLearning ? '发射脉冲' : '开火'}</span>
-            </button>
-          </div>
-
-          <div className="roam3d-desktop-hint">
-            {mpLearning
-              ? `WASD 走动 · 拖动校准 · 右键聚焦 · 点击/空格发射脉冲 · [G/V/X/C/B] 星能组件 · [F] 解码补给箱充能破盾 · 净化领主并解锁 ${minCratesRequired} 箱撤离`
-              : `WASD 走动 · 拖动瞄准 · 右键开镜 · 点击/空格开火 · [G/V/X/C/B] 战术道具 · [F] 开箱补弹破盾 · 击杀 BOSS 且开满 ${minCratesRequired} 箱撤离`}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8, alignItems: 'flex-end' }}>
+              <button
+                id="btn-roam-autofire"
+                type="button"
+                className={`btn btn-sm ${autoFireAssist ? 'btn-emerald' : 'btn-secondary'}`}
+                style={{
+                  minHeight: 32,
+                  padding: '3px 9px',
+                  fontSize: 11,
+                  borderRadius: 999,
+                  whiteSpace: 'nowrap',
+                }}
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  SFX.click();
+                  setAutoFireAssist((v) => !v);
+                }}
+              >
+                自动开火:{autoFireAssist ? '开' : '关'}
+              </button>
+              <div style={{ display: 'flex', alignItems: 'flex-end', gap: 10 }}>
+                <button
+                  id="btn-roam-ads"
+                  type="button"
+                  className={`roam3d-ads-btn ${adsActive ? 'active' : ''}`}
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    SFX.click();
+                    setAdsActive((v) => !v);
+                  }}
+                  aria-label={mpLearning ? '全息光学聚焦' : '全息开镜瞄准'}
+                >
+                  <Focus size={19} />
+                </button>
+                <button
+                  id="btn-roam-fire"
+                  type="button"
+                  className="roam3d-fire-circle"
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    setShowMobileGuide(false);
+                    stopAutoFire();
+                    firePointerIdRef.current = e.pointerId;
+                    fireLastPosRef.current = { x: e.clientX, y: e.clientY };
+                    startContinuousFire();
+                  }}
+                  aria-label={mpLearning ? '发射星能脉冲（按住可拖动校准）' : '开火射击（按住可拖动瞄准）'}
+                >
+                  <Crosshair size={24} />
+                  <span>{ammo === 0 ? (mpLearning ? '充能' : '补弹') : mpLearning ? '脉冲' : '开火'}</span>
+                </button>
+              </div>
+            </div>
           </div>
         </>
+      )}
+
+      {/* DESKTOP COMPACT 1-LINE KEYSTRIP (ZERO TOUCH JOYSTICK ON PC!) */}
+      {!isOverlayPaused && !isTouchDevice && (
+        <div className="roam3d-desktop-hint">
+          {pointerLocked
+            ? 'WASD 移动 · Shift 疾跑 · 鼠标 360° 瞄准 · 左键连发 · 右键开镜 · E/F 开箱 · Esc 暂停/解锁'
+            : 'WASD 移动 · Shift 疾跑 · 左键按住连发 · 右键拖动转视角（或点右上「FPS 锁屏」）· E/F 开箱 · Esc 暂停'}
+        </div>
+      )}
+
+      {/* ==================== CLEAN PAUSE / CONTROLS / SAFE-EXIT MODAL ==================== */}
+      {pauseMenuOpen && activeCrateIdx === null && (
+        <div
+          id="roam-pause-modal"
+          className="roam3d-quiz-backdrop"
+          style={{ zIndex: 42 }}
+          onClick={() => setPauseMenuOpen(false)}
+        >
+          <div
+            className="roam3d-quiz-card"
+            style={{
+              maxWidth: 420,
+              background: 'rgba(11, 15, 22, 0.97)',
+              border: '1px solid rgba(226, 184, 107, 0.35)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 14,
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <strong style={{ fontSize: 16, color: '#f4f6fa' }}>
+                战术行动已暂停 · {stageDef.shortTitle}
+                {reinforcementsSpawned ? '（增援已至）' : ''}
+              </strong>
+              <button
+                type="button"
+                className="hud-icon-btn"
+                onClick={() => setPauseMenuOpen(false)}
+                aria-label="继续行动"
+              >
+                <X size={15} />
+              </button>
+            </div>
+
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(3, 1fr)',
+                gap: 8,
+                padding: '10px 12px',
+                borderRadius: 10,
+                background: 'rgba(20, 26, 36, 0.9)',
+                border: '1px solid rgba(255, 255, 255, 0.06)',
+                textAlign: 'center',
+              }}
+            >
+              <div>
+                <div style={{ fontSize: 11, color: '#9aa6b8' }}>已开补给箱</div>
+                <div style={{ fontSize: 16, fontWeight: 800, color: '#f4f6fa', fontFamily: 'var(--font-mono)' }}>
+                  {openedCount}/{minCratesRequired}
+                </div>
+              </div>
+              <div>
+                <div style={{ fontSize: 11, color: '#9aa6b8' }}>{mpLearning ? '已净化' : '已击败'}</div>
+                <div style={{ fontSize: 16, fontWeight: 800, color: '#f4f6fa', fontFamily: 'var(--font-mono)' }}>
+                  {kills}
+                </div>
+              </div>
+              <div>
+                <div style={{ fontSize: 11, color: '#9aa6b8' }}>暂存战利品</div>
+                <div style={{ fontSize: 16, fontWeight: 800, color: '#e2b86b', fontFamily: 'var(--font-mono)' }}>
+                  +{bagCoins.toLocaleString()}
+                </div>
+              </div>
+            </div>
+
+            <div style={{ fontSize: 12.5, color: '#cbd5e1', lineHeight: 1.65 }}>
+              {isTouchDevice ? (
+                <>
+                  <div>• <strong>左摇杆</strong>移动，<strong>右屏滑动</strong>转视角瞄准</div>
+                  <div>• <strong>自动开火</strong>开启时准星锁敌自动射击，也可按住右下开火键连发</div>
+                  <div>• 跟随画面中的<strong>彩色指引箭头</strong>找 AR 光环补给箱破盾补弹</div>
+                </>
+              ) : (
+                <>
+                  <div>• <strong>WASD</strong> 移动 / <strong>Shift</strong> 疾跑 / <strong>E 或 F</strong> 开启附近补给箱</div>
+                  <div>• <strong>左键按住</strong>连发射击，<strong>右键拖动</strong>转视角（或点「FPS 锁屏」360°瞄准）</div>
+                  <div>• 跟随<strong>彩色指引箭头</strong>找补给箱破盾补弹，数字键 <strong>1–5</strong> 用已持有道具</div>
+                </>
+              )}
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <button
+                id="btn-roam-resume"
+                type="button"
+                className="btn btn-primary"
+                style={{ width: '100%' }}
+                onClick={() => setPauseMenuOpen(false)}
+              >
+                继续战斗
+              </button>
+              <button
+                id="btn-roam-safe-extract"
+                type="button"
+                className="btn btn-emerald"
+                style={{ width: '100%' }}
+                onClick={() => {
+                  setPauseMenuOpen(false);
+                  triggerExtraction(atExtractPad, false);
+                }}
+              >
+                <PlaneTakeoff size={14} /> 提前结算带走当前战利品 (+{bagCoins.toLocaleString()} 币)
+              </button>
+              <button
+                id="btn-roam-confirm-abort"
+                type="button"
+                className="btn btn-secondary"
+                style={{ width: '100%', color: '#9aa6b8' }}
+                onClick={() => {
+                  setPauseMenuOpen(false);
+                  onAbort();
+                }}
+              >
+                放弃本局返回大厅
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* ==================== IMMERSIVE SUPPLY CRATE DECRYPTION TERMINAL ==================== */}

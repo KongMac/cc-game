@@ -7,6 +7,7 @@ import {
   Check,
   CheckCircle2,
   CheckSquare,
+  ChevronDown,
   Compass,
   Crosshair,
   Eye,
@@ -28,6 +29,7 @@ import {
   Shield,
   Shuffle,
   Skull,
+  SlidersHorizontal,
   Sparkles,
   Square,
   Swords,
@@ -130,10 +132,23 @@ import type {
   SectorId,
   SkillDimension,
   StageIndex,
+  VocabModality,
   VocabWord,
   WeaponSkinId,
   WrongBounty,
 } from '../types/game';
+import {
+  PRODUCTIVE_VOCAB_MODALITIES,
+  VOCAB_MODALITY_LABELS,
+  buildIsomorphicVocabRetest,
+  buildTransferVocabQuestion,
+  pickSmartVocabDistractors,
+  recordConceptTransferPass,
+  recordDynamicMutationServed,
+  selectNextVocabModality,
+  shuffleOptionsBalanced,
+  type TransferVocabQuestion,
+} from '../utils/antiMemorizeEngine';
 import {
   getMpSafeBlasterInfo,
   isWeChatMpLearningMode,
@@ -346,6 +361,8 @@ interface WordBreakthroughProps {
     correct: boolean;
     vocabId?: string;
     vocabMode?: 'recognition' | 'spelling';
+    vocabModality?: VocabModality;
+    isIsomorphicRetest?: boolean;
     wrongBounty?: Omit<WrongBounty, 'id' | 'createdAt' | 'defeated'>;
     coinsBonus?: number;
   }) => void;
@@ -387,6 +404,19 @@ type SquadPhase =
   | 'summary';
 
 type PlayMode3D = 'roam' | GameMode3D;
+type OpsDrawerTab = 'supply' | 'vault' | 'season' | 'modes';
+
+interface TransferCombatItem {
+  word: VocabWord;
+  question: TransferVocabQuestion;
+  isIsomorphicRetest?: boolean;
+}
+
+interface SpellQueueItem {
+  word: VocabWord;
+  isIsomorphicRetest?: boolean;
+  prevAnswerIdx?: number;
+}
 
 type ActiveTrialState =
   | {
@@ -485,15 +515,6 @@ function shuffle<T>(arr: T[]): T[] {
     [copy[i], copy[j]] = [copy[j], copy[i]];
   }
   return copy;
-}
-
-function maskWordInSentence(sentence: string, word: string): string {
-  const escaped = word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const reg = new RegExp(`\\b${escaped}[a-z]*\\b`, 'i');
-  if (reg.test(sentence)) {
-    return sentence.replace(reg, '________');
-  }
-  return `${sentence} (________)`;
 }
 
 function pickDefaultStageForSector(
@@ -611,9 +632,11 @@ export function WordBreakthrough({
   const [activeTrial, setActiveTrial] = useState<ActiveTrialState | null>(null);
   const [showRecordModal, setShowRecordModal] = useState(false);
 
-  // 3D Armory / Word Picker Modal / ADS / Free-fire state
+  // 3D Armory / Word Picker / Ops Prep Drawer / Mode-Stage Sheet / ADS state
   const [showArsenal, setShowArsenal] = useState(false);
   const [showWordPicker, setShowWordPicker] = useState(false);
+  const [opsDrawerTab, setOpsDrawerTab] = useState<OpsDrawerTab | null>(null);
+  const [showModeStageSheet, setShowModeStageSheet] = useState(false);
   const [previewWeaponId, setPreviewWeaponId] = useState<string>(state.equippedGear.weapon);
   const [adsActive, setAdsActive] = useState(false);
   const [lobbyHits, setLobbyHits] = useState(0);
@@ -623,7 +646,7 @@ export function WordBreakthrough({
   const [operatorArmor, setOperatorArmor] = useState(3);
   const [empCharges, setEmpCharges] = useState(1);
   const [slowMoCharges, setSlowMoCharges] = useState(1);
-  const [empDisabledIds, setEmpDisabledIds] = useState<string[]>([]);
+  const [empDisabledLanes, setEmpDisabledLanes] = useState<number[]>([]);
   const [slowMoActive, setSlowMoActive] = useState(false);
   const [headshotCount, setHeadshotCount] = useState(0);
   const [killstreakBanner, setKillstreakBanner] = useState<null | {
@@ -656,22 +679,22 @@ export function WordBreakthrough({
   const [squadWords, setSquadWords] = useState<VocabWord[]>([]);
   const [briefIdx, setBriefIdx] = useState(0);
 
-  // Phase 2: 3D Live-Fire Target Elimination (alternates en->zh with audio & zh->en silent!)
-  const [snipeQueue, setSnipeQueue] = useState<{ word: VocabWord; dir: 'en2zh' | 'zh2en' }[]>([]);
+  // Phase 2: 3D Live-Fire Target Elimination (v18 6-Modality Transfer Engine + Isomorphic Retest!)
+  const [snipeQueue, setSnipeQueue] = useState<TransferCombatItem[]>([]);
   const [snipeIdx, setSnipeIdx] = useState(0);
-  const [snipeOptions, setSnipeOptions] = useState<VocabWord[]>([]);
   const [snipeFeedback, setSnipeFeedback] = useState<null | {
     ok: boolean;
     timedOut?: boolean;
     headshot?: boolean;
-    chosenId: string;
+    chosenIdx: number;
     correctWord: VocabWord;
+    question: TransferVocabQuestion;
     coinsDelta?: number;
   }>(null);
   const [snipeTimeLeft, setSnipeTimeLeft] = useState(SNIPE_TIME_LIMIT);
 
-  // Phase 3: 3D Armored Boss Core Precision Spelling Multiple-Choice
-  const [spellQueue, setSpellQueue] = useState<VocabWord[]>([]);
+  // Phase 3: 3D Armored Boss Core Precision Spelling Multiple-Choice (position-balanced + isomorphic retry)
+  const [spellQueue, setSpellQueue] = useState<SpellQueueItem[]>([]);
   const [spellIdx, setSpellIdx] = useState(0);
   const [spellChoiceOptions, setSpellChoiceOptions] = useState<string[]>([]);
   const [spellAnswerIdx, setSpellAnswerIdx] = useState(0);
@@ -684,14 +707,15 @@ export function WordBreakthrough({
     word: VocabWord;
   }>(null);
 
-  // Phase 4: 50m 3D Sniper Scope Context Verification
+  // Phase 4: 50m 3D Sniper Scope Transfer Verification (context_cloze / morph_form / usage_judge)
+  const [contextQueue, setContextQueue] = useState<TransferCombatItem[]>([]);
   const [contextIdx, setContextIdx] = useState(0);
-  const [contextOptions, setContextOptions] = useState<VocabWord[]>([]);
   const [contextFeedback, setContextFeedback] = useState<null | {
     ok: boolean;
     headshot?: boolean;
-    chosenId: string;
+    chosenIdx: number;
     correctWord: VocabWord;
+    question: TransferVocabQuestion;
     coinsDelta?: number;
   }>(null);
 
@@ -905,55 +929,69 @@ export function WordBreakthrough({
     );
   };
 
-  const buildFourOptions = useCallback(
-    (target: VocabWord, pool: VocabWord[]) => {
-      const distractors = shuffle(
-        pool.filter((w) => w.id !== target.id && w.word.toLowerCase() !== target.word.toLowerCase())
-      ).slice(0, 3);
-      const fallback =
-        distractors.length < 3
-          ? shuffle(
-              activeVocabPool.filter(
-                (w) =>
-                  w.id !== target.id &&
-                  !distractors.some((d) => d.id === w.id) &&
-                  w.word.toLowerCase() !== target.word.toLowerCase()
-              )
-            ).slice(0, 3 - distractors.length)
-          : [];
-      return shuffle([target, ...distractors, ...fallback]).slice(0, 4);
+  const buildBalancedSpellingRound = useCallback(
+    (word: VocabWord, avoidAnswerIndex?: number) => {
+      const pool = unitWords.length >= 4 ? unitWords : activeVocabPool;
+      const smartDistractors = pickSmartVocabDistractors(word, pool, 3, {
+        modality: 'zh2en',
+        fallbackPool: activeVocabPool,
+      });
+      const built = buildSpellingChoiceOptions(
+        word.word,
+        smartDistractors.length >= 3 ? [word, ...smartDistractors] : pool
+      );
+      const balanced = shuffleOptionsBalanced(built.options, built.answerIndex, `spell:${word.id}`, {
+        avoidAnswerIndex,
+      });
+      recordDynamicMutationServed(accountId, 1);
+      return {
+        options: [...balanced.options],
+        answerIndex: balanced.answerIndex,
+      };
     },
-    [activeVocabPool]
+    [unitWords, activeVocabPool, accountId]
   );
 
   const enterSnipePhase = useCallback(
     (words: VocabWord[]) => {
+      if (words.length === 0) return;
       if (snipeTimerRef.current) {
         window.clearTimeout(snipeTimerRef.current);
         snipeTimerRef.current = null;
       }
       pendingSnipeNextRef.current = null;
-      const q = shuffle(words).map((word, idx) => ({
-        word,
-        dir: (idx % 2 === 0 ? 'en2zh' : 'zh2en') as 'en2zh' | 'zh2en',
-      }));
+      const pool = unitWords.length >= 4 ? unitWords : activeVocabPool;
+      let prevModality: VocabModality | undefined;
+      const q: TransferCombatItem[] = shuffle(words).map((word) => {
+        const modality = selectNextVocabModality(state.vocabMastery[word.id], {
+          avoidModality: prevModality,
+        });
+        prevModality = modality;
+        const question = buildTransferVocabQuestion(word, pool, {
+          modality,
+          record: state.vocabMastery[word.id],
+          fallbackPool: activeVocabPool,
+          accountId,
+        });
+        return { word, question, isIsomorphicRetest: false };
+      });
       setSnipeQueue(q);
       setSnipeIdx(0);
       setSnipeFeedback(null);
       snipeTimeLeftRef.current = SNIPE_TIME_LIMIT;
       setSnipeTimeLeft(SNIPE_TIME_LIMIT);
-      setSnipeOptions(buildFourOptions(q[0].word, unitWords.length >= 4 ? unitWords : activeVocabPool));
       setPhase('snipe');
       setAdsActive(false);
-      setEmpDisabledIds([]);
+      setEmpDisabledLanes([]);
       setSlowMoActive(false);
       SFX.reloadWeapon();
-      // Only speak English aloud when prompt shows English -> choose Chinese!
-      if (q[0].dir === 'en2zh') {
-        speakEnglish(q[0].word.word, state.speechRate);
+      // Auto-speak ONLY when modality is audio_only or en2zh (NEVER leak silent zh2en/context/morph answers!)
+      const firstQ = q[0].question;
+      if (!firstQ.silentBeforeAnswer && firstQ.audioText) {
+        speakEnglish(firstQ.audioText, state.speechRate);
       }
     },
-    [buildFourOptions, unitWords, activeVocabPool, state.speechRate]
+    [unitWords, activeVocabPool, state.vocabMastery, state.speechRate, accountId]
   );
 
   const enterSpellPhase = useCallback(
@@ -964,45 +1002,64 @@ export function WordBreakthrough({
         spellTimerRef.current = null;
       }
       pendingSpellNextRef.current = null;
-      const q = shuffle(words);
-      const pool = unitWords.length >= 4 ? unitWords : activeVocabPool;
-      const firstChoice = buildSpellingChoiceOptions(q[0].word, pool);
+      const q: SpellQueueItem[] = shuffle(words).map((word) => ({
+        word,
+        isIsomorphicRetest: false,
+      }));
+      const firstChoice = buildBalancedSpellingRound(q[0].word);
       setSpellQueue(q);
       setSpellIdx(0);
       setSpellChoiceOptions(firstChoice.options);
       setSpellAnswerIdx(firstChoice.answerIndex);
       setShowHintLevel(0);
       setSpellFeedback(null);
-      setEmpDisabledIds([]);
+      setEmpDisabledLanes([]);
       setSlowMoActive(false);
       setPhase('spell');
       setAdsActive(false);
       SFX.reloadWeapon();
     },
-    [unitWords, activeVocabPool]
+    [buildBalancedSpellingRound]
   );
 
   const enterContextPhase = useCallback(
     (words: VocabWord[]) => {
+      if (words.length === 0) return;
       if (contextTimerRef.current) {
         window.clearTimeout(contextTimerRef.current);
         contextTimerRef.current = null;
       }
       pendingContextNextRef.current = null;
-      const q = shuffle(words);
-      setSquadWords(q);
+      const pool = unitWords.length >= 4 ? unitWords : activeVocabPool;
+      const transferModalities: readonly VocabModality[] = [
+        'context_cloze',
+        'morph_form',
+        'usage_judge',
+      ];
+      const shuffledWords = shuffle(words);
+      const q: TransferCombatItem[] = shuffledWords.map((word, idx) => {
+        const modality = transferModalities[idx % transferModalities.length];
+        const question = buildTransferVocabQuestion(word, pool, {
+          modality,
+          record: state.vocabMastery[word.id],
+          fallbackPool: activeVocabPool,
+          accountId,
+        });
+        return { word, question, isIsomorphicRetest: false };
+      });
+      setSquadWords(shuffledWords);
+      setContextQueue(q);
       setContextIdx(0);
       setContextFeedback(null);
-      setEmpDisabledIds([]);
+      setEmpDisabledLanes([]);
       setSlowMoActive(false);
       setEmpCharges((c) => Math.max(1, c));
       setSlowMoCharges((c) => Math.max(1, c));
-      setContextOptions(buildFourOptions(q[0], unitWords.length >= 4 ? unitWords : activeVocabPool));
       setPhase('context');
       setAdsActive(true);
       SFX.reloadWeapon();
     },
-    [buildFourOptions, unitWords, activeVocabPool]
+    [unitWords, activeVocabPool, state.vocabMastery, accountId]
   );
 
   const startRoamNow = useCallback(
@@ -1013,6 +1070,8 @@ export function WordBreakthrough({
       SFX.reloadWeapon();
       setShowArsenal(false);
       setShowWordPicker(false);
+      setOpsDrawerTab(null);
+      setShowModeStageSheet(false);
       setAdsActive(false);
       setActiveStage(stageDef.stage);
       setActiveRoamStageDef(stageDef);
@@ -1039,6 +1098,8 @@ export function WordBreakthrough({
       SFX.click();
       setShowArsenal(false);
       setShowWordPicker(false);
+      setOpsDrawerTab(null);
+      setShowModeStageSheet(false);
       setActiveTrial({
         mode: 'rematch',
         title: `再战补给试炼 · ${stageDef.shortTitle}`,
@@ -1055,6 +1116,36 @@ export function WordBreakthrough({
     [activeRoamStageDef.key, activeRoamTasks, lastRoamResult, curriculum, startRoamNow]
   );
 
+  // Optional non-blocking pre-stage warmup accessible inside 战备中心 (never blocks 1-click Sandbox entry!)
+  const openOptionalPreStageReview = useCallback(
+    (stageDef: CampaignStageDef) => {
+      if (stageDef.reviewPrevStage === null) return;
+      const prevDef = unitStages[stageDef.reviewPrevStage - 1];
+      const reviewTasks = buildPreStageReviewTasks(
+        stageDef.sector,
+        stageDef.reviewPrevStage,
+        curriculum
+      );
+      SFX.click();
+      setOpsDrawerTab(null);
+      setShowModeStageSheet(false);
+      setActiveTrial({
+        mode: 'review',
+        title: `可选战前热身 · 温故第 ${stageDef.reviewPrevStage} 关`,
+        subtitle: `完成 3 道「${prevDef?.title || '前一关'}」热身题即可满状态直接出击`,
+        accentColor: '#E2B86B',
+        tasks: reviewTasks,
+        passMinCorrect: Math.min(2, reviewTasks.length),
+        targetStageDef: stageDef,
+      });
+    },
+    [unitStages, curriculum]
+  );
+
+  // Streamlined 1-Click Sandbox Entry:
+  // - Keeps stage-locked progression check for locked stages
+  // - Keeps 3-question rematch recovery ONLY when retrying immediately after an actual defeat
+  // - Fuel & Pre-Stage Warmup are non-blocking optional tactical buffs inside 战备中心!
   const launchCampaignStage = useCallback(
     (stageIdx: StageIndex, customWords?: VocabWord[]) => {
       const access = canAccessTournamentStage(stageIdx, tournamentEvals);
@@ -1062,6 +1153,8 @@ export function WordBreakthrough({
         SFX.ricochet();
         setShowArsenal(false);
         setShowWordPicker(false);
+        setOpsDrawerTab(null);
+        setShowModeStageSheet(false);
         const missingPreview = access.missingGoals.slice(0, 2).join(' · ') || '完成上一阶段全部目标';
         showCallout(
           `第 ${stageIdx} 关尚未解锁 · 阶段晋级锁`,
@@ -1072,58 +1165,20 @@ export function WordBreakthrough({
         setShowTournamentModal(true);
         return;
       }
-      if (fuelStatus.level === 'refuel_needed') {
-        SFX.radioBeep();
-        setShowArsenal(false);
-        setShowWordPicker(false);
-        showCallout(
-          '战备燃料需要充能!',
-          '完成 6 轮三步战备充能即可满燃料 + 领手榴弹补给！',
-          'gold',
-          2600
-        );
-        setGadgetDockTab('study');
-        return;
-      }
       const stageDef = unitStages[stageIdx - 1] || unitStages[0];
       setActiveStage(stageDef.stage);
       if (attemptedStageKeys[stageDef.key]) {
         openRematchGate(stageDef, customWords);
         return;
       }
-      if (stageDef.reviewPrevStage !== null && !reviewedStageKeys[stageDef.key]) {
-        const prevDef = unitStages[stageDef.reviewPrevStage - 1];
-        const reviewTasks = buildPreStageReviewTasks(
-          stageDef.sector,
-          stageDef.reviewPrevStage,
-          curriculum
-        );
-        SFX.click();
-        setShowArsenal(false);
-        setShowWordPicker(false);
-        setActiveTrial({
-          mode: 'review',
-          title: `战前复盘 · 温故第 ${stageDef.reviewPrevStage} 关`,
-          subtitle: `空降「${stageDef.title}」前先过 3 道「${prevDef?.title || '前一关'}」技能热身（答对 ≥2 题立刻出击）`,
-          accentColor: '#38bdf8',
-          tasks: reviewTasks,
-          passMinCorrect: Math.min(2, reviewTasks.length),
-          targetStageDef: stageDef,
-          customWords,
-        });
-        return;
-      }
       startRoamNow(stageDef, customWords);
     },
     [
       tournamentEvals,
-      fuelStatus.level,
       showCallout,
       unitStages,
       attemptedStageKeys,
       openRematchGate,
-      reviewedStageKeys,
-      curriculum,
       startRoamNow,
     ]
   );
@@ -1180,6 +1235,8 @@ export function WordBreakthrough({
       SFX.reloadWeapon();
       setShowArsenal(false);
       setShowWordPicker(false);
+      setOpsDrawerTab(null);
+      setShowModeStageSheet(false);
       setAdsActive(false);
       setSquadWords(words);
       setSessionWordsCleared(words);
@@ -1194,7 +1251,7 @@ export function WordBreakthrough({
       setOperatorArmor(3);
       setEmpCharges(1);
       setSlowMoCharges(1);
-      setEmpDisabledIds([]);
+      setEmpDisabledLanes([]);
       setSlowMoActive(false);
       setHeadshotCount(0);
       setKillstreakBanner(null);
@@ -1231,7 +1288,11 @@ export function WordBreakthrough({
         equippedWeapon.coinBonusPct
       );
       setLastRoamResult(res);
-      setAttemptedStageKeys((prev) => ({ ...prev, [activeRoamStageDef.key]: true }));
+      // Require 3-question rematch recovery ONLY on retry immediately after actual defeat (never after clear!)
+      setAttemptedStageKeys((prev) => ({
+        ...prev,
+        [activeRoamStageDef.key]: !res.stageCleared && !res.extractedAtPad,
+      }));
       setMissedWordIds(res.missedTaskIds);
       setTotalChecks(100);
       setFirstTryHits(res.firstTryPct);
@@ -1429,7 +1490,7 @@ export function WordBreakthrough({
     setOperatorArmor(3);
     setEmpCharges(1);
     setSlowMoCharges(1);
-    setEmpDisabledIds([]);
+    setEmpDisabledLanes([]);
     setSlowMoActive(false);
     setPendingBatchWords(nextQueue);
     setSquadWords(nextWords);
@@ -1453,9 +1514,12 @@ export function WordBreakthrough({
 
   const currentSnipeItem = snipeQueue[snipeIdx];
   const currentSnipeWord = currentSnipeItem?.word;
-  const currentSnipeDir = currentSnipeItem?.dir ?? 'zh2en';
-  const currentContextWord = squadWords[contextIdx];
-  const currentSpellWord = spellQueue[spellIdx];
+  const currentSnipeQuestion = currentSnipeItem?.question;
+  const currentContextItem = contextQueue[contextIdx];
+  const currentContextWord = currentContextItem?.word;
+  const currentContextQuestion = currentContextItem?.question;
+  const currentSpellItem = spellQueue[spellIdx];
+  const currentSpellWord = currentSpellItem?.word;
 
   // ==================== TACTICAL DAMAGE & SKILLS: [Q] EMP / [E] SLOW-MO / [R] ORBITAL ULT ====================
   const applyDamagePenalty = useCallback(
@@ -1489,44 +1553,42 @@ export function WordBreakthrough({
 
   const activateEmpSkill = useCallback(() => {
     if (empCharges <= 0) return;
-    if (phase === 'snipe' && currentSnipeWord && !snipeFeedback) {
-      const wrongWithIdx = snipeOptions
-        .map((opt, idx) => ({ opt, idx }))
-        .filter((x) => x.opt.id !== currentSnipeWord.id && !empDisabledIds.includes(x.opt.id));
-      const toBlast = shuffle(wrongWithIdx).slice(0, 2);
+    if (phase === 'snipe' && currentSnipeQuestion && !snipeFeedback) {
+      const wrongLanes = currentSnipeQuestion.options
+        .map((_, idx) => idx)
+        .filter((idx) => idx !== currentSnipeQuestion.answerIndex && !empDisabledLanes.includes(idx));
+      const toBlast = shuffle(wrongLanes).slice(0, 2);
       if (toBlast.length === 0) return;
       setEmpCharges((c) => c - 1);
-      setEmpDisabledIds((prev) => [...prev, ...toBlast.map((x) => x.opt.id)]);
+      setEmpDisabledLanes((prev) => [...prev, ...toBlast]);
       const boosted = Math.min(SNIPE_TIME_LIMIT, snipeTimeLeftRef.current + 4);
       snipeTimeLeftRef.current = boosted;
       setSnipeTimeLeft(boosted);
       SFX.scanner();
       SFX.shieldBlock();
-      emitRangeShot(-3, true, { empWave: true, empEliminatedLanes: toBlast.map((x) => x.idx) });
+      emitRangeShot(-3, true, { empWave: true, empEliminatedLanes: toBlast });
       showCallout('EMP 电磁排雷!', '当场炸毁 2 个干扰目标 · 倒计时 +4s', 'cyan', 2200);
-    } else if (phase === 'context' && currentContextWord && !contextFeedback) {
-      const wrongWithIdx = contextOptions
-        .map((opt, idx) => ({ opt, idx }))
-        .filter((x) => x.opt.id !== currentContextWord.id && !empDisabledIds.includes(x.opt.id));
-      const toBlast = shuffle(wrongWithIdx).slice(0, 2);
+    } else if (phase === 'context' && currentContextQuestion && !contextFeedback) {
+      const wrongLanes = currentContextQuestion.options
+        .map((_, idx) => idx)
+        .filter((idx) => idx !== currentContextQuestion.answerIndex && !empDisabledLanes.includes(idx));
+      const toBlast = shuffle(wrongLanes).slice(0, 2);
       if (toBlast.length === 0) return;
       setEmpCharges((c) => c - 1);
-      setEmpDisabledIds((prev) => [...prev, ...toBlast.map((x) => x.opt.id)]);
+      setEmpDisabledLanes((prev) => [...prev, ...toBlast]);
       SFX.scanner();
       SFX.shieldBlock();
-      emitRangeShot(-3, true, { empWave: true, empEliminatedLanes: toBlast.map((x) => x.idx) });
+      emitRangeShot(-3, true, { empWave: true, empEliminatedLanes: toBlast });
       showCallout('EMP 电磁排雷!', '50M 阵地 2 个假目标已瘫痪', 'cyan', 2200);
     }
   }, [
     empCharges,
     phase,
-    currentSnipeWord,
+    currentSnipeQuestion,
     snipeFeedback,
-    snipeOptions,
-    empDisabledIds,
-    currentContextWord,
+    empDisabledLanes,
+    currentContextQuestion,
     contextFeedback,
-    contextOptions,
     emitRangeShot,
     showCallout,
   ]);
@@ -1537,9 +1599,9 @@ export function WordBreakthrough({
     setSlowMoCharges((c) => c - 1);
     setSlowMoActive(true);
     SFX.scanner();
-    // Only replay slow English audio when the prompt itself is English (en2zh); NEVER leak zh2en/context answers!
-    if (phase === 'snipe' && currentSnipeDir === 'en2zh' && currentSnipeWord) {
-      speakEnglish(currentSnipeWord.word, 0.72);
+    // Only replay slow English audio when modality permits audio before answer (en2zh / audio_only)!
+    if (phase === 'snipe' && currentSnipeQuestion && !currentSnipeQuestion.silentBeforeAnswer && currentSnipeQuestion.audioText) {
+      speakEnglish(currentSnipeQuestion.audioText, 0.72);
       showCallout(
         mpLearning ? '缓时力场 · SLOW-MO!' : '子弹时间 · SLOW-MO!',
         '敌方减速 70% · 清晰慢速重播读音',
@@ -1556,7 +1618,7 @@ export function WordBreakthrough({
     }
     if (slowMoTimerRef.current) window.clearTimeout(slowMoTimerRef.current);
     slowMoTimerRef.current = window.setTimeout(() => setSlowMoActive(false), 6500);
-  }, [slowMoCharges, slowMoActive, phase, currentSnipeDir, currentSnipeWord, mpLearning, showCallout]);
+  }, [slowMoCharges, slowMoActive, phase, currentSnipeQuestion, mpLearning, showCallout]);
 
   // Mode 4: MOBA Tower Clash — [R] Sky-Splitting 3D Orbital Ultimate!
   const activateOrbitalUlt = useCallback(() => {
@@ -1569,26 +1631,26 @@ export function WordBreakthrough({
     setEarnedCoins((c) => c + 180);
 
     let blastedLanes: number[] = [];
-    if (phase === 'snipe' && currentSnipeWord && !snipeFeedback) {
-      const wrongWithIdx = snipeOptions
-        .map((opt, idx) => ({ opt, idx }))
-        .filter((x) => x.opt.id !== currentSnipeWord.id && !empDisabledIds.includes(x.opt.id));
-      const toBlast = shuffle(wrongWithIdx).slice(0, 2);
+    if (phase === 'snipe' && currentSnipeQuestion && !snipeFeedback) {
+      const wrongLanes = currentSnipeQuestion.options
+        .map((_, idx) => idx)
+        .filter((idx) => idx !== currentSnipeQuestion.answerIndex && !empDisabledLanes.includes(idx));
+      const toBlast = shuffle(wrongLanes).slice(0, 2);
       if (toBlast.length > 0) {
-        setEmpDisabledIds((prev) => [...prev, ...toBlast.map((x) => x.opt.id)]);
-        blastedLanes = toBlast.map((x) => x.idx);
+        setEmpDisabledLanes((prev) => [...prev, ...toBlast]);
+        blastedLanes = toBlast;
       }
       const boosted = Math.min(SNIPE_TIME_LIMIT, snipeTimeLeftRef.current + 4);
       snipeTimeLeftRef.current = boosted;
       setSnipeTimeLeft(boosted);
-    } else if (phase === 'context' && currentContextWord && !contextFeedback) {
-      const wrongWithIdx = contextOptions
-        .map((opt, idx) => ({ opt, idx }))
-        .filter((x) => x.opt.id !== currentContextWord.id && !empDisabledIds.includes(x.opt.id));
-      const toBlast = shuffle(wrongWithIdx).slice(0, 2);
+    } else if (phase === 'context' && currentContextQuestion && !contextFeedback) {
+      const wrongLanes = currentContextQuestion.options
+        .map((_, idx) => idx)
+        .filter((idx) => idx !== currentContextQuestion.answerIndex && !empDisabledLanes.includes(idx));
+      const toBlast = shuffle(wrongLanes).slice(0, 2);
       if (toBlast.length > 0) {
-        setEmpDisabledIds((prev) => [...prev, ...toBlast.map((x) => x.opt.id)]);
-        blastedLanes = toBlast.map((x) => x.idx);
+        setEmpDisabledLanes((prev) => [...prev, ...toBlast]);
+        blastedLanes = toBlast;
       }
     } else if (phase === 'spell') {
       setShowHintLevel(2);
@@ -1607,13 +1669,11 @@ export function WordBreakthrough({
     gameMode,
     ultCharge,
     phase,
-    currentSnipeWord,
+    currentSnipeQuestion,
     snipeFeedback,
-    snipeOptions,
-    empDisabledIds,
-    currentContextWord,
+    empDisabledLanes,
+    currentContextQuestion,
     contextFeedback,
-    contextOptions,
     emitRangeShot,
     showCallout,
   ]);
@@ -1625,32 +1685,32 @@ export function WordBreakthrough({
       const stock = eco.gadgetStock[id] || 0;
       if (stock <= 0) {
         SFX.ammoEmpty();
-        showCallout('战术道具已耗尽!', '回大厅点「道具/补给」完成 6 轮三步充能即可补充！', 'danger', 2200);
+        showCallout('战术道具已耗尽!', '回大厅点「战备中心」补给充能即可补充！', 'danger', 2200);
         return;
       }
 
       onConsumeGadget(id);
 
       const eliminateWrongs = (count: number): number[] => {
-        if (phase === 'snipe' && currentSnipeWord && !snipeFeedback) {
-          const wrongWithIdx = snipeOptions
-            .map((opt, idx) => ({ opt, idx }))
-            .filter((x) => x.opt.id !== currentSnipeWord.id && !empDisabledIds.includes(x.opt.id));
-          const toBlast = shuffle(wrongWithIdx).slice(0, count);
+        if (phase === 'snipe' && currentSnipeQuestion && !snipeFeedback) {
+          const wrongLanes = currentSnipeQuestion.options
+            .map((_, idx) => idx)
+            .filter((idx) => idx !== currentSnipeQuestion.answerIndex && !empDisabledLanes.includes(idx));
+          const toBlast = shuffle(wrongLanes).slice(0, count);
           if (toBlast.length > 0) {
-            setEmpDisabledIds((prev) => [...prev, ...toBlast.map((x) => x.opt.id)]);
+            setEmpDisabledLanes((prev) => [...prev, ...toBlast]);
           }
-          return toBlast.map((x) => x.idx);
+          return toBlast;
         }
-        if (phase === 'context' && currentContextWord && !contextFeedback) {
-          const wrongWithIdx = contextOptions
-            .map((opt, idx) => ({ opt, idx }))
-            .filter((x) => x.opt.id !== currentContextWord.id && !empDisabledIds.includes(x.opt.id));
-          const toBlast = shuffle(wrongWithIdx).slice(0, count);
+        if (phase === 'context' && currentContextQuestion && !contextFeedback) {
+          const wrongLanes = currentContextQuestion.options
+            .map((_, idx) => idx)
+            .filter((idx) => idx !== currentContextQuestion.answerIndex && !empDisabledLanes.includes(idx));
+          const toBlast = shuffle(wrongLanes).slice(0, count);
           if (toBlast.length > 0) {
-            setEmpDisabledIds((prev) => [...prev, ...toBlast.map((x) => x.opt.id)]);
+            setEmpDisabledLanes((prev) => [...prev, ...toBlast]);
           }
-          return toBlast.map((x) => x.idx);
+          return toBlast;
         }
         return [];
       };
@@ -1702,13 +1762,11 @@ export function WordBreakthrough({
       phase,
       eco.gadgetStock,
       onConsumeGadget,
-      currentSnipeWord,
+      currentSnipeQuestion,
       snipeFeedback,
-      snipeOptions,
-      empDisabledIds,
-      currentContextWord,
+      empDisabledLanes,
+      currentContextQuestion,
       contextFeedback,
-      contextOptions,
       gameMode,
       emitRangeShot,
       showCallout,
@@ -1774,17 +1832,15 @@ export function WordBreakthrough({
     fn();
   }, []);
 
-  // ==================== PHASE 2: 3D SNIPE COUNTDOWN, TIMEOUT & ANSWER ====================
+  // ==================== PHASE 2: 3D SNIPE COUNTDOWN, TIMEOUT & 6-MODALITY ANSWER ====================
   useEffect(() => {
     snipeTimeLeftRef.current = snipeTimeLeft;
   }, [snipeTimeLeft]);
 
   const handleSnipeTimeout = useCallback(() => {
-    if (!currentSnipeWord || !currentSnipeItem || snipeFeedback) return;
-    const correctLane = Math.max(
-      0,
-      snipeOptions.findIndex((o) => o.id === currentSnipeWord.id)
-    );
+    if (!currentSnipeWord || !currentSnipeItem || !currentSnipeQuestion || snipeFeedback) return;
+    const correctLane = currentSnipeQuestion.answerIndex;
+    const pool = unitWords.length >= 4 ? unitWords : activeVocabPool;
     setTotalChecks((c) => c + 1);
     setCombo(0);
     applyDamagePenalty(Math.floor(Math.random() * 4), true);
@@ -1792,57 +1848,81 @@ export function WordBreakthrough({
     setMissedWordIds((prev) =>
       prev.includes(currentSnipeWord.id) ? prev : [...prev, currentSnipeWord.id]
     );
-    setSnipeQueue((prev) => [...prev, currentSnipeItem]);
+
+    // Synthesize a BRAND-NEW isomorphic variant (different modality + different slot) scheduled 2-3 items ahead!
+    const isomorphicQ = buildIsomorphicVocabRetest(
+      currentSnipeWord,
+      pool,
+      currentSnipeQuestion.modality,
+      {
+        missedAnswerIndex: currentSnipeQuestion.answerIndex,
+        fallbackPool: activeVocabPool,
+        accountId,
+      }
+    );
+    const isomorphicItem: TransferCombatItem = {
+      word: currentSnipeWord,
+      question: isomorphicQ,
+      isIsomorphicRetest: true,
+    };
+    const nextQueue = [...snipeQueue];
+    const insertAt = Math.min(nextQueue.length, snipeIdx + 3);
+    nextQueue.splice(insertAt, 0, isomorphicItem);
+    setSnipeQueue(nextQueue);
+
     speakEnglish(currentSnipeWord.word, state.speechRate);
     onRecordAnswer({
       dimension: 'vocab',
       correct: false,
       vocabId: currentSnipeWord.id,
-      vocabMode: 'recognition',
+      vocabMode: PRODUCTIVE_VOCAB_MODALITIES.includes(currentSnipeQuestion.modality)
+        ? 'spelling'
+        : 'recognition',
+      vocabModality: currentSnipeQuestion.modality,
+      isIsomorphicRetest: Boolean(currentSnipeItem.isIsomorphicRetest),
       coinsBonus: 0,
     });
     setSnipeFeedback({
       ok: false,
       timedOut: true,
-      chosenId: '__timeout__',
+      chosenIdx: -1,
       correctWord: currentSnipeWord,
+      question: currentSnipeQuestion,
       coinsDelta: 0,
     });
 
     const nextIdx = snipeIdx + 1;
-    const nextLen = snipeQueue.length + 1;
-    const nextItem = snipeQueue[nextIdx] || currentSnipeItem;
+    const nextItem = nextQueue[nextIdx];
     pendingSnipeNextRef.current = () => {
-      if (nextIdx >= nextLen) {
+      if (!nextItem) {
         enterSpellPhase(squadWords);
       } else {
         setSnipeIdx(nextIdx);
         setSnipeFeedback(null);
-        setEmpDisabledIds([]);
+        setEmpDisabledLanes([]);
         snipeTimeLeftRef.current = SNIPE_TIME_LIMIT;
         setSnipeTimeLeft(SNIPE_TIME_LIMIT);
-        setSnipeOptions(buildFourOptions(nextItem.word, unitWords.length >= 4 ? unitWords : activeVocabPool));
-        if (nextItem.dir === 'en2zh') {
-          speakEnglish(nextItem.word.word, state.speechRate);
+        if (!nextItem.question.silentBeforeAnswer && nextItem.question.audioText) {
+          speakEnglish(nextItem.question.audioText, state.speechRate);
         }
       }
     };
   }, [
     currentSnipeWord,
     currentSnipeItem,
+    currentSnipeQuestion,
     snipeFeedback,
-    snipeOptions,
-    applyDamagePenalty,
-    emitRangeShot,
-    state.speechRate,
-    onRecordAnswer,
-    snipeIdx,
-    snipeQueue,
-    enterSpellPhase,
-    squadWords,
-    buildFourOptions,
     unitWords,
     activeVocabPool,
+    applyDamagePenalty,
+    emitRangeShot,
+    accountId,
+    snipeQueue,
+    snipeIdx,
+    state.speechRate,
+    onRecordAnswer,
+    enterSpellPhase,
+    squadWords,
   ]);
 
   useEffect(() => {
@@ -1865,17 +1945,20 @@ export function WordBreakthrough({
   }, [phase, snipeFeedback, snipeIdx, slowMoActive]);
 
   const handleSnipeChoice = useCallback(
-    (chosen: VocabWord, laneIdx?: number, isHeadshot = false) => {
-      if (!currentSnipeWord || !currentSnipeItem || snipeFeedback || empDisabledIds.includes(chosen.id)) return;
-      const resolvedLane =
-        typeof laneIdx === 'number'
-          ? laneIdx
-          : Math.max(0, snipeOptions.findIndex((o) => o.id === chosen.id));
-      const correctLane = Math.max(
-        0,
-        snipeOptions.findIndex((o) => o.id === currentSnipeWord.id)
-      );
-      const ok = chosen.id === currentSnipeWord.id;
+    (laneIdx: number, isHeadshot = false) => {
+      if (
+        !currentSnipeWord ||
+        !currentSnipeItem ||
+        !currentSnipeQuestion ||
+        snipeFeedback ||
+        empDisabledLanes.includes(laneIdx)
+      ) {
+        return;
+      }
+      if (laneIdx < 0 || laneIdx >= currentSnipeQuestion.options.length) return;
+
+      const correctLane = currentSnipeQuestion.answerIndex;
+      const ok = laneIdx === correctLane;
       const nextChecks = totalChecks + 1;
       const nextHits = firstTryHits + (ok ? 1 : 0);
       const nextCombo = ok ? combo + 1 : 0;
@@ -1892,18 +1975,20 @@ export function WordBreakthrough({
       setSnipeFeedback({
         ok,
         headshot: ok && isHeadshot,
-        chosenId: chosen.id,
+        chosenIdx: laneIdx,
         correctWord: currentSnipeWord,
+        question: currentSnipeQuestion,
         coinsDelta: deltaCoins,
       });
 
       SFX.weaponFire(equippedWeapon.archetype);
-      emitRangeShot(resolvedLane, ok, {
+      emitRangeShot(laneIdx, ok, {
         headshot: ok && isHeadshot,
         overdrive: nextCombo >= 3,
         revealCorrectLane: ok ? undefined : correctLane,
       });
 
+      let nextQueue = snipeQueue;
       if (ok) {
         setCombo(nextCombo);
         setEarnedCoins((c) => c + deltaCoins);
@@ -1920,17 +2005,44 @@ export function WordBreakthrough({
         if (isHeadshot) setHeadshotCount((h) => h + 1);
         SFX.hit(isHeadshot ? nextCombo + 3 : nextCombo);
         triggerKillstreak(nextCombo, isHeadshot);
-        // Reinforce pronunciation right AFTER answering zh->en!
-        if (currentSnipeItem.dir === 'zh2en') {
+        recordConceptTransferPass(accountId, {
+          conceptId: currentSnipeWord.id,
+          conceptType: 'vocab',
+          modalityOrFormat: currentSnipeQuestion.modality,
+          fingerprint: currentSnipeQuestion.fingerprint,
+          isIsomorphicRetest: Boolean(currentSnipeItem.isIsomorphicRetest),
+        });
+        // Reinforce pronunciation right AFTER answering silent modalities!
+        if (currentSnipeQuestion.silentBeforeAnswer) {
           speakEnglish(currentSnipeWord.word, state.speechRate);
         }
       } else {
         setCombo(0);
-        applyDamagePenalty(resolvedLane, false);
+        applyDamagePenalty(laneIdx, false);
         setMissedWordIds((prev) =>
           prev.includes(currentSnipeWord.id) ? prev : [...prev, currentSnipeWord.id]
         );
-        setSnipeQueue((prev) => [...prev, currentSnipeItem]);
+        // NEVER verbatim replay! Synthesize a fresh isomorphic transfer retest 2-3 items ahead
+        const pool = unitWords.length >= 4 ? unitWords : activeVocabPool;
+        const isomorphicQ = buildIsomorphicVocabRetest(
+          currentSnipeWord,
+          pool,
+          currentSnipeQuestion.modality,
+          {
+            missedAnswerIndex: currentSnipeQuestion.answerIndex,
+            fallbackPool: activeVocabPool,
+            accountId,
+          }
+        );
+        const isomorphicItem: TransferCombatItem = {
+          word: currentSnipeWord,
+          question: isomorphicQ,
+          isIsomorphicRetest: true,
+        };
+        nextQueue = [...snipeQueue];
+        const insertAt = Math.min(nextQueue.length, snipeIdx + 3);
+        nextQueue.splice(insertAt, 0, isomorphicItem);
+        setSnipeQueue(nextQueue);
         SFX.ricochet();
         SFX.damage();
         speakEnglish(currentSnipeWord.word, state.speechRate);
@@ -1941,26 +2053,28 @@ export function WordBreakthrough({
         dimension: 'vocab',
         correct: ok,
         vocabId: currentSnipeWord.id,
-        vocabMode: 'recognition',
+        vocabMode: PRODUCTIVE_VOCAB_MODALITIES.includes(currentSnipeQuestion.modality)
+          ? 'spelling'
+          : 'recognition',
+        vocabModality: currentSnipeQuestion.modality,
+        isIsomorphicRetest: Boolean(currentSnipeItem.isIsomorphicRetest),
         coinsBonus: 0,
       });
 
       const advanceSnipeNow = () => {
         const nextIdx = snipeIdx + 1;
-        const nextLen = ok ? snipeQueue.length : snipeQueue.length + 1;
-        if (nextIdx >= nextLen) {
+        const nextItem = nextQueue[nextIdx];
+        if (!nextItem) {
           enterSpellPhase(squadWords);
         } else {
-          const nextItem = ok ? snipeQueue[nextIdx] : snipeQueue[nextIdx] || currentSnipeItem;
           setSnipeIdx(nextIdx);
           setSnipeFeedback(null);
-          setEmpDisabledIds([]);
+          setEmpDisabledLanes([]);
           snipeTimeLeftRef.current = SNIPE_TIME_LIMIT;
           setSnipeTimeLeft(SNIPE_TIME_LIMIT);
-          setSnipeOptions(buildFourOptions(nextItem.word, unitWords.length >= 4 ? unitWords : activeVocabPool));
-          // Speak ONLY when next prompt is English -> choose Chinese!
-          if (nextItem.dir === 'en2zh') {
-            speakEnglish(nextItem.word.word, state.speechRate);
+          // Speak ONLY when next modality allows audio before answer (en2zh / audio_only)!
+          if (!nextItem.question.silentBeforeAnswer && nextItem.question.audioText) {
+            speakEnglish(nextItem.question.audioText, state.speechRate);
           }
         }
       };
@@ -1980,9 +2094,9 @@ export function WordBreakthrough({
     [
       currentSnipeWord,
       currentSnipeItem,
+      currentSnipeQuestion,
       snipeFeedback,
-      empDisabledIds,
-      snipeOptions,
+      empDisabledLanes,
       totalChecks,
       firstTryHits,
       snipeTimeLeft,
@@ -1993,13 +2107,13 @@ export function WordBreakthrough({
       emitRangeShot,
       triggerKillstreak,
       applyDamagePenalty,
+      accountId,
       state.speechRate,
       onRecordAnswer,
       snipeIdx,
       snipeQueue,
       enterSpellPhase,
       squadWords,
-      buildFourOptions,
       unitWords,
       activeVocabPool,
     ]
@@ -2007,7 +2121,7 @@ export function WordBreakthrough({
 
   // ==================== PHASE 3: 3D ARMORED CORE / MOTHERSHIP / VAULT / TURRET PRECISION SPELLING CHOICE ====================
   const advanceSpell = useCallback(
-    (nextQueue: VocabWord[], currentChecks: number, currentHits: number, currentCoins: number) => {
+    (nextQueue: SpellQueueItem[], currentChecks: number, currentHits: number, currentCoins: number) => {
       const nextIdx = spellIdx + 1;
       if (nextIdx >= nextQueue.length) {
         if (gameMode === 'extraction') {
@@ -2027,9 +2141,8 @@ export function WordBreakthrough({
           enterContextPhase(squadWords);
         }
       } else {
-        const nextWord = nextQueue[nextIdx];
-        const pool = unitWords.length >= 4 ? unitWords : activeVocabPool;
-        const built = buildSpellingChoiceOptions(nextWord.word, pool);
+        const nextEntry = nextQueue[nextIdx];
+        const built = buildBalancedSpellingRound(nextEntry.word, nextEntry.prevAnswerIdx);
         setSpellIdx(nextIdx);
         setSpellChoiceOptions(built.options);
         setSpellAnswerIdx(built.answerIndex);
@@ -2046,14 +2159,13 @@ export function WordBreakthrough({
       showCallout,
       enterContextPhase,
       squadWords,
-      unitWords,
-      activeVocabPool,
+      buildBalancedSpellingRound,
     ]
   );
 
   const handleSpellChoice = useCallback(
     (choiceIdx: number) => {
-      if (!currentSpellWord || spellFeedback) return;
+      if (!currentSpellWord || !currentSpellItem || spellFeedback) return;
       const pickedWord = spellChoiceOptions[choiceIdx];
       if (!pickedWord) return;
 
@@ -2090,6 +2202,14 @@ export function WordBreakthrough({
         triggerKillstreak(nextCombo);
         speakEnglish(target.word, state.speechRate);
 
+        recordConceptTransferPass(accountId, {
+          conceptId: target.id,
+          conceptType: 'vocab',
+          modalityOrFormat: 'zh2en',
+          fingerprint: `spell:${target.id}:slot${spellAnswerIdx}`,
+          isIsomorphicRetest: Boolean(currentSpellItem.isIsomorphicRetest),
+        });
+
         const hitVerb =
           gameMode === 'siege'
             ? '母舰护盾击穿！'
@@ -2111,6 +2231,8 @@ export function WordBreakthrough({
           correct: true,
           vocabId: target.id,
           vocabMode: 'spelling',
+          vocabModality: 'zh2en',
+          isIsomorphicRetest: Boolean(currentSpellItem.isIsomorphicRetest),
           coinsBonus: 0,
         });
         if (spellTimerRef.current) window.clearTimeout(spellTimerRef.current);
@@ -2126,16 +2248,24 @@ export function WordBreakthrough({
         setMissedWordIds((prev) => (prev.includes(target.id) ? prev : [...prev, target.id]));
         const alreadyQueuedLater = spellQueue
           .slice(spellIdx + 1)
-          .some((w) => w.id === target.id);
-        const nextQueue = alreadyQueuedLater ? spellQueue : [...spellQueue, target];
+          .some((item) => item.word.id === target.id);
+        let nextQueue = spellQueue;
         if (!alreadyQueuedLater) {
+          // Schedule fresh distractor + anti-repeat slot variant 2-3 items ahead!
+          nextQueue = [...spellQueue];
+          const insertAt = Math.min(nextQueue.length, spellIdx + 3);
+          nextQueue.splice(insertAt, 0, {
+            word: target,
+            isIsomorphicRetest: true,
+            prevAnswerIdx: spellAnswerIdx,
+          });
           setSpellQueue(nextQueue);
         }
         setSpellFeedback({
           ok: false,
           pickedIdx: choiceIdx,
           correctIdx: spellAnswerIdx,
-          message: `装甲弹开！正确拼写：${target.word} ${target.ipa}（${target.zh}）｜音节：${splitSyllables(target.word).join(' · ')}｜${target.tip}（已加入队尾复测）`,
+          message: `装甲弹开！正确拼写：${target.word} ${target.ipa}（${target.zh}）｜音节：${splitSyllables(target.word).join(' · ')}｜${target.tip}（已安排异构复测）`,
           word: target,
         });
         speakEnglish(target.word, state.speechRate);
@@ -2144,6 +2274,8 @@ export function WordBreakthrough({
           correct: false,
           vocabId: target.id,
           vocabMode: 'spelling',
+          vocabModality: 'zh2en',
+          isIsomorphicRetest: Boolean(currentSpellItem.isIsomorphicRetest),
           wrongBounty: {
             sourceType: 'vocab',
             sector: target.sector,
@@ -2153,6 +2285,8 @@ export function WordBreakthrough({
             options: spellChoiceOptions,
             ruleOrTip: `音节拆分：${splitSyllables(target.word).join(' · ')}｜常考：${target.tip}`,
             rewardCoins: 350,
+            wordId: target.id,
+            modality: 'zh2en',
           },
         });
         if (spellTimerRef.current) {
@@ -2167,6 +2301,7 @@ export function WordBreakthrough({
     },
     [
       currentSpellWord,
+      currentSpellItem,
       spellFeedback,
       spellChoiceOptions,
       spellAnswerIdx,
@@ -2180,6 +2315,7 @@ export function WordBreakthrough({
       earnedCoins,
       emitRangeShot,
       triggerKillstreak,
+      accountId,
       state.speechRate,
       onRecordAnswer,
       advanceSpell,
@@ -2189,18 +2325,21 @@ export function WordBreakthrough({
     ]
   );
 
-  // ==================== PHASE 4: 50M 3D SNIPER SCOPE CONTEXT ====================
-  const handleContextChoice = (chosen: VocabWord, laneIdx?: number, isHeadshot = false) => {
-    if (!currentContextWord || contextFeedback || empDisabledIds.includes(chosen.id)) return;
-    const resolvedLane =
-      typeof laneIdx === 'number'
-        ? laneIdx
-        : Math.max(0, contextOptions.findIndex((o) => o.id === chosen.id));
-    const correctLane = Math.max(
-      0,
-      contextOptions.findIndex((o) => o.id === currentContextWord.id)
-    );
-    const ok = chosen.id === currentContextWord.id;
+  // ==================== PHASE 4: 50M 3D SNIPER SCOPE TRANSFER VERIFICATION ====================
+  const handleContextChoice = (laneIdx: number, isHeadshot = false) => {
+    if (
+      !currentContextWord ||
+      !currentContextItem ||
+      !currentContextQuestion ||
+      contextFeedback ||
+      empDisabledLanes.includes(laneIdx)
+    ) {
+      return;
+    }
+    if (laneIdx < 0 || laneIdx >= currentContextQuestion.options.length) return;
+
+    const correctLane = currentContextQuestion.answerIndex;
+    const ok = laneIdx === correctLane;
     const nextChecks = totalChecks + 1;
     const nextHits = firstTryHits + (ok ? 1 : 0);
     const nextCombo = ok ? combo + 1 : 0;
@@ -2216,18 +2355,20 @@ export function WordBreakthrough({
     setContextFeedback({
       ok,
       headshot: ok && isHeadshot,
-      chosenId: chosen.id,
+      chosenIdx: laneIdx,
       correctWord: currentContextWord,
+      question: currentContextQuestion,
       coinsDelta: deltaCoins,
     });
 
     SFX.weaponFire(equippedWeapon.archetype);
-    emitRangeShot(resolvedLane, ok, {
+    emitRangeShot(laneIdx, ok, {
       headshot: ok && isHeadshot,
       overdrive: nextCombo >= 3,
       revealCorrectLane: ok ? undefined : correctLane,
     });
 
+    let nextQueue = contextQueue;
     if (ok) {
       setCombo(nextCombo);
       setEarnedCoins(nextCoins);
@@ -2241,10 +2382,45 @@ export function WordBreakthrough({
       if (isHeadshot) setHeadshotCount((h) => h + 1);
       SFX.hit(isHeadshot ? nextCombo + 4 : nextCombo + 2);
       triggerKillstreak(nextCombo, isHeadshot);
+      recordConceptTransferPass(accountId, {
+        conceptId: currentContextWord.id,
+        conceptType: 'vocab',
+        modalityOrFormat: currentContextQuestion.modality,
+        fingerprint: currentContextQuestion.fingerprint,
+        isIsomorphicRetest: Boolean(currentContextItem.isIsomorphicRetest),
+      });
       speakEnglish(currentContextWord.example, state.speechRate);
     } else {
       setCombo(0);
-      applyDamagePenalty(resolvedLane, false);
+      applyDamagePenalty(laneIdx, false);
+      setMissedWordIds((prev) =>
+        prev.includes(currentContextWord.id) ? prev : [...prev, currentContextWord.id]
+      );
+      // Schedule an unseen isomorphic transfer retest 2-3 items ahead (zero verbatim replay!)
+      const pool = unitWords.length >= 4 ? unitWords : activeVocabPool;
+      const alreadyRetestedLater = contextQueue
+        .slice(contextIdx + 1)
+        .some((item) => item.word.id === currentContextWord.id);
+      if (!alreadyRetestedLater) {
+        const isomorphicQ = buildIsomorphicVocabRetest(
+          currentContextWord,
+          pool,
+          currentContextQuestion.modality,
+          {
+            missedAnswerIndex: currentContextQuestion.answerIndex,
+            fallbackPool: activeVocabPool,
+            accountId,
+          }
+        );
+        nextQueue = [...contextQueue];
+        const insertAt = Math.min(nextQueue.length, contextIdx + 3);
+        nextQueue.splice(insertAt, 0, {
+          word: currentContextWord,
+          question: isomorphicQ,
+          isIsomorphicRetest: true,
+        });
+        setContextQueue(nextQueue);
+      }
       SFX.ricochet();
       SFX.damage();
       speakEnglish(currentContextWord.example, state.speechRate);
@@ -2255,13 +2431,18 @@ export function WordBreakthrough({
       dimension: 'vocab',
       correct: ok,
       vocabId: currentContextWord.id,
-      vocabMode: 'recognition',
+      vocabMode: PRODUCTIVE_VOCAB_MODALITIES.includes(currentContextQuestion.modality)
+        ? 'spelling'
+        : 'recognition',
+      vocabModality: currentContextQuestion.modality,
+      isIsomorphicRetest: Boolean(currentContextItem.isIsomorphicRetest),
       coinsBonus: 0,
     });
 
     const advanceContextNow = () => {
       const nextIdx = contextIdx + 1;
-      if (nextIdx >= squadWords.length) {
+      const nextItem = nextQueue[nextIdx];
+      if (!nextItem) {
         if (gameMode === 'extraction') {
           enterExtractDecision(nextHits, nextChecks, nextCoins);
         } else {
@@ -2270,10 +2451,10 @@ export function WordBreakthrough({
       } else {
         setContextIdx(nextIdx);
         setContextFeedback(null);
-        setEmpDisabledIds([]);
-        setContextOptions(
-          buildFourOptions(squadWords[nextIdx], unitWords.length >= 4 ? unitWords : activeVocabPool)
-        );
+        setEmpDisabledLanes([]);
+        if (!nextItem.question.silentBeforeAnswer && nextItem.question.audioText) {
+          speakEnglish(nextItem.question.audioText, state.speechRate);
+        }
       }
     };
 
@@ -2294,6 +2475,16 @@ export function WordBreakthrough({
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      if (e.key === 'Escape') {
+        if (opsDrawerTab) {
+          setOpsDrawerTab(null);
+          return;
+        }
+        if (showModeStageSheet) {
+          setShowModeStageSheet(false);
+          return;
+        }
+      }
       if (
         activeTrial ||
         showArsenal ||
@@ -2304,7 +2495,9 @@ export function WordBreakthrough({
         showEnvModal ||
         showTournamentModal ||
         showGachaModal ||
-        Boolean(gadgetDockTab)
+        Boolean(gadgetDockTab) ||
+        Boolean(opsDrawerTab) ||
+        showModeStageSheet
       ) {
         return;
       }
@@ -2358,17 +2551,17 @@ export function WordBreakthrough({
         activateSlowMoSkill();
         return;
       }
-      if (phase === 'snipe' && !snipeFeedback && ['1', '2', '3', '4'].includes(e.key)) {
+      if (phase === 'snipe' && !snipeFeedback && currentSnipeQuestion && ['1', '2', '3', '4'].includes(e.key)) {
         const idx = Number(e.key) - 1;
-        if (snipeOptions[idx]) handleSnipeChoice(snipeOptions[idx], idx, false);
+        if (idx < currentSnipeQuestion.options.length) handleSnipeChoice(idx, false);
       }
       if (phase === 'spell' && !spellFeedback && ['1', '2', '3', '4'].includes(e.key)) {
         const idx = Number(e.key) - 1;
         if (spellChoiceOptions[idx]) handleSpellChoice(idx);
       }
-      if (phase === 'context' && !contextFeedback && ['1', '2', '3', '4'].includes(e.key)) {
+      if (phase === 'context' && !contextFeedback && currentContextQuestion && ['1', '2', '3', '4'].includes(e.key)) {
         const idx = Number(e.key) - 1;
-        if (contextOptions[idx]) handleContextChoice(contextOptions[idx], idx, false);
+        if (idx < currentContextQuestion.options.length) handleContextChoice(idx, false);
       }
     };
     window.addEventListener('keydown', onKey);
@@ -2386,24 +2579,24 @@ export function WordBreakthrough({
         : phase;
 
   const active3DTargets = useMemo(() => {
-    if (phase === 'snipe') {
-      return snipeOptions.map((opt) => ({
-        id: opt.id,
-        word: currentSnipeDir === 'en2zh' ? opt.zh : opt.word,
-        destroyed: Boolean(snipeFeedback?.ok && snipeFeedback.chosenId === opt.id),
-        empDisabled: empDisabledIds.includes(opt.id),
+    if (phase === 'snipe' && currentSnipeQuestion) {
+      return currentSnipeQuestion.options.map((optText, idx) => ({
+        id: `${currentSnipeQuestion.id}-${idx}`,
+        word: optText,
+        destroyed: Boolean(snipeFeedback?.ok && snipeFeedback.chosenIdx === idx),
+        empDisabled: empDisabledLanes.includes(idx),
       }));
     }
-    if (phase === 'context') {
-      return contextOptions.map((opt) => ({
-        id: opt.id,
-        word: opt.word,
-        destroyed: Boolean(contextFeedback?.ok && contextFeedback.chosenId === opt.id),
-        empDisabled: empDisabledIds.includes(opt.id),
+    if (phase === 'context' && currentContextQuestion) {
+      return currentContextQuestion.options.map((optText, idx) => ({
+        id: `${currentContextQuestion.id}-${idx}`,
+        word: optText,
+        destroyed: Boolean(contextFeedback?.ok && contextFeedback.chosenIdx === idx),
+        empDisabled: empDisabledLanes.includes(idx),
       }));
     }
     return [];
-  }, [phase, snipeOptions, currentSnipeDir, snipeFeedback, contextOptions, contextFeedback, empDisabledIds]);
+  }, [phase, currentSnipeQuestion, snipeFeedback, currentContextQuestion, contextFeedback, empDisabledLanes]);
 
   const armorPct = useMemo(() => {
     if (phase !== 'spell' || !currentSpellWord) return 100;
@@ -2416,6 +2609,7 @@ export function WordBreakthrough({
   const activeModeLabel = mpLearning ? MP_SAFE_MODE_MAP[gameMode].label : activeGameMeta.label;
   const activeModeCta = mpLearning ? MP_SAFE_MODE_MAP[gameMode].ctaLabel : activeGameMeta.ctaLabel;
   const activeModeHint = mpLearning ? MP_SAFE_MODE_MAP[gameMode].hint : activeGameMeta.hint;
+  const contextTotalCount = Math.max(contextQueue.length, squadWords.length);
 
   const phaseTitleMap: Record<SquadPhase, string> = {
     map: showArsenal
@@ -2455,14 +2649,14 @@ export function WordBreakthrough({
             : `3/4 · 精准拼写选配 · 重甲核心 (${spellIdx + 1}/${spellQueue.length})`,
     context:
       gameMode === 'extraction'
-        ? `4/4 · 50M 撤离掩护 (${contextIdx + 1}/${squadWords.length})`
+        ? `4/4 · 50M 撤离掩护 (${contextIdx + 1}/${contextTotalCount})`
         : gameMode === 'tower'
           ? mpLearning
-            ? `4/4 · 50M 能量总解 (${contextIdx + 1}/${squadWords.length})`
-            : `4/4 · 50M 推塔总攻 (${contextIdx + 1}/${squadWords.length})`
+            ? `4/4 · 50M 能量总解 (${contextIdx + 1}/${contextTotalCount})`
+            : `4/4 · 50M 推塔总攻 (${contextIdx + 1}/${contextTotalCount})`
           : mpLearning
-            ? `4/4 · 50M 光学共振 (${contextIdx + 1}/${squadWords.length})`
-            : `4/4 · 50M 狙击 (${contextIdx + 1}/${squadWords.length})`,
+            ? `4/4 · 50M 光学共振 (${contextIdx + 1}/${contextTotalCount})`
+            : `4/4 · 50M 狙击 (${contextIdx + 1}/${contextTotalCount})`,
     extract_decision: mpLearning
       ? `${VAULT_TIERS[Math.min(2, vaultTier)].tag} · 星库光门已开启！`
       : `${VAULT_TIERS[Math.min(2, vaultTier)].tag} · 金库已爆开！`,
@@ -2519,6 +2713,7 @@ export function WordBreakthrough({
   );
   const enabledParentDropsCount = eco.parentDrops.filter((d) => d.enabled && !d.claimedAt).length;
   const totalGadgetCount = Object.values(eco.gadgetStock).reduce((sum, n) => sum + (n || 0), 0);
+  const opsPrepBadgeCount = readyParentDropCount + gachaState.keys + warehousePendingCount;
   const orderedCombatGadgets = useMemo(
     () =>
       [...TACTICAL_GADGETS].sort((a, b) => {
@@ -2702,10 +2897,14 @@ export function WordBreakthrough({
               }
             }}
             onShootTargetIndex={(idx, isHeadshot) => {
-              if (phase === 'snipe' && snipeOptions[idx]) {
-                handleSnipeChoice(snipeOptions[idx], idx, isHeadshot);
-              } else if (phase === 'context' && contextOptions[idx]) {
-                handleContextChoice(contextOptions[idx], idx, isHeadshot);
+              if (phase === 'snipe' && currentSnipeQuestion && idx < currentSnipeQuestion.options.length) {
+                handleSnipeChoice(idx, isHeadshot);
+              } else if (
+                phase === 'context' &&
+                currentContextQuestion &&
+                idx < currentContextQuestion.options.length
+              ) {
+                handleContextChoice(idx, isHeadshot);
               }
             }}
           />
@@ -2718,34 +2917,20 @@ export function WordBreakthrough({
             </div>
           )}
 
-          {/* ULTRA-CLEAN TOP HUD */}
+          {/* MINIMALIST FLAGSHIP TOP HUD */}
           <div className="range3d-hud-top">
             <div className="range3d-hud-cluster">
               {phase === 'map' && !showArsenal ? (
                 <div className="range3d-telemetry-plate">
-                  <span
-                    className="range3d-pill"
-                    style={{
-                      borderColor: combatPower.skin.color,
-                      color: combatPower.skin.color,
-                    }}
-                  >
-                    <strong>{activeMpBlaster ? activeMpBlaster.name.slice(0, 6) : activeRangeWeapon.code}</strong>
-                    <span style={{ opacity: 0.85, fontSize: 11 }}>
-                      Lv.{state.weaponLevels?.[activeRangeWeapon.id] || 1}
-                    </span>
-                  </span>
-                  {mpLearning && (
-                    <span className="mp-scifi-badge" id="mp-scifi-mode-badge">
-                      <IconBolt size={11} />
-                      <span>星能词阵</span>
-                    </span>
-                  )}
                   <button
                     id="btn-open-records"
                     type="button"
-                    className="range3d-pill emerald"
-                    style={{ cursor: 'pointer' }}
+                    className="range3d-pill"
+                    style={{
+                      cursor: 'pointer',
+                      borderColor: combatPower.skin.color,
+                      color: '#f8fafc',
+                    }}
                     onClick={() => {
                       SFX.click();
                       setShowRecordModal(true);
@@ -2756,11 +2941,24 @@ export function WordBreakthrough({
                         : '查看个人本地存档、靶场校准战力与通关记录'
                     }
                   >
-                    <IconBolt size={12} />
-                    <span className="telemetry-power-label">{mpLearning ? '星力' : '战力'}</span>
-                    <span>+{combatPower.totalDamageBonusPct}%</span>
-                    <History size={11} style={{ opacity: 0.78 }} />
+                    <strong style={{ color: combatPower.skin.color }}>
+                      {activeMpBlaster ? activeMpBlaster.name.slice(0, 6) : activeRangeWeapon.code}
+                    </strong>
+                    <span style={{ opacity: 0.85, fontSize: 11 }}>
+                      Lv.{state.weaponLevels?.[activeRangeWeapon.id] || 1}
+                    </span>
+                    <span style={{ opacity: 0.45 }}>·</span>
+                    <IconBolt size={11} />
+                    <span style={{ color: '#34d399', fontWeight: 800 }}>
+                      +{combatPower.totalDamageBonusPct}%
+                    </span>
                   </button>
+                  {mpLearning && (
+                    <span className="mp-scifi-badge" id="mp-scifi-mode-badge">
+                      <IconBolt size={11} />
+                      <span>星能词阵</span>
+                    </span>
+                  )}
                 </div>
               ) : (
                 <>
@@ -2830,52 +3028,11 @@ export function WordBreakthrough({
                       : `${combo} 连杀`}
                 </span>
               )}
-              {phase === 'map' && !showArsenal && lobbyHits > 0 && (
-                <span className="range3d-pill emerald">
-                  {mpLearning ? '共振' : '命中'} ×{lobbyHits}
-                  {lobbyHeadshots > 0 ? ` · ${mpLearning ? '精准共振' : '爆头'} ×${lobbyHeadshots}` : ''}
-                </span>
-              )}
-              {phase === 'map' &&
-                !showArsenal &&
-                gachaState.featuredCardId &&
-                (() => {
-                  const card = getGachaCardById(gachaState.featuredCardId);
-                  if (!card) return null;
-                  const meta = GACHA_RARITY_META[card.rarity];
-                  const cardName = mpLearning ? sanitizeTacticalCopyForMp(card.name) : card.name;
-                  return (
-                    <button
-                      id="btn-lobby-featured-card"
-                      type="button"
-                      className="range3d-pill"
-                      style={{
-                        cursor: 'pointer',
-                        borderColor: card.glowHex,
-                        color: '#fef3c7',
-                        background: 'rgba(20, 18, 38, 0.88)',
-                      }}
-                      onClick={() => {
-                        SFX.click();
-                        setShowGachaModal(true);
-                      }}
-                      title={
-                        mpLearning
-                          ? `大厅典藏展示：${meta.shortTag} · ${cardName}（点击打开星穹典藏图鉴馆）`
-                          : `大厅王牌展示：${meta.shortTag} · ${card.name}（点击打开王牌图鉴）`
-                      }
-                    >
-                      <Sparkles size={11} style={{ color: card.glowHex }} />
-                      <span>
-                        {meta.shortTag} · {cardName.slice(0, 6)}
-                      </span>
-                    </button>
-                  );
-                })()}
             </div>
 
             <div className="range3d-hud-cluster range3d-hud-actions">
-              {(phase === 'map' && !showArsenal) || phase === 'snipe' ? (
+              {/* ADS toggle shown STRICTLY during active combat (hidden in Lobby!) */}
+              {phase === 'snipe' ? (
                 <button
                   id="btn-toggle-ads"
                   type="button"
@@ -2904,6 +3061,8 @@ export function WordBreakthrough({
                   onClick={() => {
                     SFX.click();
                     setShowWordPicker(false);
+                    setOpsDrawerTab(null);
+                    setShowModeStageSheet(false);
                     setPreviewWeaponId(equippedWeapon.id);
                     setPreviewSkinId(state.equippedSkin || 'default');
                     setPreviewDeltaSkinId(cosmetics.equippedSkin);
@@ -2921,7 +3080,47 @@ export function WordBreakthrough({
                       : '星能器校准'
                     : showArsenal
                       ? '返回战场'
-                      : '3D 换枪/皮肤'}
+                      : '3D 改枪台'}
+                </button>
+              )}
+
+              {phase === 'map' && !showArsenal && (
+                <button
+                  id="btn-open-ops-drawer"
+                  type="button"
+                  className={`btn btn-sm ${opsPrepBadgeCount > 0 ? 'btn-outline-gold' : 'btn-secondary'}`}
+                  onClick={() => {
+                    SFX.click();
+                    setShowModeStageSheet(false);
+                    setOpsDrawerTab('supply');
+                  }}
+                  title={
+                    mpLearning
+                      ? '打开学习中心（补给空投 / 仓库图鉴 / 赛季星区 / 玩法地图）'
+                      : '打开战备中心（补给空投 / 仓库图鉴 / 赛季星区 / 玩法战区）'
+                  }
+                >
+                  <SlidersHorizontal size={13} />
+                  <span>{mpLearning ? '学习中心' : '战备中心'}</span>
+                  {opsPrepBadgeCount > 0 && (
+                    <span
+                      className="ops-badge-count"
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 3,
+                        padding: '1px 6px',
+                        borderRadius: 999,
+                        background: '#E2B86B',
+                        color: '#0D1117',
+                        fontSize: 10.5,
+                        fontWeight: 800,
+                        lineHeight: 1.2,
+                      }}
+                    >
+                      ●{opsPrepBadgeCount}
+                    </span>
+                  )}
                 </button>
               )}
 
@@ -2941,330 +3140,31 @@ export function WordBreakthrough({
             </div>
           </div>
 
-          {/* ULTRA-CLEAN LOBBY ACTION DOCK: ECO/K12 STRIP + 5 DELTA MODES + 5-STAGE CAMPAIGN + LAUNCH */}
+          {/* SLEEK 2-ROW, 4-CONTROL FLAGSHIP LOBBY LAUNCH BAR (~98px · >=70% UNOBSTRUCTED 3D VISTA) */}
           {phase === 'map' && !showArsenal && (
-            <div className="range3d-lobby-dock">
-              {/* Compact K12 Grade / Daily-Sprint Full Plan / Delta Gadgets & Fuel / Parent Airdrop Strip */}
-              <div className="lobby-eco-strip">
+            <div className="range3d-lobby-dock lobby-dock-v18">
+              {/* Row 1: Mode & Stage Selector + Unit Select + Word Picker */}
+              <div className="lobby-v18-row1">
                 <button
-                  id="btn-open-k12-curriculum"
+                  id="btn-open-mode-stage-sheet"
                   type="button"
-                  className="lobby-grade-pill"
+                  className="btn btn-secondary btn-sm lobby-mode-stage-btn"
                   onClick={() => {
                     SFX.click();
-                    setShowK12Modal(true);
+                    setOpsDrawerTab(null);
+                    setShowModeStageSheet(true);
                   }}
-                  title="查看星域等级与向上挑战更高星区（调低需指挥官终端）"
+                  title="切换 5 种 3D 玩法模式、5 关卡进度与战区地图"
                 >
-                  <GraduationCap size={12} />
-                  <span>
-                    Lv.{curriculum.currentGrade}
-                    {curriculum.currentSemester === 1 ? '上' : '下'} · 星区
+                  <Compass size={14} style={{ color: '#E2B86B', flexShrink: 0 }} />
+                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {gameMode === 'roam'
+                      ? `${activeModeLabel} · 第${activeStage}关`
+                      : activeModeLabel}
                   </span>
+                  <ChevronDown size={13} style={{ opacity: 0.78, flexShrink: 0 }} />
                 </button>
 
-                <button
-                  id="btn-open-daily-plan"
-                  type="button"
-                  className="lobby-fuel-pill"
-                  onClick={() => {
-                    SFX.click();
-                    setShowDailyPlanModal(true);
-                  }}
-                  title="今日 6 项星域行动进度"
-                >
-                  <CalendarClock size={12} />
-                  <span>
-                    {regionProfile.studyMode === 'sprint' ? '极速冲榜' : '常规巡航'} · 今日行动{' '}
-                    {dailyPlan.completedCount}/6
-                  </span>
-                </button>
-
-                <button
-                  id="btn-open-gadget-dock"
-                  type="button"
-                  className={`lobby-fuel-pill ${
-                    fuelStatus.level === 'refuel_needed'
-                      ? 'empty'
-                      : fuelStatus.level === 'warning'
-                        ? 'warn'
-                        : ''
-                  }`}
-                  onClick={() => {
-                    SFX.click();
-                    setGadgetDockTab('gadgets');
-                  }}
-                  title={fuelStatus.bannerText}
-                >
-                  <Package size={12} />
-                  <span>
-                    道具×{totalGadgetCount} ·{' '}
-                    {fuelStatus.level === 'refuel_needed'
-                      ? '需战备充能'
-                      : fuelStatus.level === 'warning'
-                        ? '燃料偏低'
-                        : '补给/燃料'}
-                  </span>
-                </button>
-
-                <button
-                  id="btn-open-parent-drops"
-                  type="button"
-                  className={`lobby-parent-drop-pill ${
-                    readyParentDropCount > 0 ? 'ready has-unclaimed' : ''
-                  }`}
-                  onClick={() => {
-                    SFX.click();
-                    setGadgetDockTab('parent_drops');
-                  }}
-                  title="查看指挥官投放的专属空投奖励进度"
-                >
-                  {readyParentDropCount > 0 && <span className="lobby-drop-dot" />}
-                  <Gift size={12} />
-                  <span>
-                    家长空投
-                    {readyParentDropCount > 0
-                      ? `(${readyParentDropCount}可领)`
-                      : enabledParentDropsCount > 0
-                        ? `(${enabledParentDropsCount})`
-                        : ''}
-                  </span>
-                </button>
-
-                <button
-                  id="btn-open-exam-tournament"
-                  type="button"
-                  className="lobby-parent-drop-pill"
-                  onClick={() => {
-                    SFX.click();
-                    setShowTournamentModal(true);
-                  }}
-                  title="查看赛季 5 阶段闯关晋级图、星区评级矩阵与暗影悬赏清零赛"
-                >
-                  <Trophy size={12} />
-                  <span>
-                    赛季闯关 {tournamentEvals.filter((e) => e.completed).length}/5
-                  </span>
-                </button>
-
-                <button
-                  id="btn-open-tactical-gacha"
-                  type="button"
-                  className={`lobby-gacha-pill ${gachaState.keys > 0 ? 'has-keys' : ''}`}
-                  onClick={() => {
-                    SFX.click();
-                    setShowGachaModal(true);
-                  }}
-                  title={
-                    mpLearning
-                      ? gachaState.featuredCardId
-                        ? `星穹典藏图鉴馆 · 当前展示：${sanitizeTacticalCopyForMp(getGachaCardById(gachaState.featuredCardId)?.name || '典藏卡')}`
-                        : '星穹典藏图鉴馆 · 完成闯关行动即可 100% 确定铸造新卡'
-                      : gachaState.featuredCardId
-                        ? `王牌卡池抽卡 · 当前展示：${getGachaCardById(gachaState.featuredCardId)?.name || '王牌卡'}`
-                        : '星穹王牌空投抽卡 · 完成闯关行动即可免费赢取星穹密匙'
-                  }
-                >
-                  <IconCardDeck size={13} />
-                  <span>{mpLearning ? '典藏铸造' : '空投抽卡'}</span>
-                  <span className="gacha-key-badge">
-                    <IconKey size={11} />
-                    <span>{gachaState.keys}</span>
-                  </span>
-                </button>
-
-                {onOpenWarehouse && (
-                  <button
-                    id="btn-open-warehouse"
-                    type="button"
-                    className={`lobby-gacha-pill ${warehousePendingCount > 0 ? 'has-keys' : ''}`}
-                    onClick={() => {
-                      SFX.click();
-                      onOpenWarehouse();
-                    }}
-                    title={
-                      mpLearning
-                        ? '打开星能物资仓库（道具装配 / 专属技能升级 / 物资箱开启）'
-                        : '打开战备仓库（战术道具 / 专属技能升级 / 战利品宝箱开启）'
-                    }
-                  >
-                    <IconCrate size={13} />
-                    <span>{mpLearning ? '物资仓库' : '战备仓库'}</span>
-                    {warehousePendingCount > 0 && (
-                      <span className="gacha-key-badge">{warehousePendingCount}</span>
-                    )}
-                  </button>
-                )}
-
-                <button
-                  id="btn-open-env-picker"
-                  type="button"
-                  className="lobby-grade-pill"
-                  onClick={() => {
-                    SFX.click();
-                    setShowEnvModal(true);
-                  }}
-                  title={`战区地图：${curMapSpec.name} · 天气：${curWeatherSpec.name}（点击切换 5 地图 × 5 天气）`}
-                >
-                  <IconGlobe size={12} />
-                  <span>
-                    {curMapSpec.name} · {curWeatherSpec.name}
-                  </span>
-                </button>
-              </div>
-
-              <div className="range3d-mode-bar five-modes" role="tablist" aria-label="选择 3D 玩法模式">
-                {GAME_MODES_3D.map((m) => {
-                  const active = gameMode === m.id;
-                  const ModeIcon =
-                    m.id === 'roam'
-                      ? Compass
-                      : m.id === 'range'
-                        ? Crosshair
-                        : m.id === 'siege'
-                          ? Radar
-                          : m.id === 'extraction'
-                            ? Gem
-                            : Swords;
-                  const dispLabel = mpLearning ? MP_SAFE_MODE_MAP[m.id].label : m.label;
-                  const dispShort = mpLearning ? MP_SAFE_MODE_MAP[m.id].shortLabel : m.shortLabel;
-                  return (
-                    <button
-                      key={m.id}
-                      id={`btn-mode-${m.id}`}
-                      type="button"
-                      role="tab"
-                      aria-selected={active}
-                      className={`range3d-mode-pill ${active ? 'active' : ''}`}
-                      onClick={() => {
-                        SFX.click();
-                        setGameMode(m.id);
-                        setVaultTier(0);
-                        setVaultBreached(false);
-                        setTowerHpPct(100);
-                      }}
-                    >
-                      <ModeIcon size={14} style={active ? { color: '#E2B86B' } : undefined} />
-                      <span className="mode-label-full">{dispLabel}</span>
-                      <span className="mode-label-short">{dispShort}</span>
-                    </button>
-                  );
-                })}
-              </div>
-
-              {gameMode === 'roam' ? (
-                <>
-                  {/* 5-STAGE SYSTEMATIC CAMPAIGN SELECTOR (Stages 1-4 Single Topic, Stage 5 Boss) */}
-                  <div className="range3d-stage-strip" role="radiogroup" aria-label="选择本单元关卡">
-                    {unitStages.map((st) => {
-                      const rec = state.campaignStages?.[st.key];
-                      const isSelected = activeStage === st.stage;
-                      const skinInfo = getSkinSpec(st.rewardSkinId);
-                      const needsClaim = Boolean(rec?.cleared && !rec.rewardClaimed);
-                      const stageAccess = canAccessTournamentStage(st.stage, tournamentEvals);
-                      const isStageLocked = !stageAccess.allowed;
-                      return (
-                        <button
-                          key={st.key}
-                          id={`btn-stage-${st.stage}`}
-                          type="button"
-                          role="radio"
-                          aria-checked={isSelected}
-                          className={`range3d-stage-chip ${isSelected ? 'active' : ''} ${
-                            rec?.cleared ? 'cleared' : ''
-                          } ${st.stage === 5 ? 'boss' : ''} ${needsClaim ? 'unclaimed' : ''}`}
-                          style={isStageLocked ? { opacity: 0.65 } : undefined}
-                          title={
-                            isStageLocked
-                              ? `阶段未解锁：${stageAccess.missingGoals.slice(0, 2).join(' · ')}`
-                              : st.title
-                          }
-                          onClick={() => {
-                            SFX.click();
-                            setActiveStage(st.stage);
-                          }}
-                        >
-                          <span className="stage-chip-label">{st.shortTitle}</span>
-                          <span
-                            className="stage-chip-badge"
-                            style={{
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              color: isStageLocked
-                                ? '#647287'
-                                : needsClaim
-                                  ? '#E2B86B'
-                                  : rec?.cleared
-                                    ? '#34D399'
-                                    : '#9AA6B8',
-                            }}
-                          >
-                            {isStageLocked ? (
-                              <IconLock size={11} />
-                            ) : needsClaim ? (
-                              '可领'
-                            ) : rec?.cleared ? (
-                              '已通'
-                            ) : st.stage === 5 ? (
-                              mpLearning ? (
-                                '领主'
-                              ) : (
-                                '首领'
-                              )
-                            ) : (
-                              skinInfo.tierLabel.slice(0, 2)
-                            )}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  <div className={`range3d-stage-focus-row ${claimableStage ? 'has-claim' : 'no-claim'}`}>
-                    <span className="range3d-stage-focus-text">
-                      <span
-                        className="tag"
-                        style={{
-                          marginRight: 6,
-                          fontSize: 10.5,
-                          padding: '1px 6px',
-                          color: '#CBD4E1',
-                          background: 'rgba(255, 255, 255, 0.05)',
-                          border: '1px solid rgba(255, 255, 255, 0.10)',
-                        }}
-                      >
-                        {sanitizeTacticalCopyForMp(stageTheme.badge)}
-                      </span>
-                      <strong>{activeStageDef.title}</strong> · {sanitizeTacticalCopyForMp(activeStageDef.knowledgeFocus)}
-                      {activeStageDef.reviewPrevStage ? `（战前先温故第 ${activeStageDef.reviewPrevStage} 关）` : ''}
-                    </span>
-                    {claimableStage && (
-                      <button
-                        id="btn-claim-stage-reward"
-                        type="button"
-                        className="btn btn-sm btn-outline-gold range3d-claim-cta"
-                        onClick={() =>
-                          openRewardClaimTrial({
-                            skinId: claimableStage.rewardSkinId,
-                            stageKey: claimableStage.key,
-                            nextWeaponLevel: claimableStage.rewardWeaponLevel,
-                            rewardTitle: claimableStage.rewardTitle,
-                          })
-                        }
-                      >
-                        <Gift size={13} /> 试炼领「{getSkinSpec(claimableStage.rewardSkinId).tierLabel.slice(0, 2)}」奖
-                      </button>
-                    )}
-                  </div>
-                </>
-              ) : (
-                <div className="range3d-mode-caption">
-                  {activeModeHint} · 当前最高 <strong>{state.rangeBestScore || 0}</strong> 分（
-                  {combatPower.rangeTier.label} → {mpLearning ? '共振星力' : '实战伤害'} +{combatPower.rangeTier.damageBonusPct}%）
-                </div>
-              )}
-
-              <div className="range3d-lobby-row">
                 <select
                   id="wb-unit-select"
                   aria-label="选择单元"
@@ -3289,57 +3189,91 @@ export function WordBreakthrough({
                   })}
                 </select>
 
-                <div className="range3d-lobby-actions">
+                <button
+                  id="btn-open-word-picker"
+                  type="button"
+                  className={`btn btn-sm ${selectedIds.length > 0 ? 'btn-emerald' : 'btn-secondary'}`}
+                  onClick={() => {
+                    SFX.click();
+                    setShowWordPicker(true);
+                  }}
+                >
+                  <ListChecks size={14} />
+                  <span>{selectedIds.length > 0 ? `已选 ${selectedIds.length} 词` : '选词'}</span>
+                </button>
+              </div>
+
+              {/* Row 2: Compact Map/Weather OR Claimable Stage Reward + ONE Dominant Champagne-Gold Launch CTA */}
+              <div className="lobby-v18-row2">
+                {claimableStage ? (
                   <button
-                    id="btn-open-word-picker"
+                    id="btn-claim-stage-reward"
                     type="button"
-                    className={`btn btn-sm ${selectedIds.length > 0 ? 'btn-emerald' : 'btn-secondary'}`}
+                    className="btn btn-sm btn-outline-gold range3d-claim-cta"
+                    onClick={() =>
+                      openRewardClaimTrial({
+                        skinId: claimableStage.rewardSkinId,
+                        stageKey: claimableStage.key,
+                        nextWeaponLevel: claimableStage.rewardWeaponLevel,
+                        rewardTitle: claimableStage.rewardTitle,
+                      })
+                    }
+                  >
+                    <Gift size={13} />
+                    <span>领「{getSkinSpec(claimableStage.rewardSkinId).tierLabel.slice(0, 2)}」奖</span>
+                  </button>
+                ) : (
+                  <button
+                    id="btn-open-env-picker"
+                    type="button"
+                    className="lobby-env-compact-pill"
                     onClick={() => {
                       SFX.click();
-                      setShowWordPicker(true);
+                      setShowEnvModal(true);
                     }}
+                    title={`战区地图：${curMapSpec.name} · 天气：${curWeatherSpec.name}（点击切换）`}
                   >
-                    <ListChecks size={15} />
+                    <IconGlobe size={12} />
                     <span>
-                      {selectedIds.length > 0 ? `已选 ${selectedIds.length} 词` : '选词'}
+                      {stripUiEmoji(curMapSpec.name)} · {stripUiEmoji(curWeatherSpec.name)}
                     </span>
                   </button>
+                )}
 
-                  <button
-                    id="btn-wb-random-5"
-                    type="button"
-                    className="btn btn-primary btn-launch-aaa"
-                    onClick={() => {
-                      if (gameMode === 'roam') {
-                        launchCampaignStage(
-                          activeStage,
-                          selectedWordsList.length > 0 ? selectedWordsList : undefined
-                        );
-                      } else if (selectedIds.length > 0) {
-                        launchSelectedWords(selectedIds.length > 5);
-                      } else {
-                        launchRandomFive(true);
-                      }
-                    }}
-                  >
-                    <Crosshair size={16} />
-                    <span>
-                      {gameMode === 'roam'
-                        ? attemptedStageKeys[activeStageDef.key]
-                          ? `再战第 ${activeStage} 关（需答3题）`
-                          : activeStage === 5
-                            ? mpLearning
-                              ? `挑战第 5 关星域领主`
-                              : `迎战第 5 关总 BOSS`
-                            : mpLearning
-                              ? `进入第 ${activeStage} 关 (${activeStageDef.crateCount}箱)`
-                              : `空降第 ${activeStage} 关 (${activeStageDef.crateCount}箱)`
-                        : selectedIds.length > 0
-                          ? `${activeModeCta} (${selectedIds.length}词)`
-                          : `${activeModeCta} · 5词`}
-                    </span>
-                  </button>
-                </div>
+                <button
+                  id="btn-wb-random-5"
+                  type="button"
+                  className="btn btn-primary btn-launch-aaa lobby-primary-cta"
+                  onClick={() => {
+                    if (gameMode === 'roam') {
+                      launchCampaignStage(
+                        activeStage,
+                        selectedWordsList.length > 0 ? selectedWordsList : undefined
+                      );
+                    } else if (selectedIds.length > 0) {
+                      launchSelectedWords(selectedIds.length > 5);
+                    } else {
+                      launchRandomFive(true);
+                    }
+                  }}
+                >
+                  <Crosshair size={16} />
+                  <span>
+                    {gameMode === 'roam'
+                      ? attemptedStageKeys[activeStageDef.key]
+                        ? `再战第 ${activeStage} 关 · 3题复测`
+                        : activeStage === 5
+                          ? mpLearning
+                            ? '挑战第 5 关星域领主'
+                            : '迎战第 5 关总 BOSS'
+                          : mpLearning
+                            ? `进入第 ${activeStage} 关 · ${activeStageDef.crateCount}箱`
+                            : `空降第 ${activeStage} 关 · ${activeStageDef.crateCount}箱`
+                      : selectedIds.length > 0
+                        ? `${activeModeCta} (${selectedIds.length}词)`
+                        : `${activeModeCta} · 5词`}
+                  </span>
+                </button>
               </div>
             </div>
           )}
@@ -4185,29 +4119,64 @@ export function WordBreakthrough({
           </div>
         )}
 
-        {/* ==================== PHASE 2 OVERLAY: 3D LIVE-FIRE TARGET ELIMINATION ==================== */}
-        {phase === 'snipe' && currentSnipeWord && (
+        {/* ==================== PHASE 2 OVERLAY: 3D LIVE-FIRE 6-MODALITY TRANSFER ELIMINATION ==================== */}
+        {phase === 'snipe' && currentSnipeWord && currentSnipeQuestion && (
           <>
             <div className="range3d-intel-banner">
               <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', justifyContent: 'center' }}>
-                {currentSnipeDir === 'en2zh' ? (
+                <span
+                  className={`tag ${
+                    currentSnipeQuestion.modality === 'audio_only' ||
+                    currentSnipeQuestion.modality === 'en2zh'
+                      ? 'tag-cyan'
+                      : 'tag-amber'
+                  }`}
+                >
+                  {VOCAB_MODALITY_LABELS[currentSnipeQuestion.modality]}
+                </span>
+                {currentSnipeItem?.isIsomorphicRetest && (
+                  <span className="tag" style={{ color: '#E2B86B', background: 'rgba(226,184,107,0.14)' }}>
+                    异构复测
+                  </span>
+                )}
+                {currentSnipeQuestion.blindAudio ? (
                   <>
-                    <span className="tag tag-cyan">英 → 中</span>
-                    <strong style={{ fontSize: 22, color: '#f8fafc' }}>{currentSnipeWord.word}</strong>
                     <button
                       type="button"
-                      className="btn btn-secondary btn-sm"
-                      style={{ fontFamily: 'var(--font-mono)', color: '#7dd3fc' }}
-                      onClick={() => speakEnglish(currentSnipeWord.word, state.speechRate)}
+                      className="btn btn-primary btn-sm"
+                      onClick={() =>
+                        speakEnglish(
+                          currentSnipeQuestion.audioText || currentSnipeWord.word,
+                          state.speechRate
+                        )
+                      }
                     >
-                      <Headphones size={13} /> {currentSnipeWord.ipa}
+                      <Volume2 size={14} /> 听声辨词 · 重播读音
                     </button>
+                    <span style={{ fontSize: 13, color: '#cbd5e1', fontWeight: 600 }}>
+                      {stripUiEmoji(currentSnipeQuestion.subPrompt || '盲听锁定唯一目标')}
+                    </span>
                   </>
                 ) : (
                   <>
-                    <span className="tag tag-amber">中 → 英</span>
-                    <span className="tag tag-amber">{currentSnipeWord.pos}</span>
-                    <strong style={{ fontSize: 20, color: '#f8fafc' }}>{currentSnipeWord.zh}</strong>
+                    <strong style={{ fontSize: currentSnipeQuestion.prompt.length > 26 ? 15.5 : 21, color: '#f8fafc' }}>
+                      {stripUiEmoji(currentSnipeQuestion.prompt)}
+                    </strong>
+                    {currentSnipeQuestion.ipa && !currentSnipeQuestion.silentBeforeAnswer && (
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        style={{ fontFamily: 'var(--font-mono)', color: '#7dd3fc' }}
+                        onClick={() =>
+                          speakEnglish(
+                            currentSnipeQuestion.audioText || currentSnipeWord.word,
+                            state.speechRate
+                          )
+                        }
+                      >
+                        <Headphones size={13} /> {currentSnipeQuestion.ipa}
+                      </button>
+                    )}
                   </>
                 )}
                 <span
@@ -4221,6 +4190,11 @@ export function WordBreakthrough({
                   {snipeFeedback && !snipeFeedback.ok ? '已暂停复盘' : `${snipeTimeLeft.toFixed(1)}s`}
                 </span>
               </div>
+              {!currentSnipeQuestion.blindAudio && currentSnipeQuestion.subPrompt && (
+                <div style={{ fontSize: 12, color: '#cbd5e1', marginTop: 4 }}>
+                  {stripUiEmoji(currentSnipeQuestion.subPrompt)}
+                </div>
+              )}
               <div className="progress-track" style={{ height: 4, marginTop: 6 }}>
                 <div
                   className="progress-fill"
@@ -4267,16 +4241,14 @@ export function WordBreakthrough({
                       <div style={{ lineHeight: 1.45 }}>
                         <AlertTriangle size={14} style={{ display: 'inline', verticalAlign: '-2px', marginRight: 5 }} />
                         {snipeFeedback.timedOut ? '倒计时超时遭反击！' : '打偏掉甲！'}
-                        正确目标：<strong style={{ color: '#fde047' }}>{snipeFeedback.correctWord.word}</strong>{' '}
+                        正确目标：<strong style={{ color: '#fde047' }}>{snipeFeedback.question.correctText}</strong>{' '}
                         <span style={{ fontFamily: 'var(--font-mono)', color: '#7dd3fc' }}>
-                          {snipeFeedback.correctWord.ipa}
+                          {snipeFeedback.correctWord.word} {snipeFeedback.correctWord.ipa}
                         </span>{' '}
                         ({snipeFeedback.correctWord.pos} {snipeFeedback.correctWord.zh})
-                        {snipeFeedback.correctWord.tip ? (
-                          <div style={{ fontSize: 12, color: '#fde68a', marginTop: 3, fontWeight: 500 }}>
-                            记忆要点：{snipeFeedback.correctWord.tip}（已加入队尾复测）
-                          </div>
-                        ) : null}
+                        <div style={{ fontSize: 12, color: '#fde68a', marginTop: 3, fontWeight: 500 }}>
+                          {snipeFeedback.question.explanation}（已安排 2–3 题后异构变式复测）
+                        </div>
                       </div>
                       <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', justifyContent: 'center' }}>
                         <button
@@ -4375,13 +4347,14 @@ export function WordBreakthrough({
               </div>
 
               <div className="range3d-quick-fire-bar">
-                {snipeOptions.map((opt, idx) => {
-                  const isChosen = snipeFeedback?.chosenId === opt.id;
-                  const isRight = snipeFeedback && opt.id === currentSnipeWord.id;
-                  const empOut = empDisabledIds.includes(opt.id);
+                {currentSnipeQuestion.options.map((optText, idx) => {
+                  const isChosen = snipeFeedback?.chosenIdx === idx;
+                  const isRight = Boolean(snipeFeedback && idx === currentSnipeQuestion.answerIndex);
+                  const empOut = empDisabledLanes.includes(idx);
+                  const isCjkOpt = /[\u4e00-\u9fff]/.test(optText);
                   return (
                     <button
-                      key={opt.id}
+                      key={`${currentSnipeQuestion.id}-${idx}`}
                       id={`wb-snipe-opt-${idx}`}
                       type="button"
                       disabled={Boolean(snipeFeedback) || empOut}
@@ -4394,17 +4367,16 @@ export function WordBreakthrough({
                               ? 'wrong'
                               : ''
                       }`}
-                      onClick={() => handleSnipeChoice(opt, idx, false)}
+                      onClick={() => handleSnipeChoice(idx, false)}
                     >
                       <span className="kbd-key">{idx + 1}</span>
                       <span
                         style={{
-                          fontFamily:
-                            currentSnipeDir === 'en2zh' ? 'var(--font-sans)' : 'var(--font-mono)',
+                          fontFamily: isCjkOpt ? 'var(--font-sans)' : 'var(--font-mono)',
                           fontWeight: 800,
                         }}
                       >
-                        {currentSnipeDir === 'en2zh' ? opt.zh : opt.word}
+                        {optText}
                       </span>
                     </button>
                   );
@@ -4605,14 +4577,36 @@ export function WordBreakthrough({
           </>
         )}
 
-        {/* ==================== PHASE 4 OVERLAY: 50M 3D SNIPER SCOPE CONTEXT ==================== */}
-        {phase === 'context' && currentContextWord && (
+        {/* ==================== PHASE 4 OVERLAY: 50M 3D SNIPER SCOPE TRANSFER VERIFICATION ==================== */}
+        {phase === 'context' && currentContextWord && currentContextQuestion && (
           <>
             <div className="range3d-intel-banner">
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, justifyContent: 'center', flexWrap: 'wrap' }}>
                 <span className="tag tag-cyan">
-                  {mpLearning ? '50M 光学情报锁定' : '50M 狙击情报锁定'} ({contextIdx + 1}/{squadWords.length})
+                  {mpLearning ? '50M 光学迁移验证' : '50M 狙击迁移验证'} ({contextIdx + 1}/{contextTotalCount})
                 </span>
+                <span className="tag tag-amber">
+                  {VOCAB_MODALITY_LABELS[currentContextQuestion.modality]}
+                </span>
+                {currentContextItem?.isIsomorphicRetest && (
+                  <span className="tag" style={{ color: '#E2B86B', background: 'rgba(226,184,107,0.14)' }}>
+                    异构复测
+                  </span>
+                )}
+                {currentContextQuestion.blindAudio && !contextFeedback && (
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={() =>
+                      speakEnglish(
+                        currentContextQuestion.audioText || currentContextWord.word,
+                        state.speechRate
+                      )
+                    }
+                  >
+                    <Volume2 size={13} /> 重播读音
+                  </button>
+                )}
                 {contextFeedback && (
                   <button
                     type="button"
@@ -4623,12 +4617,14 @@ export function WordBreakthrough({
                   </button>
                 )}
               </div>
-              <div style={{ fontSize: 16, fontWeight: 700, color: '#f8fafc', marginTop: 4 }}>
-                {maskWordInSentence(currentContextWord.example, currentContextWord.word)}
+              <div style={{ fontSize: 15.5, fontWeight: 700, color: '#f8fafc', marginTop: 4 }}>
+                {stripUiEmoji(currentContextQuestion.prompt)}
               </div>
-              <div style={{ fontSize: 12, color: '#cbd5e1', marginTop: 2 }}>
-                {currentContextWord.exampleZh}
-              </div>
+              {currentContextQuestion.subPrompt && (
+                <div style={{ fontSize: 12, color: '#cbd5e1', marginTop: 2 }}>
+                  {stripUiEmoji(currentContextQuestion.subPrompt)}
+                </div>
+              )}
             </div>
 
             <div className="range3d-combat-bottom">
@@ -4658,23 +4654,21 @@ export function WordBreakthrough({
                         : contextFeedback.headshot
                           ? '50M 爆头双倍狙杀！'
                           : '50M 一枪狙杀！'}
-                      <strong>{contextFeedback.correctWord.word}</strong>
+                      <strong>{contextFeedback.question.correctText}</strong>
                       {contextFeedback.coinsDelta ? ` +${contextFeedback.coinsDelta} 币` : ''}
                     </span>
                   ) : (
                     <>
                       <div style={{ lineHeight: 1.45 }}>
                         <AlertTriangle size={14} style={{ display: 'inline', verticalAlign: '-2px', marginRight: 5 }} />
-                        弹道偏离！正确词：<strong style={{ color: '#fde047' }}>{contextFeedback.correctWord.word}</strong>{' '}
+                        弹道偏离！正确目标：<strong style={{ color: '#fde047' }}>{contextFeedback.question.correctText}</strong>{' '}
                         <span style={{ fontFamily: 'var(--font-mono)', color: '#7dd3fc' }}>
-                          {contextFeedback.correctWord.ipa}
+                          {contextFeedback.correctWord.word} {contextFeedback.correctWord.ipa}
                         </span>{' '}
                         ({contextFeedback.correctWord.pos} {contextFeedback.correctWord.zh})
-                        {contextFeedback.correctWord.tip ? (
-                          <div style={{ fontSize: 12, color: '#fde68a', marginTop: 3, fontWeight: 500 }}>
-                            情报解码：{contextFeedback.correctWord.tip}
-                          </div>
-                        ) : null}
+                        <div style={{ fontSize: 12, color: '#fde68a', marginTop: 3, fontWeight: 500 }}>
+                          {contextFeedback.question.explanation}（已安排 2–3 题后异构复测）
+                        </div>
                       </div>
                       <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', justifyContent: 'center' }}>
                         <button
@@ -4778,13 +4772,14 @@ export function WordBreakthrough({
               </div>
 
               <div className="range3d-quick-fire-bar">
-                {contextOptions.map((opt, idx) => {
-                  const isChosen = contextFeedback?.chosenId === opt.id;
-                  const isRight = contextFeedback && opt.id === currentContextWord.id;
-                  const empOut = empDisabledIds.includes(opt.id);
+                {currentContextQuestion.options.map((optText, idx) => {
+                  const isChosen = contextFeedback?.chosenIdx === idx;
+                  const isRight = Boolean(contextFeedback && idx === currentContextQuestion.answerIndex);
+                  const empOut = empDisabledLanes.includes(idx);
+                  const isCjkOpt = /[\u4e00-\u9fff]/.test(optText);
                   return (
                     <button
-                      key={opt.id}
+                      key={`${currentContextQuestion.id}-${idx}`}
                       id={`wb-ctx-opt-${idx}`}
                       type="button"
                       disabled={Boolean(contextFeedback) || empOut}
@@ -4797,10 +4792,17 @@ export function WordBreakthrough({
                               ? 'wrong'
                               : ''
                       }`}
-                      onClick={() => handleContextChoice(opt, idx, false)}
+                      onClick={() => handleContextChoice(idx, false)}
                     >
                       <span className="kbd-key">{idx + 1}</span>
-                      <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 800 }}>{opt.word}</span>
+                      <span
+                        style={{
+                          fontFamily: isCjkOpt ? 'var(--font-sans)' : 'var(--font-mono)',
+                          fontWeight: 800,
+                        }}
+                      >
+                        {optText}
+                      </span>
                     </button>
                   );
                 })}
@@ -5719,6 +5721,712 @@ export function WordBreakthrough({
                   <Check size={14} /> 确认战区与天气
                 </button>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ==================== COMPACT MODE & STAGE SELECTOR SHEET ==================== */}
+      {showModeStageSheet && (
+        <div
+          className="ops-prep-backdrop"
+          onClick={() => setShowModeStageSheet(false)}
+        >
+          <div
+            id="mode-stage-sheet"
+            className="wpicker-modal ops-prep-drawer ops-sheet-panel"
+            style={{
+              maxWidth: 640,
+              background: '#111620',
+              border: '1px solid rgba(255, 255, 255, 0.12)',
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="wpicker-header">
+              <div>
+                <strong style={{ fontSize: 15.5, color: '#f8fafc', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                  <Compass size={15} style={{ color: '#E2B86B' }} />
+                  <span>{mpLearning ? '选择 3D 探索玩法与关卡' : '选择 3D 战术模式与关卡'}</span>
+                </strong>
+                <div style={{ fontSize: 12, color: '#94a3b8', marginTop: 2 }}>
+                  {activeModeLabel} · {stripUiEmoji(curMapSpec.name)} · {stripUiEmoji(curWeatherSpec.name)}
+                </div>
+              </div>
+              <button
+                id="btn-close-mode-stage-sheet"
+                type="button"
+                className="hud-icon-btn"
+                onClick={() => setShowModeStageSheet(false)}
+                aria-label="关闭模式与关卡面板"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <div style={{ padding: '12px 16px 16px', display: 'flex', flexDirection: 'column', gap: 12, overflowY: 'auto', maxHeight: '72vh' }}>
+              <div>
+                <div style={{ fontSize: 12, fontWeight: 700, color: '#9aa6b8', marginBottom: 6 }}>
+                  5 种 3D 玩法模式
+                </div>
+                <div className="range3d-mode-bar five-modes" role="tablist" aria-label="选择 3D 玩法模式">
+                  {GAME_MODES_3D.map((m) => {
+                    const active = gameMode === m.id;
+                    const ModeIcon =
+                      m.id === 'roam'
+                        ? Compass
+                        : m.id === 'range'
+                          ? Crosshair
+                          : m.id === 'siege'
+                            ? Radar
+                            : m.id === 'extraction'
+                              ? Gem
+                              : Swords;
+                    const dispLabel = mpLearning ? MP_SAFE_MODE_MAP[m.id].label : m.label;
+                    const dispShort = mpLearning ? MP_SAFE_MODE_MAP[m.id].shortLabel : m.shortLabel;
+                    return (
+                      <button
+                        key={m.id}
+                        id={`btn-mode-${m.id}`}
+                        type="button"
+                        role="tab"
+                        aria-selected={active}
+                        className={`range3d-mode-pill ${active ? 'active' : ''}`}
+                        onClick={() => {
+                          SFX.click();
+                          setGameMode(m.id);
+                          setVaultTier(0);
+                          setVaultBreached(false);
+                          setTowerHpPct(100);
+                        }}
+                      >
+                        <ModeIcon size={14} style={active ? { color: '#E2B86B' } : undefined} />
+                        <span className="mode-label-full">{dispLabel}</span>
+                        <span className="mode-label-short">{dispShort}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {gameMode === 'roam' ? (
+                <>
+                  <div>
+                    <div style={{ fontSize: 12, fontWeight: 700, color: '#9aa6b8', marginBottom: 6 }}>
+                      本单元 5 关卡进度（解锁即可 1 键空降）
+                    </div>
+                    <div className="range3d-stage-strip" role="radiogroup" aria-label="选择本单元关卡">
+                      {unitStages.map((st) => {
+                        const rec = state.campaignStages?.[st.key];
+                        const isSelected = activeStage === st.stage;
+                        const skinInfo = getSkinSpec(st.rewardSkinId);
+                        const needsClaim = Boolean(rec?.cleared && !rec.rewardClaimed);
+                        const stageAccess = canAccessTournamentStage(st.stage, tournamentEvals);
+                        const isStageLocked = !stageAccess.allowed;
+                        return (
+                          <button
+                            key={st.key}
+                            id={`btn-stage-${st.stage}`}
+                            type="button"
+                            role="radio"
+                            aria-checked={isSelected}
+                            className={`range3d-stage-chip ${isSelected ? 'active' : ''} ${
+                              rec?.cleared ? 'cleared' : ''
+                            } ${st.stage === 5 ? 'boss' : ''} ${needsClaim ? 'unclaimed' : ''}`}
+                            style={isStageLocked ? { opacity: 0.65 } : undefined}
+                            onClick={() => {
+                              SFX.click();
+                              setActiveStage(st.stage);
+                            }}
+                          >
+                            <span className="stage-chip-label">{st.shortTitle}</span>
+                            <span
+                              className="stage-chip-badge"
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                color: isStageLocked
+                                  ? '#647287'
+                                  : needsClaim
+                                    ? '#E2B86B'
+                                    : rec?.cleared
+                                      ? '#34D399'
+                                      : '#9AA6B8',
+                              }}
+                            >
+                              {isStageLocked ? (
+                                <IconLock size={11} />
+                              ) : needsClaim ? (
+                                '可领'
+                              ) : rec?.cleared ? (
+                                '已通'
+                              ) : st.stage === 5 ? (
+                                mpLearning ? '领主' : '首领'
+                              ) : (
+                                skinInfo.tierLabel.slice(0, 2)
+                              )}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div
+                    className="panel-inset"
+                    style={{
+                      padding: '10px 12px',
+                      background: '#161c28',
+                      border: '1px solid rgba(255,255,255,0.08)',
+                      fontSize: 12.5,
+                      color: '#cbd5e1',
+                      lineHeight: 1.5,
+                    }}
+                  >
+                    <span
+                      className="tag"
+                      style={{
+                        marginRight: 6,
+                        fontSize: 10.5,
+                        padding: '1px 6px',
+                        color: '#E2B86B',
+                        background: 'rgba(226, 184, 107, 0.12)',
+                      }}
+                    >
+                      {sanitizeTacticalCopyForMp(stageTheme.badge)}
+                    </span>
+                    <strong style={{ color: '#f8fafc' }}>{activeStageDef.title}</strong> ·{' '}
+                    {sanitizeTacticalCopyForMp(activeStageDef.knowledgeFocus)}
+                  </div>
+                </>
+              ) : (
+                <div
+                  className="panel-inset"
+                  style={{
+                    padding: '10px 12px',
+                    background: '#161c28',
+                    border: '1px solid rgba(255,255,255,0.08)',
+                    fontSize: 12.5,
+                    color: '#cbd5e1',
+                  }}
+                >
+                  {activeModeHint} · 当前最高 <strong style={{ color: '#E2B86B' }}>{state.rangeBestScore || 0}</strong> 分（
+                  {combatPower.rangeTier.label} → {mpLearning ? '共振星力' : '实战伤害'} +{combatPower.rangeTier.damageBonusPct}%）
+                </div>
+              )}
+
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => {
+                    SFX.click();
+                    setShowModeStageSheet(false);
+                    setShowEnvModal(true);
+                  }}
+                >
+                  <IconGlobe size={13} /> 切换地图与天气（{stripUiEmoji(curMapSpec.name)} · {stripUiEmoji(curWeatherSpec.name)}）
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  onClick={() => {
+                    SFX.click();
+                    setShowModeStageSheet(false);
+                  }}
+                >
+                  <Check size={14} /> 确认选择
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ==================== UNIFIED 4-TAB 战备中心 DRAWER (#ops-prep-drawer) ==================== */}
+      {opsDrawerTab && (
+        <div
+          className="ops-prep-backdrop"
+          onClick={() => setOpsDrawerTab(null)}
+        >
+          <div
+            id="ops-prep-drawer"
+            className="wpicker-modal ops-prep-drawer"
+            style={{
+              maxWidth: 680,
+              background: '#111620',
+              border: '1px solid rgba(255, 255, 255, 0.12)',
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="wpicker-header">
+              <div>
+                <strong style={{ fontSize: 16, color: '#f8fafc', display: 'inline-flex', alignItems: 'center', gap: 7 }}>
+                  <SlidersHorizontal size={15} style={{ color: '#E2B86B' }} />
+                  <span>{mpLearning ? '星域学习中心' : '战备中心'}</span>
+                </strong>
+                <div style={{ fontSize: 12, color: '#94a3b8', marginTop: 2 }}>
+                  Lv.{curriculum.currentGrade}
+                  {curriculum.currentSemester === 1 ? '上' : '下'} · 今日行动 {dailyPlan.completedCount}/6 ·{' '}
+                  {mpLearning ? '星能道具' : '战术道具'} ×{totalGadgetCount}
+                </div>
+              </div>
+              <button
+                id="btn-close-ops-drawer"
+                type="button"
+                className="hud-icon-btn"
+                onClick={() => setOpsDrawerTab(null)}
+                aria-label="关闭战备中心"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            {/* 4 Clean Sub-Tabs */}
+            <div
+              className="ops-drawer-tabs"
+              role="tablist"
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
+                gap: 6,
+                padding: '10px 16px 0',
+                borderBottom: '1px solid rgba(255,255,255,0.08)',
+              }}
+            >
+              {(
+                [
+                  { id: 'supply', label: '补给与空投', badge: readyParentDropCount },
+                  {
+                    id: 'vault',
+                    label: '仓库与图鉴',
+                    badge: gachaState.keys + warehousePendingCount,
+                  },
+                  { id: 'season', label: '赛季与星区', badge: 0 },
+                  { id: 'modes', label: mpLearning ? '玩法与星域' : '玩法与战区', badge: 0 },
+                ] as Array<{ id: OpsDrawerTab; label: string; badge: number }>
+              ).map((tab) => {
+                const active = opsDrawerTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    id={`ops-tab-${tab.id}`}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    className={`ops-drawer-tab ${active ? 'active' : ''}`}
+                    style={{
+                      padding: '8px 6px 10px',
+                      background: 'transparent',
+                      border: 'none',
+                      borderBottom: active ? '2px solid #E2B86B' : '2px solid transparent',
+                      color: active ? '#E2B86B' : '#94a3b8',
+                      fontWeight: active ? 800 : 600,
+                      fontSize: 12.5,
+                      cursor: 'pointer',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: 5,
+                    }}
+                    onClick={() => {
+                      SFX.click();
+                      setOpsDrawerTab(tab.id);
+                    }}
+                  >
+                    <span>{tab.label}</span>
+                    {tab.badge > 0 && (
+                      <span
+                        style={{
+                          padding: '0 5px',
+                          borderRadius: 999,
+                          background: '#E2B86B',
+                          color: '#0d1117',
+                          fontSize: 10,
+                          fontWeight: 800,
+                        }}
+                      >
+                        {tab.badge}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div style={{ padding: '14px 16px 18px', display: 'flex', flexDirection: 'column', gap: 12, overflowY: 'auto', maxHeight: '68vh' }}>
+              {/* TAB 1: 补给与空投 */}
+              {opsDrawerTab === 'supply' && (
+                <>
+                  <div className="panel-inset" style={{ padding: '12px 14px', background: '#161c28', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                    <div>
+                      <div style={{ fontSize: 13.5, fontWeight: 800, color: '#f8fafc', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                        <Package size={14} style={{ color: '#E2B86B' }} />
+                        <span>战备燃料与道具补给（可选增益）</span>
+                      </div>
+                      <div style={{ fontSize: 12, color: '#94a3b8', marginTop: 3 }}>
+                        {sanitizeTacticalCopyForMp(stripUiEmoji(fuelStatus.bannerText))} · 当前库存 {totalGadgetCount} 件
+                      </div>
+                    </div>
+                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                      <button
+                        id="btn-open-gadget-dock"
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        onClick={() => {
+                          SFX.click();
+                          setOpsDrawerTab(null);
+                          setGadgetDockTab('gadgets');
+                        }}
+                      >
+                        道具库 ({totalGadgetCount})
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        onClick={() => {
+                          SFX.click();
+                          setOpsDrawerTab(null);
+                          setGadgetDockTab('study');
+                        }}
+                      >
+                        充能领补给
+                      </button>
+                    </div>
+                  </div>
+
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(114px, 1fr))', gap: 7 }}>
+                    {TACTICAL_GADGETS.map((g) => {
+                      const qty = eco.gadgetStock[g.id] || 0;
+                      return (
+                        <div
+                          key={g.id}
+                          className="panel-inset"
+                          style={{
+                            padding: '8px 10px',
+                            background: '#141924',
+                            borderColor: qty > 0 ? `${g.color}55` : 'rgba(255,255,255,0.08)',
+                          }}
+                        >
+                          <div style={{ fontSize: 12, fontWeight: 700, color: qty > 0 ? '#f8fafc' : '#64748b' }}>
+                            {mpLearning ? MP_SAFE_GADGET_CHIP[g.id] : g.name}
+                          </div>
+                          <div style={{ fontSize: 11.5, fontFamily: 'var(--font-mono)', color: qty > 0 ? '#E2B86B' : '#64748b', marginTop: 2 }}>
+                            库存 ×{qty}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  <div className="panel-inset" style={{ padding: '12px 14px', background: '#161c28', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                    <div>
+                      <div style={{ fontSize: 13.5, fontWeight: 800, color: '#f8fafc', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                        <Gift size={14} style={{ color: '#E2B86B' }} />
+                        <span>家长专属空投</span>
+                      </div>
+                      <div style={{ fontSize: 12, color: '#94a3b8', marginTop: 3 }}>
+                        {readyParentDropCount > 0
+                          ? `当前有 ${readyParentDropCount} 份达标空投奖励可立即领取`
+                          : enabledParentDropsCount > 0
+                            ? `${enabledParentDropsCount} 项进行中 · 达成目标自动解锁`
+                            : '指挥官可在家长终端投放专属激励空投'}
+                      </div>
+                    </div>
+                    <button
+                      id="btn-open-parent-drops"
+                      type="button"
+                      className={`btn btn-sm ${readyParentDropCount > 0 ? 'btn-primary' : 'btn-secondary'}`}
+                      onClick={() => {
+                        SFX.click();
+                        setOpsDrawerTab(null);
+                        setGadgetDockTab('parent_drops');
+                      }}
+                    >
+                      {readyParentDropCount > 0 ? `领取空投 (${readyParentDropCount})` : '查看进度'}
+                    </button>
+                  </div>
+
+                  {activeStageDef.reviewPrevStage !== null && !reviewedStageKeys[activeStageDef.key] && (
+                    <div className="panel-inset" style={{ padding: '10px 14px', background: '#141a24', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                      <div style={{ fontSize: 12, color: '#cbd5e1' }}>
+                        <strong style={{ color: '#E2B86B' }}>可选热身增益</strong> · 温故第 {activeStageDef.reviewPrevStage} 关核心题（不阻塞直接空降）
+                      </div>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        onClick={() => openOptionalPreStageReview(activeStageDef)}
+                      >
+                        3 题快速热身
+                      </button>
+                    </div>
+                  )}
+                </>
+              )}
+
+              {/* TAB 2: 仓库与图鉴 */}
+              {opsDrawerTab === 'vault' && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                  {onOpenWarehouse && (
+                    <div className="panel-inset" style={{ padding: '12px 14px', background: '#161c28', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                      <div>
+                        <div style={{ fontSize: 13.5, fontWeight: 800, color: '#f8fafc', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                          <IconCrate size={14} />
+                          <span>{mpLearning ? '星能物资仓库' : '战备仓库'}</span>
+                        </div>
+                        <div style={{ fontSize: 12, color: '#94a3b8', marginTop: 3 }}>
+                          {warehousePendingCount > 0
+                            ? `当前有 ${warehousePendingCount} 个待开启补给箱与装配升级`
+                            : '装配道具、升级专属技能与管理战利品宝箱'}
+                        </div>
+                      </div>
+                      <button
+                        id="btn-open-warehouse"
+                        type="button"
+                        className={`btn btn-sm ${warehousePendingCount > 0 ? 'btn-primary' : 'btn-secondary'}`}
+                        onClick={() => {
+                          SFX.click();
+                          setOpsDrawerTab(null);
+                          onOpenWarehouse();
+                        }}
+                      >
+                        打开仓库 {warehousePendingCount > 0 ? `(${warehousePendingCount})` : ''}
+                      </button>
+                    </div>
+                  )}
+
+                  <div className="panel-inset" style={{ padding: '12px 14px', background: '#161c28', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                    <div>
+                      <div style={{ fontSize: 13.5, fontWeight: 800, color: '#f8fafc', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                        <IconCardDeck size={14} />
+                        <span>{mpLearning ? '星穹典藏铸造馆' : '王牌卡池与图鉴'}</span>
+                      </div>
+                      <div style={{ fontSize: 12, color: '#94a3b8', marginTop: 3 }}>
+                        持有星穹密匙 ×{gachaState.keys}
+                        {gachaState.featuredCardId && (() => {
+                          const c = getGachaCardById(gachaState.featuredCardId);
+                          if (!c) return '';
+                          const meta = GACHA_RARITY_META[c.rarity];
+                          return ` · 典藏展示：${meta.shortTag} ${mpLearning ? sanitizeTacticalCopyForMp(c.name) : c.name}`;
+                        })()}
+                      </div>
+                    </div>
+                    <button
+                      id="btn-open-tactical-gacha"
+                      type="button"
+                      className={`btn btn-sm ${gachaState.keys > 0 ? 'btn-primary' : 'btn-secondary'}`}
+                      onClick={() => {
+                        SFX.click();
+                        setOpsDrawerTab(null);
+                        setShowGachaModal(true);
+                      }}
+                    >
+                      <IconKey size={12} /> {mpLearning ? '典藏铸造' : '空投抽卡'} ({gachaState.keys})
+                    </button>
+                  </div>
+
+                  <div className="panel-inset" style={{ padding: '12px 14px', background: '#161c28', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                    <div>
+                      <div style={{ fontSize: 13.5, fontWeight: 800, color: '#f8fafc', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                        <History size={14} style={{ color: '#E2B86B' }} />
+                        <span>个人本地战绩档案</span>
+                      </div>
+                      <div style={{ fontSize: 12, color: '#94a3b8', marginTop: 3 }}>
+                        累计记录 {state.missionHistory?.length || 0} 条 · 靶场最高 {state.rangeBestScore || 0} 分
+                        {lobbyHits > 0 ? ` · 本次热身命中 ${lobbyHits} 次${lobbyHeadshots > 0 ? `（暴击 ${lobbyHeadshots}）` : ''}` : ''}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => {
+                        SFX.click();
+                        setOpsDrawerTab(null);
+                        setShowRecordModal(true);
+                      }}
+                    >
+                      查看档案
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* TAB 3: 赛季与星区 */}
+              {opsDrawerTab === 'season' && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                  <div className="panel-inset" style={{ padding: '12px 14px', background: '#161c28', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                    <div>
+                      <div style={{ fontSize: 13.5, fontWeight: 800, color: '#f8fafc', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                        <CalendarClock size={14} style={{ color: '#E2B86B' }} />
+                        <span>今日 6 维星域行动清单</span>
+                      </div>
+                      <div style={{ fontSize: 12, color: '#94a3b8', marginTop: 3 }}>
+                        {regionProfile.studyMode === 'sprint' ? '极速冲榜' : '常规巡航'} · 已完成 {dailyPlan.completedCount}/6 项行动
+                      </div>
+                    </div>
+                    <button
+                      id="btn-open-daily-plan"
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      onClick={() => {
+                        SFX.click();
+                        setOpsDrawerTab(null);
+                        setShowDailyPlanModal(true);
+                      }}
+                    >
+                      查看今日行动
+                    </button>
+                  </div>
+
+                  <div className="panel-inset" style={{ padding: '12px 14px', background: '#161c28', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                    <div>
+                      <div style={{ fontSize: 13.5, fontWeight: 800, color: '#f8fafc', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                        <Trophy size={14} style={{ color: '#E2B86B' }} />
+                        <span>赛季 5 阶段闯关晋级</span>
+                      </div>
+                      <div style={{ fontSize: 12, color: '#94a3b8', marginTop: 3 }}>
+                        已通关 {tournamentEvals.filter((e) => e.completed).length}/5 阶段 · 查看星区评级矩阵与悬赏清零进度
+                      </div>
+                    </div>
+                    <button
+                      id="btn-open-exam-tournament"
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => {
+                        SFX.click();
+                        setOpsDrawerTab(null);
+                        setShowTournamentModal(true);
+                      }}
+                    >
+                      赛季晋级图
+                    </button>
+                  </div>
+
+                  <div className="panel-inset" style={{ padding: '12px 14px', background: '#161c28', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                    <div>
+                      <div style={{ fontSize: 13.5, fontWeight: 800, color: '#f8fafc', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                        <GraduationCap size={14} style={{ color: '#E2B86B' }} />
+                        <span>星区等级与教材版本</span>
+                      </div>
+                      <div style={{ fontSize: 12, color: '#94a3b8', marginTop: 3 }}>
+                        Lv.{curriculum.currentGrade}
+                        {curriculum.currentSemester === 1 ? '上' : '下'} · {matchedRegion.cityName} · {matchedRegion.editionDisplayName}
+                      </div>
+                    </div>
+                    <button
+                      id="btn-open-k12-curriculum"
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => {
+                        SFX.click();
+                        setOpsDrawerTab(null);
+                        setShowK12Modal(true);
+                      }}
+                    >
+                      切换星区
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* TAB 4: 玩法与战区 */}
+              {opsDrawerTab === 'modes' && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                  <div className="range3d-mode-bar five-modes" role="tablist" aria-label="选择 3D 玩法模式">
+                    {GAME_MODES_3D.map((m) => {
+                      const active = gameMode === m.id;
+                      const ModeIcon =
+                        m.id === 'roam'
+                          ? Compass
+                          : m.id === 'range'
+                            ? Crosshair
+                            : m.id === 'siege'
+                              ? Radar
+                              : m.id === 'extraction'
+                                ? Gem
+                                : Swords;
+                      const dispLabel = mpLearning ? MP_SAFE_MODE_MAP[m.id].label : m.label;
+                      const dispShort = mpLearning ? MP_SAFE_MODE_MAP[m.id].shortLabel : m.shortLabel;
+                      return (
+                        <button
+                          key={m.id}
+                          type="button"
+                          role="tab"
+                          aria-selected={active}
+                          className={`range3d-mode-pill ${active ? 'active' : ''}`}
+                          onClick={() => {
+                            SFX.click();
+                            setGameMode(m.id);
+                            setVaultTier(0);
+                            setVaultBreached(false);
+                            setTowerHpPct(100);
+                          }}
+                        >
+                          <ModeIcon size={14} style={active ? { color: '#E2B86B' } : undefined} />
+                          <span className="mode-label-full">{dispLabel}</span>
+                          <span className="mode-label-short">{dispShort}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {gameMode === 'roam' && (
+                    <div className="range3d-stage-strip" role="radiogroup" aria-label="选择本单元关卡">
+                      {unitStages.map((st) => {
+                        const rec = state.campaignStages?.[st.key];
+                        const isSelected = activeStage === st.stage;
+                        const skinInfo = getSkinSpec(st.rewardSkinId);
+                        const needsClaim = Boolean(rec?.cleared && !rec.rewardClaimed);
+                        const stageAccess = canAccessTournamentStage(st.stage, tournamentEvals);
+                        const isStageLocked = !stageAccess.allowed;
+                        return (
+                          <button
+                            key={st.key}
+                            type="button"
+                            role="radio"
+                            aria-checked={isSelected}
+                            className={`range3d-stage-chip ${isSelected ? 'active' : ''} ${
+                              rec?.cleared ? 'cleared' : ''
+                            } ${st.stage === 5 ? 'boss' : ''} ${needsClaim ? 'unclaimed' : ''}`}
+                            style={isStageLocked ? { opacity: 0.65 } : undefined}
+                            onClick={() => {
+                              SFX.click();
+                              setActiveStage(st.stage);
+                            }}
+                          >
+                            <span className="stage-chip-label">{st.shortTitle}</span>
+                            <span className="stage-chip-badge" style={{ color: isStageLocked ? '#647287' : needsClaim ? '#E2B86B' : rec?.cleared ? '#34D399' : '#9AA6B8' }}>
+                              {isStageLocked ? <IconLock size={11} /> : needsClaim ? '可领' : rec?.cleared ? '已通' : st.stage === 5 ? (mpLearning ? '领主' : '首领') : skinInfo.tierLabel.slice(0, 2)}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  <div className="panel-inset" style={{ padding: '12px 14px', background: '#161c28', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                    <div>
+                      <div style={{ fontSize: 13.5, fontWeight: 800, color: '#f8fafc', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                        <IconGlobe size={14} />
+                        <span>5 战区地图 × 5 动态天气</span>
+                      </div>
+                      <div style={{ fontSize: 12, color: '#94a3b8', marginTop: 3 }}>
+                        当前实景：{stripUiEmoji(curMapSpec.name)} · {stripUiEmoji(curWeatherSpec.name)}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      onClick={() => {
+                        SFX.click();
+                        setOpsDrawerTab(null);
+                        setShowEnvModal(true);
+                      }}
+                    >
+                      切换战区与天气
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         </div>

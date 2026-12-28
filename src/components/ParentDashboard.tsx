@@ -77,8 +77,9 @@ import {
   type UnitMissionSectionKey,
 } from '../data/unitFullMissionEngine';
 import type { AiSettings, PlayerState, SectorId, SkillDimension } from '../types/game';
-import { getAntiMemorizeStats } from '../utils/antiMemorizeEngine';
+import { getAntiMemorizeStats, getTransferMasterySummary } from '../utils/antiMemorizeEngine';
 import {
+  computeVocabTransferBreakdown,
   estimateExamScore,
   generateParentReportMarkdown,
   getActiveAccountId,
@@ -113,6 +114,7 @@ const DIM_LABELS: Record<SkillDimension, string> = {
 
 const PARENT_SECTION_ANCHORS: { id: string; label: string }[] = [
   { id: 'parent-overview-panel', label: '学情总览' },
+  { id: 'parent-transfer-mastery-card', label: '防背题真掌握' },
   { id: 'parent-grammar-sprint-card', label: '20 阶语法全通' },
   { id: 'parent-unit-100-card', label: '100 分单元卷' },
   { id: 'parent-ls-antimem-card', label: '听说与防背库' },
@@ -324,6 +326,14 @@ export function ParentDashboard({
   const antiMemStats = useMemo(
     () => getAntiMemorizeStats(resolvedAccountId),
     [resolvedAccountId]
+  );
+  const transferSummary = useMemo(
+    () => getTransferMasterySummary(resolvedAccountId, state.vocabMastery),
+    [resolvedAccountId, state.vocabMastery]
+  );
+  const vocabTransfer = useMemo(
+    () => computeVocabTransferBreakdown(state),
+    [state]
   );
 
   const handleUpdateEco = (next: TacticalEcosystemSave) => {
@@ -851,6 +861,275 @@ export function ParentDashboard({
           )}
         </div>
       </div>
+
+      {/* Flagship v18: Anti-Memorization & Cross-Modal Transfer True Mastery Diagnostics (Parent-Only, 0 Emoji) */}
+      <section
+        id="parent-transfer-mastery-card"
+        className="panel"
+        style={{
+          background: '#10151E',
+          border: '1px solid rgba(255, 255, 255, 0.08)',
+          padding: '20px 22px',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 16,
+        }}
+      >
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'flex-start',
+            justifyContent: 'space-between',
+            gap: 12,
+            flexWrap: 'wrap',
+          }}
+        >
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <IconShield size={17} color="#2DD48A" />
+              <h3 style={{ fontSize: 16.5, color: '#F4F6FA' }}>
+                防死记硬背 · 迁移真掌握诊断
+              </h3>
+              <span
+                className="tag"
+                style={{
+                  fontSize: 11,
+                  fontFamily: 'var(--font-mono)',
+                  background: 'rgba(45, 212, 138, 0.12)',
+                  border: '1px solid rgba(45, 212, 138, 0.34)',
+                  color: '#2DD48A',
+                }}
+              >
+                迁移转化率 {transferSummary.transferRatePct}%
+              </span>
+              <span
+                className="tag"
+                style={{
+                  fontSize: 11,
+                  fontFamily: 'var(--font-mono)',
+                  background: 'rgba(226, 184, 107, 0.11)',
+                  border: '1px solid rgba(226, 184, 107, 0.3)',
+                  color: '#F0CF8E',
+                }}
+              >
+                6 模态词汇 × 4 形态动态语法 × 异构错题复测
+              </span>
+            </div>
+            <p style={{ margin: 0, fontSize: 12.5, color: '#9AA6B8' }}>
+              单次蒙对仅计“仅初见”绝不虚增掌握度；须跨至少 2 种题型（盲听/拼写/语境/词形/纠错）才计“跨题型验证”，跨 3 种题型或跨日复测稳固才计“跨日真掌握”。
+            </p>
+          </div>
+        </div>
+
+        {/* 3-Tier Stacked Transfer Funnel Bar */}
+        {(() => {
+          const total = Math.max(1, vocabTransfer.totalPracticed);
+          const pctExposed = Math.round((vocabTransfer.exposedCount / total) * 100);
+          const pctVerified = Math.round((vocabTransfer.transferVerifiedCount / total) * 100);
+          const pctMastered = Math.max(0, 100 - pctExposed - pctVerified);
+          return (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <div
+                style={{
+                  height: 8,
+                  borderRadius: 999,
+                  background: '#080B10',
+                  border: '1px solid rgba(255, 255, 255, 0.06)',
+                  overflow: 'hidden',
+                  display: 'flex',
+                }}
+              >
+                {vocabTransfer.trueMasteredCount > 0 && (
+                  <div
+                    style={{
+                      width: `${pctMastered}%`,
+                      background: '#2DD48A',
+                      height: '100%',
+                    }}
+                  />
+                )}
+                {vocabTransfer.transferVerifiedCount > 0 && (
+                  <div
+                    style={{
+                      width: `${pctVerified}%`,
+                      background: '#38BDF8',
+                      height: '100%',
+                    }}
+                  />
+                )}
+                {vocabTransfer.exposedCount > 0 && (
+                  <div
+                    style={{
+                      width: `${pctExposed}%`,
+                      background: '#647287',
+                      height: '100%',
+                    }}
+                  />
+                )}
+              </div>
+
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))',
+                  gap: 10,
+                }}
+              >
+                <div
+                  id="parent-transfer-tier-exposed"
+                  className="panel-inset"
+                  style={{
+                    padding: '12px 14px',
+                    background: '#0C1018',
+                    border: '1px solid rgba(255, 255, 255, 0.07)',
+                    borderRadius: 10,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 4,
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: '#9AA6B8' }}>
+                    <span style={{ width: 7, height: 7, borderRadius: '50%', background: '#647287' }} />
+                    <span>仅初见（浅层认读）</span>
+                  </div>
+                  <div style={{ fontFamily: 'var(--font-mono)', fontSize: 26, fontWeight: 700, fontVariantNumeric: 'tabular-nums', color: '#F4F6FA', lineHeight: 1.15 }}>
+                    {vocabTransfer.exposedCount}
+                    <span style={{ fontSize: 12.5, color: '#647287', fontWeight: 500 }}> 词</span>
+                  </div>
+                  <div style={{ fontSize: 11, color: '#647287' }}>待跨题型复验，不计真掌握</div>
+                </div>
+
+                <div
+                  id="parent-transfer-tier-verified"
+                  className="panel-inset"
+                  style={{
+                    padding: '12px 14px',
+                    background: '#0C1018',
+                    border: '1px solid rgba(56, 189, 248, 0.24)',
+                    borderRadius: 10,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 4,
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: '#9AA6B8' }}>
+                    <span style={{ width: 7, height: 7, borderRadius: '50%', background: '#38BDF8' }} />
+                    <span>跨题型验证（≥2 模态）</span>
+                  </div>
+                  <div style={{ fontFamily: 'var(--font-mono)', fontSize: 26, fontWeight: 700, fontVariantNumeric: 'tabular-nums', color: '#F4F6FA', lineHeight: 1.15 }}>
+                    {vocabTransfer.transferVerifiedCount}
+                    <span style={{ fontSize: 12.5, color: '#647287', fontWeight: 500 }}> 词</span>
+                  </div>
+                  <div style={{ fontSize: 11, color: '#7DD3FC' }}>已通过盲听/语境/词形/纠错迁移</div>
+                </div>
+
+                <div
+                  id="parent-transfer-tier-mastered"
+                  className="panel-inset"
+                  style={{
+                    padding: '12px 14px',
+                    background: '#0C1018',
+                    border: '1px solid rgba(45, 212, 138, 0.3)',
+                    borderRadius: 10,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 4,
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: '#9AA6B8' }}>
+                    <span style={{ width: 7, height: 7, borderRadius: '50%', background: '#2DD48A' }} />
+                    <span>跨日真掌握（稳定输出）</span>
+                  </div>
+                  <div style={{ fontFamily: 'var(--font-mono)', fontSize: 26, fontWeight: 700, fontVariantNumeric: 'tabular-nums', color: '#F4F6FA', lineHeight: 1.15 }}>
+                    {vocabTransfer.trueMasteredCount}
+                    <span style={{ fontSize: 12.5, color: '#647287', fontWeight: 500 }}> 词</span>
+                  </div>
+                  <div style={{ fontSize: 11, color: '#2DD48A' }}>≥3 种题型或跨日 ≥2 天复测稳固</div>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
+
+        {/* Bottom 3-Column Telemetry: Multi-Format Grammar + Isomorphic Retests + Dynamic Mutations */}
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))',
+            gap: 10,
+          }}
+        >
+          <div
+            className="panel-inset"
+            style={{
+              padding: '12px 14px',
+              background: '#0C1018',
+              border: '1px solid rgba(255, 255, 255, 0.07)',
+              borderRadius: 10,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 4,
+            }}
+          >
+            <span style={{ fontSize: 12, color: '#9AA6B8' }}>语法多题型迁移验证 / 稳固</span>
+            <div style={{ fontFamily: 'var(--font-mono)', fontSize: 22, fontWeight: 700, fontVariantNumeric: 'tabular-nums', color: '#F4F6FA' }}>
+              {transferSummary.grammarConceptsVerified}
+              <span style={{ fontSize: 12, color: '#647287', fontWeight: 500 }}> 验证 · </span>
+              <span style={{ color: '#2DD48A' }}>{transferSummary.grammarConceptsMastered}</span>
+              <span style={{ fontSize: 12, color: '#647287', fontWeight: 500 }}> 稳固</span>
+            </div>
+            <span style={{ fontSize: 11, color: '#647287' }}>
+              覆盖填空 / 对话 / 句式变换 / 慧眼纠错 4 形态
+            </span>
+          </div>
+
+          <div
+            id="parent-transfer-isomorphic-recoveries"
+            className="panel-inset"
+            style={{
+              padding: '12px 14px',
+              background: '#0C1018',
+              border: '1px solid rgba(255, 255, 255, 0.07)',
+              borderRadius: 10,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 4,
+            }}
+          >
+            <span style={{ fontSize: 12, color: '#9AA6B8' }}>错题异构变式复测通过</span>
+            <div style={{ fontFamily: 'var(--font-mono)', fontSize: 22, fontWeight: 700, fontVariantNumeric: 'tabular-nums', color: '#F4F6FA' }}>
+              {transferSummary.isomorphicRecoveries}
+              <span style={{ fontSize: 12, color: '#647287', fontWeight: 500 }}> 次</span>
+            </div>
+            <span style={{ fontSize: 11, color: '#647287' }}>
+              答错不重放原题，换词干/题型/选项位证明真懂
+            </span>
+          </div>
+
+          <div
+            id="parent-transfer-dynamic-mutations"
+            className="panel-inset"
+            style={{
+              padding: '12px 14px',
+              background: '#0C1018',
+              border: '1px solid rgba(255, 255, 255, 0.07)',
+              borderRadius: 10,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 4,
+            }}
+          >
+            <span style={{ fontSize: 12, color: '#9AA6B8' }}>动态防背题变异量</span>
+            <div style={{ fontFamily: 'var(--font-mono)', fontSize: 22, fontWeight: 700, fontVariantNumeric: 'tabular-nums', color: '#F0CF8E' }}>
+              {transferSummary.dynamicMutationsServed}
+              <span style={{ fontSize: 12, color: '#647287', fontWeight: 500 }}> 题</span>
+            </div>
+            <span style={{ fontSize: 11, color: '#647287' }}>
+              实时合成参数语法 + 6 模态词汇 + 听力动态槽位
+            </span>
+          </div>
+        </div>
+      </section>
 
       {/* Flagship v13: 20-Stage Pre-8A & 8A Grammar Sprint Mastery Matrix (Apple Screen Time / Linear style) */}
       <section

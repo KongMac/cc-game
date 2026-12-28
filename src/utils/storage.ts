@@ -9,9 +9,11 @@ import type {
   PlayerState,
   SectorId,
   SkillDimension,
+  VocabModality,
   VocabWord,
   WrongBounty,
 } from '../types/game';
+import { classifyVocabTransferMastery } from './antiMemorizeEngine';
 
 const STORAGE_PREFIX = 'delta_lexicon_save_v1_';
 const SESSION_KEY = 'delta_lexicon_active_account_v1';
@@ -172,18 +174,38 @@ export function createDemoTestState(): PlayerState {
   const d3 = getDateKeyOffset(3);
   const d4 = getDateKeyOffset(4);
 
-  // Seed 26 spelled words + 10 recognition-only words so Parent Dashboard gap telemetry is immediately visible!
+  // Seed 14 multi-day mastered + 12 cross-modal verified + 10 shallow exposed words for Parent Dashboard transfer telemetry!
   const vocabMastery: PlayerState['vocabMastery'] = {};
-  VOCAB_LIST.slice(0, 26).forEach((w) => {
+  VOCAB_LIST.slice(0, 14).forEach((w) => {
     vocabMastery[w.id] = {
       wordId: w.id,
       recognitionHits: 3,
       recognitionMisses: 0,
       spellingHits: 2,
       spellingMisses: 0,
+      level: 4,
+      nextReviewAt: now + 72 * 3600 * 1000,
+      lastPracticedAt: now - 3600 * 1000,
+      modalitiesPassed: ['en2zh', 'zh2en', 'context_cloze'],
+      distinctDaysPassed: [d2, d0],
+      lastModality: 'context_cloze',
+      isomorphicRetestPassed: 1,
+    };
+  });
+  VOCAB_LIST.slice(14, 26).forEach((w) => {
+    vocabMastery[w.id] = {
+      wordId: w.id,
+      recognitionHits: 2,
+      recognitionMisses: 0,
+      spellingHits: 1,
+      spellingMisses: 0,
       level: 3,
       nextReviewAt: now + 36 * 3600 * 1000,
       lastPracticedAt: now - 3600 * 1000,
+      modalitiesPassed: ['en2zh', 'zh2en'],
+      distinctDaysPassed: [d0],
+      lastModality: 'zh2en',
+      isomorphicRetestPassed: 0,
     };
   });
   VOCAB_LIST.slice(26, 36).forEach((w) => {
@@ -196,6 +218,10 @@ export function createDemoTestState(): PlayerState {
       level: 1,
       nextReviewAt: now - 600 * 1000,
       lastPracticedAt: now - 7200 * 1000,
+      modalitiesPassed: ['en2zh'],
+      distinctDaysPassed: [d1],
+      lastModality: 'en2zh',
+      isomorphicRetestPassed: 0,
     };
   });
 
@@ -505,7 +531,11 @@ export function updateVocabMastery(
   state: PlayerState,
   wordId: string,
   mode: 'recognition' | 'spelling',
-  correct: boolean
+  correct: boolean,
+  meta?: {
+    modality?: VocabModality;
+    isIsomorphicRetest?: boolean;
+  }
 ): PlayerState {
   const prev = state.vocabMastery[wordId] || {
     wordId,
@@ -519,7 +549,27 @@ export function updateVocabMastery(
   };
 
   const now = Date.now();
-  const next = { ...prev, lastPracticedAt: now };
+  const today = getTodayKey();
+  const resolvedModality: VocabModality =
+    meta?.modality || (mode === 'spelling' ? 'zh2en' : 'en2zh');
+
+  const existingModalities = new Set<VocabModality>(prev.modalitiesPassed || []);
+  // Preserve legacy mastery evidence on pre-v18 saves before adding the new pass
+  if (existingModalities.size === 0) {
+    if (prev.recognitionHits > 0) existingModalities.add('en2zh');
+    if (prev.spellingHits > 0) existingModalities.add('zh2en');
+  }
+
+  const existingDays = new Set<string>(prev.distinctDaysPassed || []);
+
+  const next = {
+    ...prev,
+    lastPracticedAt: now,
+    lastModality: resolvedModality,
+    modalitiesPassed: Array.from(existingModalities),
+    distinctDaysPassed: Array.from(existingDays),
+    isomorphicRetestPassed: prev.isomorphicRetestPassed || 0,
+  };
 
   if (mode === 'recognition') {
     if (correct) next.recognitionHits += 1;
@@ -530,10 +580,26 @@ export function updateVocabMastery(
   }
 
   if (correct) {
-    if (mode === 'recognition') {
-      next.level = Math.min(2, Math.max(next.level, prev.level + 1));
+    existingModalities.add(resolvedModality);
+    existingDays.add(today);
+    next.modalitiesPassed = Array.from(existingModalities);
+    next.distinctDaysPassed = Array.from(existingDays);
+    if (meta?.isIsomorphicRetest) {
+      next.isomorphicRetestPassed += 1;
+    }
+
+    // Anti-1-Hit Inflation Rule:
+    // - Single modality / first exposure caps level at 1 (cannot claim true mastery on 1 lucky click!)
+    // - >= 2 distinct modalities unlocks transfer-verified levels (up to 3, or 4 on spelling/isomorphic recovery)
+    // - >= 3 distinct modalities OR >= 2 modalities across >= 2 separate days unlocks full mastery level 5
+    const transferTier = classifyVocabTransferMastery(next);
+    if (transferTier === 'mastered') {
+      next.level = Math.min(5, Math.max(prev.level + 1, 4));
+    } else if (transferTier === 'transfer_verified') {
+      const cap = mode === 'spelling' || meta?.isIsomorphicRetest ? 4 : 3;
+      next.level = Math.min(cap, Math.max(prev.level + 1, 2));
     } else {
-      next.level = Math.min(5, prev.level + 1);
+      next.level = Math.min(1, Math.max(prev.level, 1));
     }
   } else {
     next.level = Math.max(0, prev.level - 1);
@@ -565,7 +631,9 @@ export function pickSmartVocab(
     if (!rec) {
       priority += 30;
     } else {
-      if (rec.spellingHits === 0) priority += 40;
+      const tier = classifyVocabTransferMastery(rec);
+      if (tier === 'exposed') priority += 42;
+      if (rec.spellingHits === 0) priority += 32;
       if (rec.spellingMisses + rec.recognitionMisses > rec.spellingHits + rec.recognitionHits) {
         priority += 50;
       }
@@ -665,16 +733,44 @@ export function recordDimensionHit(
   };
 }
 
+export function computeVocabTransferBreakdown(state: PlayerState): {
+  exposedCount: number;
+  transferVerifiedCount: number;
+  trueMasteredCount: number;
+  totalPracticed: number;
+} {
+  let exposedCount = 0;
+  let transferVerifiedCount = 0;
+  let trueMasteredCount = 0;
+  for (const rec of Object.values(state.vocabMastery || {})) {
+    const tier = classifyVocabTransferMastery(rec);
+    if (tier === 'exposed') exposedCount += 1;
+    else if (tier === 'transfer_verified') transferVerifiedCount += 1;
+    else if (tier === 'mastered') trueMasteredCount += 1;
+  }
+  return {
+    exposedCount,
+    transferVerifiedCount,
+    trueMasteredCount,
+    totalPracticed: exposedCount + transferVerifiedCount + trueMasteredCount,
+  };
+}
+
 export function estimateExamScore(state: PlayerState): {
   projected: number;
   dims: Record<SkillDimension, number>;
   spelledCount: number;
   recognizedCount: number;
+  exposedCount: number;
+  transferVerifiedCount: number;
+  trueMasteredCount: number;
 } {
   const spelledCount = Object.values(state.vocabMastery).filter((m) => m.spellingHits > 0).length;
   const recognizedCount = Object.values(state.vocabMastery).filter(
     (m) => m.recognitionHits > 0 || m.spellingHits > 0
   ).length;
+  const transfer = computeVocabTransferBreakdown(state);
+  const verifiedVocabCount = transfer.transferVerifiedCount + transfer.trueMasteredCount;
 
   const calcDim = (dim: SkillDimension, fallback: number) => {
     const s = state.dimensionStats[dim] || { correct: 0, total: 0 };
@@ -686,7 +782,10 @@ export function estimateExamScore(state: PlayerState): {
 
   const dims: Record<SkillDimension, number> = {
     listening: calcDim('listening', 50),
-    vocab: Math.min(100, calcDim('vocab', 52) + Math.min(10, Math.floor(spelledCount / 15))),
+    vocab: Math.min(
+      100,
+      calcDim('vocab', 52) + Math.min(10, Math.floor(Math.max(spelledCount, verifiedVocabCount) / 15))
+    ),
     grammar: calcDim('grammar', 48),
     cloze: calcDim('cloze', 46),
     reading: calcDim('reading', 50),
@@ -712,7 +811,15 @@ export function estimateExamScore(state: PlayerState): {
       dims.writing * 0.15
   );
 
-  return { projected, dims, spelledCount, recognizedCount };
+  return {
+    projected,
+    dims,
+    spelledCount,
+    recognizedCount,
+    exposedCount: transfer.exposedCount,
+    transferVerifiedCount: transfer.transferVerifiedCount,
+    trueMasteredCount: transfer.trueMasteredCount,
+  };
 }
 
 export function generateParentReportMarkdown(state: PlayerState): string {
@@ -735,7 +842,7 @@ export function generateParentReportMarkdown(state: PlayerState): string {
     `- **特战代号**：${state.callsign} | **当前段位**：${rank.name} (${state.rankStars}★)`,
     `- **累计真实专注时长**：${totalMinutes} 分钟`,
     `- **海淀初二上期末预估分（满分100）**：**${est.projected} / 100**（听力理解 ${est.dims.listening}%[25分] · 词汇 ${est.dims.vocab}% · 语法/短文填空 ${est.dims.grammar}% · 完形 ${est.dims.cloze}% · 阅读/匹配/阅读表达 ${est.dims.reading}% · 写作 ${est.dims.writing}%）`,
-    `- **单词真掌握度**：已认读 ${est.recognizedCount} 词 / **已实拼过关 ${est.spelledCount} 词**（目标：2025新版八上+初一核心 ${VOCAB_LIST.length} 词）`,
+    `- **单词真掌握度（防背题迁移漏斗）**：仅初见 ${est.exposedCount} 词 / 跨题型验证 ${est.transferVerifiedCount} 词 / **跨日真掌握 ${est.trueMasteredCount} 词**（实拼过关 ${est.spelledCount}/${VOCAB_LIST.length} 词）`,
     '',
     '## 一、高危错题复盘清单（待家长抽查）',
     activeBounties.length === 0

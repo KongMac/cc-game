@@ -5736,39 +5736,41 @@ h1, h2, h3, h4 {
     display: inline;
   }
 
-  /* P0-1 WeChat Mini-Program: clean 2-row TopHud (Row 1 left of capsule [x<vw-104], Row 2 full-width at y>=46px!) */
+  /* v18 Single-Row WeChat Mini-Program TopHud: 4 compact items sit cleanly left of the native capsule (0 wrapping, +50px 3D viewport!) */
   :root[data-platform="wechat_mp"] .top-hud-inner,
   .top-hud.is-wechat-mp .top-hud-inner {
-    flex-wrap: wrap;
-    row-gap: 4px;
-    padding: max(6px, var(--wx-capsule-top)) 8px 5px !important;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 4px;
+    padding: max(4px, var(--wx-capsule-top)) 8px 4px !important;
   }
 
   :root[data-platform="wechat_mp"] .top-hud-brand-row,
   .top-hud.is-wechat-mp .top-hud-brand-row,
   :root[data-platform="wechat_mp"] .top-hud-inner > .brand-lockup,
   .top-hud.is-wechat-mp .top-hud-inner > .brand-lockup {
-    max-width: calc(100% - var(--wx-capsule-right) - 6px);
-    min-height: max(36px, var(--wx-capsule-height));
+    max-width: none;
+    min-height: 34px;
+    flex-shrink: 0;
     overflow: hidden;
   }
 
   :root[data-platform="wechat_mp"] .brand-text-wrap,
   .top-hud.is-wechat-mp .brand-text-wrap {
-    display: block;
-    min-width: 0;
-    overflow: hidden;
+    display: none;
   }
 
   :root[data-platform="wechat_mp"] .hud-status-group,
   .top-hud.is-wechat-mp .hud-status-group {
-    flex: 1 0 100%;
-    width: 100%;
-    justify-content: space-between;
+    flex: 1 1 auto;
+    width: auto;
+    justify-content: flex-end;
+    margin-right: var(--wx-capsule-right);
     padding-right: 0;
+    gap: 4px;
   }
 
-  /* Tall-Phone Zero-Gap Fill: remove arbitrary 720px/632px upper cap on in-flow stage; keep fullscreen .roam3d-shell 100dvh edge-to-edge! */
+  /* Tall-Phone Zero-Gap Fill: remove arbitrary upper cap on in-flow stage; single-row MP TopHud restores +50px 3D viewport! */
   .range3d-stage-shell:not(.roam3d-shell),
   .range3d-stage-shell.combat-tall:not(.roam3d-shell) {
     height: calc(100dvh - 122px - env(safe-area-inset-bottom));
@@ -5777,8 +5779,8 @@ h1, h2, h3, h4 {
 
   :root[data-platform="wechat_mp"] .range3d-stage-shell:not(.roam3d-shell),
   :root[data-platform="wechat_mp"] .range3d-stage-shell.combat-tall:not(.roam3d-shell) {
-    height: calc(100dvh - 172px - env(safe-area-inset-bottom));
-    min-height: 300px;
+    height: calc(100dvh - 122px - env(safe-area-inset-bottom));
+    min-height: 340px;
   }
 
   .range3d-stage-shell.roam3d-shell,
@@ -8655,14 +8657,14 @@ h1, h2, h3, h4 {
   }
 }
 
-/* v15b P0-1: Fit 5-icon segmented .hud-icon-rail (incl. #hud-btn-warehouse) + 手账 pill with 0px avatar overlap on 390px & 375px */
+/* v18: Streamlined 2-icon segmented .hud-icon-rail ([⚙ | ☰]) sits comfortably at 38x40px (36x40px on <=380px) with 0 overlap */
 @media (max-width: 430px) {
   .hud-icon-rail {
     gap: 0;
   }
   .hud-icon-rail .hud-icon-btn {
-    width: 34px;
-    min-width: 34px;
+    width: 38px;
+    min-width: 38px;
     height: 40px;
     min-height: 40px;
   }
@@ -8681,14 +8683,14 @@ h1, h2, h3, h4 {
 @media (max-width: 380px) {
   .top-hud-inner {
     padding: 4px 5px !important;
-    gap: 2px;
+    gap: 3px;
   }
   .hud-status-group {
-    gap: 2px;
+    gap: 3px;
   }
   .hud-icon-rail .hud-icon-btn {
-    width: 32px;
-    min-width: 32px;
+    width: 36px;
+    min-width: 36px;
   }
 }
 
@@ -9398,7 +9400,7 @@ h1, h2, h3, h4 {
 
   :root[data-platform="wechat_mp"] #grammar-drill-timer-bar.mission-timer-bar,
   :root[data-platform="wechat_mp"] #ls-test-timer-bar.mission-timer-bar {
-    top: 96px;
+    top: 56px;
   }
 
   .unit-mission-q-grid {
@@ -9423,6 +9425,407 @@ h1, h2, h3, h4 {
   }
   .mission-timer-fill {
     transition: none;
+  }
+}
+
+/* ==========================================================================
+   === v18: Minimalist 2-Row Lobby Dock + Ops Prep Drawer + TopHud More Menu + Sandbox HUD ===
+   Matte Carbon Obsidian (#090C11 / #10151E) + Brushed Champagne Gold (#E2B86B)
+   Zero new backdrop-filter blur · >=70% unobstructed 3D viewport · Exact 4px tall-phone fit!
+   ========================================================================== */
+
+/* 1. TopHud Solid Matte Carbon "More" Popover (#hud-more-menu — 0 backdrop-filter for 60fps!) */
+.hud-more-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 95;
+  background: rgba(5, 8, 14, 0.42);
+}
+
+.hud-more-menu,
+#hud-more-menu {
+  position: fixed;
+  z-index: 96;
+  width: min(268px, calc(100vw - 20px));
+  padding: 6px;
+  border-radius: 12px;
+  background: #111620;
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 18px 44px rgba(0, 0, 0, 0.68);
+  color: var(--v13-ink);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  contain: layout style;
+}
+
+.hud-more-item {
+  width: 100%;
+  min-height: 42px;
+  padding: 8px 11px;
+  border-radius: 8px;
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--v13-ink);
+  font-size: 13px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.hud-more-item:hover {
+  background: #1B2434;
+  border-color: rgba(255, 255, 255, 0.09);
+  color: #FFFFFF;
+}
+
+.hud-more-item:active {
+  background: #222D40;
+}
+
+/* 2. Compact 2-Row Lobby Dock (~98px, Freeing >=70% Unobstructed 3D Viewport!) */
+.range3d-lobby-dock {
+  width: min(760px, calc(100% - 24px));
+  padding: 8px 10px;
+  gap: 6px;
+  border-radius: 11px;
+}
+
+.lobby-v18-row,
+.lobby-v18-row1,
+.lobby-v18-row2 {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.lobby-v18-row1 {
+  flex-wrap: nowrap;
+}
+
+.lobby-v18-row2 {
+  justify-content: space-between;
+  flex-wrap: nowrap;
+}
+
+#btn-open-mode-stage-sheet {
+  flex: 0 1 auto;
+  min-height: 40px;
+  min-width: 0;
+  max-width: 52%;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: var(--v13-ink);
+  font-family: var(--font-hud);
+  font-size: 12.5px;
+  font-weight: 800;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+
+#btn-open-mode-stage-sheet:hover {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: var(--v13-gold-rim);
+}
+
+#wb-unit-select {
+  flex: 1 1 0%;
+  min-width: 0;
+  min-height: 40px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: var(--v13-inset);
+  border: 1px solid var(--v13-rim-strong);
+  color: var(--v13-ink);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+#btn-open-word-picker {
+  flex: 0 0 auto;
+  min-height: 40px;
+  white-space: nowrap;
+}
+
+#btn-open-ops-drawer {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+/* 3. Unified 4-Tab Ops Prep Drawer (#ops-prep-drawer) & Mode/Stage Sheet (Solid Matte Carbon, 0 blur) */
+.ops-prep-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 92;
+  background: rgba(5, 8, 14, 0.78);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: max(14px, var(--safe-top)) 12px max(14px, var(--safe-bottom));
+}
+
+#ops-prep-drawer,
+.ops-prep-drawer {
+  width: min(760px, 100%);
+  max-height: min(88dvh, 760px);
+  overflow-y: auto;
+  overflow-x: clip;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 18px;
+  border-radius: 14px;
+  background: linear-gradient(180deg, #131924 0%, #0B0F17 100%);
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  box-shadow: var(--v13-specular), 0 26px 64px rgba(0, 0, 0, 0.78);
+  color: var(--v13-ink);
+  contain: layout style;
+}
+
+.ops-prep-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.ops-prep-card {
+  padding: 13px 14px;
+  border-radius: 11px;
+  background: #10151E;
+  border: 1px solid var(--v13-rim);
+  box-shadow: var(--v13-specular);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+:root[data-platform="wechat_mp"] .ops-prep-backdrop {
+  padding-top: max(16px, calc(var(--wx-capsule-top) + var(--wx-capsule-height) + 8px));
+}
+
+/* 4. Minimalist Sandbox HUD (#roam-objective-strip, #roam-waypoint-badge, #roam-pause-modal, Auto-Fire & FPS Lock) */
+#roam-objective-strip {
+  width: min(640px, calc(100% - 340px));
+  max-width: min(640px, calc(100% - 340px));
+  background: rgba(13, 18, 28, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-left: 3px solid var(--v13-gold);
+  box-shadow: var(--v13-specular), 0 8px 22px rgba(0, 0, 0, 0.50);
+  contain: layout style;
+}
+
+#roam-waypoint-badge {
+  pointer-events: none;
+  font-family: var(--font-hud);
+  font-size: 11.5px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  background: rgba(12, 17, 26, 0.92);
+  border: 1px solid rgba(226, 184, 107, 0.56);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55);
+  will-change: transform;
+}
+
+#roam-pause-modal {
+  background: rgba(6, 10, 18, 0.84);
+}
+
+#btn-roam-autofire,
+#btn-roam-fps-lock {
+  font-family: var(--font-hud);
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  touch-action: manipulation;
+}
+
+/* Belt-and-Suspenders Desktop Guard: NEVER show touch joystick, action pad, or mobile tip on PC mouse/keyboard! */
+@media (hover: hover) and (pointer: fine) {
+  #roam-joystick,
+  .roam3d-action-pad,
+  .roam3d-mobile-tip {
+    display: none !important;
+  }
+}
+
+/* v18b #2: Sharp 12:1 contrast on #btn-open-ops-drawer (both default & badged states) */
+#btn-open-ops-drawer,
+#btn-open-ops-drawer.btn-outline-gold,
+#btn-open-ops-drawer.has-badge {
+  background: rgba(15, 20, 30, 0.94) !important;
+  border: 1px solid rgba(226, 184, 107, 0.62) !important;
+  color: #F4F6FA !important;
+  box-shadow: inset 0 1px 0 rgba(255, 245, 215, 0.14), 0 4px 14px rgba(0, 0, 0, 0.45) !important;
+}
+
+#btn-open-ops-drawer:hover,
+#btn-open-ops-drawer.btn-outline-gold:hover,
+#btn-open-ops-drawer.has-badge:hover {
+  background: rgba(22, 30, 44, 0.98) !important;
+  border-color: #F0CF8E !important;
+  color: #FFFFFF !important;
+}
+
+#btn-open-ops-drawer .ops-badge-count {
+  background: #E2B86B !important;
+  color: #090C11 !important;
+  font-weight: 900 !important;
+}
+
+/* 5. Parent Dashboard Transfer Mastery Funnel Strip */
+.parent-transfer-funnel {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.parent-transfer-tier {
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: #0C1018;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+@media (max-width: 768px) {
+  #roam-objective-strip {
+    width: calc(100% - 20px);
+    max-width: calc(100% - 20px);
+  }
+
+  /* v18b #1: Keep mobile sandbox crate & extract prompts 100% inside 390px/375px viewport */
+  .roam3d-interact-bar {
+    width: calc(100% - 24px);
+    max-width: calc(100% - 24px);
+    display: flex;
+    justify-content: center;
+  }
+
+  #btn-roam-open-crate,
+  #btn-roam-extract-pad,
+  .roam3d-interact-btn {
+    max-width: 100% !important;
+    white-space: normal !important;
+    text-align: center;
+    line-height: 1.3;
+    font-size: 12px;
+    padding: 8px 12px;
+    box-sizing: border-box;
+  }
+
+  /* v18b #2: Now that 开镜 is hidden in Lobby, give K416-GHOST / 星穹棱镜 full breathing room on 390px! */
+  .range3d-telemetry-plate > .range3d-pill:first-child,
+  .range3d-telemetry-plate .range3d-pill {
+    max-width: 176px;
+  }
+
+  :root[data-platform="wechat_mp"] .range3d-telemetry-plate > .range3d-pill:first-child,
+  :root[data-platform="wechat_mp"] .range3d-telemetry-plate .range3d-pill {
+    max-width: 156px;
+  }
+
+  .range3d-lobby-dock {
+    width: calc(100% - 14px);
+    padding: 6px 7px;
+    gap: 5px;
+  }
+
+  .lobby-v18-row1,
+  .lobby-v18-row2 {
+    gap: 5px;
+  }
+
+  #btn-open-mode-stage-sheet {
+    min-height: 40px;
+    padding: 5px 8px;
+    font-size: 11.5px;
+  }
+
+  #wb-unit-select {
+    font-size: 13px;
+    padding: 5px 7px;
+    min-height: 40px;
+  }
+
+  #ops-prep-drawer,
+  .ops-prep-drawer {
+    padding: 13px 12px;
+    gap: 10px;
+    max-height: 86dvh;
+  }
+
+  .ops-prep-grid {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+
+  .parent-transfer-funnel {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+
+  .hud-more-menu,
+  #hud-more-menu {
+    background: #111620;
+  }
+
+  .hud-more-item {
+    min-height: 44px;
+  }
+}
+
+@media (max-width: 480px) {
+  .range3d-hud-top {
+    left: 6px;
+    right: 6px;
+    gap: 3px;
+  }
+
+  .range3d-hud-actions {
+    gap: 4px;
+  }
+
+  .range3d-hud-actions .btn-sm {
+    padding: 5px 7px;
+    font-size: 11px;
+  }
+
+  #roam-objective-strip {
+    padding: 5px 9px !important;
+  }
+
+  #roam-objective-strip .boss-bar-top {
+    gap: 6px !important;
+    font-size: 11px;
+  }
+
+  #roam-objective-strip .boss-bar-top > span {
+    font-size: 11px !important;
   }
 }
 

@@ -24,9 +24,11 @@ import {
 import { isSpeechRecognitionSupported } from '../data/sentenceSpeakingDeck';
 import type { SkillDimension, WrongBounty } from '../types/game';
 import {
+  loadSeenQuestionIds,
   markQuestionsSeen,
+  recordDynamicMutationServed,
   selectAntiMemorizeSession,
-  shuffleOptionsForQuestion,
+  shuffleOptionsBalanced,
   type ShuffledChoiceQuestion,
 } from '../utils/antiMemorizeEngine';
 import { isWeChatMpLearningMode, sanitizeTacticalCopyForMp } from '../utils/mpCompliance';
@@ -74,6 +76,217 @@ const SPEAKING_TYPES_ORDER: SpeakingTaskType[] = [
   'retell',
   'interview',
 ];
+
+function escapeRegExp(raw: string): string {
+  return raw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+interface TextPairReplacement {
+  from: string;
+  to: string;
+}
+
+function applyPairReplacements(text: string, pairs: TextPairReplacement[]): string {
+  if (pairs.length === 0) return text;
+  let out = text;
+  // Two-pass placeholder replacement prevents A->B->C chaining collisions
+  const tokens: Array<{ ph: string; to: string }> = [];
+  pairs.forEach((p, idx) => {
+    const ph = `__LSMUT_${idx}__`;
+    const re = new RegExp(escapeRegExp(p.from), 'g');
+    if (re.test(out)) {
+      out = out.replace(re, ph);
+      tokens.push({ ph, to: p.to });
+    }
+  });
+  for (const t of tokens) {
+    out = out.replace(new RegExp(escapeRegExp(t.ph), 'g'), t.to);
+  }
+  return out;
+}
+
+/**
+ * Computes safe, mathematically coherent numeric/time/price TTS slot mutations
+ * for repeated listening drills:
+ * 1. Clock times (H:MM): shifts hour by +1 or -1 when all times sit safely inside 07:00..19:59
+ *    (preserves minute offsets like "15 minutes later" & AM/PM invariance!).
+ * 2. Room/Gate/Bus/Platform identifiers (e.g. Room 204 -> Room 206).
+ * 3. Direct prices ($N / N yuan) when no multiplication/discount math is present in the script.
+ */
+function buildListeningSlotMutations(
+  fullScriptEn: string,
+  allOptionStrings: string[],
+  seed: number
+): TextPairReplacement[] {
+  const pairs: TextPairReplacement[] = [];
+  const shiftSign = seed % 2 === 0 ? 1 : -1;
+
+  // 1. Safe clock-time hour shift (preserves all minute deltas!)
+  const timeRe = /\b([1-9]|1\d|2[0-3]):([0-5]\d)\b/g;
+  const matchedTimes = Array.from(
+    new Set([
+      ...(fullScriptEn.match(timeRe) || []),
+      ...allOptionStrings.flatMap((o) => o.match(timeRe) || []),
+    ])
+  );
+  if (matchedTimes.length > 0) {
+    const parsed = matchedTimes.map((t) => {
+      const [hStr, mStr] = t.split(':');
+      return { raw: t, h: Number(hStr), m: mStr };
+    });
+    const safeToShift = parsed.every((p) => p.h + shiftSign >= 7 && p.h + shiftSign <= 20 && p.h !== 12 && p.h + shiftSign !== 12);
+    if (safeToShift) {
+      for (const p of parsed) {
+        pairs.push({ from: p.raw, to: `${p.h + shiftSign}:${p.m}` });
+      }
+    }
+  }
+
+  // 2. Safe Room / Gate / Bus / Platform number shift (zero arithmetic coupling)
+  const labelNumRe = /\b(Room|Gate|Bus|Platform|No\.)\s+(\d{1,3})\b/g;
+  const seenLabels = new Set<string>();
+  const delta = (seed % 3) + 1;
+  let match: RegExpExecArray | null = labelNumRe.exec(fullScriptEn);
+  while (match !== null) {
+    const full = match[0];
+    const prefix = match[1];
+    const num = Number(match[2]);
+    if (!seenLabels.has(full) && num >= 2 && num <= 900) {
+      seenLabels.add(full);
+      const nextNum = num + delta;
+      pairs.push({ from: full, to: `${prefix} ${nextNum}` });
+      // Also update standalone room/gate/bus number if present verbatim as an option
+      if (allOptionStrings.some((o) => o.includes(full))) {
+        // Already covered by `full`
+      }
+    }
+    match = labelNumRe.exec(fullScriptEn);
+  }
+
+  // 3. Safe simple price shift ($N or N yuan) when no multiplier/discount arithmetic words exist
+  const hasPriceMath = /\b(two|three|four|half|double|twice|discount|off|each|total|change|altogether|pair)\b/i.test(
+    fullScriptEn
+  );
+  if (!hasPriceMath && pairs.length === 0) {
+    const priceRe = /(\$\d{1,3}|\b\d{1,3}\s+yuan\b)/gi;
+    const matchedPrices = Array.from(
+      new Set([
+        ...(fullScriptEn.match(priceRe) || []),
+        ...allOptionStrings.flatMap((o) => o.match(priceRe) || []),
+      ])
+    );
+    if (matchedPrices.length > 0) {
+      const priceDelta = seed % 2 === 0 ? 2 : 3;
+      for (const rawPrice of matchedPrices) {
+        if (rawPrice.startsWith('$')) {
+          const n = Number(rawPrice.slice(1));
+          if (Number.isFinite(n) && n >= 4 && n <= 200) {
+            pairs.push({ from: rawPrice, to: `$${n + priceDelta}` });
+          }
+        } else {
+          const m = rawPrice.match(/^(\d{1,3})(\s+yuan)$/i);
+          if (m) {
+            const n = Number(m[1]);
+            if (Number.isFinite(n) && n >= 4 && n <= 300) {
+              pairs.push({ from: rawPrice, to: `${n + priceDelta}${m[2]}` });
+            }
+          }
+        }
+      }
+    }
+  }
+
+  return pairs;
+}
+
+function mutateListeningPackForReplay(
+  pack: ListeningExamPack,
+  seed: number
+): { pack: ListeningExamPack; mutated: boolean } {
+  const fullScript = pack.dialogueTurns.map((t) => t.text).join(' ');
+  const allOpts = pack.questions.flatMap((q) => q.options);
+  const pairs = buildListeningSlotMutations(fullScript, allOpts, seed);
+  if (pairs.length === 0) return { pack, mutated: false };
+
+  // Verify every question keeps 4 strictly distinct options after mutation
+  const nextQuestions: ListeningExamQuestion[] = pack.questions.map((q) => {
+    const nextOpts = q.options.map((o) => applyPairReplacements(o, pairs)) as [
+      string,
+      string,
+      string,
+      string,
+    ];
+    return {
+      ...q,
+      prompt: applyPairReplacements(q.prompt, pairs),
+      options: nextOpts,
+      explanation: applyPairReplacements(q.explanation, pairs),
+      ruleHint: applyPairReplacements(q.ruleHint, pairs),
+    };
+  });
+  const allDistinct = nextQuestions.every((q) => new Set(q.options).size === 4);
+  if (!allDistinct) return { pack, mutated: false };
+
+  return {
+    mutated: true,
+    pack: {
+      ...pack,
+      dialogueTurns: pack.dialogueTurns.map((t) => ({
+        ...t,
+        text: applyPairReplacements(t.text, pairs),
+      })),
+      transcriptEn: pack.transcriptEn.map((line) => applyPairReplacements(line, pairs)),
+      transcriptZh: pack.transcriptZh.map((line) => applyPairReplacements(line, pairs)),
+      questions: nextQuestions as ListeningExamPack['questions'],
+    },
+  };
+}
+
+function mutateComprehensiveListeningItemForReplay(
+  item: ShuffledChoiceQuestion<ListeningComprehensiveItem>,
+  seed: number
+): { item: ShuffledChoiceQuestion<ListeningComprehensiveItem>; mutated: boolean } {
+  const fullScript = item.dialogueTurns.map((t) => t.text).join(' ');
+  const pairs = buildListeningSlotMutations(fullScript, item.options, seed);
+  if (pairs.length === 0) return { item, mutated: false };
+  const nextOpts = item.options.map((o) => applyPairReplacements(o, pairs)) as [
+    string,
+    string,
+    string,
+    string,
+  ];
+  if (new Set(nextOpts).size !== 4) return { item, mutated: false };
+  return {
+    mutated: true,
+    item: {
+      ...item,
+      dialogueTurns: item.dialogueTurns.map((t) => ({
+        ...t,
+        text: applyPairReplacements(t.text, pairs),
+      })),
+      transcriptEn: item.transcriptEn.map((line) => applyPairReplacements(line, pairs)),
+      transcriptZh: item.transcriptZh.map((line) => applyPairReplacements(line, pairs)),
+      prompt: applyPairReplacements(item.prompt, pairs),
+      options: nextOpts,
+      explanation: applyPairReplacements(item.explanation, pairs),
+      ruleHint: applyPairReplacements(item.ruleHint, pairs),
+    },
+  };
+}
+
+function applyBalancedToShuffled<T extends ShuffledChoiceQuestion<ListeningExamQuestion | ListeningComprehensiveItem | SpeakingChoiceAdapterItem>>(
+  q: T,
+  conceptKey: string,
+  seed: number
+): T {
+  const res = shuffleOptionsBalanced(q.options, q.answerIndex, conceptKey, { seed });
+  return {
+    ...q,
+    options: res.options,
+    answerIndex: res.answerIndex,
+    originalOptionOrder: res.originalOptionOrder,
+  };
+}
 
 interface BrowserSpeechRecognitionResultEvent {
   results: {
@@ -398,14 +611,25 @@ export function ListeningSpeakingHub({
       stopAllAudioAndMic();
       const nextNonce = sessionNonce + nonceBump + 1;
       setSessionNonce(nextNonce);
+      const isReplay =
+        (progress.listeningPacks[pack.id]?.attempts ?? 0) > 0 ||
+        loadSeenQuestionIds(accountId, `ls-pack-${pack.id}`).length > 0;
+      const mutRes = isReplay
+        ? mutateListeningPackForReplay(pack, nextNonce + Date.now() % 97)
+        : { pack, mutated: false };
+      if (mutRes.mutated) {
+        recordDynamicMutationServed(accountId, mutRes.pack.questions.length);
+      }
       const shuffled = selectAntiMemorizeSession<ListeningExamQuestion>(
         accountId,
         `ls-pack-${pack.id}`,
-        [...pack.questions],
-        pack.questions.length,
+        [...mutRes.pack.questions],
+        mutRes.pack.questions.length,
         { allowSurfaceVariation: false, sessionNonce: nextNonce }
+      ).map((q, idx) =>
+        applyBalancedToShuffled(q, `ls-pack:${pack.id}:${q.id}`, nextNonce + idx * 17)
       );
-      setActivePack(pack);
+      setActivePack(mutRes.pack);
       setPackQuestions(shuffled);
       setPackQIdx(0);
       setPackPicked(null);
@@ -415,7 +639,7 @@ export function ListeningSpeakingHub({
       setPackSummary(null);
       SFX.click();
     },
-    [accountId, sessionNonce, stopAllAudioAndMic]
+    [accountId, progress.listeningPacks, sessionNonce, stopAllAudioAndMic]
   );
 
   const currentPackQ = packQuestions[packQIdx] ?? null;
@@ -515,14 +739,30 @@ export function ListeningSpeakingHub({
     stopAllAudioAndMic();
     const nextNonce = sessionNonce + 1;
     setSessionNonce(nextNonce);
+    const seenCompIds = new Set(loadSeenQuestionIds(accountId, 'ls-comp-test'));
     const pool = getListeningComprehensivePool();
+    let mutatedCount = 0;
     const selected = selectAntiMemorizeSession<ListeningComprehensiveItem>(
       accountId,
       'ls-comp-test',
       pool,
       10,
       { allowSurfaceVariation: false, sessionNonce: nextNonce }
-    );
+    ).map((item, idx) => {
+      const shouldMutate = seenCompIds.has(item.id) || progress.listeningComprehensiveBestPct > 0;
+      const mutRes = shouldMutate
+        ? mutateComprehensiveListeningItemForReplay(item, nextNonce + idx * 29)
+        : { item, mutated: false };
+      if (mutRes.mutated) mutatedCount += 1;
+      return applyBalancedToShuffled(
+        mutRes.item,
+        `ls-comp:${item.id}`,
+        nextNonce + idx * 31
+      );
+    });
+    if (mutatedCount > 0) {
+      recordDynamicMutationServed(accountId, mutatedCount);
+    }
     listenWarnPingedRef.current = false;
     setCompItems(selected);
     setCompIdx(0);
@@ -532,7 +772,7 @@ export function ListeningSpeakingHub({
     setCompRunning(true);
     setCompResult(null);
     SFX.click();
-  }, [accountId, sessionNonce, stopAllAudioAndMic]);
+  }, [accountId, progress.listeningComprehensiveBestPct, sessionNonce, stopAllAudioAndMic]);
 
   const submitComprehensiveListeningTest = useCallback(
     (timedOut = false) => {
@@ -634,7 +874,19 @@ export function ListeningSpeakingHub({
       const nextNonce = sessionNonce + 1;
       setSessionNonce(nextNonce);
       const adapted = toSpeakingChoiceQuestion(task);
-      setSilentShuffled(shuffleOptionsForQuestion(adapted, nextNonce));
+      const balanced = shuffleOptionsBalanced(
+        adapted.options,
+        adapted.answerIndex,
+        `ls-speak:${task.id}`,
+        { seed: nextNonce }
+      );
+      setSilentShuffled({
+        ...adapted,
+        options: balanced.options,
+        answerIndex: balanced.answerIndex,
+        originalOptionOrder: balanced.originalOptionOrder,
+        variantSeed: nextNonce,
+      });
       setActiveSpeakTask(task);
       setMicTranscript('');
       setMicError('');
@@ -780,9 +1032,20 @@ export function ListeningSpeakingHub({
     setMicError('');
     setMicEval(null);
     if (chosen[0]) {
-      setSpeakTestSilentQ(
-        shuffleOptionsForQuestion(toSpeakingChoiceQuestion(chosen[0]), nextNonce + 7)
+      const adapted0 = toSpeakingChoiceQuestion(chosen[0]);
+      const bal0 = shuffleOptionsBalanced(
+        adapted0.options,
+        adapted0.answerIndex,
+        `ls-speak-test:${chosen[0].id}`,
+        { seed: nextNonce + 7 }
       );
+      setSpeakTestSilentQ({
+        ...adapted0,
+        options: bal0.options,
+        answerIndex: bal0.answerIndex,
+        originalOptionOrder: bal0.originalOptionOrder,
+        variantSeed: nextNonce + 7,
+      });
     }
     SFX.click();
   }, [accountId, sessionNonce, stopAllAudioAndMic]);
@@ -886,12 +1149,20 @@ export function ListeningSpeakingHub({
       setMicError('');
       setMicEval(null);
       if (nextTask) {
-        setSpeakTestSilentQ(
-          shuffleOptionsForQuestion(
-            toSpeakingChoiceQuestion(nextTask),
-            sessionNonce + nextIdx + 19
-          )
+        const adaptedNext = toSpeakingChoiceQuestion(nextTask);
+        const balNext = shuffleOptionsBalanced(
+          adaptedNext.options,
+          adaptedNext.answerIndex,
+          `ls-speak-test:${nextTask.id}`,
+          { seed: sessionNonce + nextIdx + 19 }
         );
+        setSpeakTestSilentQ({
+          ...adaptedNext,
+          options: balNext.options,
+          answerIndex: balNext.answerIndex,
+          originalOptionOrder: balNext.originalOptionOrder,
+          variantSeed: sessionNonce + nextIdx + 19,
+        });
       }
       SFX.click();
     }

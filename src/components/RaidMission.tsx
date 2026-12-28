@@ -19,7 +19,6 @@ import {
 import { buildSpellingChoiceOptions } from '../data/campaignSystem';
 import { CLOZE_PASSAGES } from '../data/cloze';
 import { COMBO_TITLES, MATERIAL_META, RARITY_META } from '../data/gameCatalog';
-import { GRAMMAR_QUESTIONS } from '../data/grammar';
 import { READING_PASSAGES } from '../data/reading';
 import { SECTOR_MAP, SECTORS } from '../data/sectors';
 import {
@@ -27,8 +26,15 @@ import {
   loadUnitMissionTimeLimitMin,
 } from '../data/unitFullMissionEngine';
 import { VOCAB_LIST } from '../data/vocab';
+import {
+  ALL_PARAMETRIC_MODULE_IDS,
+  resolveModuleIdForUnit,
+  synthesizeParametricGrammarBatch,
+  type GrammarFormatMode,
+} from '../engine/parametricGrammarEngine';
 import { DeltaVoxel3D } from '../game3d/DeltaVoxel3D';
 import type {
+  GrammarQuestion,
   LootItem,
   MaterialType,
   PlayerState,
@@ -37,7 +43,12 @@ import type {
   VocabWord,
   WrongBounty,
 } from '../types/game';
-import { shuffleOptionsForQuestion } from '../utils/antiMemorizeEngine';
+import {
+  pickSmartVocabDistractors,
+  recordConceptTransferPass,
+  recordDynamicMutationServed,
+  shuffleOptionsBalanced,
+} from '../utils/antiMemorizeEngine';
 import { SFX, speakEnglish, stopSpeech } from '../utils/sound';
 import { IconCheck, IconCrate, IconCrosshair, IconLock, IconTrophy } from './UiIcons';
 import {
@@ -47,6 +58,14 @@ import {
   rollExtractedMaterials,
   rollExtractionLoot,
 } from '../utils/storage';
+
+interface RaidGrammarItem extends GrammarQuestion {
+  moduleId: string;
+  ruleId: string;
+  lexicalKey: string;
+  formatMode: GrammarFormatMode;
+  fingerprint: string;
+}
 
 interface RaidMissionProps {
   state: PlayerState;
@@ -84,15 +103,6 @@ const NODE_DEFS: { stage: NodeStage; name: string; sub: string }[] = [
   { stage: 4, name: '保险箱Boss', sub: '情报锁定' },
   { stage: 5, name: '直升机撤离', sub: '满载变现' },
 ];
-
-function shuffle<T>(arr: T[]): T[] {
-  const copy = [...arr];
-  for (let i = copy.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [copy[i], copy[j]] = [copy[j], copy[i]];
-  }
-  return copy;
-}
 
 export function RaidMission({
   state,
@@ -223,15 +233,39 @@ export function RaidMission({
     };
   }, [clearClozeTimer]);
 
-  const sectorGrammar = useMemo(() => {
-    const own = GRAMMAR_QUESTIONS.filter((q) => q.sector === selectedSector);
-    const g7Mix =
+  const sectorGrammar = useMemo<RaidGrammarItem[]>(() => {
+    const primaryMod = resolveModuleIdForUnit(selectedSector);
+    const primaryBatch = synthesizeParametricGrammarBatch(primaryMod, 4, {
+      seed: raidSeed * 97 + primaryMod.length * 13,
+    });
+    const foundationMods = ALL_PARAMETRIC_MODULE_IDS.slice(0, 12);
+    const reviewMod = foundationMods[(raidSeed + selectedSector.charCodeAt(selectedSector.length - 1)) % foundationMods.length];
+    const reviewBatch =
       selectedSector === 'G7'
         ? []
-        : GRAMMAR_QUESTIONS.filter((q) => q.sector === 'G7').slice(0, 1);
-    return [...own.slice(0, 4), ...g7Mix].map((q, idx) =>
-      shuffleOptionsForQuestion(q, raidSeed * 41 + idx * 17 + 3)
-    );
+        : synthesizeParametricGrammarBatch(reviewMod, 1, {
+            seed: raidSeed * 131 + 19,
+          });
+    return [...primaryBatch, ...reviewBatch].map((item, idx) => {
+      const sh = shuffleOptionsBalanced(item.options, item.answerIndex, `raid-g:${item.ruleId}:${raidSeed}:${idx}`, {
+        seed: raidSeed * 41 + idx * 17 + 3,
+      });
+      return {
+        id: item.id,
+        sector: selectedSector,
+        tag: item.ruleLabel,
+        prompt: item.prompt,
+        options: sh.options,
+        answerIndex: sh.answerIndex,
+        formula: item.tacticalTip,
+        explanation: item.explanation,
+        moduleId: item.moduleId,
+        ruleId: item.ruleId,
+        lexicalKey: item.lexicalKey,
+        formatMode: item.formatMode,
+        fingerprint: item.fingerprint,
+      };
+    });
   }, [selectedSector, raidSeed]);
 
   const sectorCloze = useMemo(() => {
@@ -239,16 +273,9 @@ export function RaidMission({
     return {
       ...base,
       blanks: base.blanks.map((b, idx) => {
-        const sh = shuffleOptionsForQuestion(
-          {
-            id: `${base.id}-b-${b.index}`,
-            prompt: b.clueText,
-            options: b.options,
-            answerIndex: b.answerIndex,
-            explanation: b.explanation,
-          },
-          raidSeed * 53 + idx * 19 + 7
-        );
+        const sh = shuffleOptionsBalanced(b.options, b.answerIndex, `raid-cl:${base.id}:${b.index}:${raidSeed}`, {
+          seed: raidSeed * 53 + idx * 19 + 7,
+        });
         return {
           ...b,
           options: sh.options,
@@ -262,17 +289,28 @@ export function RaidMission({
     const base = READING_PASSAGES.find((r) => r.sector === selectedSector) || READING_PASSAGES[0];
     return {
       ...base,
-      questions: base.questions.map((q, idx) =>
-        shuffleOptionsForQuestion(q, raidSeed * 67 + idx * 23 + 11)
-      ),
+      questions: base.questions.map((q, idx) => {
+        const sh = shuffleOptionsBalanced(q.options, q.answerIndex, `raid-rd:${base.id}:${q.id}:${raidSeed}`, {
+          seed: raidSeed * 67 + idx * 23 + 11,
+        });
+        return {
+          ...q,
+          options: sh.options,
+          answerIndex: sh.answerIndex,
+        };
+      }),
     };
   }, [selectedSector, raidSeed]);
 
   const buildReconOptions = (target: VocabWord) => {
-    const distractors = shuffle(VOCAB_LIST.filter((w) => w.id !== target.id && w.zh !== target.zh))
-      .slice(0, 3)
-      .map((w) => w.zh);
-    return shuffle([target.zh, ...distractors]);
+    const sectorPool = VOCAB_LIST.filter((w) => w.sector === selectedSector);
+    const distractors = pickSmartVocabDistractors(
+      target,
+      sectorPool.length >= 6 ? sectorPool : VOCAB_LIST,
+      3,
+      { modality: 'en2zh', fallbackPool: VOCAB_LIST }
+    ).map((w) => w.zh);
+    return shuffleOptionsBalanced([target.zh, ...distractors], 0, `raid-recon:${target.id}`).options;
   };
 
   const startRaid = (mode: '3d' | '2d' = playMode) => {
@@ -280,6 +318,7 @@ export function RaidMission({
     clearClozeTimer();
     stopSpeech();
     setRaidSeed((s) => s + 1);
+    recordDynamicMutationServed(resolvedAccountId, 5);
     setPlayMode(mode);
     setSummaryData(null);
     setPendingMia(false);
@@ -426,7 +465,14 @@ export function RaidMission({
     if (!currentRecon || reconFeedback || pendingMia) return;
     const correct = opt === currentRecon.zh;
     setReconFeedback({ correct, chosen: opt, answer: currentRecon.zh, tip: currentRecon.tip });
-    if (!correct) {
+    if (correct) {
+      recordConceptTransferPass(resolvedAccountId, {
+        conceptId: currentRecon.id,
+        conceptType: 'vocab',
+        modalityOrFormat: 'en2zh',
+        fingerprint: `raid-recon:${currentRecon.id}:${raidSeed}`,
+      });
+    } else {
       speakEnglish(currentRecon.word, Math.min(0.75, state.speechRate));
     }
     triggerOutcome(
@@ -443,6 +489,8 @@ export function RaidMission({
         ruleOrTip: currentRecon.tip,
         options: reconOptions,
         rewardCoins: 1800,
+        wordId: currentRecon.id,
+        modality: 'en2zh',
       }
     );
   };
@@ -479,6 +527,14 @@ export function RaidMission({
       answer: currentSpell.word,
       tip: currentSpell.tip,
     });
+    if (correct) {
+      recordConceptTransferPass(resolvedAccountId, {
+        conceptId: currentSpell.id,
+        conceptType: 'vocab',
+        modalityOrFormat: 'zh2en',
+        fingerprint: `raid-spell:${currentSpell.id}:${raidSeed}`,
+      });
+    }
     // Speak English aloud ONLY after answering (0.75x slow calibration on wrong answer!)
     speakEnglish(currentSpell.word, correct ? state.speechRate : Math.min(0.75, state.speechRate));
     triggerOutcome(
@@ -495,6 +551,8 @@ export function RaidMission({
         ruleOrTip: currentSpell.tip,
         options: spellChoice.options,
         rewardCoins: 2400,
+        wordId: currentSpell.id,
+        modality: 'zh2en',
       }
     );
   };
@@ -529,6 +587,14 @@ export function RaidMission({
       formula: currentGrammar.formula,
       explanation: currentGrammar.explanation,
     });
+    if (correct) {
+      recordConceptTransferPass(resolvedAccountId, {
+        conceptId: currentGrammar.ruleId,
+        conceptType: 'grammar',
+        modalityOrFormat: currentGrammar.formatMode,
+        fingerprint: currentGrammar.fingerprint,
+      });
+    }
     triggerOutcome(correct, 'grammar', false, undefined, {
       sourceType: 'grammar',
       sector: currentGrammar.sector,
@@ -538,6 +604,10 @@ export function RaidMission({
       ruleOrTip: currentGrammar.formula,
       options: currentGrammar.options,
       rewardCoins: 2200,
+      moduleId: currentGrammar.moduleId,
+      ruleId: currentGrammar.ruleId,
+      lexicalKey: currentGrammar.lexicalKey,
+      formatMode: currentGrammar.formatMode,
     });
   };
 

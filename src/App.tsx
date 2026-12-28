@@ -1953,6 +1953,11 @@ export function App() {
         }}
         onOpenWarehouse={() => setWarehouseOpen(true)}
         warehousePendingCount={warehousePendingCount}
+        onOpenGacha={() => {
+          setActiveTab('vocab');
+          setGachaOpenTrigger((k) => k + 1);
+        }}
+        gachaKeysCount={gachaState.keys}
         onSwitchToStarlight={() => handleSwitchUniverse('starlight')}
         onSwitchToGlobal={mpFreeReview ? undefined : () => handleSwitchEdition('global')}
       />

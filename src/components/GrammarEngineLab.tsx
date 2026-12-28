@@ -16,11 +16,20 @@ import {
   getExpandedGrammarPoolForModule,
   type RealExamTwinQuestion,
 } from '../data/realExamTwinBank';
+import {
+  synthesizeIsomorphicGrammarTwin,
+  synthesizeParametricGrammarBatch,
+  type GrammarFormatMode,
+  type ParametricGrammarItem,
+} from '../engine/parametricGrammarEngine';
 import type { SectorId, SkillDimension, WrongBounty } from '../types/game';
 import {
+  loadSeenQuestionIds,
   markQuestionsSeen,
+  recordConceptTransferPass,
+  recordDynamicMutationServed,
   selectAntiMemorizeSession,
-  shuffleOptionsForQuestion,
+  shuffleOptionsBalanced,
   type ShuffledChoiceQuestion,
 } from '../utils/antiMemorizeEngine';
 import { SFX, speakEnglish, stopSpeech } from '../utils/sound';
@@ -69,7 +78,45 @@ export interface GrammarEngineLabProps {
 
 type BandFilter = 'ALL' | GrammarStageBand;
 type LabStage = 'hub' | 'formula' | 'drill' | 'recheck' | 'summary';
-type ActiveGrammarQuestion = ShuffledChoiceQuestion<RealExamTwinQuestion | GrammarDrillQuestion>;
+type ActiveGrammarQuestion = ShuffledChoiceQuestion<RealExamTwinQuestion | GrammarDrillQuestion> & {
+  ruleId?: string;
+  ruleLabel?: string;
+  lexicalKey?: string;
+  formatMode?: GrammarFormatMode;
+  fingerprint?: string;
+  isParametric?: boolean;
+  isIsomorphicRetest?: boolean;
+};
+
+function adaptParametricToActiveQuestion(
+  item: ParametricGrammarItem,
+  isIsomorphicRetest = false
+): ActiveGrammarQuestion {
+  const balanced = shuffleOptionsBalanced(
+    item.options,
+    item.answerIndex,
+    `grammar:${item.moduleId}:${item.ruleId}`
+  );
+  return {
+    id: item.id,
+    moduleId: item.moduleId,
+    prompt: item.prompt,
+    options: balanced.options,
+    answerIndex: balanced.answerIndex,
+    originalOptionOrder: balanced.originalOptionOrder,
+    variantSeed: 0,
+    ruleHint: item.tacticalTip || item.ruleLabel,
+    explanation: item.explanation,
+    difficulty: item.difficulty,
+    ruleId: item.ruleId,
+    ruleLabel: item.ruleLabel,
+    lexicalKey: item.lexicalKey,
+    formatMode: item.formatMode,
+    fingerprint: item.fingerprint,
+    isParametric: true,
+    isIsomorphicRetest,
+  };
+}
 
 const BAND_TABS: Array<{ id: BandFilter; label: string; starlightLabel: string; count: number }> = [
   { id: 'ALL', label: '全部', starlightLabel: '全部', count: 20 },
@@ -189,10 +236,13 @@ export function GrammarEngineLab({
   const [stage, setStage] = useState<LabStage>(() => (initialMod ? 'formula' : 'hub'));
   const [activeModule, setActiveModule] = useState<GrammarModuleSpec | null>(() => initialMod);
 
-  // Active 8-question anti-memorize dual-set drill state + 5:00 countdown
+  // Active 8-question blended curated + live parametric drill state + 6:00 countdown
   const sessionNonceRef = useRef(1);
   const warned30sRef = useRef(false);
   const autoSubmitRef = useRef(false);
+  const usedFingerprintsRef = useRef<Set<string>>(new Set());
+  const baseDrillCountRef = useRef(8);
+  const deferredRecheckSourcesRef = useRef<ActiveGrammarQuestion[]>([]);
   const [sessionQuestions, setSessionQuestions] = useState<ActiveGrammarQuestion[]>([]);
   const [qIdx, setQIdx] = useState(0);
   const [pickedOpt, setPickedOpt] = useState<number | null>(null);
@@ -202,7 +252,7 @@ export function GrammarEngineLab({
   const [timeLeftSec, setTimeLeftSec] = useState(GRAMMAR_DRILL_LIMIT_SEC);
   const [timedOut, setTimedOut] = useState(false);
 
-  // Recheck missed-question loop state
+  // Recheck missed-question loop state (always fresh isomorphic twins!)
   const [recheckQueue, setRecheckQueue] = useState<ActiveGrammarQuestion[]>([]);
   const [recheckIdx, setRecheckIdx] = useState(0);
   const [recheckPicked, setRecheckPicked] = useState<number | null>(null);
@@ -235,6 +285,7 @@ export function GrammarEngineLab({
     setTimedOut(false);
     warned30sRef.current = false;
     autoSubmitRef.current = false;
+    deferredRecheckSourcesRef.current = [];
     setRecheckQueue([]);
     setRecheckIdx(0);
     setRecheckPicked(null);
@@ -247,15 +298,63 @@ export function GrammarEngineLab({
     SFX.click();
     stopSpeech();
     sessionNonceRef.current += 1;
+    const totalNeeded = Math.max(8, activeModule.questions.length);
+    baseDrillCountRef.current = totalNeeded;
+    deferredRecheckSourcesRef.current = [];
+
+    const scope = `grammar:${activeModule.id}`;
+    const seenIds = new Set(loadSeenQuestionIds(accountId, scope));
     const expandedPool = getExpandedGrammarPoolForModule(activeModule.id, activeModule.questions);
-    const drawn = selectAntiMemorizeSession(
-      accountId,
-      `grammar:${activeModule.id}`,
-      expandedPool,
-      activeModule.questions.length,
-      { allowSurfaceVariation: true, sessionNonce: sessionNonceRef.current }
-    );
-    setSessionQuestions(drawn);
+    const unseenCuratedCount = expandedPool.filter((q) => !seenIds.has(q.id)).length;
+
+    // Blend curated unseen real-exam items (up to 4) + live parametric items so replays NEVER exhaust static stems!
+    const curatedCount = Math.min(4, unseenCuratedCount);
+    const parametricCount = Math.max(4, totalNeeded - curatedCount);
+
+    const curatedDrawn: ActiveGrammarQuestion[] =
+      curatedCount > 0
+        ? selectAntiMemorizeSession(accountId, scope, expandedPool, curatedCount, {
+            allowSurfaceVariation: true,
+            sessionNonce: sessionNonceRef.current,
+          }).map((q) => {
+            const balanced = shuffleOptionsBalanced(
+              q.options,
+              q.answerIndex,
+              `${scope}:${q.id}`
+            );
+            return {
+              ...q,
+              options: balanced.options,
+              answerIndex: balanced.answerIndex,
+              originalOptionOrder: balanced.originalOptionOrder,
+              formatMode: 'fill_blank' as GrammarFormatMode,
+              fingerprint: q.id,
+            };
+          })
+        : [];
+
+    const parametricBatch = synthesizeParametricGrammarBatch(activeModule.id, parametricCount, {
+      excludeFingerprints: seenIds,
+      seed: Date.now() ^ (sessionNonceRef.current * 4999),
+    }).map((item) => adaptParametricToActiveQuestion(item, false));
+
+    // Interleave curated + parametric so format variety hits right from Q1
+    const blended: ActiveGrammarQuestion[] = [];
+    const maxLen = Math.max(curatedDrawn.length, parametricBatch.length);
+    for (let i = 0; i < maxLen; i += 1) {
+      if (i < parametricBatch.length) blended.push(parametricBatch[i]);
+      if (i < curatedDrawn.length) blended.push(curatedDrawn[i]);
+    }
+    const finalSession = blended.slice(0, totalNeeded);
+
+    const fpSet = new Set<string>(seenIds);
+    for (const q of finalSession) {
+      fpSet.add(q.fingerprint || q.id);
+    }
+    usedFingerprintsRef.current = fpSet;
+    recordDynamicMutationServed(accountId, parametricBatch.length);
+
+    setSessionQuestions(finalSession);
     setStage('drill');
     setQIdx(0);
     setPickedOpt(null);
@@ -281,19 +380,19 @@ export function GrammarEngineLab({
       seenPool: ActiveGrammarQuestion[],
       didTimeOut = false
     ) => {
-      const total = seenPool.length || mod.questions.length;
+      const baseTotal = baseDrillCountRef.current || mod.questions.length;
       if (seenPool.length > 0) {
         markQuestionsSeen(
           accountId,
           `grammar:${mod.id}`,
-          seenPool.map((q) => q.id)
+          seenPool.map((q) => q.fingerprint || q.id)
         );
       }
       const res = recordGrammarModuleAttempt(
         accountId,
         mod.id,
-        correctCount,
-        total,
+        Math.min(correctCount, baseTotal),
+        baseTotal,
         missedIds,
         passThresholdPct
       );
@@ -319,7 +418,7 @@ export function GrammarEngineLab({
     pickedOpt !== null &&
     pickedOpt !== currentQuestion.answerIndex;
 
-  // Hard 5:00 countdown timer during active drill (auto-pauses while studying wrong-answer calibration!)
+  // Hard 6:00 countdown timer during active drill (auto-pauses while studying wrong-answer calibration!)
   useEffect(() => {
     if (stage !== 'drill' || !activeModule || isWrongReviewPaused) return;
     if (timeLeftSec <= 0) return;
@@ -351,6 +450,7 @@ export function GrammarEngineLab({
       stopSpeech();
       const remainingIds = sessionQuestions
         .slice(pickedOpt !== null ? qIdx + 1 : qIdx)
+        .filter((q) => !q.isIsomorphicRetest)
         .map((q) => q.id);
       const mergedMissed = Array.from(new Set([...wrongIds, ...remainingIds]));
       finalizeModuleAttempt(activeModule, firstPassCorrect, mergedMissed, sessionQuestions, true);
@@ -378,11 +478,52 @@ export function GrammarEngineLab({
 
       if (isCorrect) {
         SFX.hit(Math.min(5, firstPassCorrect + 2));
-        setFirstPassCorrect((c) => c + 1);
+        if (!currentQuestion.isIsomorphicRetest) {
+          setFirstPassCorrect((c) => c + 1);
+        }
+        recordConceptTransferPass(accountId, {
+          conceptId: currentQuestion.ruleId || `${activeModule.id}:${currentQuestion.id}`,
+          conceptType: 'grammar',
+          modalityOrFormat: currentQuestion.formatMode || 'fill_blank',
+          fingerprint: currentQuestion.fingerprint || currentQuestion.id,
+          isIsomorphicRetest: Boolean(currentQuestion.isIsomorphicRetest),
+        });
         speakEnglish(filledSentence, speechRate);
       } else {
         SFX.ricochet();
-        setWrongIds((prev) => (prev.includes(currentQuestion.id) ? prev : [...prev, currentQuestion.id]));
+        if (!currentQuestion.isIsomorphicRetest) {
+          setWrongIds((prev) =>
+            prev.includes(currentQuestion.id) ? prev : [...prev, currentQuestion.id]
+          );
+        }
+
+        // Synthesize a brand-new unseen isomorphic twin of the EXACT SAME rule (different lexicon + format + answer slot!)
+        const twinItem = synthesizeIsomorphicGrammarTwin(
+          {
+            moduleId: activeModule.id,
+            ruleId: currentQuestion.ruleId,
+            lexicalKey: currentQuestion.lexicalKey,
+            formatMode: currentQuestion.formatMode,
+            answerIndex: currentQuestion.answerIndex,
+          },
+          usedFingerprintsRef.current
+        );
+        usedFingerprintsRef.current.add(twinItem.fingerprint);
+        recordDynamicMutationServed(accountId, 1);
+        const adaptedTwin = adaptParametricToActiveQuestion(twinItem, true);
+
+        // Schedule spaced isomorphic re-test 2-3 questions ahead when enough runway remains; otherwise queue for end-of-drill isomorphic recheck!
+        if (!currentQuestion.isIsomorphicRetest && qIdx + 2 < sessionQuestions.length) {
+          const insertAt = Math.min(sessionQuestions.length, qIdx + 3);
+          setSessionQuestions((prev) => {
+            const next = [...prev];
+            next.splice(insertAt, 0, adaptedTwin);
+            return next;
+          });
+        } else {
+          deferredRecheckSourcesRef.current = [...deferredRecheckSourcesRef.current, currentQuestion];
+        }
+
         speakEnglish(filledSentence, Math.min(0.76, speechRate));
       }
 
@@ -401,10 +542,24 @@ export function GrammarEngineLab({
               ruleOrTip: `${currentQuestion.ruleHint}（${activeModule.formula}）`,
               options: [...currentQuestion.options],
               rewardCoins: 1200,
+              moduleId: activeModule.id,
+              ruleId: currentQuestion.ruleId,
+              lexicalKey: currentQuestion.lexicalKey,
+              formatMode: currentQuestion.formatMode,
             },
       });
     },
-    [activeModule, currentQuestion, firstPassCorrect, onRecordAnswer, pickedOpt, speechRate]
+    [
+      accountId,
+      activeModule,
+      currentQuestion,
+      firstPassCorrect,
+      onRecordAnswer,
+      pickedOpt,
+      qIdx,
+      sessionQuestions.length,
+      speechRate,
+    ]
   );
 
   const handleAdvanceDrill = useCallback(() => {
@@ -419,12 +574,25 @@ export function GrammarEngineLab({
       return;
     }
 
-    // End of 8 questions: if any missed, launch mandatory focused recheck loop with freshly shuffled options!
-    const missedQuestions = sessionQuestions
-      .filter((q) => wrongIds.includes(q.id))
-      .map((q, idx) => shuffleOptionsForQuestion(q, sessionNonceRef.current * 97 + idx + 19));
-    if (missedQuestions.length > 0) {
-      setRecheckQueue(missedQuestions);
+    // End of drill: any late-missed or unresolved rules trigger a fresh isomorphic twin recheck (NEVER verbatim replay!)
+    if (deferredRecheckSourcesRef.current.length > 0) {
+      const twinQueue = deferredRecheckSourcesRef.current.map((src) => {
+        const twin = synthesizeIsomorphicGrammarTwin(
+          {
+            moduleId: activeModule.id,
+            ruleId: src.ruleId,
+            lexicalKey: src.lexicalKey,
+            formatMode: src.formatMode,
+            answerIndex: src.answerIndex,
+          },
+          usedFingerprintsRef.current
+        );
+        usedFingerprintsRef.current.add(twin.fingerprint);
+        return adaptParametricToActiveQuestion(twin, true);
+      });
+      recordDynamicMutationServed(accountId, twinQueue.length);
+      deferredRecheckSourcesRef.current = [];
+      setRecheckQueue(twinQueue);
       setRecheckIdx(0);
       setRecheckPicked(null);
       setRecheckSolvedCount(0);
@@ -433,11 +601,20 @@ export function GrammarEngineLab({
     }
 
     finalizeModuleAttempt(activeModule, firstPassCorrect, wrongIds, sessionQuestions, false);
-  }, [activeModule, finalizeModuleAttempt, firstPassCorrect, pickedOpt, qIdx, sessionQuestions, wrongIds]);
+  }, [
+    accountId,
+    activeModule,
+    finalizeModuleAttempt,
+    firstPassCorrect,
+    pickedOpt,
+    qIdx,
+    sessionQuestions,
+    wrongIds,
+  ]);
 
   const handleSelectRecheckOption = useCallback(
     (optIdx: number) => {
-      if (!currentRecheckQ || recheckPicked !== null) return;
+      if (!activeModule || !currentRecheckQ || recheckPicked !== null) return;
       setRecheckPicked(optIdx);
       const isCorrect = optIdx === currentRecheckQ.answerIndex;
       const correctText = currentRecheckQ.options[currentRecheckQ.answerIndex];
@@ -445,13 +622,20 @@ export function GrammarEngineLab({
       if (isCorrect) {
         SFX.hit(4);
         setRecheckSolvedCount((c) => c + 1);
+        recordConceptTransferPass(accountId, {
+          conceptId: currentRecheckQ.ruleId || `${activeModule.id}:${currentRecheckQ.id}`,
+          conceptType: 'grammar',
+          modalityOrFormat: currentRecheckQ.formatMode || 'fill_blank',
+          fingerprint: currentRecheckQ.fingerprint || currentRecheckQ.id,
+          isIsomorphicRetest: true,
+        });
         speakEnglish(filledSentence, speechRate);
       } else {
         SFX.ricochet();
         speakEnglish(filledSentence, Math.min(0.76, speechRate));
       }
     },
-    [currentRecheckQ, recheckPicked, speechRate]
+    [accountId, activeModule, currentRecheckQ, recheckPicked, speechRate]
   );
 
   const handleAdvanceRecheck = useCallback(() => {
@@ -460,12 +644,20 @@ export function GrammarEngineLab({
     stopSpeech();
     const isCorrect = recheckPicked === currentRecheckQ.answerIndex;
     if (!isCorrect) {
-      // Missed again during recheck: re-shuffle options and push to back of recheck queue!
-      const reshuffled = shuffleOptionsForQuestion(
-        currentRecheckQ,
-        sessionNonceRef.current * 131 + recheckQueue.length + 7
+      // Missed again during recheck: synthesize a BRAND-NEW isomorphic twin instead of re-showing the same sentence!
+      const freshTwin = synthesizeIsomorphicGrammarTwin(
+        {
+          moduleId: activeModule.id,
+          ruleId: currentRecheckQ.ruleId,
+          lexicalKey: currentRecheckQ.lexicalKey,
+          formatMode: currentRecheckQ.formatMode,
+          answerIndex: currentRecheckQ.answerIndex,
+        },
+        usedFingerprintsRef.current
       );
-      setRecheckQueue((prev) => [...prev, reshuffled]);
+      usedFingerprintsRef.current.add(freshTwin.fingerprint);
+      recordDynamicMutationServed(accountId, 1);
+      setRecheckQueue((prev) => [...prev, adaptParametricToActiveQuestion(freshTwin, true)]);
       setRecheckIdx((i) => i + 1);
       setRecheckPicked(null);
       return;
@@ -477,6 +669,7 @@ export function GrammarEngineLab({
     }
     finalizeModuleAttempt(activeModule, firstPassCorrect, wrongIds, sessionQuestions, false);
   }, [
+    accountId,
     activeModule,
     currentRecheckQ,
     finalizeModuleAttempt,
@@ -1318,14 +1511,32 @@ export function GrammarEngineLab({
             <span
               className="tag"
               style={{
-                background: isRecheck ? theme.warnBg : theme.accentSoft,
-                border: `1px solid ${isRecheck ? theme.warnRim : theme.accentRim}`,
-                color: isRecheck ? theme.warnColor : theme.accentGold,
+                background: isRecheck || activeQ.isIsomorphicRetest ? theme.warnBg : theme.accentSoft,
+                border: `1px solid ${isRecheck || activeQ.isIsomorphicRetest ? theme.warnRim : theme.accentRim}`,
+                color: isRecheck || activeQ.isIsomorphicRetest ? theme.warnColor : theme.accentGold,
                 fontWeight: 700,
               }}
             >
-              {isRecheck ? '脱靶项秒杀复检闭环' : `${activeModule.gradeLabel} · ${activeModule.title}`}
+              {isRecheck || activeQ.isIsomorphicRetest
+                ? '同源变式复检 · 规则迁移验证'
+                : `${activeModule.gradeLabel} · ${activeModule.title}`}
             </span>
+            {activeQ.formatMode && activeQ.formatMode !== 'fill_blank' && (
+              <span
+                className="tag"
+                style={{
+                  background: theme.pillBg,
+                  color: theme.ink2,
+                  fontSize: 11,
+                }}
+              >
+                {activeQ.formatMode === 'mini_dialogue'
+                  ? '情景对话'
+                  : activeQ.formatMode === 'polarity_flip'
+                    ? '句式变换'
+                    : '慧眼纠错'}
+              </span>
+            )}
             <span
               style={{
                 fontFamily: 'var(--font-mono)',

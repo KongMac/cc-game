@@ -1,10 +1,24 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Award, CheckCircle2, Flame, ShieldAlert, Swords, Trophy, Volume2 } from 'lucide-react';
+import { Award, CheckCircle2, Flame, RotateCcw, ShieldAlert, Swords, Trophy, Volume2 } from 'lucide-react';
 import { RANK_LADDER } from '../data/gameCatalog';
-import { GRAMMAR_QUESTIONS } from '../data/grammar';
 import { VOCAB_LIST } from '../data/vocab';
-import type { GrammarQuestion, PlayerState, WrongBounty } from '../types/game';
+import {
+  ALL_PARAMETRIC_MODULE_IDS,
+  resolveModuleIdForUnit,
+  synthesizeIsomorphicGrammarTwin,
+  synthesizeParametricGrammarBatch,
+  type GrammarFormatMode,
+} from '../engine/parametricGrammarEngine';
+import type { GrammarQuestion, PlayerState, VocabModality, VocabWord, WrongBounty } from '../types/game';
+import {
+  buildIsomorphicVocabRetest,
+  buildTransferVocabQuestion,
+  recordConceptTransferPass,
+  recordDynamicMutationServed,
+  shuffleOptionsBalanced,
+} from '../utils/antiMemorizeEngine';
 import { SFX, speakEnglish, stopSpeech } from '../utils/sound';
+import { getActiveAccountId } from '../utils/storage';
 
 interface BountyBoardProps {
   state: PlayerState;
@@ -12,7 +26,189 @@ interface BountyBoardProps {
   onFinishPromoExam: (passed: boolean, correctCount: number, total: number) => void;
 }
 
+interface ActiveRevengeChallenge {
+  attempt: number;
+  prompt: string;
+  subPrompt?: string;
+  passageExcerpt?: string;
+  options: [string, string, string, string] | null;
+  answerIndex: number;
+  correctAnswer: string;
+  ruleOrTip: string;
+  explanation: string;
+  audioText?: string;
+  blindAudio?: boolean;
+  isIsomorphicTwin: boolean;
+  conceptId: string;
+  conceptType: 'vocab' | 'grammar';
+  modalityOrFormat: string;
+  fingerprint: string;
+  moduleId?: string;
+  ruleId?: string;
+  lexicalKey?: string;
+  formatMode?: GrammarFormatMode;
+  wordId?: string;
+  modality?: VocabModality;
+}
+
+interface PromoQuestionItem extends GrammarQuestion {
+  isVocab: boolean;
+  audioText?: string;
+  blindAudio?: boolean;
+  conceptId: string;
+  conceptType: 'vocab' | 'grammar';
+  modalityOrFormat: string;
+  fingerprint: string;
+}
+
+function fisherYates<T>(items: readonly T[]): T[] {
+  const arr = [...items];
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
+function findVocabForBounty(bounty: WrongBounty): VocabWord | undefined {
+  if (bounty.wordId) {
+    const byId = VOCAB_LIST.find((w) => w.id === bounty.wordId);
+    if (byId) return byId;
+  }
+  const ansLow = bounty.correctAnswer.trim().toLowerCase();
+  if (!ansLow) return undefined;
+  return VOCAB_LIST.find(
+    (w) => w.word.trim().toLowerCase() === ansLow || w.zh.trim().toLowerCase() === ansLow
+  );
+}
+
+function synthesizeRevengeChallenge(
+  bounty: WrongBounty,
+  accountId: string,
+  attempt: number,
+  prev?: ActiveRevengeChallenge,
+  seenFingerprints?: Set<string>
+): ActiveRevengeChallenge {
+  // 1. Grammar bounties -> always synthesize a fresh isomorphic twin on entry & on every retry!
+  if (bounty.sourceType === 'grammar') {
+    const modId = prev?.moduleId || bounty.moduleId || resolveModuleIdForUnit(bounty.sector);
+    const twin = synthesizeIsomorphicGrammarTwin(
+      {
+        moduleId: modId,
+        ruleId: prev?.ruleId || bounty.ruleId,
+        lexicalKey: prev?.lexicalKey || bounty.lexicalKey,
+        formatMode: prev?.formatMode || bounty.formatMode,
+        answerIndex: prev?.answerIndex,
+      },
+      seenFingerprints
+    );
+    seenFingerprints?.add(twin.fingerprint);
+    recordDynamicMutationServed(accountId, 1);
+    return {
+      attempt,
+      prompt: twin.prompt,
+      subPrompt: `同考点异构变式 #${attempt} · ${twin.ruleLabel}`,
+      options: twin.options,
+      answerIndex: twin.answerIndex,
+      correctAnswer: twin.options[twin.answerIndex],
+      ruleOrTip: twin.tacticalTip || bounty.ruleOrTip,
+      explanation: twin.explanation,
+      isIsomorphicTwin: true,
+      conceptId: twin.ruleId,
+      conceptType: 'grammar',
+      modalityOrFormat: twin.formatMode,
+      fingerprint: twin.fingerprint,
+      moduleId: twin.moduleId,
+      ruleId: twin.ruleId,
+      lexicalKey: twin.lexicalKey,
+      formatMode: twin.formatMode,
+    };
+  }
+
+  // 2. Vocab bounties -> cross-modal isomorphic retest (never replays verbatim or same answer slot!)
+  const matchedWord = bounty.sourceType === 'vocab' ? findVocabForBounty(bounty) : undefined;
+  if (matchedWord) {
+    const sectorPool = VOCAB_LIST.filter((w) => w.sector === matchedWord.sector);
+    const pool = sectorPool.length >= 6 ? sectorPool : VOCAB_LIST;
+    const missedModality: VocabModality =
+      prev?.modality || bounty.modality || (/[\u4e00-\u9fff]/.test(bounty.correctAnswer) ? 'en2zh' : 'zh2en');
+    const retest = buildIsomorphicVocabRetest(matchedWord, pool, missedModality, {
+      missedAnswerIndex: prev?.answerIndex,
+      fallbackPool: VOCAB_LIST,
+      accountId,
+    });
+    seenFingerprints?.add(retest.fingerprint);
+    recordDynamicMutationServed(accountId, 1);
+    return {
+      attempt,
+      prompt: retest.blindAudio ? '点击下方声纹播放，盲听锁定正确词义' : retest.prompt,
+      subPrompt: `跨模态异构复测 #${attempt} · ${retest.modalityLabel}`,
+      passageExcerpt: retest.passageExcerpt,
+      options: retest.options as [string, string, string, string],
+      answerIndex: retest.answerIndex,
+      correctAnswer: retest.correctText,
+      ruleOrTip: retest.tacticalTip || bounty.ruleOrTip,
+      explanation: retest.explanation,
+      audioText: retest.audioText,
+      blindAudio: retest.blindAudio,
+      isIsomorphicTwin: true,
+      conceptId: matchedWord.id,
+      conceptType: 'vocab',
+      modalityOrFormat: retest.modality,
+      fingerprint: retest.fingerprint,
+      wordId: matchedWord.id,
+      modality: retest.modality,
+    };
+  }
+
+  // 3. Listening / Cloze / Reading bounties with 4 options -> balanced reshuffle avoiding previous letter!
+  if (bounty.options && bounty.options.length >= 2) {
+    const rawOpts = bounty.options.slice(0, 4);
+    const ansLow = bounty.correctAnswer.trim().toLowerCase();
+    const rawCorrectIdx = Math.max(
+      0,
+      rawOpts.findIndex((o) => o.trim().toLowerCase() === ansLow)
+    );
+    const sh = shuffleOptionsBalanced(rawOpts, rawCorrectIdx, `bounty:${bounty.id}:${attempt}`, {
+      avoidAnswerIndex: prev?.answerIndex,
+    });
+    recordDynamicMutationServed(accountId, 1);
+    return {
+      attempt,
+      prompt: bounty.prompt,
+      subPrompt: attempt > 1 ? `选项重排复测 #${attempt}` : '暗影追缉校准',
+      options: sh.options,
+      answerIndex: sh.answerIndex,
+      correctAnswer: sh.options[sh.answerIndex],
+      ruleOrTip: bounty.ruleOrTip,
+      explanation: bounty.ruleOrTip,
+      isIsomorphicTwin: false,
+      conceptId: bounty.id,
+      conceptType: bounty.sourceType === 'vocab' ? 'vocab' : 'grammar',
+      modalityOrFormat: bounty.sourceType,
+      fingerprint: `${bounty.id}:a${attempt}:${sh.answerIndex}`,
+    };
+  }
+
+  // 4. Fallback typed-key bounty
+  return {
+    attempt,
+    prompt: bounty.prompt,
+    options: null,
+    answerIndex: 0,
+    correctAnswer: bounty.correctAnswer,
+    ruleOrTip: bounty.ruleOrTip,
+    explanation: bounty.ruleOrTip,
+    isIsomorphicTwin: false,
+    conceptId: bounty.id,
+    conceptType: bounty.sourceType === 'vocab' ? 'vocab' : 'grammar',
+    modalityOrFormat: bounty.sourceType,
+    fingerprint: `${bounty.id}:typed:${attempt}`,
+  };
+}
+
 export function BountyBoard({ state, onDefeatBounty, onFinishPromoExam }: BountyBoardProps) {
+  const accountId = getActiveAccountId() || 'default';
   const [mode, setMode] = useState<'board' | 'revenge' | 'promo'>('board');
   const activeBounties = useMemo(
     () => state.wrongBounties.filter((b) => !b.defeated),
@@ -20,12 +216,14 @@ export function BountyBoard({ state, onDefeatBounty, onFinishPromoExam }: Bounty
   );
 
   const [targetBounty, setTargetBounty] = useState<WrongBounty | null>(null);
+  const [revengeChallenge, setRevengeChallenge] = useState<ActiveRevengeChallenge | null>(null);
+  const [revengeSeenFps, setRevengeSeenFps] = useState<Set<string>>(() => new Set());
+  const [revengePickedIdx, setRevengePickedIdx] = useState<number | null>(null);
   const [revengeInput, setRevengeInput] = useState('');
   const [revengeMsg, setRevengeMsg] = useState('');
-  const [revengeWrongOpts, setRevengeWrongOpts] = useState<string[]>([]);
   const [revengeCleared, setRevengeCleared] = useState(false);
 
-  const [promoQs, setPromoQs] = useState<GrammarQuestion[]>([]);
+  const [promoQs, setPromoQs] = useState<PromoQuestionItem[]>([]);
   const [promoIdx, setPromoIdx] = useState(0);
   const [promoHits, setPromoHits] = useState(0);
   const [promoPicked, setPromoPicked] = useState<number | null>(null);
@@ -39,62 +237,174 @@ export function BountyBoard({ state, onDefeatBounty, onFinishPromoExam }: Bounty
   const startRevenge = (b: WrongBounty) => {
     SFX.click();
     stopSpeech();
+    const seen = new Set<string>();
+    const challenge = synthesizeRevengeChallenge(b, accountId, 1, undefined, seen);
     setTargetBounty(b);
+    setRevengeSeenFps(seen);
+    setRevengeChallenge(challenge);
+    setRevengePickedIdx(null);
     setRevengeInput('');
     setRevengeMsg('');
-    setRevengeWrongOpts([]);
     setRevengeCleared(false);
     setMode('revenge');
+    if (challenge.blindAudio && challenge.audioText) {
+      speakEnglish(challenge.audioText, state.speechRate);
+    }
   };
 
-  const checkRevengeOption = (opt: string) => {
-    if (!targetBounty || revengeCleared) return;
-    if (opt.trim().toLowerCase() === targetBounty.correctAnswer.trim().toLowerCase()) {
+  const retryWithFreshTwin = () => {
+    if (!targetBounty || !revengeChallenge) return;
+    SFX.click();
+    stopSpeech();
+    const nextSeen = new Set(revengeSeenFps);
+    const nextChallenge = synthesizeRevengeChallenge(
+      targetBounty,
+      accountId,
+      revengeChallenge.attempt + 1,
+      revengeChallenge,
+      nextSeen
+    );
+    setRevengeSeenFps(nextSeen);
+    setRevengeChallenge(nextChallenge);
+    setRevengePickedIdx(null);
+    setRevengeInput('');
+    setRevengeMsg('');
+    if (nextChallenge.blindAudio && nextChallenge.audioText) {
+      speakEnglish(nextChallenge.audioText, state.speechRate);
+    }
+  };
+
+  const checkRevengeOption = (optIdx: number) => {
+    if (!targetBounty || !revengeChallenge || revengeCleared || revengePickedIdx !== null) return;
+    setRevengePickedIdx(optIdx);
+    const isCorrect = optIdx === revengeChallenge.answerIndex;
+    if (isCorrect) {
       SFX.extractSuccess();
+      recordConceptTransferPass(accountId, {
+        conceptId: revengeChallenge.conceptId,
+        conceptType: revengeChallenge.conceptType,
+        modalityOrFormat: revengeChallenge.modalityOrFormat,
+        fingerprint: revengeChallenge.fingerprint,
+        isIsomorphicRetest: true,
+      });
       onDefeatBounty(targetBounty.id, targetBounty.rewardCoins);
       setRevengeCleared(true);
-      setRevengeMsg(`目标已击溃！赏金 +${targetBounty.rewardCoins.toLocaleString()} 星盾币已打入账户！`);
-      if (/[a-zA-Z]{2,}/.test(targetBounty.correctAnswer) && !/[\u4e00-\u9fff]/.test(targetBounty.correctAnswer)) {
-        speakEnglish(targetBounty.correctAnswer, state.speechRate);
+      setRevengeMsg(`目标已击溃！异构变式校验通过，赏金 +${targetBounty.rewardCoins.toLocaleString()} 星盾币已入账！`);
+      const speakTarget = revengeChallenge.audioText || revengeChallenge.correctAnswer;
+      if (/[a-zA-Z]{2,}/.test(speakTarget) && !/[\u4e00-\u9fff]/.test(speakTarget)) {
+        speakEnglish(speakTarget, state.speechRate);
       }
     } else {
       SFX.damage();
-      setRevengeWrongOpts((prev) => (prev.includes(opt) ? prev : [...prev, opt]));
-      setRevengeMsg(`弹道偏差 · 战术校准：先读下方战术口诀再重新锁定：${targetBounty.ruleOrTip}`);
+      const speakTarget = revengeChallenge.audioText || revengeChallenge.correctAnswer;
+      if (/[a-zA-Z]{2,}/.test(speakTarget) && !/[\u4e00-\u9fff]/.test(speakTarget)) {
+        speakEnglish(speakTarget, Math.min(0.75, state.speechRate));
+      }
+      setRevengeMsg(
+        `弹道偏差 · 正确选项为「${revengeChallenge.correctAnswer}」。先吃透解析，再换一道同考点变式重新锁定！`
+      );
+    }
+  };
+
+  const checkRevengeTyped = (val: string) => {
+    if (!targetBounty || !revengeChallenge || revengeCleared) return;
+    if (val.trim().toLowerCase() === revengeChallenge.correctAnswer.trim().toLowerCase()) {
+      SFX.extractSuccess();
+      recordConceptTransferPass(accountId, {
+        conceptId: revengeChallenge.conceptId,
+        conceptType: revengeChallenge.conceptType,
+        modalityOrFormat: revengeChallenge.modalityOrFormat,
+        fingerprint: revengeChallenge.fingerprint,
+        isIsomorphicRetest: true,
+      });
+      onDefeatBounty(targetBounty.id, targetBounty.rewardCoins);
+      setRevengeCleared(true);
+      setRevengeMsg(`目标已击溃！赏金 +${targetBounty.rewardCoins.toLocaleString()} 星盾币已入账！`);
+      if (/[a-zA-Z]{2,}/.test(revengeChallenge.correctAnswer)) {
+        speakEnglish(revengeChallenge.correctAnswer, state.speechRate);
+      }
+    } else {
+      SFX.damage();
+      setRevengeMsg(`密钥偏差 · 先核对下方提示再重输：${revengeChallenge.ruleOrTip}`);
     }
   };
 
   const startPromoExam = () => {
     SFX.click();
     stopSpeech();
-    const gPool = [...GRAMMAR_QUESTIONS].sort(() => Math.random() - 0.5).slice(0, 5);
-    const vPool: GrammarQuestion[] = [...VOCAB_LIST]
-      .sort(() => Math.random() - 0.5)
+
+    // 5 dynamic parametric grammar items spanning distinct Pre-8A + 8A modules (0 static repeats!)
+    const pickedModules = fisherYates(ALL_PARAMETRIC_MODULE_IDS).slice(0, 5);
+    const seenFps = new Set<string>();
+    const gPool: PromoQuestionItem[] = pickedModules.map((modId) => {
+      const [item] = synthesizeParametricGrammarBatch(modId, 1, { excludeFingerprints: seenFps });
+      seenFps.add(item.fingerprint);
+      const sh = shuffleOptionsBalanced(item.options, item.answerIndex, `promo:${item.ruleId}`);
+      return {
+        id: `pg-${item.id}`,
+        sector: (item.unitId && ['G7', 'U1', 'U2', 'U3', 'U4', 'U5', 'U6', 'U7', 'U8'].includes(item.unitId)
+          ? item.unitId
+          : 'G7') as GrammarQuestion['sector'],
+        tag: `构装精炼 · ${item.ruleLabel}`,
+        prompt: item.prompt,
+        options: sh.options,
+        answerIndex: sh.answerIndex,
+        formula: item.tacticalTip,
+        explanation: item.explanation,
+        isVocab: false,
+        conceptId: item.ruleId,
+        conceptType: 'grammar',
+        modalityOrFormat: item.formatMode,
+        fingerprint: item.fingerprint,
+      };
+    });
+
+    // 3 cross-modal transfer vocab items using smart POS/length distractors + balanced shuffling
+    const promoModalities: VocabModality[] = ['context_cloze', 'morph_form', 'audio_only'];
+    const vPool: PromoQuestionItem[] = fisherYates(VOCAB_LIST)
       .slice(0, 3)
-      .map((w) => {
-        const distractors = VOCAB_LIST.filter((x) => x.id !== w.id)
-          .sort(() => Math.random() - 0.5)
-          .slice(0, 3)
-          .map((x) => x.word);
-        const options = [w.word, ...distractors].sort(() => Math.random() - 0.5);
+      .map((w, idx) => {
+        const sectorWords = VOCAB_LIST.filter((x) => x.sector === w.sector);
+        const q = buildTransferVocabQuestion(w, sectorWords.length >= 6 ? sectorWords : VOCAB_LIST, {
+          modality: promoModalities[idx % promoModalities.length],
+          record: state.vocabMastery[w.id],
+          fallbackPool: VOCAB_LIST,
+          accountId,
+        });
         return {
-          id: `pv-${w.id}`,
+          id: `pv-${w.id}-${idx}`,
           sector: w.sector,
-          tag: `高频信号补全 · ${w.sector}`,
-          prompt: `根据情报释义锁定缺失信号词（${w.zh}）：\n${w.exampleBlank}`,
-          options,
-          answerIndex: options.indexOf(w.word),
-          formula: w.tip,
-          explanation: `完整情报：${w.example} (${w.exampleZh})`,
+          tag: `${q.modalityLabel} · ${w.sector}`,
+          prompt: q.blindAudio
+            ? '点击下方声纹播放，盲听锁定对应含义'
+            : q.passageExcerpt
+              ? `${q.prompt}\n${q.passageExcerpt}`
+              : q.prompt,
+          options: q.options as [string, string, string, string],
+          answerIndex: q.answerIndex,
+          formula: q.tacticalTip,
+          explanation: q.explanation,
+          isVocab: true,
+          audioText: q.audioText,
+          blindAudio: q.blindAudio,
+          conceptId: w.id,
+          conceptType: 'vocab',
+          modalityOrFormat: q.modality,
+          fingerprint: q.fingerprint,
         };
       });
 
-    setPromoQs([...gPool, ...vPool].sort(() => Math.random() - 0.5));
+    recordDynamicMutationServed(accountId, gPool.length + vPool.length);
+    const mixed = fisherYates([...gPool, ...vPool]);
+    setPromoQs(mixed);
     setPromoIdx(0);
     setPromoHits(0);
     setPromoPicked(null);
     setPromoDone(false);
     setMode('promo');
+    if (mixed[0]?.blindAudio && mixed[0].audioText) {
+      speakEnglish(mixed[0].audioText, state.speechRate);
+    }
   };
 
   const pickPromoOption = (idx: number) => {
@@ -105,10 +415,17 @@ export function BountyBoard({ state, onDefeatBounty, onFinishPromoExam }: Bounty
     if (correct) {
       SFX.hit(promoHits + 1);
       setPromoHits((h) => h + 1);
+      recordConceptTransferPass(accountId, {
+        conceptId: q.conceptId,
+        conceptType: q.conceptType,
+        modalityOrFormat: q.modalityOrFormat,
+        fingerprint: q.fingerprint,
+      });
     } else {
       SFX.damage();
-      if (q.id.startsWith('pv-') && q.options[q.answerIndex]) {
-        speakEnglish(q.options[q.answerIndex], Math.min(0.75, state.speechRate));
+      const speakText = q.audioText || q.options[q.answerIndex];
+      if (q.isVocab && speakText) {
+        speakEnglish(speakText, Math.min(0.75, state.speechRate));
       }
     }
   };
@@ -116,8 +433,13 @@ export function BountyBoard({ state, onDefeatBounty, onFinishPromoExam }: Bounty
   const nextPromoQ = () => {
     stopSpeech();
     if (promoIdx + 1 < promoQs.length) {
-      setPromoIdx(promoIdx + 1);
+      const nextIdx = promoIdx + 1;
+      setPromoIdx(nextIdx);
       setPromoPicked(null);
+      const nextQ = promoQs[nextIdx];
+      if (nextQ?.blindAudio && nextQ.audioText) {
+        speakEnglish(nextQ.audioText, state.speechRate);
+      }
     } else {
       const passed = promoHits >= 6;
       if (passed) SFX.extractSuccess();
@@ -138,22 +460,33 @@ export function BountyBoard({ state, onDefeatBounty, onFinishPromoExam }: Bounty
         e.preventDefault();
         stopSpeech();
         setMode('board');
+      } else if (mode === 'revenge' && !revengeCleared && revengePickedIdx !== null) {
+        e.preventDefault();
+        retryWithFreshTwin();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   });
 
-  if (mode === 'revenge' && targetBounty) {
+  if (mode === 'revenge' && targetBounty && revengeChallenge) {
     const isCleared = revengeCleared;
+    const isWrongAttempt = !isCleared && revengePickedIdx !== null;
+    const speakTarget = revengeChallenge.audioText || revengeChallenge.correctAnswer;
     const canSpeakAnswer =
-      isCleared &&
-      /[a-zA-Z]{2,}/.test(targetBounty.correctAnswer) &&
-      !/[\u4e00-\u9fff]/.test(targetBounty.correctAnswer);
+      (isCleared || isWrongAttempt || Boolean(revengeChallenge.blindAudio)) &&
+      /[a-zA-Z]{2,}/.test(speakTarget) &&
+      !/[\u4e00-\u9fff]/.test(speakTarget);
+
     return (
       <div className="panel" style={{ maxWidth: 740, margin: '0 auto' }}>
         <div className="section-header">
-          <span className="tag tag-crimson">暗影悬赏追缉行动 · 赏金 +{targetBounty.rewardCoins.toLocaleString()} 币</span>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+            <span className="tag tag-crimson">暗影悬赏追缉行动 · 赏金 +{targetBounty.rewardCoins.toLocaleString()} 币</span>
+            {revengeChallenge.subPrompt && (
+              <span className="tag tag-amber">{revengeChallenge.subPrompt}</span>
+            )}
+          </div>
           <button
             type="button"
             className="btn btn-secondary btn-sm"
@@ -167,29 +500,46 @@ export function BountyBoard({ state, onDefeatBounty, onFinishPromoExam }: Bounty
         </div>
 
         <div className="panel-inset" style={{ fontSize: 16.5, fontWeight: 700, whiteSpace: 'pre-line', marginBottom: 14 }}>
-          {targetBounty.prompt}
+          {revengeChallenge.prompt}
+          {revengeChallenge.passageExcerpt && (
+            <div style={{ marginTop: 8, fontSize: 14.5, color: 'var(--text-secondary)', fontWeight: 600 }}>
+              {revengeChallenge.passageExcerpt}
+            </div>
+          )}
+          {revengeChallenge.blindAudio && revengeChallenge.audioText && (
+            <div style={{ marginTop: 10 }}>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => speakEnglish(revengeChallenge.audioText!, state.speechRate)}
+              >
+                <Volume2 size={14} /> 播放声纹信号
+              </button>
+            </div>
+          )}
         </div>
 
         <div className="formula-pill" style={{ marginBottom: 14 }}>
-          战术提示：{targetBounty.ruleOrTip}
+          战术提示：{revengeChallenge.ruleOrTip}
         </div>
 
-        {targetBounty.options && targetBounty.options.length > 0 ? (
+        {revengeChallenge.options && revengeChallenge.options.length > 0 ? (
           <div className="option-grid">
-            {targetBounty.options.map((opt, i) => {
-              const isCorrectOpt =
-                opt.trim().toLowerCase() === targetBounty.correctAnswer.trim().toLowerCase();
-              const isWrongPicked = revengeWrongOpts.includes(opt);
+            {revengeChallenge.options.map((opt, i) => {
+              const isCorrectOpt = i === revengeChallenge.answerIndex;
+              const isPicked = revengePickedIdx === i;
               let cls = 'v13-option-btn option-btn';
-              if (isCleared && isCorrectOpt) cls += ' correct';
-              else if (isWrongPicked) cls += ' wrong';
+              if (revengePickedIdx !== null) {
+                if (isCorrectOpt) cls += ' correct';
+                else if (isPicked) cls += ' wrong';
+              }
               return (
                 <button
-                  key={opt}
+                  key={`${revengeChallenge.fingerprint}-${i}`}
                   type="button"
                   className={cls}
-                  disabled={isCleared || isWrongPicked}
-                  onClick={() => checkRevengeOption(opt)}
+                  disabled={revengePickedIdx !== null || isCleared}
+                  onClick={() => checkRevengeOption(i)}
                 >
                   <span className="opt-keycap option-key">{String.fromCharCode(65 + i)}</span>
                   <span>{opt}</span>
@@ -206,13 +556,13 @@ export function BountyBoard({ state, onDefeatBounty, onFinishPromoExam }: Bounty
               value={revengeInput}
               disabled={isCleared}
               onChange={(e) => setRevengeInput(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && checkRevengeOption(revengeInput)}
+              onKeyDown={(e) => e.key === 'Enter' && checkRevengeTyped(revengeInput)}
             />
             <button
               type="button"
               className="btn btn-primary"
               disabled={isCleared || !revengeInput.trim()}
-              onClick={() => checkRevengeOption(revengeInput)}
+              onClick={() => checkRevengeTyped(revengeInput)}
             >
               锁定击溃
             </button>
@@ -222,17 +572,22 @@ export function BountyBoard({ state, onDefeatBounty, onFinishPromoExam }: Bounty
         {revengeMsg && (
           <div className={`killcam-box ${isCleared ? '' : 'miss'}`}>
             <div style={{ fontWeight: 700 }}>{revengeMsg}</div>
-            {isCleared && (
-              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginTop: 10 }}>
-                {canSpeakAnswer && (
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-sm"
-                    onClick={() => speakEnglish(targetBounty.correctAnswer, Math.min(0.75, state.speechRate))}
-                  >
-                    <Volume2 size={14} /> 0.75× 慢速重听
-                  </button>
-                )}
+            {revengeChallenge.explanation && revengeChallenge.explanation !== revengeChallenge.ruleOrTip && (
+              <div style={{ fontSize: 13, marginTop: 6, color: 'var(--text-secondary)' }}>
+                {revengeChallenge.explanation}
+              </div>
+            )}
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginTop: 10 }}>
+              {canSpeakAnswer && (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => speakEnglish(speakTarget, Math.min(0.75, state.speechRate))}
+                >
+                  <Volume2 size={14} /> 0.75× 慢速重听
+                </button>
+              )}
+              {isCleared ? (
                 <button
                   type="button"
                   className="btn btn-primary btn-sm"
@@ -243,8 +598,17 @@ export function BountyBoard({ state, onDefeatBounty, onFinishPromoExam }: Bounty
                 >
                   校准完成 · 锁定下一目标 →
                 </button>
-              </div>
-            )}
+              ) : isWrongAttempt ? (
+                <button
+                  id="btn-bounty-retry-twin"
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  onClick={retryWithFreshTwin}
+                >
+                  <RotateCcw size={14} /> 已吃透规律 · 换一道同考点变式再追缉 →
+                </button>
+              ) : null}
+            </div>
           </div>
         )}
       </div>
@@ -254,14 +618,14 @@ export function BountyBoard({ state, onDefeatBounty, onFinishPromoExam }: Bounty
   if (mode === 'promo') {
     const q = promoQs[promoIdx];
     const isPromoWrong = q && promoPicked !== null && promoPicked !== q.answerIndex;
-    const isVocabPromo = Boolean(q && q.id.startsWith('pv-'));
+    const isVocabPromo = Boolean(q?.isVocab);
     return (
       <div className="panel" style={{ maxWidth: 780, margin: '0 auto' }}>
         {!promoDone && q ? (
           <>
             <div className="section-header">
               <div>
-                <span className="tag tag-amber">荣耀排位晋级战 · 8 回合决胜（胜 6 回合连升 2 星 + 星钛合金）</span>
+                <span className="tag tag-amber">荣耀排位晋级战 · 8 回合动态防背变式（胜 6 回合连升 2 星 + 星钛合金）</span>
                 <h2 style={{ fontSize: 20, marginTop: 6 }}>
                   Round {promoIdx + 1} / {promoQs.length} · {q.tag}
                 </h2>
@@ -271,6 +635,17 @@ export function BountyBoard({ state, onDefeatBounty, onFinishPromoExam }: Bounty
 
             <div className="panel-inset" style={{ fontSize: 16, fontWeight: 600, whiteSpace: 'pre-line' }}>
               {q.prompt}
+              {q.blindAudio && q.audioText && (
+                <div style={{ marginTop: 10 }}>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => speakEnglish(q.audioText!, state.speechRate)}
+                  >
+                    <Volume2 size={14} /> 重播声纹信号
+                  </button>
+                </div>
+              )}
             </div>
 
             <div className="option-grid">
@@ -282,7 +657,7 @@ export function BountyBoard({ state, onDefeatBounty, onFinishPromoExam }: Bounty
                 }
                 return (
                   <button
-                    key={opt}
+                    key={`${q.id}-${idx}`}
                     type="button"
                     className={cls}
                     disabled={promoPicked !== null}
@@ -305,13 +680,13 @@ export function BountyBoard({ state, onDefeatBounty, onFinishPromoExam }: Bounty
                 <div className="formula-pill">{q.formula}</div>
                 <div style={{ fontSize: 13.5, marginTop: 6, color: 'var(--text-secondary)' }}>{q.explanation}</div>
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginTop: 10 }}>
-                  {isVocabPromo && (
+                  {isVocabPromo && (q.audioText || q.options[q.answerIndex]) && (
                     <button
                       type="button"
                       className="btn btn-secondary btn-sm"
                       onClick={() =>
                         speakEnglish(
-                          q.options[q.answerIndex],
+                          q.audioText || q.options[q.answerIndex],
                           isPromoWrong ? Math.min(0.75, state.speechRate) : state.speechRate
                         )
                       }
