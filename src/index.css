@@ -10424,6 +10424,435 @@ h1, h2, h3, h4 {
 }
 
 /* ==========================================================================
+   === v20: Intensive Listening Workshop + Signal-Word Catcher + Listening Heatmap ===
+   Pre-Listening Preview · WH-Highlight · Clickable A-B Loop Transcript · Connected Speech · 5-Dim Heatmap
+   Flagship Matte Carbon (#090C11 / #10151E) + Brushed Champagne Gold (#E2B86B) · 0 mobile blur!
+   ========================================================================== */
+
+/* 1. Pre-Listening Countdown Banner, WH-Keyword Highlight, 3-Speed Switcher & Neural Badge */
+.listen-pre-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: rgba(14, 38, 58, 0.78);
+  border: 1px solid rgba(56, 189, 248, 0.38);
+  border-left: 3.5px solid #38BDF8;
+  color: #E0F2FE;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.45;
+  box-sizing: border-box;
+  max-width: 100%;
+}
+
+.listen-wh-highlight {
+  display: inline-block;
+  padding: 1px 6px;
+  margin: 0 2px;
+  border-radius: 5px;
+  background: rgba(226, 184, 107, 0.22);
+  border: 1px solid rgba(226, 184, 107, 0.56);
+  color: #F0CF8E;
+  font-weight: 800;
+}
+
+.listen-speed-group {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 9px;
+  background: var(--v13-canvas);
+  border: 1px solid var(--v13-rim);
+}
+
+.listen-speed-group > button {
+  min-height: 32px;
+  padding: 4px 10px;
+  border-radius: 7px;
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--v13-ink-2);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.listen-speed-group > button:hover {
+  color: var(--v13-ink);
+}
+
+.listen-speed-group > button.active {
+  background: #20293A;
+  border-color: rgba(226, 184, 107, 0.42);
+  color: var(--v13-gold-hi);
+  box-shadow: var(--v13-specular);
+}
+
+.listen-neural-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(16, 185, 129, 0.12);
+  border: 1px solid rgba(52, 211, 153, 0.38);
+  color: #A7F3D0;
+  font-size: 11px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+/* 2. Interactive Clickable A-B Looping Transcript & Red/Green Evidence/Distractor Rows */
+.listen-turn-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--v13-inset);
+  border: 1px solid var(--v13-rim);
+  border-left: 3px solid rgba(255, 255, 255, 0.14);
+  color: var(--v13-ink);
+  font-size: 13.5px;
+  line-height: 1.55;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+
+.listen-turn-row:hover {
+  background: #141C2A;
+  border-color: rgba(255, 255, 255, 0.20);
+}
+
+.listen-turn-row--playing {
+  background: rgba(226, 184, 107, 0.12) !important;
+  border-color: var(--v13-gold) !important;
+  border-left-color: #F0CF8E !important;
+  box-shadow: inset 0 1px 0 rgba(255, 245, 215, 0.16);
+}
+
+.listen-turn-row--evidence {
+  background: rgba(16, 185, 129, 0.10);
+  border-color: rgba(52, 211, 153, 0.36);
+  border-left-color: #10B981;
+}
+
+.listen-turn-row--distractor {
+  background: rgba(251, 113, 133, 0.10);
+  border-color: rgba(251, 113, 133, 0.36);
+  border-left-color: #FB7185;
+}
+
+.btn-turn-loop {
+  min-height: 32px;
+  padding: 4px 9px;
+  border-radius: 7px;
+  background: #161D2A;
+  border: 1px solid var(--v13-rim-strong);
+  color: var(--v13-ink-2);
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: border-color 0.14s ease, background 0.14s ease, color 0.14s ease;
+}
+
+.btn-turn-loop:hover {
+  background: #1E283B;
+  border-color: var(--v13-gold-rim);
+  color: var(--v13-ink);
+}
+
+.btn-turn-loop.active,
+.btn-turn-loop.is-looping {
+  background: var(--v13-gold-soft);
+  border-color: var(--v13-gold);
+  color: var(--v13-gold-hi);
+}
+
+.listen-turn-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: var(--v13-ink-2);
+  font-size: 10.5px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.listen-turn-badge.is-evidence {
+  background: rgba(16, 185, 129, 0.16);
+  border-color: rgba(52, 211, 153, 0.46);
+  color: #A7F3D0;
+}
+
+.listen-turn-badge.is-distractor {
+  background: rgba(251, 113, 133, 0.16);
+  border-color: rgba(251, 113, 133, 0.46);
+  color: #FECDD3;
+}
+
+/* Connected-Speech Phonetics Strip */
+.listen-phonetics-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 9px 11px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.025);
+  border: 1px solid var(--v13-rim);
+}
+
+.listen-phonetic-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border-radius: 7px;
+  background: #161D2A;
+  border: 1px solid rgba(56, 189, 248, 0.28);
+  color: #BAE6FD;
+  font-family: var(--font-ipa);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+/* 3. Signal-Word Catcher Workshop (#signal-catcher-board — Zero-Typing Cloze Listening) */
+#signal-catcher-board {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+  overflow-x: clip;
+}
+
+.signal-trap-filter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 0;
+}
+
+.signal-blank-sentence {
+  padding: 16px 18px;
+  border-radius: 12px;
+  background: var(--v13-inset);
+  border: 1px solid var(--v13-rim-strong);
+  box-shadow: var(--v13-specular);
+  color: var(--v13-ink);
+  font-size: 16.5px;
+  font-weight: 700;
+  line-height: 1.65;
+}
+
+.signal-blank-slot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 78px;
+  padding: 2px 10px;
+  margin: 0 4px;
+  border-radius: 7px;
+  background: rgba(226, 184, 107, 0.14);
+  border: 1.5px dashed var(--v13-gold);
+  color: var(--v13-gold-hi);
+  font-family: var(--font-mono);
+  font-weight: 800;
+  vertical-align: baseline;
+}
+
+.signal-blank-slot.filled {
+  border-style: solid;
+  background: rgba(16, 185, 129, 0.16);
+  border-color: #34D399;
+  color: #A7F3D0;
+}
+
+.signal-choice-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+}
+
+.signal-choice-btn {
+  min-height: 48px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: #131924;
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  color: var(--v13-ink);
+  font-size: 15px;
+  font-weight: 700;
+  text-align: left;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: border-color 0.14s ease, background 0.14s ease, transform 0.08s ease;
+}
+
+.signal-choice-btn:hover:not(:disabled) {
+  background: #192232;
+  border-color: var(--v13-gold-rim);
+}
+
+.signal-choice-btn:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.signal-choice-btn.correct {
+  background: rgba(16, 185, 129, 0.15);
+  border-color: rgba(52, 211, 153, 0.72);
+  color: #D1FAE5;
+}
+
+.signal-choice-btn.wrong {
+  background: rgba(245, 158, 11, 0.15);
+  border-color: rgba(245, 158, 11, 0.70);
+  color: #FEF3C7;
+}
+
+/* 4. Parent Dashboard Executive 5-Dimension Listening Heatmap (#parent-listening-heatmap-card) */
+#parent-listening-heatmap-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.listen-heatmap-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.listen-heatmap-row {
+  display: grid;
+  grid-template-columns: minmax(112px, 148px) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: #0C1018;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  min-width: 0;
+}
+
+.listen-heatmap-row.is-weakest {
+  border-color: rgba(251, 113, 133, 0.36);
+  border-left: 3px solid #FB7185;
+}
+
+.listen-heatmap-bar {
+  width: 100%;
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+
+.listen-heatmap-bar > div {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.25s ease;
+}
+
+.listen-pass-compare {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+@media (max-width: 768px) {
+  .listen-pre-banner {
+    padding: 9px 11px;
+    font-size: 12.5px;
+  }
+
+  .listen-speed-group > button {
+    min-height: 36px;
+    padding: 5px 8px;
+  }
+
+  .listen-turn-row {
+    padding: 9px 10px;
+    gap: 8px;
+    font-size: 13px;
+  }
+
+  .btn-turn-loop {
+    min-height: 36px;
+    padding: 5px 8px;
+  }
+
+  .signal-trap-filter {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .signal-trap-filter::-webkit-scrollbar {
+    display: none;
+  }
+
+  .signal-blank-sentence {
+    padding: 13px 13px;
+    font-size: 15px;
+  }
+
+  .signal-choice-grid {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+
+  .signal-choice-btn {
+    min-height: 46px;
+    font-size: 14.5px;
+  }
+
+  .listen-heatmap-row {
+    grid-template-columns: minmax(92px, 118px) minmax(0, 1fr) auto;
+    gap: 8px;
+    padding: 8px 10px;
+  }
+
+  .listen-pass-compare {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+}
+
+/* ==========================================================================
    === STARLIGHT ATELIER (Girls' Universe) ===
    《星穹手账 · 梦想咖啡与时尚学院》 Scoped Twilight-Plum + Lavender-Rose + Champagne Gold Theme
    100% Scoped under .starlight-app / [data-universe="starlight"] — Zero Conflict w/ Tactical Universe!
@@ -12158,6 +12587,65 @@ h1, h2, h3, h4 {
 .grammar-lab-shell.is-starlight .surgery-fix-bar {
   background: #FFF9F0;
   border-color: rgba(182, 130, 54, 0.42);
+}
+
+/* v20 Starlight Warm Champagne Ivory Silk Listening & Signal-Word Catcher Compatibility */
+.starlight-app .listen-pre-banner {
+  background: #F0F9FF;
+  border-color: rgba(14, 165, 233, 0.34);
+  color: #075985;
+}
+
+.starlight-app .listen-wh-highlight {
+  background: #FFF4D6;
+  border-color: rgba(182, 130, 54, 0.48);
+  color: #7C4D12;
+}
+
+.starlight-app .listen-speed-group {
+  background: #F3EAE4;
+  border-color: rgba(186, 138, 152, 0.28);
+}
+
+.starlight-app .listen-speed-group > button {
+  color: #6E5978;
+}
+
+.starlight-app .listen-speed-group > button.active {
+  background: #FFFFFF;
+  border-color: rgba(200, 99, 130, 0.42);
+  color: #2B1E34;
+}
+
+.starlight-app .listen-turn-row,
+.starlight-app .signal-blank-sentence {
+  background: #FFFDFB;
+  border-color: rgba(186, 138, 152, 0.28);
+  color: #2B1E34;
+}
+
+.starlight-app .listen-turn-row--evidence {
+  background: #F0FDF8;
+  border-color: rgba(15, 157, 138, 0.36);
+}
+
+.starlight-app .listen-turn-row--distractor {
+  background: #FFF5F6;
+  border-color: rgba(225, 29, 72, 0.34);
+}
+
+.starlight-app .btn-turn-loop,
+.starlight-app .signal-choice-btn,
+.starlight-app .listen-phonetic-chip {
+  background: #FFFFFF;
+  border-color: rgba(186, 138, 152, 0.32);
+  color: #2B1E34;
+}
+
+.starlight-app .signal-blank-slot {
+  background: #FFF8EB;
+  border-color: #B68236;
+  color: #7C4D12;
 }
 
 /* ==========================================================================

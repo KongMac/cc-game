@@ -13,7 +13,11 @@ import type {
   VocabWord,
   WrongBounty,
 } from '../types/game';
-import { classifyVocabTransferMastery, getTransferMasterySummary } from './antiMemorizeEngine';
+import {
+  classifyVocabTransferMastery,
+  getListeningAnalyticsSummary,
+  getTransferMasterySummary,
+} from './antiMemorizeEngine';
 
 const STORAGE_PREFIX = 'delta_lexicon_save_v1_';
 const SESSION_KEY = 'delta_lexicon_active_account_v1';
@@ -827,6 +831,7 @@ export function generateParentReportMarkdown(state: PlayerState, accountId?: str
   const est = estimateExamScore(state);
   const resolvedAcc = accountId || getActiveAccountId() || 'default';
   const transferSummary = getTransferMasterySummary(resolvedAcc, state.vocabMastery);
+  const listeningSummary = getListeningAnalyticsSummary(resolvedAcc);
   const rank = RANK_LADDER[state.rankIndex];
   const activeBounties = state.wrongBounties.filter((b) => !b.defeated);
   const totalMinutes = Math.round(
@@ -838,6 +843,11 @@ export function generateParentReportMarkdown(state: PlayerState, accountId?: str
     return rec && (rec.spellingMisses > 0 || (rec.recognitionHits > 0 && rec.spellingHits === 0));
   }).slice(0, 25);
 
+  const listeningLine =
+    listeningSummary.totalAttempts > 0
+      ? `- **听力精听热力图**：总命中率 **${listeningSummary.overallAccuracyPct}%**（首遍 **${listeningSummary.firstPlayAccuracyPct}%** vs 二遍 **${listeningSummary.secondPlayAccuracyPct}%**）｜1.15× 快读通关 **${listeningSummary.fastSpeedClearedCount}** 题｜信号词抓捕 **${listeningSummary.signalCatcherClearedCount}** 题${listeningSummary.weakestType ? `｜最薄弱题型：**${listeningSummary.weakestType.label} (${listeningSummary.weakestType.accuracyPct}%)**` : ''}`
+      : `- **听力精听热力图**：尚未产生听力作答记录（建议今日开启声呐精听 4 步工坊）。`;
+
   const lines: string[] = [
     `# 《苍穹行动 · 战术词域》海淀初二期末学习战报 (${today})`,
     '',
@@ -846,6 +856,7 @@ export function generateParentReportMarkdown(state: PlayerState, accountId?: str
     `- **海淀初二上期末预估分（满分100）**：**${est.projected} / 100**（听力理解 ${est.dims.listening}%[25分] · 词汇 ${est.dims.vocab}% · 语法/短文填空 ${est.dims.grammar}% · 完形 ${est.dims.cloze}% · 阅读/匹配/阅读表达 ${est.dims.reading}% · 写作 ${est.dims.writing}%）`,
     `- **单词真掌握度（防背题迁移漏斗）**：仅初见 ${est.exposedCount} 词 / 跨题型验证 ${est.transferVerifiedCount} 词 / **跨日真掌握 ${est.trueMasteredCount} 词**（实拼过关 ${est.spelledCount}/${VOCAB_LIST.length} 词）`,
     `- **语法识别 vs 产出实操**：四选一识别率 **${transferSummary.grammarRecognitionPct}%**（${transferSummary.grammarRecognitionAttempts} 次）｜拼句/病句手术实操率 **${transferSummary.grammarProductionPct}%**（${transferSummary.grammarProductionAttempts} 次）｜王牌句型本已收录 **${transferSummary.notebookSentenceCount}** 句`,
+    listeningLine,
     '',
     '## 一、高危错题复盘清单（待家长抽查）',
     activeBounties.length === 0

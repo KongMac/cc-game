@@ -282,7 +282,155 @@ function pickFiveQuizItems(roundIndex) {
   return picked;
 }
 
+/**
+ * 6 组 K1-K12 期中/期末全学段多角色英美神经音频精听训练（对应 CDN 真实 MP3 素材）
+ * 覆盖 6 大核心听力信号辨音类型：数字辨音 / 时间换算 / 价格找零 / 星期日期 / 转折反转 / 场景推断
+ */
+const LISTENING_DRILLS = [
+  {
+    id: 'sc-01',
+    trapLabel: '数字辨音',
+    gradeBand: 'primary',
+    gradeBandLabel: '小学进阶',
+    scope: 'midterm',
+    scopeLabel: '期中前半册',
+    accent: 'US',
+    recommendedRate: 0.8,
+    title: '校门口公交线路辨音',
+    turns: [
+      { speaker: 'Lily', text: 'Excuse me, does Bus 30 go to the city park?', zh: '打扰一下，30 路公交车去城市公园吗？' },
+      { speaker: 'Tom', text: 'No, take Bus 13 at Stop B. The ride is thirty minutes.', zh: '不是哦，在 B 站坐 13 路，车程三十分钟。' },
+      { speaker: 'Lily', text: 'Thank you! Bus 13 at Stop B.', zh: '谢谢！在 B 站坐 13 路。' },
+    ],
+    questionEn: 'Lily should take ___ at Stop B to go to the city park.',
+    questionZh: '莉莉应该在 B 站乘坐 ___ 去城市公园。',
+    options: ['Bus 13', 'Bus 30', 'Bus 3', 'Bus 31'],
+    correctIndex: 0,
+    tipPhrase: 'Bus 13 / thirty (thir-TEEN vs THIR-dy)',
+    explainZh: '对话先出现干扰问句 Bus 30 与耗时 thirty minutes，真正去公园的是重音在后的 Bus 13。',
+  },
+  {
+    id: 'sc-06',
+    trapLabel: '时间换算',
+    gradeBand: 'junior',
+    gradeBandLabel: '初中核心',
+    scope: 'midterm',
+    scopeLabel: '期中前半册',
+    accent: 'UK',
+    recommendedRate: 1.0,
+    title: '志愿大巴顺延发车',
+    turns: [
+      { speaker: 'Coordinator', text: 'Good morning, park volunteers! Here is a quick timing update for our shuttle bus.', zh: '各位公园志愿者早上好！这里有一条关于接驳大巴的时间更新。' },
+      { speaker: 'Coordinator', text: 'We originally planned to leave at half past seven, but due to light fog we will leave twenty minutes later.', zh: '我们原计划七点半出发，但因晨雾稍浓，我们将推迟二十分钟发车。' },
+      { speaker: 'Coordinator', text: 'Please gather calmly at Gate 2 with your water bottles.', zh: '请带上水壶在 2 号门从容集合。' },
+    ],
+    questionEn: 'The volunteer shuttle bus will actually depart at ___.',
+    questionZh: '志愿者接驳大巴实际将于 ___ 发车。',
+    options: ['7:10', '7:50', '7:30', '8:00'],
+    correctIndex: 1,
+    tipPhrase: 'half past seven + twenty minutes later = 7:50',
+    explainZh: '原定 half past seven（7:30），因晨雾推迟 twenty minutes later（+20 分钟）= 7:50。',
+  },
+  {
+    id: 'sc-10',
+    trapLabel: '价格找零',
+    gradeBand: 'junior',
+    gradeBandLabel: '初中核心',
+    scope: 'midterm',
+    scopeLabel: '期中前半册',
+    accent: 'UK',
+    recommendedRate: 1.0,
+    title: '天文馆学生半价票核算',
+    turns: [
+      { speaker: 'Maya', text: 'Two student tickets for the Mars dome show, please. How much is each ticket?', zh: '请给我两张火星天象厅的学生票。每张票多少钱？' },
+      { speaker: 'Staff', text: 'Adult tickets are thirty-six yuan each, and students enjoy half price.', zh: '成人票每张三十六元，学生享受半价优惠。' },
+      { speaker: 'Maya', text: 'Great, here are our two student cards!', zh: '太好了，这是我们的两张学生证！' },
+    ],
+    questionEn: 'Maya will pay ___ in total for the two student tickets.',
+    questionZh: '玛雅买这两张学生票一共需要支付 ___。',
+    options: ['18 yuan', '36 yuan', '72 yuan', '54 yuan'],
+    correctIndex: 1,
+    tipPhrase: 'half price (36 ÷ 2 = 18) × two tickets = 36 yuan',
+    explainZh: '单张学生半价为 18 元，玛雅购买两张（two student tickets），总价为 18 × 2 = 36 元。',
+  },
+  {
+    id: 'sc-14',
+    trapLabel: '星期日期',
+    gradeBand: 'junior',
+    gradeBandLabel: '初中核心',
+    scope: 'final',
+    scopeLabel: '期末全册',
+    accent: 'UK',
+    recommendedRate: 1.0,
+    title: '绿创科学节开幕与截止日',
+    turns: [
+      { speaker: 'Host', text: 'Calling all young inventors! Registration for the Green Science Fair closes on October 8th.', zh: '各位小小发明家请注意！绿创科学节报名将于 10 月 8 日截止。' },
+      { speaker: 'Host', text: 'The official fair itself opens four days later on October 12th in the main courtyard.', zh: '科学节正展将在四天后于 10 月 12 日在主庭院正式开幕。' },
+      { speaker: 'Host', text: 'Bring your team badge and eco-project poster early!', zh: '请提前带好你们的小队徽章和环保项目海报！' },
+    ],
+    questionEn: 'The Green Science Fair officially opens on ___.',
+    questionZh: '绿创科学节将于 ___ 正式开幕。',
+    options: ['October 8th', 'October 12th', 'October 4th', 'October 16th'],
+    correctIndex: 1,
+    tipPhrase: 'closes on Oct 8th vs opens four days later on Oct 12th',
+    explainZh: '10 月 8 日是报名截止日（closes），题目问的是正展开幕日（opens），对应 10 月 12 日。',
+  },
+  {
+    id: 'sc-17',
+    trapLabel: '转折反转',
+    gradeBand: 'primary',
+    gradeBandLabel: '小学进阶',
+    scope: 'final',
+    scopeLabel: '期末全册',
+    accent: 'US',
+    recommendedRate: 0.8,
+    title: '刮风天气出行改乘地铁',
+    turns: [
+      { speaker: 'Leo', text: 'Are we riding our bikes to the zoo this afternoon, Lucy?', zh: '露西，我们今天下午还骑自行车去动物园吗？' },
+      { speaker: 'Lucy', text: 'I wanted to ride bikes, but it is too windy now. Let us take the subway instead.', zh: '我原本也想骑车的，但现在风太大了。我们改坐地铁吧。' },
+      { speaker: 'Leo', text: 'Good idea! The subway is warm and fast.', zh: '好主意！地铁既暖和又快。' },
+    ],
+    questionEn: 'Because it is too windy, they decide to go by ___.',
+    questionZh: '因为风太大，他们决定改乘 ___ 去动物园。',
+    options: ['subway', 'bicycle', 'ferry', 'foot'],
+    correctIndex: 0,
+    tipPhrase: 'wanted to ... but ... take the subway instead',
+    explainZh: '前句骑车是原打算，转折信号词 but + instead 将最终出行方式反转为 subway。',
+  },
+  {
+    id: 'sc-21',
+    trapLabel: '场景推断',
+    gradeBand: 'primary',
+    gradeBandLabel: '小学进阶',
+    scope: 'final',
+    scopeLabel: '期末全册',
+    accent: 'US',
+    recommendedRate: 1.0,
+    title: '轻声借绘本场景快判',
+    turns: [
+      { speaker: 'Staff', text: 'Hello! Please keep quiet and show your reading card at the desk.', zh: '你好！请保持安静，并在柜台出示你的借阅卡。' },
+      { speaker: 'Tom', text: 'Sure. May I borrow these two picture books for two weeks?', zh: '好的。请问这两本图画书我可以借两周吗？' },
+      { speaker: 'Staff', text: 'Yes! Just put them in the return box when you finish.', zh: '可以的！读完投入还书箱就行。' },
+    ],
+    questionEn: 'Where is this conversation most likely taking place? ___.',
+    questionZh: '这段对话最有可能发生在 ___。',
+    options: ['In a library', 'In a supermarket', 'At a train station', 'In a gym'],
+    correctIndex: 0,
+    tipPhrase: 'keep quiet + reading card + borrow books + return box',
+    explainZh: '全文未直接出现 library，但 keep quiet / reading card / borrow books / return box 四个信号词直指图书馆。',
+  },
+];
+
+function getListeningDrillsByScope(scope) {
+  if (scope === 'midterm' || scope === 'final') {
+    return LISTENING_DRILLS.filter((item) => item.scope === scope);
+  }
+  return LISTENING_DRILLS.slice();
+}
+
 module.exports = {
   QUICK_VOCAB_LIST,
   pickFiveQuizItems,
+  LISTENING_DRILLS,
+  getListeningDrillsByScope,
 };

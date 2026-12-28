@@ -1,4 +1,5 @@
 import type { LootRarity } from '../types/game';
+import { getListeningAudioEntry } from '../data/listeningAudioManifest';
 import { getConfiguredTtsBaseUrl, isWeChatMpLearningMode } from './mpCompliance';
 
 let audioCtx: AudioContext | null = null;
@@ -2635,6 +2636,81 @@ export const SFX = {
       });
     });
   },
+
+  /** Warm resonant two-tone listening pre-prompt bell chime (E5 -> C5, studio Ding-Dong) */
+  examChime(): void {
+    withAudioCtx((ctx) => {
+      // Note 1: "Ding" — warm resonant E5 (659.25 Hz) + bell overtones
+      playShapedTone(ctx, {
+        type: 'sine',
+        startFreq: 659.25,
+        duration: 0.72,
+        volume: 0.145,
+        attack: 0.008,
+      });
+      playShapedTone(ctx, {
+        type: 'triangle',
+        startFreq: 659.25,
+        duration: 0.42,
+        volume: 0.055,
+        attack: 0.008,
+        filterType: 'lowpass',
+        filterFreq: 1600,
+      });
+      playShapedTone(ctx, {
+        type: 'sine',
+        startFreq: 1318.51,
+        duration: 0.36,
+        volume: 0.052,
+        attack: 0.005,
+        detune: 4,
+      });
+      playShapedTone(ctx, {
+        type: 'sine',
+        startFreq: 1975.53,
+        duration: 0.14,
+        volume: 0.022,
+        attack: 0.004,
+      });
+
+      // Note 2: "Dong" — warm mellow C5 (523.25 Hz) + bell overtones
+      playShapedTone(ctx, {
+        type: 'sine',
+        startFreq: 523.25,
+        duration: 0.78,
+        volume: 0.155,
+        attack: 0.009,
+        delay: 0.32,
+      });
+      playShapedTone(ctx, {
+        type: 'triangle',
+        startFreq: 523.25,
+        duration: 0.48,
+        volume: 0.058,
+        attack: 0.009,
+        delay: 0.32,
+        filterType: 'lowpass',
+        filterFreq: 1350,
+      });
+      playShapedTone(ctx, {
+        type: 'sine',
+        startFreq: 1046.5,
+        duration: 0.42,
+        volume: 0.05,
+        attack: 0.006,
+        delay: 0.32,
+        detune: 4,
+      });
+      playShapedTone(ctx, {
+        type: 'sine',
+        startFreq: 1567.98,
+        duration: 0.16,
+        volume: 0.02,
+        attack: 0.005,
+        delay: 0.32,
+      });
+    });
+  },
 };
 
 export interface DialogueTurn {
@@ -2831,6 +2907,7 @@ function triggerTtsFallback(
 }
 
 export function stopSpeech() {
+  stopListeningAudioOnly();
   dialogueToken += 1;
   clearSpeechWatchdog();
   clearWordEnZhTimers();
@@ -2875,6 +2952,7 @@ export function speakEnglish(text: string, rate = 0.92) {
   const trimmed = text.trim();
   if (!trimmed || typeof window === 'undefined') return;
 
+  stopListeningAudioOnly();
   const token = ++dialogueToken;
   clearSpeechWatchdog();
   clearWordEnZhTimers();
@@ -2948,6 +3026,14 @@ export function speakEnglish(text: string, rate = 0.92) {
   }
 }
 
+interface SpeakDialogueInternalOptions {
+  rate?: number;
+  repeatTwice?: boolean;
+  onTurnChange?: (turnIndex: number, pass: 1 | 2) => void;
+  onFinish?: () => void;
+  skipRadioBeep?: boolean;
+}
+
 /**
  * Plays a realistic multi-turn English listening dialogue or monologue with
  * distinct Male / Female / Narrator pitches, optional "Play Twice" (读两遍) mode,
@@ -2962,6 +3048,11 @@ export function speakDialogue(
     onFinish?: () => void;
   }
 ) {
+  stopListeningAudioOnly();
+  speakDialogueCore(turns, options);
+}
+
+function speakDialogueCore(turns: DialogueTurn[], options?: SpeakDialogueInternalOptions) {
   if (typeof window === 'undefined') {
     options?.onFinish?.();
     return;
@@ -2972,7 +3063,7 @@ export function speakDialogue(
   clearWordEnZhTimers();
   clearActiveFallbackAudio();
 
-  const rate = Math.max(0.68, Math.min(1.18, options?.rate ?? 0.9));
+  const rate = Math.max(0.68, Math.min(1.25, options?.rate ?? 0.9));
   const totalPasses = options?.repeatTwice ? 2 : 1;
 
   const speechSupported =
@@ -3000,7 +3091,9 @@ export function speakDialogue(
     enVoices[1] ||
     enVoices[0];
 
-  SFX.radioBeep();
+  if (!options?.skipRadioBeep) {
+    SFX.radioBeep();
+  }
 
   const playStep = (pass: 1 | 2, idx: number) => {
     if (token !== dialogueToken) return;
@@ -3196,6 +3289,7 @@ export function speakWordEnZh(
   const trimmedEn = wordEn.trim();
   if (!trimmedEn || typeof window === 'undefined') return false;
 
+  stopListeningAudioOnly();
   const token = ++dialogueToken;
   clearSpeechWatchdog();
   clearWordEnZhTimers();
@@ -3308,6 +3402,450 @@ export function speakWordEnZh(
     return false;
   }
 }
+
+/* =========================================================================
+ * v20 Neural MP3 Studio Listening Player (Millisecond Per-Turn Timestamps)
+ * ========================================================================= */
+
+let listeningAudioEl: HTMLAudioElement | null = null;
+let listeningCurrentUrl = '';
+let listeningSessionToken = 0;
+let listeningRafId: number | null = null;
+let listeningLoopTimer: number | null = null;
+let listeningSpeechFallbackActive = false;
+
+/**
+ * Resolves a public/ audio path cleanly across local dev (`/`),
+ * GitHub Pages subpath (`/cc-game/`), and relative Capacitor (`./`) builds.
+ */
+function resolveListeningAssetUrl(relativePath: string): string {
+  const clean = (relativePath || '').replace(/^\/+/, '');
+  let base = './';
+  try {
+    const envBase = (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL;
+    if (typeof envBase === 'string' && envBase.trim().length > 0) {
+      base = envBase.trim();
+    }
+  } catch {
+    base = './';
+  }
+  if (!base.endsWith('/')) {
+    base = `${base}/`;
+  }
+  return `${base}${clean}`;
+}
+
+function clearListeningWatchers(): void {
+  if (typeof window !== 'undefined') {
+    if (listeningRafId !== null && typeof window.cancelAnimationFrame === 'function') {
+      window.cancelAnimationFrame(listeningRafId);
+    }
+    if (listeningLoopTimer !== null) {
+      window.clearTimeout(listeningLoopTimer);
+    }
+  }
+  listeningRafId = null;
+  listeningLoopTimer = null;
+}
+
+function stopListeningAudioOnly(): void {
+  listeningSessionToken += 1;
+  listeningSpeechFallbackActive = false;
+  clearListeningWatchers();
+  if (listeningAudioEl) {
+    try {
+      listeningAudioEl.ontimeupdate = null;
+      listeningAudioEl.onloadedmetadata = null;
+      listeningAudioEl.onended = null;
+      listeningAudioEl.onerror = null;
+      listeningAudioEl.onplay = null;
+      listeningAudioEl.pause();
+    } catch {
+      // ignore
+    }
+  }
+}
+
+/** Stops any active neural MP3 listening track, sentence loop, or speech-fallback loop cleanly. */
+export function stopListeningLoop(): void {
+  const wasSpeechFallback = listeningSpeechFallbackActive;
+  stopListeningAudioOnly();
+  if (wasSpeechFallback) {
+    dialogueToken += 1;
+    clearSpeechWatchdog();
+    clearWordEnZhTimers();
+    clearActiveFallbackAudio();
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        // ignore
+      }
+    }
+  }
+}
+
+function applyAudioRateWithPitchPreservation(audio: HTMLAudioElement, rate: number): void {
+  try {
+    audio.defaultPlaybackRate = rate;
+    audio.playbackRate = rate;
+    const pitchAudio = audio as HTMLAudioElement & {
+      preservesPitch?: boolean;
+      mozPreservesPitch?: boolean;
+      webkitPreservesPitch?: boolean;
+    };
+    if ('preservesPitch' in pitchAudio) pitchAudio.preservesPitch = true;
+    if ('mozPreservesPitch' in pitchAudio) pitchAudio.mozPreservesPitch = true;
+    if ('webkitPreservesPitch' in pitchAudio) pitchAudio.webkitPreservesPitch = true;
+  } catch {
+    // ignore unsupported properties
+  }
+}
+
+export interface PlayListeningTrackOptions {
+  rate?: number;
+  isMutatedDynamic?: boolean;
+  startTurnIndex?: number;
+  stopAfterTurnIndex?: number;
+  loopTurnIndex?: number;
+  onTurnStart?: (turnIdx: number) => void;
+  onProgress?: (curSec: number, durSec: number) => void;
+  onEnd?: () => void;
+}
+
+export interface PlayListeningTrackResult {
+  mode: 'neural_mp3' | 'speech_fallback';
+  accent?: 'US' | 'UK';
+}
+
+/**
+ * Plays a studio-quality multi-speaker neural MP3 listening track with millisecond
+ * per-turn timestamps, single-sentence looping, pitch-preserved speed control (0.7x–1.25x),
+ * and seamless automatic fallback to `speakDialogue` when mutated dynamically or offline.
+ */
+export function playListeningTrack(
+  trackId: string,
+  fallbackTurns: Array<{ speaker: 'M' | 'F' | 'N'; text: string }>,
+  opts?: PlayListeningTrackOptions
+): PlayListeningTrackResult {
+  stopSpeech();
+
+  const clampedRate = Math.max(0.7, Math.min(1.25, opts?.rate ?? 1.0));
+  const entry = getListeningAudioEntry(trackId);
+  const sessionToken = ++listeningSessionToken;
+
+  const runSpeechFallback = () => {
+    if (sessionToken !== listeningSessionToken) return;
+    if (fallbackTurns.length === 0) {
+      opts?.onEnd?.();
+      return;
+    }
+
+    listeningSpeechFallbackActive = true;
+
+    if (opts?.loopTurnIndex !== undefined) {
+      const targetIdx = Math.max(0, Math.min(fallbackTurns.length - 1, opts.loopTurnIndex));
+      const loopSingle = () => {
+        if (sessionToken !== listeningSessionToken) return;
+        speakDialogueCore([fallbackTurns[targetIdx]], {
+          rate: clampedRate,
+          skipRadioBeep: true,
+          onTurnChange: () => {
+            if (sessionToken === listeningSessionToken) {
+              opts.onTurnStart?.(targetIdx);
+            }
+          },
+          onFinish: () => {
+            if (sessionToken !== listeningSessionToken) return;
+            listeningLoopTimer = window.setTimeout(() => {
+              listeningLoopTimer = null;
+              loopSingle();
+            }, 320);
+          },
+        });
+      };
+      loopSingle();
+      return;
+    }
+
+    const startIdx = Math.max(0, Math.min(fallbackTurns.length - 1, opts?.startTurnIndex ?? 0));
+    const endIdx =
+      opts?.stopAfterTurnIndex !== undefined
+        ? Math.max(startIdx, Math.min(fallbackTurns.length - 1, opts.stopAfterTurnIndex))
+        : fallbackTurns.length - 1;
+    const slicedTurns = fallbackTurns.slice(startIdx, endIdx + 1);
+
+    speakDialogueCore(slicedTurns, {
+      rate: clampedRate,
+      skipRadioBeep: startIdx > 0 || opts?.stopAfterTurnIndex !== undefined,
+      onTurnChange: (localIdx) => {
+        if (sessionToken === listeningSessionToken) {
+          opts?.onTurnStart?.(startIdx + localIdx);
+        }
+      },
+      onFinish: () => {
+        if (sessionToken !== listeningSessionToken) return;
+        listeningSpeechFallbackActive = false;
+        opts?.onEnd?.();
+      },
+    });
+  };
+
+  if (
+    !entry ||
+    opts?.isMutatedDynamic ||
+    typeof window === 'undefined' ||
+    typeof Audio === 'undefined'
+  ) {
+    runSpeechFallback();
+    return { mode: 'speech_fallback', accent: entry?.accent };
+  }
+
+  const turns = entry.turns;
+  const findTurn = (idx: number) => turns.find((t) => t.index === idx) ?? turns[idx] ?? null;
+
+  const isLoopMode = opts?.loopTurnIndex !== undefined;
+  const loopTurn = isLoopMode && opts?.loopTurnIndex !== undefined ? findTurn(opts.loopTurnIndex) : null;
+  const startTurn =
+    !isLoopMode && opts?.startTurnIndex !== undefined ? findTurn(opts.startTurnIndex) : null;
+  const stopTurn =
+    !isLoopMode && opts?.stopAfterTurnIndex !== undefined ? findTurn(opts.stopAfterTurnIndex) : null;
+
+  const startSec = isLoopMode
+    ? Math.max(0, loopTurn ? loopTurn.startSec : 0)
+    : Math.max(0, startTurn ? startTurn.startSec : 0);
+  const stopSec: number | null = isLoopMode
+    ? Math.max(startSec + 0.08, loopTurn ? loopTurn.endSec : entry.durationSec)
+    : stopTurn
+      ? Math.max(startSec + 0.08, stopTurn.endSec)
+      : null;
+
+  const url = resolveListeningAssetUrl(entry.url);
+  if (!listeningAudioEl) {
+    listeningAudioEl = new Audio();
+  }
+  const audio = listeningAudioEl;
+  audio.preload = 'auto';
+
+  let finished = false;
+  let fellBack = false;
+  let didSeekInitial = startSec === 0;
+  let loopPausePending = false;
+  let lastReportedTurnIdx = -1;
+
+  const finishOnce = () => {
+    if (finished || sessionToken !== listeningSessionToken) return;
+    finished = true;
+    clearListeningWatchers();
+    opts?.onEnd?.();
+  };
+
+  const fallbackOnce = () => {
+    if (fellBack || finished || sessionToken !== listeningSessionToken) return;
+    fellBack = true;
+    clearListeningWatchers();
+    try {
+      audio.ontimeupdate = null;
+      audio.onloadedmetadata = null;
+      audio.onended = null;
+      audio.onerror = null;
+      audio.onplay = null;
+      audio.pause();
+    } catch {
+      // ignore
+    }
+    runSpeechFallback();
+  };
+
+  const getTotalDuration = (): number => {
+    const d = audio.duration;
+    return Number.isFinite(d) && d > 0 ? d : entry.durationSec;
+  };
+
+  const seekSafely = (targetSec: number): boolean => {
+    try {
+      const maxDur = getTotalDuration();
+      const clamped = Math.max(0, Math.min(targetSec, Math.max(0, maxDur - 0.02)));
+      audio.currentTime = clamped;
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  const resolveTurnIndexAt = (curSec: number): number => {
+    if (turns.length === 0) return -1;
+    let active = turns[0].index;
+    for (let i = 0; i < turns.length; i++) {
+      const t = turns[i];
+      if (curSec >= t.startSec - 0.04) {
+        active = t.index;
+      } else {
+        break;
+      }
+    }
+    return active;
+  };
+
+  const reportTurnIfChanged = (curSec: number) => {
+    const idx =
+      isLoopMode && opts?.loopTurnIndex !== undefined
+        ? opts.loopTurnIndex
+        : resolveTurnIndexAt(curSec);
+    if (idx >= 0 && idx !== lastReportedTurnIdx) {
+      lastReportedTurnIdx = idx;
+      opts?.onTurnStart?.(idx);
+    }
+  };
+
+  const scheduleLoopRestart = () => {
+    if (loopPausePending || sessionToken !== listeningSessionToken) return;
+    loopPausePending = true;
+    clearListeningWatchers();
+    try {
+      audio.pause();
+    } catch {
+      // ignore
+    }
+    const dur = getTotalDuration();
+    if (stopSec !== null) {
+      opts?.onProgress?.(Math.min(stopSec, dur), dur);
+    }
+    listeningLoopTimer = window.setTimeout(() => {
+      listeningLoopTimer = null;
+      if (sessionToken !== listeningSessionToken || fellBack || finished) return;
+      loopPausePending = false;
+      seekSafely(startSec);
+      applyAudioRateWithPitchPreservation(audio, clampedRate);
+      if (opts?.loopTurnIndex !== undefined) {
+        lastReportedTurnIdx = opts.loopTurnIndex;
+        opts.onTurnStart?.(opts.loopTurnIndex);
+      }
+      try {
+        const playRes = audio.play();
+        if (playRes && typeof playRes.catch === 'function') {
+          playRes.catch(fallbackOnce);
+        }
+        startRafWatcher();
+      } catch {
+        fallbackOnce();
+      }
+    }, 320);
+  };
+
+  const syncPlayback = () => {
+    if (sessionToken !== listeningSessionToken || finished || fellBack || loopPausePending) return;
+    if (!didSeekInitial) return;
+
+    const curSec = Number.isFinite(audio.currentTime) ? audio.currentTime : 0;
+    const totalDur = getTotalDuration();
+    opts?.onProgress?.(curSec, totalDur);
+    reportTurnIfChanged(curSec);
+
+    if (stopSec !== null && curSec >= stopSec - 0.02) {
+      if (isLoopMode) {
+        scheduleLoopRestart();
+      } else {
+        try {
+          audio.pause();
+        } catch {
+          // ignore
+        }
+        opts?.onProgress?.(Math.min(stopSec, totalDur), totalDur);
+        finishOnce();
+      }
+    }
+  };
+
+  const rafTick = () => {
+    listeningRafId = null;
+    if (sessionToken !== listeningSessionToken || finished || fellBack || loopPausePending) return;
+    syncPlayback();
+    if (
+      sessionToken === listeningSessionToken &&
+      !finished &&
+      !fellBack &&
+      !loopPausePending &&
+      !audio.paused &&
+      typeof window.requestAnimationFrame === 'function'
+    ) {
+      listeningRafId = window.requestAnimationFrame(rafTick);
+    }
+  };
+
+  const startRafWatcher = () => {
+    if (
+      listeningRafId === null &&
+      typeof window !== 'undefined' &&
+      typeof window.requestAnimationFrame === 'function'
+    ) {
+      listeningRafId = window.requestAnimationFrame(rafTick);
+    }
+  };
+
+  audio.ontimeupdate = syncPlayback;
+  audio.onplay = () => {
+    if (sessionToken !== listeningSessionToken) return;
+    applyAudioRateWithPitchPreservation(audio, clampedRate);
+    if (didSeekInitial) {
+      reportTurnIfChanged(Number.isFinite(audio.currentTime) ? audio.currentTime : startSec);
+    }
+    startRafWatcher();
+  };
+  audio.onended = () => {
+    if (sessionToken !== listeningSessionToken || finished || fellBack) return;
+    if (isLoopMode) {
+      scheduleLoopRestart();
+    } else {
+      const totalDur = getTotalDuration();
+      opts?.onProgress?.(totalDur, totalDur);
+      finishOnce();
+    }
+  };
+  audio.onerror = fallbackOnce;
+
+  const sameSourceLoaded = listeningCurrentUrl === url && audio.readyState >= 1;
+  if (sameSourceLoaded) {
+    didSeekInitial = seekSafely(startSec) || startSec === 0;
+    applyAudioRateWithPitchPreservation(audio, clampedRate);
+    reportTurnIfChanged(startSec);
+  } else {
+    listeningCurrentUrl = url;
+    audio.onloadedmetadata = () => {
+      if (sessionToken !== listeningSessionToken || finished || fellBack) return;
+      if (!didSeekInitial) {
+        didSeekInitial = seekSafely(startSec) || true;
+      }
+      applyAudioRateWithPitchPreservation(audio, clampedRate);
+      reportTurnIfChanged(startSec);
+      startRafWatcher();
+    };
+    audio.src = url;
+    try {
+      audio.load();
+    } catch {
+      // ignore in mocked Audio environments
+    }
+    applyAudioRateWithPitchPreservation(audio, clampedRate);
+    if (didSeekInitial) {
+      reportTurnIfChanged(startSec);
+    }
+  }
+
+  try {
+    const playPromise = audio.play();
+    if (playPromise && typeof playPromise.catch === 'function') {
+      playPromise.catch(fallbackOnce);
+    }
+    startRafWatcher();
+  } catch {
+    fallbackOnce();
+    return { mode: 'speech_fallback', accent: entry.accent };
+  }
+
+  return { mode: 'neural_mp3', accent: entry.accent };
+}
+
 
 
 

@@ -1,5 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Mic, MicOff, Pause, Play, RotateCcw, Volume2 } from 'lucide-react';
+import { Mic, MicOff, Pause, Play, Repeat, RotateCcw, Volume2 } from 'lucide-react';
+import { loadCurriculumSettings } from '../data/k12Curriculum';
+import {
+  SIGNAL_CATCHER_DRILLS,
+  SIGNAL_CATCHER_TRAP_META,
+  filterSignalCatcherDrills,
+  getRecommendedSpeedForGradeBand,
+  type ConnectedSpeechTip,
+  type SignalCatcherDrill,
+  type SignalCatcherGradeBand,
+  type SignalCatcherTermScope,
+  type SignalCatcherTrapType,
+} from '../data/listeningSignalCatcher';
 import {
   LISTENING_EXAM_PACKS,
   LISTENING_STAGE_META,
@@ -8,6 +20,7 @@ import {
   SPEAKING_TASK_TYPE_META,
   getListeningComprehensivePool,
   getListeningSpeakingSummary,
+  getPackListeningAnnotations,
   getSpeakingTasksByType,
   loadListeningSpeakingProgress,
   recordListeningPackResult,
@@ -22,19 +35,28 @@ import {
   type SpeakingTaskType,
 } from '../data/listeningSpeakingExamBank';
 import { isSpeechRecognitionSupported } from '../data/sentenceSpeakingDeck';
+import { resolveGradeBand } from '../engine/parametricGrammarEngine';
 import type { SkillDimension, WrongBounty } from '../types/game';
 import {
   loadSeenQuestionIds,
   loadSentenceNotebook,
   markQuestionsSeen,
   recordDynamicMutationServed,
+  recordListeningAttempt,
   selectAntiMemorizeSession,
   shuffleOptionsBalanced,
   type MasteredSentenceEntry,
   type ShuffledChoiceQuestion,
 } from '../utils/antiMemorizeEngine';
 import { isWeChatMpLearningMode, sanitizeTacticalCopyForMp } from '../utils/mpCompliance';
-import { SFX, speakDialogue, speakEnglish, stopSpeech } from '../utils/sound';
+import {
+  SFX,
+  playListeningTrack,
+  speakDialogue,
+  speakEnglish,
+  stopListeningLoop,
+  stopSpeech,
+} from '../utils/sound';
 import {
   IconBolt,
   IconBook,
@@ -67,11 +89,32 @@ export interface ListeningSpeakingHubProps {
   onNavigateParent?: () => void;
 }
 
-type HubTab = 'listen_train' | 'listen_test' | 'speak_train' | 'speak_test';
+type HubTab = 'listen_train' | 'signal_catcher' | 'listen_test' | 'speak_train' | 'speak_test';
 type StageFilter = 'all' | ListeningStageBand;
 type SpeakTypeFilter = 'all' | SpeakingTaskType;
 
-const RATE_OPTIONS = [0.75, 0.9, 1.0, 1.15] as const;
+const SPEED_PRESETS: ReadonlyArray<{ value: 0.8 | 1.0 | 1.15; label: string }> = [
+  { value: 0.8, label: '0.8× 拆听' },
+  { value: 1.0, label: '1.0× 标准' },
+  { value: 1.15, label: '1.15× 提速' },
+];
+const GRADE_BAND_META: Record<SignalCatcherGradeBand, { label: string; speedText: string }> = {
+  primary: { label: '小学情景', speedText: '0.85×' },
+  junior: { label: '初中进阶', speedText: '1.0×' },
+  senior: { label: '高中强化', speedText: '1.05×' },
+};
+const TERM_SCOPE_META: Record<SignalCatcherTermScope, { label: string }> = {
+  midterm: { label: '前半册 · 阶段一' },
+  final: { label: '全册 · 综合段' },
+};
+const TRAP_TYPE_ORDER: SignalCatcherTrapType[] = [
+  'teens_vs_tens',
+  'time_conversion',
+  'price_change',
+  'day_month_trap',
+  'twist_reversal',
+  'speaker_place_infer',
+];
 const OPTION_LETTERS = ['A', 'B', 'C', 'D'] as const;
 const SPEAKING_TYPES_ORDER: SpeakingTaskType[] = [
   'read_aloud',
@@ -79,6 +122,23 @@ const SPEAKING_TYPES_ORDER: SpeakingTaskType[] = [
   'retell',
   'interview',
 ];
+
+const WH_HIGHLIGHT_REGEX =
+  /\b(How much|How many|How long|How often|How soon|What time|What color|What kind of|Where|When|Why|Who|Which|What|How)\b/gi;
+
+function renderPromptWithWhHighlight(promptText: string): React.ReactNode {
+  const parts = promptText.split(WH_HIGHLIGHT_REGEX);
+  if (parts.length <= 1) return promptText;
+  return parts.map((part, idx) =>
+    idx % 2 === 1 ? (
+      <mark key={`wh-${idx}`} className="listen-wh-highlight">
+        {part}
+      </mark>
+    ) : (
+      <span key={`tx-${idx}`}>{part}</span>
+    )
+  );
+}
 
 function escapeRegExp(raw: string): string {
   return raw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -404,19 +464,45 @@ export function ListeningSpeakingHub({
     [mpLearning]
   );
 
+  // K1-K12 Grade-Band auto calibration (Primary 0.85x / Junior 1.0x / Senior 1.05x)
+  const studentGradeBand = useMemo<SignalCatcherGradeBand>(
+    () => resolveGradeBand(loadCurriculumSettings(accountId).currentGrade),
+    [accountId]
+  );
+  const recommendedRate = useMemo(
+    () => getRecommendedSpeedForGradeBand(studentGradeBand),
+    [studentGradeBand]
+  );
+  void speechRate;
+
   const [activeTab, setActiveTab] = useState<HubTab>('listen_train');
-  const [rate, setRate] = useState<number>(speechRate || 0.9);
+  const [rate, setRate] = useState<number>(() =>
+    getRecommendedSpeedForGradeBand(
+      resolveGradeBand(loadCurriculumSettings(accountId).currentGrade)
+    )
+  );
   const [blindMode, setBlindMode] = useState<boolean>(true);
   const [progressTick, setProgressTick] = useState(0);
   const [sessionNonce, setSessionNonce] = useState(1);
 
-  // Audio playback status
+  // Audio playback & Neural MP3 + A-B loop status
   const [playingAudioKey, setPlayingAudioKey] = useState<string | null>(null);
   const [activeTurnIdx, setActiveTurnIdx] = useState<number>(-1);
+  const [activeAudioMode, setActiveAudioMode] = useState<'neural_mp3' | 'speech_fallback' | null>(
+    null
+  );
+  const [activeAudioAccent, setActiveAudioAccent] = useState<'US' | 'UK' | null>(null);
+  const [loopingTurnKey, setLoopingTurnKey] = useState<string | null>(null);
+
+  // 5-second Pre-Listening Preview Countdown
+  const [preCountdownSec, setPreCountdownSec] = useState<number>(0);
+  const [preCountdownTarget, setPreCountdownTarget] = useState<'pack' | 'comp' | null>(null);
 
   // Tab 1: Listening Training state
   const [stageFilter, setStageFilter] = useState<StageFilter>('all');
+  const [termScopeFilter, setTermScopeFilter] = useState<'all' | SignalCatcherTermScope>('all');
   const [activePack, setActivePack] = useState<ListeningExamPack | null>(null);
+  const [packMutated, setPackMutated] = useState<boolean>(false);
   const [packQuestions, setPackQuestions] = useState<
     ShuffledChoiceQuestion<ListeningExamQuestion>[]
   >([]);
@@ -431,14 +517,27 @@ export function ListeningSpeakingHub({
     keyAwarded: boolean;
   } | null>(null);
 
-  const LISTEN_TEST_LIMIT_SEC = 720; // 12:00 Beijing listening standard limit
-  const SPEAK_TEST_LIMIT_SEC = 420; // 07:00 Beijing speaking standard limit
+  // New Sub-Tab: Signal-Word Catcher (30 K1-K12 Drills)
+  const [scGradeFilter, setScGradeFilter] = useState<'all' | SignalCatcherGradeBand>(() =>
+    resolveGradeBand(loadCurriculumSettings(accountId).currentGrade)
+  );
+  const [scTermFilter, setScTermFilter] = useState<'all' | SignalCatcherTermScope>('all');
+  const [scTrapFilter, setScTrapFilter] = useState<'all' | SignalCatcherTrapType>('all');
+  const [scDrillId, setScDrillId] = useState<string | null>(null);
+  const [scPicked, setScPicked] = useState<number | null>(null);
+  const [scPlays, setScPlays] = useState<number>(0);
+  const [scClearedIds, setScClearedIds] = useState<Record<string, boolean>>({});
+  const [scChoiceSeed, setScChoiceSeed] = useState<number>(1);
+
+  const LISTEN_TEST_LIMIT_SEC = 720; // 12:00 standard listening time limit
+  const SPEAK_TEST_LIMIT_SEC = 420; // 07:00 standard speaking time limit
   const MAX_EXAM_AUDIO_PLAYS = 2;
 
   const [packAudioPlays, setPackAudioPlays] = useState(0);
   const [compAudioPlays, setCompAudioPlays] = useState<Record<string, number>>({});
+  const [compMutatedMap, setCompMutatedMap] = useState<Record<string, boolean>>({});
   const [speakTestAudioPlays, setSpeakTestAudioPlays] = useState<Record<string, number>>({});
-  const [reviewRate, setReviewRate] = useState<0.75 | 1.0 | 1.15>(1.0);
+  const [reviewRate, setReviewRate] = useState<0.8 | 1.0 | 1.15>(1.0);
 
   // Tab 2: 10-Question Blind Listening Comprehensive Assessment (12:00 hard limit)
   const [compItems, setCompItems] = useState<
@@ -536,9 +635,13 @@ export function ListeningSpeakingHub({
     notebookSentences[activeNotebookIdx] ?? notebookSentences[0] ?? null;
 
   const stopAllAudioAndMic = useCallback(() => {
+    stopListeningLoop();
     stopSpeech();
     setPlayingAudioKey(null);
     setActiveTurnIdx(-1);
+    setLoopingTurnKey(null);
+    setPreCountdownSec(0);
+    setPreCountdownTarget(null);
     if (recognitionRef.current) {
       try {
         recognitionRef.current.abort();
@@ -678,6 +781,8 @@ export function ListeningSpeakingHub({
       stopAllAudioAndMic();
       setPlayingAudioKey(key);
       setActiveTurnIdx(0);
+      setActiveAudioMode('speech_fallback');
+      setActiveAudioAccent(null);
       speakDialogue(turns, {
         rate: overrideRate ?? rate,
         onTurnChange: (idx) => setActiveTurnIdx(idx),
@@ -688,6 +793,52 @@ export function ListeningSpeakingHub({
       });
     },
     [rate, stopAllAudioAndMic]
+  );
+
+  const playStudioTrack = useCallback(
+    (
+      key: string,
+      trackId: string,
+      turns: Array<{ speaker: 'M' | 'F' | 'N'; text: string }>,
+      opts?: {
+        overrideRate?: number;
+        isMutatedDynamic?: boolean;
+        startTurnIndex?: number;
+        stopAfterTurnIndex?: number;
+        loopTurnIndex?: number;
+        withExamChime?: boolean;
+      }
+    ) => {
+      const targetLoopKey =
+        opts?.loopTurnIndex !== undefined ? `${trackId}:${opts.loopTurnIndex}` : null;
+      if (targetLoopKey && loopingTurnKey === targetLoopKey) {
+        stopAllAudioAndMic();
+        return;
+      }
+      stopAllAudioAndMic();
+      if (opts?.withExamChime) {
+        SFX.examChime();
+      }
+      setPlayingAudioKey(key);
+      setActiveTurnIdx(opts?.loopTurnIndex ?? opts?.startTurnIndex ?? 0);
+      setLoopingTurnKey(targetLoopKey);
+      const res = playListeningTrack(trackId, turns, {
+        rate: opts?.overrideRate ?? rate,
+        isMutatedDynamic: Boolean(opts?.isMutatedDynamic),
+        startTurnIndex: opts?.startTurnIndex,
+        stopAfterTurnIndex: opts?.stopAfterTurnIndex,
+        loopTurnIndex: opts?.loopTurnIndex,
+        onTurnStart: (turnIdx) => setActiveTurnIdx(turnIdx),
+        onEnd: () => {
+          setPlayingAudioKey((cur) => (cur === key ? null : cur));
+          setActiveTurnIdx(-1);
+          setLoopingTurnKey(null);
+        },
+      });
+      setActiveAudioMode(res.mode);
+      setActiveAudioAccent(res.accent ?? null);
+    },
+    [loopingTurnKey, rate, stopAllAudioAndMic]
   );
 
   const playSingleEnglish = useCallback(
@@ -704,9 +855,15 @@ export function ListeningSpeakingHub({
 
   // ==================== TAB 1: LISTENING PACK TRAINING ====================
   const filteredPacks = useMemo(() => {
-    if (stageFilter === 'all') return LISTENING_EXAM_PACKS;
-    return LISTENING_EXAM_PACKS.filter((p) => p.stageBand === stageFilter);
-  }, [stageFilter]);
+    return LISTENING_EXAM_PACKS.filter((p) => {
+      if (stageFilter !== 'all' && p.stageBand !== stageFilter) return false;
+      if (termScopeFilter !== 'all') {
+        const ann = getPackListeningAnnotations(p.id);
+        if (ann.examScope !== termScopeFilter) return false;
+      }
+      return true;
+    });
+  }, [stageFilter, termScopeFilter]);
 
   const startListeningPack = useCallback(
     (pack: ListeningExamPack, nonceBump = 0) => {
@@ -717,7 +874,7 @@ export function ListeningSpeakingHub({
         (progress.listeningPacks[pack.id]?.attempts ?? 0) > 0 ||
         loadSeenQuestionIds(accountId, `ls-pack-${pack.id}`).length > 0;
       const mutRes = isReplay
-        ? mutateListeningPackForReplay(pack, nextNonce + Date.now() % 97)
+        ? mutateListeningPackForReplay(pack, nextNonce + (Date.now() % 97))
         : { pack, mutated: false };
       if (mutRes.mutated) {
         recordDynamicMutationServed(accountId, mutRes.pack.questions.length);
@@ -732,6 +889,7 @@ export function ListeningSpeakingHub({
         applyBalancedToShuffled(q, `ls-pack:${pack.id}:${q.id}`, nextNonce + idx * 17)
       );
       setActivePack(mutRes.pack);
+      setPackMutated(mutRes.mutated);
       setPackQuestions(shuffled);
       setPackQIdx(0);
       setPackPicked(null);
@@ -739,6 +897,8 @@ export function ListeningSpeakingHub({
       setPackAudioPlays(0);
       setPackRevealScript(false);
       setPackSummary(null);
+      setPreCountdownSec(5);
+      setPreCountdownTarget('pack');
       SFX.click();
     },
     [accountId, progress.listeningPacks, sessionNonce, stopAllAudioAndMic]
@@ -798,6 +958,8 @@ export function ListeningSpeakingHub({
 
   const handleChoosePackOption = (optIdx: number) => {
     if (!currentPackQ || packPicked !== null || !activePack) return;
+    setPreCountdownSec(0);
+    setPreCountdownTarget(null);
     setPackPicked(optIdx);
     const ok = optIdx === currentPackQ.answerIndex;
     const nextCorrect = packCorrectCount + (ok ? 1 : 0);
@@ -807,6 +969,12 @@ export function ListeningSpeakingHub({
     } else {
       SFX.ricochet();
     }
+    recordListeningAttempt(accountId, {
+      taskType: activePack.taskType,
+      correct: ok,
+      playsUsed: Math.max(1, packAudioPlays),
+      playbackRate: blindMode ? 1.0 : rate,
+    });
     onRecordAnswer({
       dimension: 'listening',
       correct: ok,
@@ -836,6 +1004,80 @@ export function ListeningSpeakingHub({
     }
   };
 
+  // ==================== NEW SUB-TAB: SIGNAL-WORD CATCHER (30 K1-K12 DRILLS) ====================
+  const filteredScDrills = useMemo(() => {
+    const matched = filterSignalCatcherDrills({
+      gradeBand: scGradeFilter,
+      examScope: scTermFilter,
+      trapType: scTrapFilter,
+    });
+    return matched.length > 0 ? matched : SIGNAL_CATCHER_DRILLS;
+  }, [scGradeFilter, scTermFilter, scTrapFilter]);
+
+  const activeScDrill: SignalCatcherDrill = useMemo(() => {
+    if (scDrillId) {
+      const found = filteredScDrills.find((d) => d.id === scDrillId);
+      if (found) return found;
+    }
+    return filteredScDrills[0] ?? SIGNAL_CATCHER_DRILLS[0];
+  }, [filteredScDrills, scDrillId]);
+
+  const scShuffled = useMemo(() => {
+    return shuffleOptionsBalanced(
+      activeScDrill.signalChoices,
+      activeScDrill.correctIndex,
+      `sc:${activeScDrill.id}`,
+      { seed: scChoiceSeed + activeScDrill.id.charCodeAt(activeScDrill.id.length - 1) }
+    );
+  }, [activeScDrill, scChoiceSeed]);
+
+  const handleSelectScDrill = useCallback(
+    (drill: SignalCatcherDrill) => {
+      stopAllAudioAndMic();
+      SFX.click();
+      setScDrillId(drill.id);
+      setScPicked(null);
+      setScPlays(0);
+      setScChoiceSeed((s) => s + 1);
+    },
+    [stopAllAudioAndMic]
+  );
+
+  const handlePickScChoice = useCallback(
+    (optIdx: number) => {
+      if (scPicked !== null) return;
+      setScPicked(optIdx);
+      const ok = optIdx === scShuffled.answerIndex;
+      if (ok) {
+        SFX.hit(2);
+        setScClearedIds((prev) => ({ ...prev, [activeScDrill.id]: true }));
+      } else {
+        SFX.ricochet();
+      }
+      recordListeningAttempt(accountId, {
+        taskType: 'signal_catcher',
+        correct: ok,
+        playsUsed: Math.max(1, scPlays),
+        playbackRate: rate,
+        trapType: activeScDrill.trapType,
+      });
+      onRecordAnswer({
+        dimension: 'listening',
+        correct: ok,
+        coinsBonus: ok ? 80 : 0,
+      });
+    },
+    [accountId, activeScDrill, onRecordAnswer, rate, scPicked, scPlays, scShuffled.answerIndex]
+  );
+
+  const handleNextScDrill = useCallback(() => {
+    const curPos = filteredScDrills.findIndex((d) => d.id === activeScDrill.id);
+    const nextDrill = filteredScDrills[(curPos + 1) % filteredScDrills.length];
+    if (nextDrill) {
+      handleSelectScDrill(nextDrill);
+    }
+  }, [activeScDrill.id, filteredScDrills, handleSelectScDrill]);
+
   // ==================== TAB 2: 10-QUESTION COMPREHENSIVE BLIND TEST ====================
   const startComprehensiveListeningTest = useCallback(() => {
     stopAllAudioAndMic();
@@ -844,6 +1086,7 @@ export function ListeningSpeakingHub({
     const seenCompIds = new Set(loadSeenQuestionIds(accountId, 'ls-comp-test'));
     const pool = getListeningComprehensivePool();
     let mutatedCount = 0;
+    const nextMutMap: Record<string, boolean> = {};
     const selected = selectAntiMemorizeSession<ListeningComprehensiveItem>(
       accountId,
       'ls-comp-test',
@@ -855,7 +1098,10 @@ export function ListeningSpeakingHub({
       const mutRes = shouldMutate
         ? mutateComprehensiveListeningItemForReplay(item, nextNonce + idx * 29)
         : { item, mutated: false };
-      if (mutRes.mutated) mutatedCount += 1;
+      if (mutRes.mutated) {
+        mutatedCount += 1;
+        nextMutMap[item.id] = true;
+      }
       return applyBalancedToShuffled(
         mutRes.item,
         `ls-comp:${item.id}`,
@@ -866,6 +1112,7 @@ export function ListeningSpeakingHub({
       recordDynamicMutationServed(accountId, mutatedCount);
     }
     listenWarnPingedRef.current = false;
+    setCompMutatedMap(nextMutMap);
     setCompItems(selected);
     setCompIdx(0);
     setCompAnswers({});
@@ -873,8 +1120,62 @@ export function ListeningSpeakingHub({
     setCompSecondsLeft(LISTEN_TEST_LIMIT_SEC);
     setCompRunning(true);
     setCompResult(null);
+    setPreCountdownSec(5);
+    setPreCountdownTarget('comp');
     SFX.click();
   }, [accountId, progress.listeningComprehensiveBestPct, sessionNonce, stopAllAudioAndMic]);
+
+  // 5-second Pre-Listening Countdown Auto-Chime & Neural MP3 Launch
+  const launchTargetAfterPreRead = useCallback(
+    (target: 'pack' | 'comp') => {
+      setPreCountdownSec(0);
+      setPreCountdownTarget(null);
+      if (target === 'pack' && activePack && !packSummary) {
+        setPackAudioPlays((c) => c + 1);
+        playStudioTrack(`pack-${activePack.id}`, activePack.id, activePack.dialogueTurns, {
+          overrideRate: blindMode ? 1.0 : rate,
+          isMutatedDynamic: packMutated,
+          withExamChime: true,
+        });
+      } else if (target === 'comp' && !compResult) {
+        const cur = compItems[compIdx];
+        if (!cur) return;
+        const used = compAudioPlays[cur.id] ?? 0;
+        if (used >= MAX_EXAM_AUDIO_PLAYS) return;
+        setCompAudioPlays((prev) => ({ ...prev, [cur.id]: (prev[cur.id] ?? 0) + 1 }));
+        playStudioTrack(`comp-${cur.id}`, cur.id, cur.dialogueTurns, {
+          overrideRate: 1.0,
+          isMutatedDynamic: Boolean(compMutatedMap[cur.id]),
+          withExamChime: true,
+        });
+      }
+    },
+    [
+      activePack,
+      blindMode,
+      compAudioPlays,
+      compIdx,
+      compItems,
+      compMutatedMap,
+      compResult,
+      packMutated,
+      packSummary,
+      playStudioTrack,
+      rate,
+    ]
+  );
+
+  useEffect(() => {
+    if (!preCountdownTarget || preCountdownSec <= 0) return;
+    const tid = window.setTimeout(() => {
+      if (preCountdownSec <= 1) {
+        launchTargetAfterPreRead(preCountdownTarget);
+      } else {
+        setPreCountdownSec((s) => Math.max(0, s - 1));
+      }
+    }, 1000);
+    return () => window.clearTimeout(tid);
+  }, [launchTargetAfterPreRead, preCountdownSec, preCountdownTarget]);
 
   const submitComprehensiveListeningTest = useCallback(
     (timedOut = false) => {
@@ -885,6 +1186,12 @@ export function ListeningSpeakingHub({
         const picked = compAnswers[item.id];
         const ok = picked === item.answerIndex;
         if (ok) correctCount += 1;
+        recordListeningAttempt(accountId, {
+          taskType: item.taskType,
+          correct: ok,
+          playsUsed: Math.max(1, compAudioPlays[item.id] ?? 1),
+          playbackRate: 1.0,
+        });
         onRecordAnswer({
           dimension: 'listening',
           correct: ok,
@@ -944,6 +1251,7 @@ export function ListeningSpeakingHub({
     [
       accountId,
       compAnswers,
+      compAudioPlays,
       compItems,
       onAwardKeys,
       onRecordAnswer,
@@ -1328,12 +1636,152 @@ export function ListeningSpeakingHub({
     );
   };
 
-  const tabMeta: Array<{ id: HubTab; label: string; shortLabel: string }> = [
-    { id: 'listen_train', label: '听力 4 阶特训', shortLabel: '听力特训' },
-    { id: 'listen_test', label: '听力综合盲测 (10题)', shortLabel: '听力盲测' },
-    { id: 'speak_train', label: '口语 4 阶特训', shortLabel: '口语特训' },
-    { id: 'speak_test', label: '口语综合验收 (4阶)', shortLabel: '口语验收' },
+  const tabMeta: Array<{ id: HubTab; domId: string; label: string; shortLabel: string }> = [
+    { id: 'listen_train', domId: 'ls-tab-listen-train', label: '听力 4 阶特训', shortLabel: '听力特训' },
+    { id: 'signal_catcher', domId: 'tab-signal-catcher', label: '信号词抓听 (30题)', shortLabel: '信号抓听' },
+    { id: 'listen_test', domId: 'ls-tab-listen-test', label: '听力综合盲测 (10题)', shortLabel: '听力盲测' },
+    { id: 'speak_train', domId: 'ls-tab-speak-train', label: '口语 4 阶特训', shortLabel: '口语特训' },
+    { id: 'speak_test', domId: 'ls-tab-speak-test', label: '口语综合验收 (4阶)', shortLabel: '口语验收' },
   ];
+
+  const renderIntensiveTranscript = (cfg: {
+    trackKey: string;
+    trackId: string;
+    turns: Array<{ speaker: 'M' | 'F' | 'N'; text: string }>;
+    transcriptEn: string[];
+    transcriptZh: string[];
+    isMutated?: boolean;
+    evidenceTurnIndices?: number[];
+    distractorTurnIndices?: number[];
+    connectedSpeechTips?: ConnectedSpeechTip[];
+    activeRate: number;
+  }) => {
+    const evSet = new Set(cfg.evidenceTurnIndices ?? []);
+    const distSet = new Set(cfg.distractorTurnIndices ?? []);
+    return (
+      <div
+        style={{
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 7,
+          paddingTop: 8,
+          borderTop: '1px solid rgba(255,255,255,0.07)',
+        }}
+      >
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 8,
+            flexWrap: 'wrap',
+            fontSize: 11.5,
+            color: '#9AA6B8',
+          }}
+        >
+          <span>点击任意一句单句回听 · 点右侧「单句循环」反复磨耳朵</span>
+          <span style={{ fontFamily: 'var(--font-mono)', color: '#E2B86B' }}>
+            当前精听倍速 {cfg.activeRate}×
+          </span>
+        </div>
+
+        {cfg.transcriptEn.map((line, i) => {
+          const isPlayingThis =
+            playingAudioKey === cfg.trackKey ||
+            playingAudioKey === `${cfg.trackKey}-turn-${i}` ||
+            playingAudioKey === `${cfg.trackKey}-loop-${i}`;
+          const rowPlaying = isPlayingThis && activeTurnIdx === i;
+          const isLoopingThis = loopingTurnKey === `${cfg.trackId}:${i}`;
+          const isEvidence = evSet.has(i);
+          const isDistractor = !isEvidence && distSet.has(i);
+          const rowClasses = [
+            'listen-turn-row',
+            rowPlaying ? 'listen-turn-row--playing' : '',
+            isEvidence ? 'listen-turn-row--evidence' : '',
+            isDistractor ? 'listen-turn-row--distractor' : '',
+          ]
+            .filter(Boolean)
+            .join(' ');
+          return (
+            <div key={`${cfg.trackKey}-t-${i}`} className={rowClasses}>
+              <button
+                type="button"
+                onClick={() =>
+                  playStudioTrack(`${cfg.trackKey}-turn-${i}`, cfg.trackId, cfg.turns, {
+                    overrideRate: cfg.activeRate,
+                    isMutatedDynamic: cfg.isMutated,
+                    startTurnIndex: i,
+                    stopAfterTurnIndex: i,
+                  })
+                }
+                style={{
+                  flex: 1,
+                  minWidth: 0,
+                  background: 'transparent',
+                  border: 'none',
+                  padding: 0,
+                  textAlign: 'left',
+                  cursor: 'pointer',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 3,
+                }}
+                title="点击单句精准回听"
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                  <span style={{ fontSize: 13.5, color: '#F4F6FA', fontWeight: 500, lineHeight: 1.45 }}>
+                    {line}
+                  </span>
+                  {isEvidence && (
+                    <span className="listen-turn-badge is-evidence">答案依据</span>
+                  )}
+                  {isDistractor && (
+                    <span className="listen-turn-badge is-distractor">干扰陷阱</span>
+                  )}
+                </div>
+                {cfg.transcriptZh[i] && (
+                  <div style={{ fontSize: 12, color: '#9AA6B8', lineHeight: 1.4 }}>
+                    {cfg.transcriptZh[i]}
+                  </div>
+                )}
+              </button>
+
+              <button
+                type="button"
+                className={`btn-turn-loop ${isLoopingThis ? 'active' : ''}`}
+                aria-pressed={isLoopingThis}
+                onClick={() =>
+                  playStudioTrack(`${cfg.trackKey}-loop-${i}`, cfg.trackId, cfg.turns, {
+                    overrideRate: cfg.activeRate,
+                    isMutatedDynamic: cfg.isMutated,
+                    loopTurnIndex: i,
+                  })
+                }
+                title={isLoopingThis ? '停止单句循环' : 'A-B 单句循环精听'}
+              >
+                <Repeat size={12} />
+                <span>{isLoopingThis ? '循环中' : '单句循环'}</span>
+              </button>
+            </div>
+          );
+        })}
+
+        {cfg.connectedSpeechTips && cfg.connectedSpeechTips.length > 0 && (
+          <div className="listen-phonetics-strip" aria-label="连读弱读拆解">
+            {cfg.connectedSpeechTips.map((tip, tidx) => (
+              <div key={`${cfg.trackKey}-ph-${tidx}`} className="listen-phonetic-chip">
+                <strong style={{ color: '#F0CF8E' }}>{tip.phrase}</strong>
+                <span style={{ fontFamily: 'var(--font-mono)', color: '#7DD3FC' }}>
+                  [{tip.soundsLike}]
+                </span>
+                <span style={{ color: '#CBD4E1' }}>{tip.noteZh}</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    );
+  };
 
   const renderSpeakingDisabledGate = () => (
     <div
@@ -1405,7 +1853,8 @@ export function ListeningSpeakingHub({
               style={{
                 display: 'inline-flex',
                 alignItems: 'center',
-                gap: 6,
+                gap: 8,
+                flexWrap: 'wrap',
                 fontFamily: 'var(--font-mono)',
                 fontSize: 11,
                 letterSpacing: '0.08em',
@@ -1413,15 +1862,20 @@ export function ListeningSpeakingHub({
                 fontWeight: 700,
               }}
             >
-              <IconHeadphones size={13} color="#E2B86B" />
-              <span>SONAR LISTENING &amp; SPEAKING CENTER</span>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                <IconHeadphones size={13} color="#E2B86B" />
+                <span>SONAR INTENSIVE LISTENING STUDIO</span>
+              </span>
+              <span className="listen-neural-badge">
+                真人神经多角色语音 · US / UK
+              </span>
             </div>
             <h2 style={{ fontSize: 19, color: '#F4F6FA', marginTop: 4 }}>
-              声呐听说实战中心 · 完整听力盲听与 4 阶口语验收
+              声呐四步精听与口语工坊 · {GRADE_BAND_META[studentGradeBand].label}适配
             </h2>
             <p style={{ fontSize: 12.5, color: '#9AA6B8', margin: '4px 0 0', lineHeight: 1.5 }}>
               {safeCopy(
-                '覆盖短对话、长对话、独白与数字时间陷阱 4 大听力题型 + 朗读、快答、转述、情景对话 4 阶口语训练；自动防背题洗牌，每轮重练不重样。'
+                '真实美/英多角色神经语音 + 5 秒审题预读 + 信号词零打字抓听 + 逐句点击与 A-B 单句循环精听，彻底打通听辨盲区。'
               )}
             </p>
           </div>
@@ -1478,7 +1932,7 @@ export function ListeningSpeakingHub({
           </div>
         </div>
 
-        {/* Audio Speed + Blind Mode Global Toolbar */}
+        {/* 3-Speed .listen-speed-group + Grade-Band Recommendation + Blind Mode Global Toolbar */}
         <div
           style={{
             display: 'flex',
@@ -1490,22 +1944,38 @@ export function ListeningSpeakingHub({
             borderTop: '1px solid rgba(255, 255, 255, 0.08)',
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-            <span style={{ fontSize: 12, color: '#9AA6B8' }}>播音语速：</span>
-            {RATE_OPTIONS.map((r) => (
-              <button
-                key={r}
-                type="button"
-                className={`btn btn-sm ${Math.abs(rate - r) < 0.02 ? 'btn-outline-gold' : 'btn-secondary'}`}
-                style={{ minHeight: 34, padding: '4px 9px', fontSize: 11.5, fontFamily: 'var(--font-mono)' }}
-                onClick={() => {
-                  SFX.click();
-                  setRate(r);
-                }}
-              >
-                {r.toFixed(2).replace(/\.00$/, '.0')}x
-              </button>
-            ))}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <div className="listen-speed-group" role="group" aria-label="精听三档倍速">
+              {SPEED_PRESETS.map((sp) => {
+                const active = Math.abs(rate - sp.value) < 0.06;
+                return (
+                  <button
+                    key={sp.value}
+                    type="button"
+                    className={`btn btn-sm ${active ? 'btn-outline-gold' : 'btn-secondary'}`}
+                    style={{ minHeight: 34, padding: '4px 10px', fontSize: 11.5, fontFamily: 'var(--font-mono)' }}
+                    onClick={() => {
+                      SFX.click();
+                      setRate(sp.value);
+                    }}
+                  >
+                    {sp.label}
+                  </button>
+                );
+              })}
+            </div>
+            <button
+              type="button"
+              className="tag"
+              style={{ fontSize: 11, cursor: 'pointer', fontFamily: 'var(--font-mono)' }}
+              onClick={() => {
+                SFX.click();
+                setRate(recommendedRate);
+              }}
+              title="一键恢复当前学段推荐语速"
+            >
+              学段推荐：{GRADE_BAND_META[studentGradeBand].label} {GRADE_BAND_META[studentGradeBand].speedText}
+            </button>
           </div>
 
           <button
@@ -1523,12 +1993,12 @@ export function ListeningSpeakingHub({
           </button>
         </div>
 
-        {/* 4-Mode Underline Tabs */}
+        {/* 5-Mode Underline Tabs (Incl. #tab-signal-catcher!) */}
         <div className="v13-underline-tabs" role="tablist" aria-label="声呐听说模式切换">
           {tabMeta.map((t) => (
             <button
               key={t.id}
-              id={`ls-tab-${t.id.replace('_', '-')}`}
+              id={t.domId}
               type="button"
               role="tab"
               aria-selected={activeTab === t.id}
@@ -1550,39 +2020,59 @@ export function ListeningSpeakingHub({
         <>
           {!activePack ? (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-              {/* Stage Filter Strip */}
-              <div className="v13-sector-strip" role="tablist" aria-label="按阶段筛选听力场景">
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={stageFilter === 'all'}
-                  className={`v13-sector-chip ${stageFilter === 'all' ? 'active' : ''}`}
-                  onClick={() => {
-                    SFX.click();
-                    setStageFilter('all');
-                  }}
-                >
-                  全部场景 ({LISTENING_EXAM_PACKS.length})
-                </button>
-                {(Object.keys(LISTENING_STAGE_META) as ListeningStageBand[]).map((band) => {
-                  const meta = LISTENING_STAGE_META[band];
-                  const cnt = LISTENING_EXAM_PACKS.filter((p) => p.stageBand === band).length;
-                  return (
+              {/* Stage Band + Term Scope Filter Strip */}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                <div className="v13-sector-strip" role="tablist" aria-label="按阶段筛选听力场景">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={stageFilter === 'all'}
+                    className={`v13-sector-chip ${stageFilter === 'all' ? 'active' : ''}`}
+                    onClick={() => {
+                      SFX.click();
+                      setStageFilter('all');
+                    }}
+                  >
+                    全部场景 ({LISTENING_EXAM_PACKS.length})
+                  </button>
+                  {(Object.keys(LISTENING_STAGE_META) as ListeningStageBand[]).map((band) => {
+                    const meta = LISTENING_STAGE_META[band];
+                    const cnt = LISTENING_EXAM_PACKS.filter((p) => p.stageBand === band).length;
+                    return (
+                      <button
+                        key={band}
+                        type="button"
+                        role="tab"
+                        aria-selected={stageFilter === band}
+                        className={`v13-sector-chip ${stageFilter === band ? 'active' : ''}`}
+                        onClick={() => {
+                          SFX.click();
+                          setStageFilter(band);
+                        }}
+                      >
+                        {meta.label} ({cnt})
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                  <span style={{ fontSize: 11.5, color: '#9AA6B8' }}>册次范围：</span>
+                  {(['all', 'midterm', 'final'] as const).map((sc) => (
                     <button
-                      key={band}
+                      key={`train-scope-${sc}`}
                       type="button"
-                      role="tab"
-                      aria-selected={stageFilter === band}
-                      className={`v13-sector-chip ${stageFilter === band ? 'active' : ''}`}
+                      className={`btn btn-sm ${termScopeFilter === sc ? 'btn-outline-gold' : 'btn-secondary'}`}
+                      style={{ minHeight: 32, padding: '3px 10px', fontSize: 11.5 }}
                       onClick={() => {
                         SFX.click();
-                        setStageFilter(band);
+                        setTermScopeFilter(sc);
                       }}
                     >
-                      {meta.label} ({cnt})
+                      {sc === 'all' ? '全部阶段' : TERM_SCOPE_META[sc].label}
                     </button>
-                  );
-                })}
+                  ))}
+                </div>
               </div>
 
               {/* 4 Listening Task Type Completion Chips */}
@@ -1634,6 +2124,7 @@ export function ListeningSpeakingHub({
                   const cleared = (rec?.bestScorePct ?? 0) >= passThresholdPct;
                   const stageMeta = LISTENING_STAGE_META[pack.stageBand];
                   const typeMeta = LISTENING_TASK_TYPE_META[pack.taskType];
+                  const ann = getPackListeningAnnotations(pack.id);
                   return (
                     <div
                       key={pack.id}
@@ -1652,6 +2143,9 @@ export function ListeningSpeakingHub({
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                           <span className="tag" style={{ fontSize: 10.5 }}>
                             {stageMeta.shortLabel} · {typeMeta.label}
+                          </span>
+                          <span className="listen-neural-badge" style={{ fontSize: 10 }}>
+                            {ann.accent === 'UK' ? '英音 UK' : '美音 US'}
                           </span>
                           {cleared ? (
                             <span className="tag tag-emerald" style={{ fontSize: 10.5 }}>
@@ -1679,7 +2173,7 @@ export function ListeningSpeakingHub({
                         style={{ width: '100%', justifyContent: 'space-between', minHeight: 40 }}
                         onClick={() => startListeningPack(pack)}
                       >
-                        <span>{cleared ? '换序洗牌再练 (4题)' : '进入声呐听辨 (4题)'}</span>
+                        <span>{cleared ? '换序洗牌再练 (4题)' : '进入声呐精听 (4题)'}</span>
                         <IconChevronRight size={14} color="#E2B86B" />
                       </button>
                     </div>
@@ -1689,290 +2183,669 @@ export function ListeningSpeakingHub({
             </div>
           ) : (
             /* ACTIVE PACK RUNNER */
-            <div id="ls-listen-runner" className="panel" style={{ padding: 18, display: 'flex', flexDirection: 'column', gap: 14 }}>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
-                <div>
-                  <span className="tag" style={{ fontSize: 11 }}>
-                    {LISTENING_STAGE_META[activePack.stageBand].label} ·{' '}
-                    {LISTENING_TASK_TYPE_META[activePack.taskType].label}
-                  </span>
-                  <h3 style={{ fontSize: 17, color: '#F4F6FA', marginTop: 6 }}>
-                    {safeCopy(activePack.title)}
-                  </h3>
-                </div>
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  onClick={() => {
-                    stopAllAudioAndMic();
-                    setActivePack(null);
-                  }}
-                >
-                  返回听力大厅
-                </button>
-              </div>
-
-              {/* Audio Player Box */}
-              <div
-                className="panel-inset"
-                style={{ padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: 10 }}
-              >
-                {(() => {
-                  const packInReview = packPicked !== null || packSummary !== null;
-                  const packPlaysLeft = Math.max(0, MAX_EXAM_AUDIO_PLAYS - packAudioPlays);
-                  const limitActive = blindMode && !packInReview;
-                  return (
-                    <>
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
-                        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-                          <button
-                            id="btn-ls-play-pack"
-                            type="button"
-                            className="btn btn-primary btn-sm"
-                            disabled={limitActive && packPlaysLeft <= 0}
-                            onClick={() => {
-                              if (limitActive) {
-                                if (packPlaysLeft <= 0) return;
-                                setPackAudioPlays((c) => c + 1);
-                                playTurns(`pack-${activePack.id}`, activePack.dialogueTurns, 1.0);
-                              } else {
-                                playTurns(`pack-${activePack.id}`, activePack.dialogueTurns, rate);
-                              }
-                            }}
-                          >
-                            {playingAudioKey === `pack-${activePack.id}` ? (
-                              <Pause size={14} />
-                            ) : (
-                              <Play size={14} />
-                            )}
-                            <span>
-                              {playingAudioKey === `pack-${activePack.id}`
-                                ? `播音中 (${activeTurnIdx + 1}/${activePack.dialogueTurns.length})`
-                                : limitActive
-                                  ? packPlaysLeft > 0
-                                    ? `播放声呐录音（剩余 ${packPlaysLeft}/${MAX_EXAM_AUDIO_PLAYS} 遍 · 1.0×）`
-                                    : '已听完 2 遍（作答后可无限精听）'
-                                  : '无限次反复精听对话'}
-                            </span>
-                          </button>
-                          {!limitActive && (
-                            <button
-                              type="button"
-                              className="btn btn-secondary btn-sm"
-                              onClick={() =>
-                                playTurns(`pack-slow-${activePack.id}`, activePack.dialogueTurns, 0.75)
-                              }
-                            >
-                              <Volume2 size={14} />
-                              <span>0.75x 慢速精听</span>
-                            </button>
-                          )}
-                          {playingAudioKey && (
-                            <button
-                              type="button"
-                              className="btn btn-secondary btn-sm"
-                              onClick={stopAllAudioAndMic}
-                            >
-                              停止播音
-                            </button>
-                          )}
-                        </div>
-
-                        <button
-                          type="button"
-                          className="btn btn-secondary btn-sm"
-                          onClick={() => setPackRevealScript((v) => !v)}
-                        >
-                          {!blindMode || packRevealScript || packSummary
-                            ? '收起双语原文'
-                            : '查看参考原文'}
-                        </button>
-                      </div>
-
-                      {blindMode && !packRevealScript && !packSummary ? (
-                        <div style={{ fontSize: 12.5, color: '#9AA6B8' }}>
-                          当前为标准盲听挑战：作答前默认 1.0× 原速限听 2 遍；点击作答或进入复盘后，立即解锁无限次反复精听、调速与中英原文对照。
-                        </div>
-                      ) : null}
-                    </>
-                  );
-                })()}
-                {!(blindMode && !packRevealScript && !packSummary) && (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6, paddingTop: 6, borderTop: '1px solid rgba(255,255,255,0.06)' }}>
-                    {activePack.transcriptEn.map((line, i) => (
-                      <div
-                        key={line}
-                        style={{
-                          padding: '6px 9px',
-                          borderRadius: 7,
-                          background:
-                            activeTurnIdx === i ? 'rgba(226, 184, 107, 0.12)' : 'transparent',
-                        }}
-                      >
-                        <div style={{ fontSize: 13.5, color: '#F4F6FA', fontWeight: 500 }}>{line}</div>
-                        {activePack.transcriptZh[i] && (
-                          <div style={{ fontSize: 12, color: '#9AA6B8', marginTop: 2 }}>
-                            {activePack.transcriptZh[i]}
-                          </div>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              {/* Question OR Summary */}
-              {packSummary ? (
-                <div
-                  id="ls-pack-summary"
-                  className="panel-inset"
-                  style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 12 }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
+            (() => {
+              const packAnn = getPackListeningAnnotations(activePack.id);
+              const curKeyword = currentPackQ
+                ? packAnn.questionKeywords[currentPackQ.id] || '锁定关键疑问词'
+                : '锁定关键疑问词';
+              const packInReview = packPicked !== null || packSummary !== null;
+              const packPlaysLeft = Math.max(0, MAX_EXAM_AUDIO_PLAYS - packAudioPlays);
+              const limitActive = blindMode && !packInReview;
+              const activeAccent = activeAudioAccent ?? packAnn.accent;
+              return (
+                <div id="ls-listen-runner" className="panel" style={{ padding: 18, display: 'flex', flexDirection: 'column', gap: 14 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
                     <div>
-                      <div style={{ fontSize: 12, color: '#9AA6B8' }}>本组声呐听力结算</div>
-                      <div style={{ fontFamily: 'var(--font-mono)', fontSize: 30, fontWeight: 800, color: '#F4F6FA' }}>
-                        {packSummary.scorePct}%
-                      </div>
-                    </div>
-                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                      <span className={`tag ${packSummary.passed ? 'tag-emerald' : 'tag-amber'}`}>
-                        {packSummary.passed ? `达标 (≥${passThresholdPct}%)` : `未达标线 (${passThresholdPct}%)`}
-                      </span>
-                      <span className="tag tag-amber">+{packSummary.coins} 星盾币</span>
-                      {packSummary.keyAwarded && (
-                        <span className="tag tag-emerald">
-                          <IconKey size={11} /> 星穹密匙 +1
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                        <span className="tag" style={{ fontSize: 11 }}>
+                          {LISTENING_STAGE_META[activePack.stageBand].label} ·{' '}
+                          {LISTENING_TASK_TYPE_META[activePack.taskType].label}
                         </span>
-                      )}
+                        <span className="listen-neural-badge">
+                          {activeAudioMode === 'speech_fallback' && packMutated
+                            ? '动态变式合成语音'
+                            : `真人神经语音 · ${activeAccent === 'UK' ? '英音 UK' : '美音 US'}`}
+                        </span>
+                      </div>
+                      <h3 style={{ fontSize: 17, color: '#F4F6FA', marginTop: 6 }}>
+                        {safeCopy(activePack.title)}
+                      </h3>
                     </div>
-                  </div>
-                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                    <button
-                      type="button"
-                      className="btn btn-primary btn-sm"
-                      onClick={() => startListeningPack(activePack, 1)}
-                    >
-                      <RotateCcw size={14} />
-                      <span>打乱变式再练一次</span>
-                    </button>
                     <button
                       type="button"
                       className="btn btn-secondary btn-sm"
-                      onClick={() => setActivePack(null)}
+                      onClick={() => {
+                        stopAllAudioAndMic();
+                        setActivePack(null);
+                      }}
                     >
-                      切换其他听力场景
+                      返回听力大厅
                     </button>
                   </div>
-                </div>
-              ) : (
-                currentPackQ && (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <span className="tag" style={{ fontFamily: 'var(--font-mono)' }}>
-                        第 {packQIdx + 1} / {packQuestions.length} 题
-                      </span>
-                      <span style={{ fontSize: 12, color: '#9AA6B8' }}>
-                        已答对 {packCorrectCount} 题 · 选项已防背题洗牌
-                      </span>
-                    </div>
 
-                    <div style={{ fontSize: 16, fontWeight: 700, color: '#F4F6FA', lineHeight: 1.5 }}>
-                      {safeCopy(currentPackQ.prompt)}
-                    </div>
-
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))', gap: 8 }}>
-                      {currentPackQ.options.map((opt, idx) => {
-                        const isPicked = packPicked === idx;
-                        const isRight = idx === currentPackQ.answerIndex;
-                        const showState = packPicked !== null;
-                        return (
-                          <button
-                            key={`${currentPackQ.id}-${idx}`}
-                            id={`ls-pack-opt-${idx}`}
-                            type="button"
-                            disabled={showState}
-                            className="v13-option-btn"
-                            style={
-                              showState
-                                ? isRight
-                                  ? { borderColor: 'rgba(45,212,138,0.8)', background: 'rgba(16,74,56,0.35)' }
-                                  : isPicked
-                                    ? { borderColor: 'rgba(226,184,107,0.85)', background: 'rgba(84,56,18,0.32)' }
-                                    : { opacity: 0.65 }
-                                : undefined
-                            }
-                            onClick={() => handleChoosePackOption(idx)}
-                          >
-                            <span className="opt-keycap">{OPTION_LETTERS[idx]}</span>
-                            <span>{opt}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-
-                    {/* Manual Hold Feedback Box */}
-                    {packPicked !== null && (
-                      <div
-                        className="panel-inset"
-                        style={{
-                          padding: '12px 14px',
-                          borderLeft:
-                            packPicked === currentPackQ.answerIndex
-                              ? '3px solid #2DD48A'
-                              : '3px solid #E2B86B',
-                          display: 'flex',
-                          flexDirection: 'column',
-                          gap: 8,
-                        }}
+                  {/* 5-Second Pre-Listening Preview Banner */}
+                  {preCountdownTarget === 'pack' && preCountdownSec > 0 && !packSummary && (
+                    <div className="listen-pre-banner" role="status" aria-live="polite">
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                        <IconBolt size={14} color="#E2B86B" />
+                        <strong style={{ fontSize: 13, color: '#F0CF8E' }}>
+                          预读题干 {preCountdownSec}s · 锁定高亮关键词
+                        </strong>
+                        <span className="listen-wh-highlight">{curKeyword}</span>
+                      </div>
+                      <button
+                        id="btn-ls-skip-preread"
+                        type="button"
+                        className="btn btn-outline-gold btn-sm"
+                        style={{ minHeight: 32, padding: '3px 10px', fontSize: 12 }}
+                        onClick={() => launchTargetAfterPreRead('pack')}
                       >
-                        <div style={{ fontSize: 13.5, fontWeight: 700, color: packPicked === currentPackQ.answerIndex ? '#2DD48A' : '#F0CF8E' }}>
-                          {packPicked === currentPackQ.answerIndex
-                            ? '锁定正确！'
-                            : `听辨偏差 · 正确答案是 ${OPTION_LETTERS[currentPackQ.answerIndex]}. ${currentPackQ.options[currentPackQ.answerIndex]}`}
-                        </div>
-                        <div style={{ fontSize: 12.5, color: '#CBD4E1', lineHeight: 1.55 }}>
-                          {safeCopy(currentPackQ.explanation)}
-                        </div>
-                        {currentPackQ.ruleHint && (
-                          <div style={{ fontSize: 12, color: '#E2B86B' }}>
-                            听辨技巧：{safeCopy(currentPackQ.ruleHint)}
+                        <Play size={12} /> 立即开播
+                      </button>
+                    </div>
+                  )}
+
+                  {/* Audio Player Box */}
+                  <div
+                    className="panel-inset"
+                    style={{ padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: 10 }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                        <button
+                          id="btn-ls-play-pack"
+                          type="button"
+                          className="btn btn-primary btn-sm"
+                          disabled={limitActive && packPlaysLeft <= 0}
+                          onClick={() => {
+                            if (limitActive) {
+                              if (packPlaysLeft <= 0) return;
+                              const nextPlays = packAudioPlays + 1;
+                              setPackAudioPlays(nextPlays);
+                              playStudioTrack(`pack-${activePack.id}`, activePack.id, activePack.dialogueTurns, {
+                                overrideRate: 1.0,
+                                isMutatedDynamic: packMutated,
+                                withExamChime: nextPlays === 1,
+                              });
+                            } else {
+                              playStudioTrack(`pack-${activePack.id}`, activePack.id, activePack.dialogueTurns, {
+                                overrideRate: rate,
+                                isMutatedDynamic: packMutated,
+                                withExamChime: packAudioPlays === 0,
+                              });
+                              setPackAudioPlays((c) => c + 1);
+                            }
+                          }}
+                        >
+                          {playingAudioKey === `pack-${activePack.id}` ? (
+                            <Pause size={14} />
+                          ) : (
+                            <Play size={14} />
+                          )}
+                          <span>
+                            {playingAudioKey === `pack-${activePack.id}`
+                              ? `播音中 (${activeTurnIdx + 1}/${activePack.dialogueTurns.length})`
+                              : limitActive
+                                ? packPlaysLeft > 0
+                                  ? `播放神经语音（剩余 ${packPlaysLeft}/${MAX_EXAM_AUDIO_PLAYS} 遍 · 1.0×）`
+                                  : '已听完 2 遍（作答后可无限精听）'
+                                : `无限精听对话 (${rate}×)`}
+                          </span>
+                        </button>
+                        {!limitActive && (
+                          <div className="listen-speed-group" role="group" aria-label="精听倍速">
+                            {SPEED_PRESETS.map((sp) => (
+                              <button
+                                key={`pk-sp-${sp.value}`}
+                                type="button"
+                                className={`btn btn-sm ${Math.abs(rate - sp.value) < 0.06 ? 'btn-outline-gold' : 'btn-secondary'}`}
+                                style={{ minHeight: 32, padding: '3px 8px', fontSize: 11.5, fontFamily: 'var(--font-mono)' }}
+                                onClick={() => {
+                                  SFX.click();
+                                  setRate(sp.value);
+                                }}
+                              >
+                                {sp.value}×
+                              </button>
+                            ))}
                           </div>
                         )}
-                        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 2 }}>
+                        {playingAudioKey && (
                           <button
-                            id="btn-ls-pack-next"
                             type="button"
-                            className="btn btn-primary btn-sm"
-                            onClick={handleNextPackQuestion}
+                            className="btn btn-secondary btn-sm"
+                            onClick={stopAllAudioAndMic}
                           >
-                            <span>
-                              {packQIdx + 1 >= packQuestions.length
-                                ? '查看本组结算'
-                                : packPicked === currentPackQ.answerIndex
-                                  ? '下一题'
-                                  : '已吃透，下一题'}
-                            </span>
-                            <IconChevronRight size={14} />
+                            停止播音
                           </button>
-                          {packPicked !== currentPackQ.answerIndex && !packRevealScript && (
-                            <button
-                              type="button"
-                              className="btn btn-secondary btn-sm"
-                              onClick={() => setPackRevealScript(true)}
-                            >
-                              展开原文对照
-                            </button>
+                        )}
+                      </div>
+
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        onClick={() => setPackRevealScript((v) => !v)}
+                      >
+                        {!blindMode || packRevealScript || packSummary
+                          ? '收起精听原文'
+                          : '展开精听原文'}
+                      </button>
+                    </div>
+
+                    {blindMode && !packRevealScript && !packSummary ? (
+                      <div style={{ fontSize: 12.5, color: '#9AA6B8' }}>
+                        当前为盲听模式：作答前默认 1.0× 原速限听 2 遍；作答或进入复盘后，立刻解锁逐句点击回听、A-B 单句循环、红绿陷阱高亮与连读拆解！
+                      </div>
+                    ) : null}
+
+                    {!(blindMode && !packRevealScript && !packSummary) &&
+                      renderIntensiveTranscript({
+                        trackKey: `pack-${activePack.id}`,
+                        trackId: activePack.id,
+                        turns: activePack.dialogueTurns,
+                        transcriptEn: activePack.transcriptEn,
+                        transcriptZh: activePack.transcriptZh,
+                        isMutated: packMutated,
+                        evidenceTurnIndices: packAnn.evidenceTurnIndices,
+                        distractorTurnIndices: packAnn.distractorTurnIndices,
+                        connectedSpeechTips: packAnn.connectedSpeechTips,
+                        activeRate: rate,
+                      })}
+                  </div>
+
+                  {/* Question OR Summary */}
+                  {packSummary ? (
+                    <div
+                      id="ls-pack-summary"
+                      className="panel-inset"
+                      style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 12 }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
+                        <div>
+                          <div style={{ fontSize: 12, color: '#9AA6B8' }}>本组声呐听力结算</div>
+                          <div style={{ fontFamily: 'var(--font-mono)', fontSize: 30, fontWeight: 800, color: '#F4F6FA' }}>
+                            {packSummary.scorePct}%
+                          </div>
+                        </div>
+                        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                          <span className={`tag ${packSummary.passed ? 'tag-emerald' : 'tag-amber'}`}>
+                            {packSummary.passed ? `达标 (≥${passThresholdPct}%)` : `未达标线 (${passThresholdPct}%)`}
+                          </span>
+                          <span className="tag tag-amber">+{packSummary.coins} 星盾币</span>
+                          {packSummary.keyAwarded && (
+                            <span className="tag tag-emerald">
+                              <IconKey size={11} /> 星穹密匙 +1
+                            </span>
                           )}
                         </div>
                       </div>
-                    )}
-                  </div>
-                )
-              )}
-            </div>
+                      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-sm"
+                          onClick={() => startListeningPack(activePack, 1)}
+                        >
+                          <RotateCcw size={14} />
+                          <span>打乱变式再练一次</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          onClick={() => setActivePack(null)}
+                        >
+                          切换其他听力场景
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    currentPackQ && (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                            <span className="tag" style={{ fontFamily: 'var(--font-mono)' }}>
+                              第 {packQIdx + 1} / {packQuestions.length} 题
+                            </span>
+                            <span className="listen-wh-highlight" style={{ fontSize: 11.5 }}>
+                              目标：{curKeyword}
+                            </span>
+                          </div>
+                          <span style={{ fontSize: 12, color: '#9AA6B8' }}>
+                            已答对 {packCorrectCount} 题 · 选项已防背题洗牌
+                          </span>
+                        </div>
+
+                        <div style={{ fontSize: 16, fontWeight: 700, color: '#F4F6FA', lineHeight: 1.55 }}>
+                          {renderPromptWithWhHighlight(safeCopy(currentPackQ.prompt))}
+                        </div>
+
+                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))', gap: 8 }}>
+                          {currentPackQ.options.map((opt, idx) => {
+                            const isPicked = packPicked === idx;
+                            const isRight = idx === currentPackQ.answerIndex;
+                            const showState = packPicked !== null;
+                            return (
+                              <button
+                                key={`${currentPackQ.id}-${idx}`}
+                                id={`ls-pack-opt-${idx}`}
+                                type="button"
+                                disabled={showState}
+                                className="v13-option-btn"
+                                style={
+                                  showState
+                                    ? isRight
+                                      ? { borderColor: 'rgba(45,212,138,0.8)', background: 'rgba(16,74,56,0.35)' }
+                                      : isPicked
+                                        ? { borderColor: 'rgba(226,184,107,0.85)', background: 'rgba(84,56,18,0.32)' }
+                                        : { opacity: 0.65 }
+                                    : undefined
+                                }
+                                onClick={() => handleChoosePackOption(idx)}
+                              >
+                                <span className="opt-keycap">{OPTION_LETTERS[idx]}</span>
+                                <span>{opt}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        {/* Manual Hold Feedback Box */}
+                        {packPicked !== null && (
+                          <div
+                            className="panel-inset"
+                            style={{
+                              padding: '12px 14px',
+                              borderLeft:
+                                packPicked === currentPackQ.answerIndex
+                                  ? '3px solid #2DD48A'
+                                  : '3px solid #E2B86B',
+                              display: 'flex',
+                              flexDirection: 'column',
+                              gap: 8,
+                            }}
+                          >
+                            <div style={{ fontSize: 13.5, fontWeight: 700, color: packPicked === currentPackQ.answerIndex ? '#2DD48A' : '#F0CF8E' }}>
+                              {packPicked === currentPackQ.answerIndex
+                                ? '锁定正确！'
+                                : `听辨偏差 · 正确答案是 ${OPTION_LETTERS[currentPackQ.answerIndex]}. ${currentPackQ.options[currentPackQ.answerIndex]}`}
+                            </div>
+                            <div style={{ fontSize: 12.5, color: '#CBD4E1', lineHeight: 1.55 }}>
+                              {safeCopy(currentPackQ.explanation)}
+                            </div>
+                            {currentPackQ.ruleHint && (
+                              <div style={{ fontSize: 12, color: '#E2B86B' }}>
+                                听辨技巧：{safeCopy(currentPackQ.ruleHint)}
+                              </div>
+                            )}
+                            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 2 }}>
+                              <button
+                                id="btn-ls-pack-next"
+                                type="button"
+                                className="btn btn-primary btn-sm"
+                                onClick={handleNextPackQuestion}
+                              >
+                                <span>
+                                  {packQIdx + 1 >= packQuestions.length
+                                    ? '查看本组结算'
+                                    : packPicked === currentPackQ.answerIndex
+                                      ? '下一题'
+                                      : '已吃透，下一题'}
+                                </span>
+                                <IconChevronRight size={14} />
+                              </button>
+                              {!packRevealScript && (
+                                <button
+                                  type="button"
+                                  className="btn btn-secondary btn-sm"
+                                  onClick={() => setPackRevealScript(true)}
+                                >
+                                  展开红绿精听原文与单句循环
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )
+                  )}
+                </div>
+              );
+            })()
           )}
         </>
+      )}
+
+      {/* ==================== NEW SUB-TAB: SIGNAL-WORD CATCHER (30 K1-K12 DRILLS) ==================== */}
+      {activeTab === 'signal_catcher' && (
+        <div id="signal-catcher-board" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          {/* Filters Panel: Grade Band + Term Scope + 6 Traps */}
+          <div className="panel" style={{ padding: '14px 16px', display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                <span style={{ fontSize: 12, color: '#9AA6B8' }}>学段：</span>
+                <button
+                  type="button"
+                  className={`btn btn-sm ${scGradeFilter === 'all' ? 'btn-outline-gold' : 'btn-secondary'}`}
+                  style={{ minHeight: 32, padding: '3px 10px', fontSize: 11.5 }}
+                  onClick={() => {
+                    SFX.click();
+                    setScGradeFilter('all');
+                    setScDrillId(null);
+                    setScPicked(null);
+                  }}
+                >
+                  全部 ({SIGNAL_CATCHER_DRILLS.length})
+                </button>
+                {(['primary', 'junior', 'senior'] as SignalCatcherGradeBand[]).map((gb) => {
+                  const isCurrent = gb === studentGradeBand;
+                  return (
+                    <button
+                      key={`sc-gb-${gb}`}
+                      type="button"
+                      className={`btn btn-sm ${scGradeFilter === gb ? 'btn-outline-gold' : 'btn-secondary'}`}
+                      style={{ minHeight: 32, padding: '3px 10px', fontSize: 11.5 }}
+                      onClick={() => {
+                        SFX.click();
+                        setScGradeFilter(gb);
+                        setScDrillId(null);
+                        setScPicked(null);
+                      }}
+                    >
+                      {GRADE_BAND_META[gb].label}
+                      {isCurrent ? ' (当前)' : ''}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                <span style={{ fontSize: 12, color: '#9AA6B8' }}>阶段：</span>
+                {(['all', 'midterm', 'final'] as const).map((ts) => (
+                  <button
+                    key={`sc-ts-${ts}`}
+                    type="button"
+                    className={`btn btn-sm ${scTermFilter === ts ? 'btn-outline-gold' : 'btn-secondary'}`}
+                    style={{ minHeight: 32, padding: '3px 9px', fontSize: 11.5 }}
+                    onClick={() => {
+                      SFX.click();
+                      setScTermFilter(ts);
+                      setScDrillId(null);
+                      setScPicked(null);
+                    }}
+                  >
+                    {ts === 'all' ? '全部' : TERM_SCOPE_META[ts].label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* 6-Trap Filter Strip (.signal-trap-filter) */}
+            <div className="signal-trap-filter" role="tablist" aria-label="6 大听力信号陷阱筛选">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={scTrapFilter === 'all'}
+                className={`v13-sector-chip ${scTrapFilter === 'all' ? 'active' : ''}`}
+                onClick={() => {
+                  SFX.click();
+                  setScTrapFilter('all');
+                  setScDrillId(null);
+                  setScPicked(null);
+                }}
+              >
+                全部陷阱 ({filteredScDrills.length})
+              </button>
+              {TRAP_TYPE_ORDER.map((tp) => (
+                <button
+                  key={`sc-trap-${tp}`}
+                  type="button"
+                  role="tab"
+                  aria-selected={scTrapFilter === tp}
+                  className={`v13-sector-chip ${scTrapFilter === tp ? 'active' : ''}`}
+                  onClick={() => {
+                    SFX.click();
+                    setScTrapFilter(tp);
+                    setScDrillId(null);
+                    setScPicked(null);
+                  }}
+                >
+                  {SIGNAL_CATCHER_TRAP_META[tp].shortLabel}
+                </button>
+              ))}
+            </div>
+
+            {/* Compact Drill Switcher Strip */}
+            <div style={{ display: 'flex', gap: 6, overflowX: 'auto', paddingBottom: 2 }}>
+              {filteredScDrills.map((d, idx) => {
+                const selected = d.id === activeScDrill.id;
+                const cleared = Boolean(scClearedIds[d.id]);
+                return (
+                  <button
+                    key={d.id}
+                    type="button"
+                    className={`btn btn-sm ${selected ? 'btn-outline-gold' : 'btn-secondary'}`}
+                    style={{
+                      flex: '0 0 auto',
+                      minHeight: 32,
+                      padding: '3px 10px',
+                      fontSize: 11.5,
+                      borderColor: !selected && cleared ? 'rgba(45,212,138,0.45)' : undefined,
+                    }}
+                    onClick={() => handleSelectScDrill(d)}
+                  >
+                    <span style={{ fontFamily: 'var(--font-mono)' }}>#{idx + 1}</span>
+                    <span>{d.title}</span>
+                    {cleared && <IconCheck size={11} color="#2DD48A" />}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Active Signal-Word Catcher Drill Card */}
+          <div className="panel" style={{ padding: 18, display: 'flex', flexDirection: 'column', gap: 14 }}>
+            <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
+              <div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                  <span className="listen-neural-badge">
+                    真人神经语音 · {activeScDrill.accent === 'UK' ? '英音 UK' : '美音 US'}
+                  </span>
+                  <span className="tag tag-amber" style={{ fontSize: 11 }}>
+                    {activeScDrill.trapLabel}
+                  </span>
+                  <span className="tag" style={{ fontSize: 11 }}>
+                    {GRADE_BAND_META[activeScDrill.gradeBand].label} · {TERM_SCOPE_META[activeScDrill.examScope].label}
+                  </span>
+                </div>
+                <h3 style={{ fontSize: 17, color: '#F4F6FA', marginTop: 6 }}>
+                  {activeScDrill.title}
+                </h3>
+                <div style={{ fontSize: 12, color: '#9AA6B8', marginTop: 2 }}>
+                  拆招口诀：{SIGNAL_CATCHER_TRAP_META[activeScDrill.trapType].tipZh}
+                </div>
+              </div>
+              <span className="tag" style={{ fontFamily: 'var(--font-mono)', fontSize: 11.5 }}>
+                本次攻克 {Object.keys(scClearedIds).length} / {SIGNAL_CATCHER_DRILLS.length}
+              </span>
+            </div>
+
+            {/* Studio Neural MP3 Player Controls */}
+            <div
+              className="panel-inset"
+              style={{
+                padding: '12px 14px',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 10,
+                flexWrap: 'wrap',
+              }}
+            >
+              <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                <button
+                  id="btn-sc-play-audio"
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  onClick={() => {
+                    const nextP = scPlays + 1;
+                    setScPlays(nextP);
+                    playStudioTrack(`sc-${activeScDrill.id}`, activeScDrill.id, activeScDrill.dialogueTurns, {
+                      overrideRate: rate,
+                      isMutatedDynamic: false,
+                      withExamChime: nextP === 1,
+                    });
+                  }}
+                >
+                  {playingAudioKey === `sc-${activeScDrill.id}` ? <Pause size={14} /> : <Play size={14} />}
+                  <span>
+                    {playingAudioKey === `sc-${activeScDrill.id}`
+                      ? `神经语音播音中 (${activeTurnIdx + 1}/${activeScDrill.dialogueTurns.length})`
+                      : scPlays === 0
+                        ? `播放神经语音抓信号 (${rate}×)`
+                        : `再听一遍 (${rate}× · 已听 ${scPlays} 遍)`}
+                  </span>
+                </button>
+                {playingAudioKey && (
+                  <button type="button" className="btn btn-secondary btn-sm" onClick={stopAllAudioAndMic}>
+                    停止
+                  </button>
+                )}
+              </div>
+
+              <div className="listen-speed-group" role="group" aria-label="抓听倍速">
+                {SPEED_PRESETS.map((sp) => (
+                  <button
+                    key={`sc-sp-${sp.value}`}
+                    type="button"
+                    className={`btn btn-sm ${Math.abs(rate - sp.value) < 0.06 ? 'btn-outline-gold' : 'btn-secondary'}`}
+                    style={{ minHeight: 32, padding: '3px 8px', fontSize: 11.5, fontFamily: 'var(--font-mono)' }}
+                    onClick={() => {
+                      SFX.click();
+                      setRate(sp.value);
+                    }}
+                  >
+                    {sp.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Signal Blank Sentence (.signal-blank-sentence + .signal-blank-slot) */}
+            {(() => {
+              const blankParts = activeScDrill.blankSentenceEn.split('___');
+              const filledText =
+                scPicked !== null ? scShuffled.options[scPicked] : '听声捕捉信号词';
+              const isRightPick = scPicked !== null && scPicked === scShuffled.answerIndex;
+              return (
+                <div className="signal-blank-sentence">
+                  <div style={{ fontSize: 16.5, fontWeight: 700, color: '#F4F6FA', lineHeight: 1.65 }}>
+                    <span>{blankParts[0]}</span>
+                    <span
+                      className={`signal-blank-slot ${scPicked !== null ? (isRightPick ? 'filled is-correct' : 'filled is-wrong') : ''}`}
+                    >
+                      {filledText}
+                    </span>
+                    <span>{blankParts.slice(1).join('___')}</span>
+                  </div>
+                  <div style={{ fontSize: 12.5, color: '#9AA6B8', marginTop: 6 }}>
+                    {activeScDrill.blankSentenceZh}
+                  </div>
+                </div>
+              );
+            })()}
+
+            {/* 4 Balanced Phonetic Choice Chips (.signal-choice-grid) */}
+            <div className="signal-choice-grid">
+              {scShuffled.options.map((choice, idx) => {
+                const isPicked = scPicked === idx;
+                const isRight = idx === scShuffled.answerIndex;
+                const show = scPicked !== null;
+                return (
+                  <button
+                    key={`${activeScDrill.id}-opt-${idx}`}
+                    id={`sc-opt-${idx}`}
+                    type="button"
+                    disabled={show}
+                    className={`signal-choice-btn ${show ? (isRight ? 'correct' : isPicked ? 'wrong' : '') : ''}`}
+                    onClick={() => handlePickScChoice(idx)}
+                  >
+                    <span className="opt-keycap">{OPTION_LETTERS[idx]}</span>
+                    <span>{choice}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Reveal: Trap Explanation + Clickable Intensive Transcript + A-B Loop + Connected Speech */}
+            {scPicked !== null && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                <div
+                  className="panel-inset"
+                  style={{
+                    padding: '12px 14px',
+                    borderLeft:
+                      scPicked === scShuffled.answerIndex
+                        ? '3px solid #2DD48A'
+                        : '3px solid #E2B86B',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 6,
+                  }}
+                >
+                  <div
+                    style={{
+                      fontSize: 14,
+                      fontWeight: 800,
+                      color: scPicked === scShuffled.answerIndex ? '#2DD48A' : '#F0CF8E',
+                    }}
+                  >
+                    {scPicked === scShuffled.answerIndex
+                      ? `信号词命中！正确答案：${scShuffled.options[scShuffled.answerIndex]}`
+                      : `踩中语音陷阱 · 正确信号词是 ${scShuffled.options[scShuffled.answerIndex]}`}
+                  </div>
+                  <div style={{ fontSize: 13, color: '#CBD4E1', lineHeight: 1.55 }}>
+                    {activeScDrill.trapExplainZh}
+                  </div>
+                </div>
+
+                {renderIntensiveTranscript({
+                  trackKey: `sc-${activeScDrill.id}`,
+                  trackId: activeScDrill.id,
+                  turns: activeScDrill.dialogueTurns,
+                  transcriptEn: activeScDrill.dialogueTurns.map((t) => `${t.name}: ${t.text}`),
+                  transcriptZh: activeScDrill.dialogueTurns.map((t) => `${t.name}：${t.zh}`),
+                  isMutated: false,
+                  evidenceTurnIndices: activeScDrill.dialogueTurns
+                    .map((t, i) => (t.role === 'evidence' ? i : -1))
+                    .filter((i) => i >= 0),
+                  distractorTurnIndices: activeScDrill.dialogueTurns
+                    .map((t, i) => (t.role === 'distractor' ? i : -1))
+                    .filter((i) => i >= 0),
+                  connectedSpeechTips: activeScDrill.connectedSpeechTips,
+                  activeRate: rate,
+                })}
+
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  <button
+                    id="btn-sc-next-drill"
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={handleNextScDrill}
+                  >
+                    <span>下一题信号抓听</span>
+                    <IconChevronRight size={14} />
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => handleSelectScDrill(activeScDrill)}
+                  >
+                    <RotateCcw size={13} /> 重新洗牌再抓一次
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
       )}
 
       {/* ==================== TAB 2: 10-QUESTION COMPREHENSIVE BLIND TEST ==================== */}
@@ -2055,11 +2928,11 @@ export function ListeningSpeakingHub({
                 </div>
               </div>
 
-              {/* Unlimited Multi-Speed Review Toolbar */}
+              {/* Unlimited Multi-Speed Intensive Review Toolbar */}
               <div
                 className="panel-inset"
                 style={{
-                  padding: '9px 13px',
+                  padding: '10px 13px',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'space-between',
@@ -2068,21 +2941,25 @@ export function ListeningSpeakingHub({
                 }}
               >
                 <span style={{ fontSize: 12.5, color: '#2DD48A', fontWeight: 700 }}>
-                  复盘精听已全面解锁：支持无限次反复回听与多档变速
+                  四步精听复盘已全面解锁：点击任意一句单句回听 · 支持 A-B 单句循环与三档变速
                 </span>
-                <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                  <span style={{ fontSize: 11.5, color: '#9AA6B8' }}>复盘语速：</span>
-                  {([0.75, 1.0, 1.15] as const).map((spd) => (
-                    <button
-                      key={spd}
-                      type="button"
-                      className={`btn btn-sm ${reviewRate === spd ? 'btn-outline-gold' : 'btn-secondary'}`}
-                      style={{ minHeight: 30, padding: '2px 8px', fontSize: 11.5, fontFamily: 'var(--font-mono)' }}
-                      onClick={() => setReviewRate(spd)}
-                    >
-                      {spd}x
-                    </button>
-                  ))}
+                <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+                  <div className="listen-speed-group" role="group" aria-label="复盘精听倍速">
+                    {SPEED_PRESETS.map((sp) => (
+                      <button
+                        key={`rev-sp-${sp.value}`}
+                        type="button"
+                        className={`btn btn-sm ${reviewRate === sp.value ? 'btn-outline-gold' : 'btn-secondary'}`}
+                        style={{ minHeight: 30, padding: '2px 8px', fontSize: 11.5, fontFamily: 'var(--font-mono)' }}
+                        onClick={() => {
+                          SFX.click();
+                          setReviewRate(sp.value);
+                        }}
+                      >
+                        {sp.label}
+                      </button>
+                    ))}
+                  </div>
                   {playingAudioKey && (
                     <button type="button" className="btn btn-secondary btn-sm" style={{ minHeight: 30, padding: '2px 8px', fontSize: 11.5 }} onClick={stopAllAudioAndMic}>
                       停止
@@ -2091,11 +2968,13 @@ export function ListeningSpeakingHub({
                 </div>
               </div>
 
-              {/* Per-question bilingual review */}
+              {/* Per-question Intensive Review with Clickable Sentences + A-B Loop + Red/Green Traps */}
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                 {compItems.map((it, idx) => {
                   const picked = compAnswers[it.id];
                   const ok = picked === it.answerIndex;
+                  const parentPackId = it.id.replace(/-q\d+$/, '');
+                  const itemAnn = getPackListeningAnnotations(parentPackId);
                   return (
                     <div
                       key={it.id}
@@ -2105,33 +2984,48 @@ export function ListeningSpeakingHub({
                         borderLeft: ok ? '3px solid #2DD48A' : '3px solid #FB7185',
                         display: 'flex',
                         flexDirection: 'column',
-                        gap: 6,
+                        gap: 8,
                       }}
                     >
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                        <strong style={{ fontSize: 13.5, color: '#F4F6FA' }}>
-                          {idx + 1}. {safeCopy(it.prompt)}
-                        </strong>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                          <strong style={{ fontSize: 13.5, color: '#F4F6FA' }}>
+                            {idx + 1}. {renderPromptWithWhHighlight(safeCopy(it.prompt))}
+                          </strong>
+                          <span className="listen-neural-badge" style={{ fontSize: 10 }}>
+                            {itemAnn.accent === 'UK' ? '英音 UK' : '美音 US'}
+                          </span>
+                        </div>
                         <button
                           type="button"
                           className="btn btn-secondary btn-sm"
                           style={{ minHeight: 32, padding: '3px 9px', fontSize: 11.5 }}
-                          onClick={() => playTurns(`rev-${it.id}`, it.dialogueTurns, reviewRate)}
+                          onClick={() =>
+                            playStudioTrack(`rev-${it.id}`, it.id, it.dialogueTurns, {
+                              overrideRate: reviewRate,
+                              isMutatedDynamic: Boolean(compMutatedMap[it.id]),
+                            })
+                          }
                         >
-                          <Volume2 size={13} /> 无限精听 ({reviewRate}x)
+                          <Volume2 size={13} /> 整段精听 ({reviewRate}×)
                         </button>
                       </div>
                       <div style={{ fontSize: 12.5, color: ok ? '#2DD48A' : '#F0CF8E' }}>
                         你的选择：{typeof picked === 'number' ? `${OPTION_LETTERS[picked]}. ${it.options[picked]}` : '未作答'} · 正确答案：{OPTION_LETTERS[it.answerIndex]}. {it.options[it.answerIndex]}
                       </div>
                       <div style={{ fontSize: 12, color: '#CBD4E1' }}>{safeCopy(it.explanation)}</div>
-                      <div style={{ fontSize: 11.5, color: '#9AA6B8', borderTop: '1px solid rgba(255,255,255,0.06)', paddingTop: 6 }}>
-                        {it.transcriptEn.map((en, ti) => (
-                          <div key={`${it.id}-t-${ti}`}>
-                            {en} {it.transcriptZh[ti] ? `(${it.transcriptZh[ti]})` : ''}
-                          </div>
-                        ))}
-                      </div>
+                      {renderIntensiveTranscript({
+                        trackKey: `rev-${it.id}`,
+                        trackId: it.id,
+                        turns: it.dialogueTurns,
+                        transcriptEn: it.transcriptEn,
+                        transcriptZh: it.transcriptZh,
+                        isMutated: Boolean(compMutatedMap[it.id]),
+                        evidenceTurnIndices: itemAnn.evidenceTurnIndices,
+                        distractorTurnIndices: itemAnn.distractorTurnIndices,
+                        connectedSpeechTips: itemAnn.connectedSpeechTips,
+                        activeRate: reviewRate,
+                      })}
                     </div>
                   );
                 })}
@@ -2143,6 +3037,9 @@ export function ListeningSpeakingHub({
               const answeredCount = Object.keys(compAnswers).length;
               const curPlaysUsed = cur ? compAudioPlays[cur.id] ?? 0 : 0;
               const curPlaysLeft = Math.max(0, MAX_EXAM_AUDIO_PLAYS - curPlaysUsed);
+              const curParentPackId = cur ? cur.id.replace(/-q\d+$/, '') : '';
+              const curAnn = curParentPackId ? getPackListeningAnnotations(curParentPackId) : null;
+              const curKw = cur && curAnn ? curAnn.questionKeywords[cur.id] || '锁定关键疑问词' : '锁定关键疑问词';
               return (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                   {renderStickyTimerBar(
@@ -2178,6 +3075,10 @@ export function ListeningSpeakingHub({
                           onClick={() => {
                             stopAllAudioAndMic();
                             setCompIdx(i);
+                            if ((compAudioPlays[it.id] ?? 0) === 0) {
+                              setPreCountdownSec(5);
+                              setPreCountdownTarget('comp');
+                            }
                           }}
                         >
                           {i + 1}
@@ -2188,6 +3089,28 @@ export function ListeningSpeakingHub({
 
                   {cur && (
                     <>
+                      {/* 5-Second Pre-Listening Preview Banner for Blind Test */}
+                      {preCountdownTarget === 'comp' && preCountdownSec > 0 && curPlaysUsed === 0 && (
+                        <div className="listen-pre-banner" role="status" aria-live="polite">
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                            <IconBolt size={14} color="#E2B86B" />
+                            <strong style={{ fontSize: 13, color: '#F0CF8E' }}>
+                              预读题干 {preCountdownSec}s · 锁定高亮关键词
+                            </strong>
+                            <span className="listen-wh-highlight">{curKw}</span>
+                          </div>
+                          <button
+                            id="btn-ls-comp-skip-preread"
+                            type="button"
+                            className="btn btn-outline-gold btn-sm"
+                            style={{ minHeight: 32, padding: '3px 10px', fontSize: 12 }}
+                            onClick={() => launchTargetAfterPreRead('comp')}
+                          >
+                            <Play size={12} /> 立即开播
+                          </button>
+                        </div>
+                      )}
+
                       <div className="panel-inset" style={{ padding: '12px 14px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
                         <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
                           <button
@@ -2197,33 +3120,43 @@ export function ListeningSpeakingHub({
                             disabled={curPlaysLeft <= 0 || playingAudioKey === `comp-${cur.id}`}
                             onClick={() => {
                               if (curPlaysLeft <= 0) return;
+                              const nextCount = (compAudioPlays[cur.id] ?? 0) + 1;
                               setCompAudioPlays((prev) => ({
                                 ...prev,
-                                [cur.id]: (prev[cur.id] ?? 0) + 1,
+                                [cur.id]: nextCount,
                               }));
-                              playTurns(`comp-${cur.id}`, cur.dialogueTurns, 1.0);
+                              playStudioTrack(`comp-${cur.id}`, cur.id, cur.dialogueTurns, {
+                                overrideRate: 1.0,
+                                isMutatedDynamic: Boolean(compMutatedMap[cur.id]),
+                                withExamChime: nextCount === 1,
+                              });
                             }}
                           >
                             <Play size={14} />
                             <span>
                               {playingAudioKey === `comp-${cur.id}`
-                                ? '正在原速播音 (1.0×)...'
+                                ? '正在神经语音原速播音 (1.0×)...'
                                 : curPlaysLeft > 0
-                                  ? `播放声呐录音（剩余 ${curPlaysLeft}/${MAX_EXAM_AUDIO_PLAYS} 遍 · 1.0×）`
-                                  : '已听完 2 遍（交卷复盘可无限回听）'}
+                                  ? `播放神经语音（剩余 ${curPlaysLeft}/${MAX_EXAM_AUDIO_PLAYS} 遍 · 1.0×）`
+                                  : '已听完 2 遍（交卷复盘可无限精听）'}
                             </span>
                           </button>
                           <span className="tag" style={{ fontSize: 11 }}>
                             {LISTENING_TASK_TYPE_META[cur.taskType].label}
                           </span>
+                          {curAnn && (
+                            <span className="listen-neural-badge" style={{ fontSize: 10.5 }}>
+                              {curAnn.accent === 'UK' ? '英音 UK' : '美音 US'}
+                            </span>
+                          )}
                         </div>
                         <span style={{ fontSize: 11.5, color: '#9AA6B8' }}>
-                          标准盲听限播 2 遍 · 交卷开放无限精听与双语原文
+                          标准盲听限播 2 遍 · 交卷开放逐句点击与单句循环
                         </span>
                       </div>
 
-                      <div style={{ fontSize: 16, fontWeight: 700, color: '#F4F6FA', lineHeight: 1.5 }}>
-                        {compIdx + 1}. {safeCopy(cur.prompt)}
+                      <div style={{ fontSize: 16, fontWeight: 700, color: '#F4F6FA', lineHeight: 1.55 }}>
+                        {compIdx + 1}. {renderPromptWithWhHighlight(safeCopy(cur.prompt))}
                       </div>
 
                       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))', gap: 8 }}>
@@ -2269,7 +3202,13 @@ export function ListeningSpeakingHub({
                             className="btn btn-outline-gold btn-sm"
                             onClick={() => {
                               stopAllAudioAndMic();
-                              setCompIdx((i) => Math.min(compItems.length - 1, i + 1));
+                              const nextI = Math.min(compItems.length - 1, compIdx + 1);
+                              const nextIt = compItems[nextI];
+                              setCompIdx(nextI);
+                              if (nextIt && (compAudioPlays[nextIt.id] ?? 0) === 0) {
+                                setPreCountdownSec(5);
+                                setPreCountdownTarget('comp');
+                              }
                             }}
                           >
                             下一题 <IconChevronRight size={13} />
@@ -2932,7 +3871,7 @@ export function ListeningSpeakingHub({
                   </span>
                   <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
                     <span style={{ fontSize: 11.5, color: '#9AA6B8' }}>复盘语速：</span>
-                    {([0.75, 1.0, 1.15] as const).map((spd) => (
+                    {([0.8, 1.0, 1.15] as const).map((spd) => (
                       <button
                         key={spd}
                         type="button"
@@ -2940,7 +3879,7 @@ export function ListeningSpeakingHub({
                         style={{ minHeight: 30, padding: '2px 8px', fontSize: 11.5, fontFamily: 'var(--font-mono)' }}
                         onClick={() => setReviewRate(spd)}
                       >
-                        {spd}x
+                        {spd}×
                       </button>
                     ))}
                   </div>

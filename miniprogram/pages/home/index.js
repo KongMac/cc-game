@@ -138,15 +138,15 @@ Page({
     this.loadQuizRound(this.data.roundIndex + 1);
   },
 
-  onEnterStarEnergy() {
+  onEnterMidtermListening() {
     wx.navigateTo({
-      url: '/pages/index/index?mode=learning&guest=1',
+      url: '/pages/index/index?scope=midterm',
     });
   },
 
-  onEnterStarlightAtelier() {
+  onEnterFinalListening() {
     wx.navigateTo({
-      url: '/pages/index/index?mode=learning&universe=starlight&guest=1',
+      url: '/pages/index/index?scope=final',
     });
   },
 

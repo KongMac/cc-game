@@ -1,27 +1,182 @@
-<view class="webview-host">
-  <web-view
-    wx:if="{{!loadError}}"
-    src="{{webUrl}}"
-    bindmessage="onWebMessage"
-    bindload="onWebLoad"
-    binderror="onWebError"
-  />
-
-  <view wx:if="{{loadError}}" class="page-shell fallback-shell">
-    <view class="tactical-card tactical-card--amber">
-      <view class="badge-pill badge-pill--amber">星穹词域助手 · 连接提示</view>
-      <view class="fallback-title">互动学习页面加载受阻</view>
-      <view class="fallback-desc">
-        当前网络或业务域名尚未就绪，您可点击下方重新加载，或先返回首页使用原生「5 词速练」与每日学习打卡本。
+<view class="page-shell studio-shell">
+  <!-- 1. 顶部阶段筛选与题组切换（全学段期中/期末适配 · 纯原生组件） -->
+  <view class="tactical-card studio-header-card">
+    <view class="studio-top-row">
+      <view class="badge-pill badge-pill--cyan">
+        <view class="mp-dot mp-dot--indigo"></view>
+        <text>英美双音神经音频 · 云端流式</text>
       </view>
-      <view class="error-detail" wx:if="{{errorDetail}}">提示信息：{{errorDetail}}</view>
+      <text class="studio-counter">{{activeDrillIndex + 1}} / {{filteredDrills.length}}</text>
     </view>
 
-    <view class="action-stack">
-      <button class="btn-primary" bindtap="onRetryLoad">重新加载互动页面</button>
-      <button class="btn-emerald" bindtap="onBackHome">返回首页 · 5 词原生速练</button>
-      <button class="btn-ghost" bindtap="onOpenReportPreview">查看今日学习打卡本</button>
+    <view class="scope-tabs">
+      <view
+        wx:for="{{scopeOptions}}"
+        wx:key="id"
+        class="scope-tab {{activeScope === item.id ? 'scope-tab--active' : ''}}"
+        data-scope="{{item.id}}"
+        bindtap="onSelectScope"
+      >
+        {{item.label}}
+      </view>
     </view>
+
+    <scroll-view class="drill-strip" scroll-x="true" enable-flex="true">
+      <view
+        wx:for="{{filteredDrills}}"
+        wx:key="id"
+        class="drill-chip {{index === activeDrillIndex ? 'drill-chip--active' : ''}}"
+        data-idx="{{index}}"
+        bindtap="onSelectDrill"
+      >
+        <text class="drill-chip-accent">{{item.accent}}</text>
+        <text class="drill-chip-label">{{item.trapLabel}}</text>
+      </view>
+    </scroll-view>
+  </view>
+
+  <!-- 2. 原生 CDN 神经 MP3 播放器 + 三档倍速（0.8× / 1.0× / 1.15×） -->
+  <view wx:if="{{currentDrill}}" class="tactical-card player-card">
+    <view class="player-head">
+      <view class="player-title-wrap">
+        <view class="player-title">{{currentDrill.title}}</view>
+        <view class="player-meta">
+          <text class="meta-chip">{{currentDrill.gradeBandLabel}}</text>
+          <text class="meta-chip">{{currentDrill.scopeLabel}}</text>
+          <text class="meta-chip meta-chip--accent">{{currentDrill.accent === 'UK' ? '英式发音 UK' : '美式发音 US'}}</text>
+        </view>
+      </view>
+    </view>
+
+    <view class="player-controls">
+      <button
+        class="{{isPlaying && loopTurnIndex === -1 ? 'btn-emerald' : 'btn-primary'}} play-main-btn"
+        bindtap="onTogglePlayFull"
+      >
+        {{isPlaying && loopTurnIndex === -1 ? '停止播放整段音频' : '播放演播室原声对话'}}
+      </button>
+
+      <view class="speed-row">
+        <view
+          wx:for="{{speedOptions}}"
+          wx:key="value"
+          class="speed-pill {{playbackRate === item.value ? 'speed-pill--active' : ''}}"
+          data-rate="{{item.value}}"
+          bindtap="onSelectSpeed"
+        >
+          {{item.label}}
+        </view>
+      </view>
+    </view>
+
+    <view class="progress-wrap">
+      <view class="progress-track">
+        <view class="progress-fill" style="width: {{progressPct}}%;"></view>
+      </view>
+      <view class="progress-time-row">
+        <text class="progress-time">{{progressText}}</text>
+        <text class="progress-status" wx:if="{{loopTurnIndex >= 0}}">单句精听循环中（含 320ms 停顿）</text>
+        <text class="progress-status" wx:elif="{{isPlaying}}">正在同步逐句高亮</text>
+        <text class="progress-status" wx:else>点击上方播放或下方单句复读</text>
+      </view>
+    </view>
+
+    <!-- 离线/域名未配置优雅降级提示（绝不阻断练习） -->
+    <view wx:if="{{audioNotice}}" class="offline-banner">
+      <view class="mp-dot mp-dot--amber"></view>
+      <text class="offline-text">{{audioNotice}}</text>
+    </view>
+  </view>
+
+  <!-- 3. 盲听 / 双语原文逐句卡片（支持单句 A-B 复读） -->
+  <view wx:if="{{currentDrill}}" class="tactical-card transcript-card">
+    <view class="transcript-head">
+      <view class="transcript-title-wrap">
+        <view class="mp-dot mp-dot--indigo"></view>
+        <text class="transcript-title">逐句精听台本</text>
+      </view>
+      <view class="toggle-script-btn" bindtap="onToggleTranscript">
+        {{showTranscript ? '切回盲听模式' : '展开双语原文'}}
+      </view>
+    </view>
+
+    <view wx:if="{{!showTranscript && !answered}}" class="blind-hint">
+      当前处于盲听专注模式：建议先听 1 遍抓信号词作答，需要时可随时展开原文或点击下方单句复读。
+    </view>
+
+    <view class="turns-list">
+      <view
+        wx:for="{{currentDrill.turns}}"
+        wx:key="index"
+        class="turn-row {{activeTurnIndex === index ? 'turn-row--active' : ''}} {{loopTurnIndex === index ? 'turn-row--loop' : ''}}"
+      >
+        <view class="turn-main">
+          <view class="turn-speaker-line">
+            <text class="turn-speaker">{{item.speaker}}</text>
+            <text class="turn-idx">第 {{index + 1}} 句</text>
+          </view>
+          <view wx:if="{{showTranscript || answered}}" class="turn-en">{{item.text}}</view>
+          <view wx:if="{{showTranscript || answered}}" class="turn-zh">{{item.zh}}</view>
+          <view wx:if="{{!showTranscript && !answered}}" class="turn-masked">盲听隐藏中 · 点击右侧可单句精听</view>
+        </view>
+        <view
+          class="loop-btn {{loopTurnIndex === index ? 'loop-btn--active' : ''}}"
+          data-turn="{{index}}"
+          bindtap="onToggleLoopTurn"
+        >
+          {{loopTurnIndex === index ? '停' : '复读'}}
+        </view>
+      </view>
+    </view>
+  </view>
+
+  <!-- 4. 信号词抓听 4 选 1 题卡（错题定格绝不自动跳转） -->
+  <view wx:if="{{currentDrill}}" class="tactical-card question-card">
+    <view class="question-head">
+      <text class="badge-pill badge-pill--amber">{{currentDrill.trapLabel}}</text>
+      <text class="question-sub">信号词锁定</text>
+    </view>
+
+    <view class="question-en">{{currentDrill.questionEn}}</view>
+    <view class="question-zh">{{currentDrill.questionZh}}</view>
+
+    <view class="options-list">
+      <view
+        wx:for="{{currentDrill.options}}"
+        wx:key="*this"
+        class="opt-btn {{answered ? (index === currentDrill.correctIndex ? 'opt-btn--correct' : (index === selectedOption ? 'opt-btn--wrong' : 'opt-btn--dim')) : ''}}"
+        data-idx="{{index}}"
+        bindtap="onPickOption"
+      >
+        <text class="opt-key {{answered ? (index === currentDrill.correctIndex ? 'opt-key--correct' : (index === selectedOption ? 'opt-key--wrong' : '')) : ''}}">{{optionLabels[index]}}</text>
+        <text class="opt-text">{{item}}</text>
+      </view>
+    </view>
+
+    <view wx:if="{{answered && isCorrect}}" class="feedback-box feedback-box--ok">
+      <view class="feedback-head">
+        <view class="mp-dot mp-dot--emerald"></view>
+        <text class="feedback-title text-emerald">信号词捕捉精准</text>
+      </view>
+      <view class="feedback-tip">连读/辨音要点：{{currentDrill.tipPhrase}}</view>
+      <view class="feedback-zh">{{currentDrill.explainZh}}</view>
+      <button class="btn-primary next-btn" bindtap="onNextDrill">下一组精听练习</button>
+    </view>
+
+    <view wx:if="{{answered && !isCorrect}}" class="feedback-box feedback-box--calibrate">
+      <view class="feedback-head">
+        <view class="mp-dot mp-dot--amber"></view>
+        <text class="feedback-title text-amber">信号词偏差 · 轻柔校准</text>
+      </view>
+      <view class="feedback-answer">正确锁定：{{currentDrill.options[currentDrill.correctIndex]}}</view>
+      <view class="feedback-tip">连读/辨音要点：{{currentDrill.tipPhrase}}</view>
+      <view class="feedback-zh">{{currentDrill.explainZh}}</view>
+      <button class="btn-primary next-btn" bindtap="onNextDrill">校准完成 · 下一组</button>
+    </view>
+  </view>
+
+  <view class="footer-actions">
+    <button class="btn-ghost" bindtap="onBackHome">返回首页 · 5 词速练</button>
   </view>
 
   <privacy-popup />

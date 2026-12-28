@@ -113,32 +113,32 @@
     </view>
   </view>
 
-  <!-- 3. 纯净极细分割线入口列表（0 彩虹边框 · 0 系统 Emoji） -->
+  <!-- 3. 纯净极细分割线原生学习入口（0 彩虹边框 · 0 系统 Emoji · 纯原生页面） -->
   <view class="tactical-card entry-card">
     <view class="entry-head">
-      <text class="entry-title">情景互动空间</text>
+      <text class="entry-title">全学段原生精听工坊</text>
       <text class="entry-sub">免登即可免费体验</text>
     </view>
 
     <view class="entry-list">
-      <view class="entry-row" bindtap="onEnterStarEnergy">
+      <view class="entry-row" bindtap="onEnterMidtermListening">
         <view class="mp-glyph-box mp-glyph-box--indigo">
           <view class="mp-glyph--star"></view>
         </view>
         <view class="entry-info">
-          <view class="entry-name">进入 3D 星能词境（免登体验）</view>
-          <view class="entry-desc">沉浸式 3D 星能解码练习与典藏图鉴收集</view>
+          <view class="entry-name">声呐精听工坊 · 期中前半册</view>
+          <view class="entry-desc">英美双音神经音频 · 0.8×/1.0×/1.15× 三档倍速与单句复读</view>
         </view>
         <view class="mp-chevron"></view>
       </view>
 
-      <view class="entry-row" bindtap="onEnterStarlightAtelier">
+      <view class="entry-row" bindtap="onEnterFinalListening">
         <view class="mp-glyph-box mp-glyph-box--rose">
           <view class="mp-glyph--atelier"></view>
         </view>
         <view class="entry-info">
-          <view class="entry-name">星穹手账 · 英语梦想馆</view>
-          <view class="entry-desc">3D 梦幻茶吧点单、环游明信片与音乐节拍练习</view>
+          <view class="entry-name">声呐精听工坊 · 期末全册</view>
+          <view class="entry-desc">转折反转、星期日期与场景推断精听训练 · 支持盲听模式</view>
         </view>
         <view class="mp-chevron"></view>
       </view>

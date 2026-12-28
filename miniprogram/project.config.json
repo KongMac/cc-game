@@ -63,16 +63,16 @@
           "scene": null
         },
         {
-          "name": "3D 星能词境 (免登体验)",
+          "name": "声呐精听工坊 · 期中前半册",
           "pathName": "pages/index/index",
-          "query": "mode=learning&guest=1",
+          "query": "scope=midterm",
           "launchMode": "default",
           "scene": null
         },
         {
-          "name": "星穹手账 · 英语梦想馆",
+          "name": "声呐精听工坊 · 期末全册",
           "pathName": "pages/index/index",
-          "query": "mode=learning&universe=starlight&guest=1",
+          "query": "scope=final",
           "launchMode": "default",
           "scene": null
         },

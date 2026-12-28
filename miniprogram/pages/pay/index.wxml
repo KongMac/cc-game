@@ -10,7 +10,7 @@
     </view>
     <view class="pledge-title">全部核心学习功能免费开放</view>
     <view class="pledge-desc">
-      当前微信小程序版本已免费开放原生「5 词速练」、情景词汇记忆、3D 星能词境、星穹手账英语梦想馆与每日学习打卡本，无需任何付费即可完整使用。
+      当前微信小程序版本已免费开放原生「5 词速练」、全学段期中/期末「声呐精听工坊」（英美双音神经音频与单句复读）以及每日学习打卡本，无需任何付费即可完整使用。
     </view>
     <view class="action-group">
       <button class="btn-primary" bindtap="onReturnHome">返回首页继续练习</button>

@@ -77,7 +77,11 @@ import {
   type UnitMissionSectionKey,
 } from '../data/unitFullMissionEngine';
 import type { AiSettings, PlayerState, SectorId, SkillDimension } from '../types/game';
-import { getAntiMemorizeStats, getTransferMasterySummary } from '../utils/antiMemorizeEngine';
+import {
+  getAntiMemorizeStats,
+  getListeningAnalyticsSummary,
+  getTransferMasterySummary,
+} from '../utils/antiMemorizeEngine';
 import {
   computeVocabTransferBreakdown,
   estimateExamScore,
@@ -115,6 +119,7 @@ const DIM_LABELS: Record<SkillDimension, string> = {
 const PARENT_SECTION_ANCHORS: { id: string; label: string }[] = [
   { id: 'parent-overview-panel', label: '学情总览' },
   { id: 'parent-transfer-mastery-card', label: '防背题真掌握' },
+  { id: 'parent-listening-heatmap-card', label: '听力热力图' },
   { id: 'parent-grammar-sprint-card', label: '20 阶语法全通' },
   { id: 'parent-unit-100-card', label: '100 分单元卷' },
   { id: 'parent-ls-antimem-card', label: '听说与防背库' },
@@ -334,6 +339,10 @@ export function ParentDashboard({
   const vocabTransfer = useMemo(
     () => computeVocabTransferBreakdown(state),
     [state]
+  );
+  const listeningAnalytics = useMemo(
+    () => getListeningAnalyticsSummary(resolvedAccountId),
+    [resolvedAccountId]
   );
 
   const handleUpdateEco = (next: TacticalEcosystemSave) => {
@@ -1214,6 +1223,268 @@ export function ParentDashboard({
               孩子亲手拼通/治愈的高分句，写作与跟读一键复用
             </span>
           </div>
+        </div>
+      </section>
+
+      {/* Flagship v20: K1-K12 Midterm/Final Intensive Listening Diagnostics & 5-Dimension Heatmap */}
+      <section
+        id="parent-listening-heatmap-card"
+        className="panel"
+        style={{
+          background: '#10151E',
+          border: '1px solid rgba(255, 255, 255, 0.08)',
+          padding: '20px 22px',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 16,
+        }}
+      >
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'flex-start',
+            justifyContent: 'space-between',
+            gap: 12,
+            flexWrap: 'wrap',
+          }}
+        >
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <IconHeadphones size={17} color="#38BDF8" />
+              <h3 style={{ fontSize: 16.5, color: '#F4F6FA' }}>
+                {gradeLabel} · 期中/期末听力精听诊断与失分热力图
+              </h3>
+              <span
+                className="tag"
+                style={{
+                  fontSize: 11,
+                  fontFamily: 'var(--font-mono)',
+                  background: 'rgba(56, 189, 248, 0.12)',
+                  border: '1px solid rgba(56, 189, 248, 0.34)',
+                  color: '#7DD3FC',
+                }}
+              >
+                综合准确率 {listeningAnalytics.overallAccuracyPct}%（{listeningAnalytics.totalAttempts} 题）
+              </span>
+              <span
+                className="tag"
+                style={{
+                  fontSize: 11,
+                  fontFamily: 'var(--font-mono)',
+                  background: 'rgba(226, 184, 107, 0.11)',
+                  border: '1px solid rgba(226, 184, 107, 0.3)',
+                  color: '#F0CF8E',
+                }}
+              >
+                信号词抓听通关 {listeningAnalytics.signalCatcherClearedCount} 题
+              </span>
+            </div>
+            <p style={{ margin: 0, fontSize: 12.5, color: '#9AA6B8' }}>
+              覆盖小学至高中各年级期中/期末核心听力题型，自动区分“首遍直接听懂”与“二遍补救听懂”，精准定位连读弱读与数字时间失分项。
+            </p>
+          </div>
+        </div>
+
+        {/* First-Play vs Second-Play + 1.15x Fast-Speed Comparison Strip */}
+        <div
+          id="parent-listening-pass-compare"
+          className="listen-pass-compare"
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(195px, 1fr))',
+            gap: 10,
+          }}
+        >
+          <div
+            className="panel-inset"
+            style={{
+              padding: '12px 14px',
+              background: '#0C1018',
+              border: '1px solid rgba(56, 189, 248, 0.24)',
+              borderRadius: 10,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 4,
+            }}
+          >
+            <span style={{ fontSize: 12, color: '#9AA6B8' }}>首遍听懂率（真实考场反应）</span>
+            <div style={{ fontFamily: 'var(--font-mono)', fontSize: 24, fontWeight: 700, fontVariantNumeric: 'tabular-nums', color: '#7DD3FC' }}>
+              {listeningAnalytics.firstPlayAccuracyPct}%
+              <span style={{ fontSize: 12, color: '#647287', fontWeight: 500 }}>
+                {' '}· {listeningAnalytics.firstPlayAttempts} 题
+              </span>
+            </div>
+            <span style={{ fontSize: 11, color: '#647287' }}>仅听 1 遍即精准抓出答案</span>
+          </div>
+
+          <div
+            className="panel-inset"
+            style={{
+              padding: '12px 14px',
+              background: '#0C1018',
+              border: '1px solid rgba(45, 212, 138, 0.28)',
+              borderRadius: 10,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 4,
+            }}
+          >
+            <span style={{ fontSize: 12, color: '#9AA6B8' }}>二遍听懂率（复听校准稳度）</span>
+            <div style={{ fontFamily: 'var(--font-mono)', fontSize: 24, fontWeight: 700, fontVariantNumeric: 'tabular-nums', color: '#2DD48A' }}>
+              {listeningAnalytics.secondPlayAccuracyPct}%
+              <span style={{ fontSize: 12, color: '#647287', fontWeight: 500 }}>
+                {' '}· {listeningAnalytics.secondPlayAttempts} 题
+              </span>
+            </div>
+            <span style={{ fontSize: 11, color: '#647287' }}>完整听完 2 遍后锁定正确率</span>
+          </div>
+
+          <div
+            className="panel-inset"
+            style={{
+              padding: '12px 14px',
+              background: '#0C1018',
+              border: '1px solid rgba(226, 184, 107, 0.28)',
+              borderRadius: 10,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 4,
+            }}
+          >
+            <span style={{ fontSize: 12, color: '#9AA6B8' }}>1.15× 提速抗压通关</span>
+            <div style={{ fontFamily: 'var(--font-mono)', fontSize: 24, fontWeight: 700, fontVariantNumeric: 'tabular-nums', color: '#F0CF8E' }}>
+              {listeningAnalytics.fastSpeedClearedCount}
+              <span style={{ fontSize: 12, color: '#647287', fontWeight: 500 }}> 题</span>
+            </div>
+            <span style={{ fontSize: 11, color: '#647287' }}>平时 1.15× 练熟，期中/期末 1.0× 游刃有余</span>
+          </div>
+        </div>
+
+        {/* 5-Dimension Listening Accuracy Heatmap */}
+        <div
+          id="parent-listening-heatmap-grid"
+          className="listen-heatmap-grid"
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))',
+            gap: 10,
+          }}
+        >
+          {listeningAnalytics.byType.map((stat) => {
+            const isWeakest =
+              listeningAnalytics.weakestType?.taskType === stat.taskType && stat.attempts > 0;
+            const barColor =
+              stat.attempts === 0
+                ? '#475569'
+                : stat.accuracyPct >= 85
+                  ? '#2DD48A'
+                  : stat.accuracyPct >= 65
+                    ? '#E2B86B'
+                    : '#FB7185';
+            return (
+              <div
+                key={stat.taskType}
+                className="listen-heatmap-row panel-inset"
+                style={{
+                  padding: '11px 13px',
+                  background: '#0C1018',
+                  border: isWeakest
+                    ? '1px solid rgba(251, 113, 133, 0.44)'
+                    : '1px solid rgba(255, 255, 255, 0.07)',
+                  borderRadius: 10,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 7,
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                    <span style={{ fontSize: 12.8, fontWeight: 700, color: '#F4F6FA' }}>
+                      {stat.label}
+                    </span>
+                    {isWeakest && (
+                      <span
+                        className="tag"
+                        style={{
+                          fontSize: 10.5,
+                          padding: '1px 6px',
+                          background: 'rgba(251, 113, 133, 0.14)',
+                          border: '1px solid rgba(251, 113, 133, 0.42)',
+                          color: '#FDA4AF',
+                        }}
+                      >
+                        当前最薄弱项
+                      </span>
+                    )}
+                  </div>
+                  <span
+                    style={{
+                      fontFamily: 'var(--font-mono)',
+                      fontSize: 13,
+                      fontWeight: 800,
+                      color: barColor,
+                    }}
+                  >
+                    {stat.attempts > 0 ? `${stat.accuracyPct}%` : '待测'}
+                  </span>
+                </div>
+
+                <div
+                  className="listen-heatmap-bar"
+                  style={{
+                    height: 6,
+                    borderRadius: 999,
+                    background: '#080B10',
+                    overflow: 'hidden',
+                  }}
+                >
+                  <div
+                    style={{
+                      width: `${stat.attempts > 0 ? Math.max(6, stat.accuracyPct) : 0}%`,
+                      height: '100%',
+                      borderRadius: 999,
+                      background: barColor,
+                      transition: 'width 0.3s ease',
+                    }}
+                  />
+                </div>
+
+                <div style={{ fontSize: 11, color: '#647287', fontFamily: 'var(--font-mono)' }}>
+                  命中 {stat.hits} / {stat.attempts} 题
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Dynamic Parent Coaching Recommendation (K1-K12 Midterm/Final Tailored) */}
+        <div
+          id="parent-listening-coaching-tip"
+          className="panel-inset"
+          style={{
+            padding: '12px 14px',
+            background: '#0C1018',
+            border: '1px solid rgba(56, 189, 248, 0.22)',
+            borderLeft: '3px solid #38BDF8',
+            borderRadius: 10,
+            fontSize: 12.6,
+            color: '#CBD5E1',
+            lineHeight: 1.6,
+          }}
+        >
+          <strong style={{ color: '#7DD3FC', marginRight: 6 }}>
+            {gradeLabel} 精听提效建议：
+          </strong>
+          {listeningAnalytics.totalAttempts === 0
+            ? `尚未采集到 ${gradeLabel} 期中/期末精听记录。建议今晚先进入「声呐听说 → 信号词抓听」完成 3 题，并体验 0.8× 单句循环精听建立听力语感！`
+            : listeningAnalytics.weakestType?.taskType === 'number_time_trap'
+              ? `孩子在「数字时间陷阱」准确率偏低（${listeningAnalytics.weakestType.accuracyPct}%），多半容易混淆十几/几十重音或未做时间/找零加减。建议今晚在「信号词抓听」筛选「十几vs几十 / 时间换算 / 价格找零」，搭配 0.8× 单句循环听清重读音节！`
+              : listeningAnalytics.firstPlayAttempts > 0 &&
+                  listeningAnalytics.secondPlayAccuracyPct - listeningAnalytics.firstPlayAccuracyPct >= 12
+                ? `孩子二遍听懂率高达 ${listeningAnalytics.secondPlayAccuracyPct}%，但首遍听懂率仅 ${listeningAnalytics.firstPlayAccuracyPct}%，说明词汇量够但听前预读习惯未建立。建议强化 5 秒预读高亮 WH 疑问词，首遍直接锁定答案依据句！`
+                : listeningAnalytics.weakestType
+                  ? `当前最优先补强项为「${listeningAnalytics.weakestType.label}」（${listeningAnalytics.weakestType.accuracyPct}%）。建议考前每周用 1.15× 提速模式精听 2 套 ${gradeLabel} 期中/期末对应单元，并在复盘时点击错误句开启 A-B 单句循环！`
+                  : `当前各维度表现均衡，建议逐步开启 1.15× 提速挑战巩固期中/期末考场反应速度！`}
         </div>
       </section>
 

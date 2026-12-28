@@ -2889,3 +2889,275 @@ export function getListeningSpeakingSummary(
       speakingTasksTotal > 0 ? Math.round((speakingTasksCompleted / speakingTasksTotal) * 100) : 0,
   };
 }
+
+// ============================================================================
+// v20 INTENSIVE LISTENING ANNOTATIONS (ACCENT, EVIDENCE/DISTRACTOR TURNS,
+// CONNECTED-SPEECH TIPS & WH-KEYWORD PRE-LISTEN GUIDES FOR ALL 14 PACKS)
+// ============================================================================
+
+export interface PackConnectedSpeechTip {
+  phrase: string;
+  soundsLike: string;
+  noteZh: string;
+}
+
+export interface PackListeningAnnotation {
+  accent: 'US' | 'UK';
+  gradeBand: 'primary' | 'junior' | 'senior';
+  examScope: 'midterm' | 'final';
+  recommendedRate: number;
+  evidenceTurnIndices: number[];
+  distractorTurnIndices: number[];
+  connectedSpeechTips: PackConnectedSpeechTip[];
+  questionKeywords: Record<string, string>;
+}
+
+const CURATED_PACK_ANNOTATIONS: Record<string, Omit<PackListeningAnnotation, 'questionKeywords' | 'recommendedRate'>> = {
+  'ls-g7a-01': {
+    accent: 'US',
+    gradeBand: 'primary',
+    examScope: 'midterm',
+    evidenceTurnIndices: [1, 3, 5],
+    distractorTurnIndices: [0, 2, 4],
+    connectedSpeechTips: [
+      { phrase: 'wanted to, but', soundsLike: 'WAN-tid-tə-bət', noteZh: 'wanted to 表原想法，听到 but 立刻锁定新社团 robotics' },
+      { phrase: 'four fifteen', soundsLike: 'for-fif-TEEN', noteZh: '区别 4:00（小提琴下课）与 4:15（社团开始）' },
+      { phrase: 'write down our', soundsLike: 'rai-daun-our', noteZh: 'write 尾音 t 略读，顺滑连向 down our' },
+    ],
+  },
+  'ls-g7a-02': {
+    accent: 'UK',
+    gradeBand: 'primary',
+    examScope: 'midterm',
+    evidenceTurnIndices: [2, 4, 5, 6],
+    distractorTurnIndices: [1, 3],
+    connectedSpeechTips: [
+      { phrase: 'three pens for ten', soundsLike: 'three-penz-fə-ten', noteZh: 'for 弱读为 /fə/，区分原价 4 元/支与特惠 3 支 10 元' },
+      { phrase: 'eighteen / fifteen', soundsLike: 'ei-TEEN vs fif-TEEN', noteZh: '蓝色 18 元与绿色 15 元，记住最终选的是绿色 15 元' },
+      { phrase: 'until nine thirty', soundsLike: 'ən-TIL-nain-THUR-ti', noteZh: '工作日 8:00 关门，周六延迟到 9:30' },
+    ],
+  },
+  'ls-g7a-03': {
+    accent: 'US',
+    gradeBand: 'primary',
+    examScope: 'final',
+    evidenceTurnIndices: [1, 2, 3, 4],
+    distractorTurnIndices: [0],
+    connectedSpeechTips: [
+      { phrase: 'up to four books', soundsLike: 'up-tə-for-buks', noteZh: 'up to 表示“最多不超过”，后接核心数字 4 本' },
+      { phrase: 'at a time', soundsLike: 'æ-tə-TAIM', noteZh: '高频连读：at 与 a 闪音连读如 /ædə/' },
+      { phrase: 'not allowed inside', soundsLike: 'no-tə-LAUD-in-said', noteZh: '听到 but + not allowed 立刻区分允许与禁止物品' },
+    ],
+  },
+  'ls-g7b-04': {
+    accent: 'US',
+    gradeBand: 'junior',
+    examScope: 'midterm',
+    evidenceTurnIndices: [1, 3, 4],
+    distractorTurnIndices: [0, 2],
+    connectedSpeechTips: [
+      { phrase: 'sunny today, but tomorrow', soundsLike: 'SU-ni-tə-dei / bət-tə-MO-rou', noteZh: '对比今天晴与明天有风小雨，选明天天气' },
+      { phrase: 'right outside the', soundsLike: 'rai-taut-SAID-ðə', noteZh: 'right 尾音 t 顺连 outside，定位南门外' },
+      { phrase: 'folding umbrellas', soundsLike: 'FOUL-ding-əm-BRE-ləz', noteZh: '抓住出行携带物：折叠伞 + 热三明治' },
+    ],
+  },
+  'ls-g7b-05': {
+    accent: 'UK',
+    gradeBand: 'junior',
+    examScope: 'final',
+    evidenceTurnIndices: [1, 3, 5, 7],
+    distractorTurnIndices: [2, 4, 6],
+    connectedSpeechTips: [
+      { phrase: 'beat the crowd', soundsLike: 'bee-ðə-KRAUD', noteZh: 'beat 尾音 t 失爆，意为“错峰避开人潮”' },
+      { phrase: 'awesome, yet the', soundsLike: 'AW-səm / yet-ðə', noteZh: 'yet 转折，真正最震撼的是水下救援机器人' },
+      { phrase: 'half price', soundsLike: 'haaf-PRAIS', noteZh: '成人 40 元半价 → 学生票 20 元' },
+    ],
+  },
+  'ls-g7b-06': {
+    accent: 'US',
+    gradeBand: 'junior',
+    examScope: 'final',
+    evidenceTurnIndices: [1, 2, 3, 4],
+    distractorTurnIndices: [0],
+    connectedSpeechTips: [
+      { phrase: 'thirty minutes later', soundsLike: 'THUR-di-MI-nits-LEI-dər', noteZh: '原定 7:30 加 30 分钟 → 实际 8:00 发车' },
+      { phrase: 'pick everyone up', soundsLike: 'pi-KEV-ri-wun-up', noteZh: '连续辅元连读，地点改为 Gate 3' },
+      { phrase: 'eighteen ... four new', soundsLike: 'ei-TEEN + for = 22', noteZh: '注意总人数要相加：18 + 4 = 22 人' },
+    ],
+  },
+  'ls-g8a14-07': {
+    accent: 'UK',
+    gradeBand: 'junior',
+    examScope: 'midterm',
+    evidenceTurnIndices: [1, 3, 5, 7],
+    distractorTurnIndices: [0, 2, 4],
+    connectedSpeechTips: [
+      { phrase: 'used to shoot', soundsLike: 'YOOS-tə-shoot', noteZh: 'used to 表过去频率（每月一次），but now 引出当前频率（每周两次）' },
+      { phrase: 'light and shadow', soundsLike: 'lai-tən-SHA-dou', noteZh: 'and 弱读为 /ən/，定位雨天木屋活动' },
+      { phrase: 'right after the rain', soundsLike: 'rai-taaf-tə-ðə-rein', noteZh: '迅速捕捉最自豪照片主角：抱着松果的金松鼠' },
+    ],
+  },
+  'ls-g8a14-08': {
+    accent: 'US',
+    gradeBand: 'junior',
+    examScope: 'midterm',
+    evidenceTurnIndices: [1, 2, 4],
+    distractorTurnIndices: [0, 3],
+    connectedSpeechTips: [
+      { phrase: 'biggest screen, but', soundsLike: 'BI-gist-skreen-bət', noteZh: 'but 转折：最终因音响更清晰定下 Maple Theater' },
+      { phrase: 'matters the most', soundsLike: 'MA-dərz-ðə-moust', noteZh: '美音 t 闪音，强调决定性原因：现场演唱与吉他' },
+      { phrase: 'while Tina is quieter', soundsLike: 'wail-TEE-nə-iz-KWAI-ə-dər', noteZh: 'while 对比双胞胎分工：Tara 唱、Tina 弹钢琴' },
+    ],
+  },
+  'ls-g8a14-09': {
+    accent: 'UK',
+    gradeBand: 'junior',
+    examScope: 'midterm',
+    evidenceTurnIndices: [1, 2, 3, 4],
+    distractorTurnIndices: [0],
+    connectedSpeechTips: [
+      { phrase: 'twelve kilometers long', soundsLike: 'twelv-ki-LO-mi-təz-long', noteZh: '全程 12 公里，区分半程 6 公里补给站' },
+      { phrase: 'is not allowed', soundsLike: 'iz-no-tə-LAUD', noteZh: '严禁动作信号词：不得超越领骑教练' },
+      { phrase: 'at the exact same hour', soundsLike: 'ət-ði-ig-ZAKT-seim-auə', noteZh: '下雨顺延到周日，时间点不变仍是 8:30' },
+    ],
+  },
+  'ls-g8a58-10': {
+    accent: 'US',
+    gradeBand: 'junior',
+    examScope: 'final',
+    evidenceTurnIndices: [1, 3, 5, 6, 7],
+    distractorTurnIndices: [0, 2, 4],
+    connectedSpeechTips: [
+      { phrase: 'Before watching it, I planned', soundsLike: 'bi-FOR-wo-ching-it', noteZh: 'pilot 是过去的打算，Now 引出当前梦想 marine engineer' },
+      { phrase: 'Count me in', soundsLike: 'kaunt-mi-IN', noteZh: '地道口语“算我一个”，紧跟关键时间运算' },
+      { phrase: 'ten minutes early', soundsLike: 'ten-MI-nits-UR-li', noteZh: '6:40 提前 10 分钟到达 → 6:30' },
+    ],
+  },
+  'ls-g8a58-11': {
+    accent: 'UK',
+    gradeBand: 'senior',
+    examScope: 'final',
+    evidenceTurnIndices: [1, 2, 3, 4],
+    distractorTurnIndices: [0],
+    connectedSpeechTips: [
+      { phrase: 'instead of shipping', soundsLike: 'in-STE-dəv-SHI-ping', noteZh: 'instead of 排除远距离农场运输，锁定屋顶种植' },
+      { phrase: 'about sixty percent', soundsLike: 'ə-BAUT-SIK-sti-pə-sent', noteZh: '清晰区分 60%（sixty）与 16%（sixteen）' },
+      { phrase: 'from four to five thirty', soundsLike: 'frəm-for-tə-faiv-THUR-ti', noteZh: '开放时长换算：4:00 到 5:30 = 1.5 小时' },
+    ],
+  },
+  'ls-g8a58-12': {
+    accent: 'US',
+    gradeBand: 'junior',
+    examScope: 'final',
+    evidenceTurnIndices: [2, 4, 6],
+    distractorTurnIndices: [1, 3, 5],
+    connectedSpeechTips: [
+      { phrase: 'Three? — Two ripe mangoes', soundsLike: 'three? / two-raip-MANG-gouz', noteZh: '否定猜测 3 个，实际只需要 2 个芒果' },
+      { phrase: 'at the bottom first', soundsLike: 'ət-ðə-BO-dəm-furst', noteZh: '流程顺序词 first 锁定最底层：三勺烤燕麦' },
+      { phrase: 'Just before serving', soundsLike: 'jəs-bi-FOR-sur-ving', noteZh: 'just 尾音 t 略读，定位加蜂蜜的准确时机' },
+    ],
+  },
+  'ls-comp-13': {
+    accent: 'US',
+    gradeBand: 'senior',
+    examScope: 'final',
+    evidenceTurnIndices: [0, 3, 4, 5],
+    distractorTurnIndices: [1, 2],
+    connectedSpeechTips: [
+      { phrase: 'still is not dry', soundsLike: 'stil-iz-not-DRAI', noteZh: '同义转换关键点：not dry = still wet（展板还没干）' },
+      { phrase: 'from B12 to C08', soundsLike: 'frəm-bee-twelv-tə-see-ou-eit', noteZh: 'B12 无电源插座 → 迁至主舞台旁 C08' },
+      { phrase: 'even better', soundsLike: 'EE-vən-BE-dər', noteZh: '语气词 even better 直接反映 Daniel 高兴的态度' },
+    ],
+  },
+  'ls-comp-14': {
+    accent: 'UK',
+    gradeBand: 'senior',
+    examScope: 'final',
+    evidenceTurnIndices: [1, 2, 3, 4],
+    distractorTurnIndices: [0],
+    connectedSpeechTips: [
+      { phrase: 'seven forty-five until nine fifteen', soundsLike: 'SE-vən-FOR-ti-faiv / nain-fif-TEEN', noteZh: '时长换算：9:15 - 7:45 = 1 小时 30 分钟' },
+      { phrase: 'adjusted to the dark', soundsLike: 'ə-JUS-tid-tə-ðə-daak', noteZh: '解释关掉手机白光的原因：保护暗光视觉适应' },
+      { phrase: 'three groups of twelve', soundsLike: 'three-groops-əv-twelv', noteZh: '总人数 36，每组人数是 12（别误选 3 或 36）' },
+    ],
+  },
+};
+
+function recommendedRateForBand(band: 'primary' | 'junior' | 'senior'): number {
+  if (band === 'primary') return 0.85;
+  if (band === 'senior') return 1.05;
+  return 1.0;
+}
+
+function extractWhKeywordGuide(prompt: string): string {
+  const clean = prompt.trim();
+  const lower = clean.toLowerCase();
+  if (/^how much\b/.test(lower)) return '听价格/数量 · 留心原价与优惠核算';
+  if (/^how many\b/.test(lower)) return '听具体个数 · 核对总数还是单项数';
+  if (/^how long\b/.test(lower)) return '听持续时长 · 起止时间相减换算';
+  if (/^how often\b/.test(lower)) return '听频率词 · 区分过去与现在变化';
+  if (/^how does\b|^how will\b|^how is\b/.test(lower)) return '听方式/态度 · 抓动词短语或语气词';
+  if (/^when\b|^what time\b/.test(lower)) return '听时间点 · 提防提前/推迟加减陷阱';
+  if (/^where\b/.test(lower)) return '听地点方位 · 留心改址或楼层区分';
+  if (/^why\b/.test(lower)) return '听因果线索 · 抓 because / since / so';
+  if (/^which\b/.test(lower)) return '听对比选项 · 留心 but / yet 后反转';
+  if (/not allowed/i.test(lower)) return '听禁止条款 · 抓 not allowed / mustn’t';
+  return '抓核心名词与转折词 · 定位关键证据句';
+}
+
+/**
+ * Returns intensive-listening metadata (US/UK accent, K1-K12 gradeBand, midterm/final scope,
+ * recommended playback rate, evidence/distractor turn highlights, authentic connected-speech
+ * phonetic tips, and per-question WH-keyword guides) for any pack in `LISTENING_EXAM_PACKS`.
+ */
+export function getPackListeningAnnotations(packId: string): PackListeningAnnotation {
+  const pack = LISTENING_EXAM_PACKS.find((p) => p.id === packId);
+  const curated = CURATED_PACK_ANNOTATIONS[packId];
+
+  const questionKeywords: Record<string, string> = {};
+  if (pack) {
+    for (const q of pack.questions) {
+      questionKeywords[q.id] = extractWhKeywordGuide(q.prompt);
+    }
+  }
+
+  if (curated) {
+    return {
+      accent: curated.accent,
+      gradeBand: curated.gradeBand,
+      examScope: curated.examScope,
+      recommendedRate: recommendedRateForBand(curated.gradeBand),
+      evidenceTurnIndices: [...curated.evidenceTurnIndices],
+      distractorTurnIndices: [...curated.distractorTurnIndices],
+      connectedSpeechTips: curated.connectedSpeechTips.map((t) => ({ ...t })),
+      questionKeywords,
+    };
+  }
+
+  // Automatic fallback for any future or comprehensive synthetic track ID
+  const turnCount = pack?.dialogueTurns.length ?? 4;
+  const evidenceTurnIndices: number[] = [];
+  const distractorTurnIndices: number[] = [];
+  for (let i = 0; i < turnCount; i += 1) {
+    if (i % 2 === 1) evidenceTurnIndices.push(i);
+    else distractorTurnIndices.push(i);
+  }
+  const fallbackScope: 'midterm' | 'final' =
+    pack?.stageBand === 'g7a' || pack?.stageBand === 'g8a_1_4' ? 'midterm' : 'final';
+  return {
+    accent: 'US',
+    gradeBand: 'junior',
+    examScope: fallbackScope,
+    recommendedRate: 1.0,
+    evidenceTurnIndices,
+    distractorTurnIndices,
+    connectedSpeechTips: [
+      {
+        phrase: 'but / however / actually',
+        soundsLike: 'bət / hau-E-vər / AK-chə-li',
+        noteZh: '转折信号词一出，紧跟其后的信息往往才是最终证据',
+      },
+    ],
+    questionKeywords,
+  };
+}

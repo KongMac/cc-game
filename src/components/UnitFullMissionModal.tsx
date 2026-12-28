@@ -11,6 +11,7 @@ import {
   Volume2,
   X,
 } from 'lucide-react';
+import { getListeningAudioEntry } from '../data/listeningAudioManifest';
 import { SECTORS } from '../data/sectors';
 import {
   clearUnitMissionDraft,
@@ -29,10 +30,19 @@ import {
 } from '../data/unitFullMissionEngine';
 import type { SectorId, WrongBounty } from '../types/game';
 import {
+  recordListeningAttempt,
+  type ListeningAnalyticsType,
+} from '../utils/antiMemorizeEngine';
+import {
   isWeChatMpLearningMode,
   sanitizeTacticalCopyForMp,
 } from '../utils/mpCompliance';
-import { SFX, speakEnglish, stopSpeech } from '../utils/sound';
+import {
+  SFX,
+  playListeningTrack,
+  stopListeningLoop,
+  stopSpeech,
+} from '../utils/sound';
 import {
   IconBolt,
   IconBook,
@@ -66,8 +76,116 @@ export interface UnitFullMissionModalProps {
 type ModalStage = 'lobby' | 'runner' | 'report';
 
 const MAX_MISSION_AUDIO_PLAYS = 2;
-const REVIEW_SPEED_OPTIONS = [0.75, 1.0, 1.15] as const;
+const REVIEW_SPEED_OPTIONS = [0.8, 1.0, 1.15] as const;
 const OPTION_LETTERS = ['A', 'B', 'C', 'D'] as const;
+
+interface ParsedMissionTurn {
+  speaker: 'M' | 'F' | 'N';
+  label: string;
+  text: string;
+}
+
+function parseMissionAudioTurns(itemId: string, audioTextEn: string): {
+  turns: ParsedMissionTurn[];
+  accent: 'US' | 'UK' | null;
+  hasNeuralMp3: boolean;
+} {
+  const entry = getListeningAudioEntry(itemId);
+  const accent: 'US' | 'UK' | null = entry ? entry.accent : null;
+  const hasNeuralMp3 = Boolean(entry);
+
+  // Parse inline speaker tags (Boy:/Girl:/Man:/Woman:/Mom:/Dad:/Teacher:/Guide:/M:/F:/W:)
+  const speakerRe =
+    /(?:^|\s)(Boy|Girl|Man|Woman|Mom|Mother|Dad|Father|Teacher|Guide|Student|Waiter|Clerk|Doctor|Host|Speaker|Announcer|Narrator|[MFW])\s*:/gi;
+  const matches = Array.from(audioTextEn.matchAll(speakerRe));
+  let parsedTurns: ParsedMissionTurn[] = [];
+
+  if (matches.length >= 2) {
+    for (let i = 0; i < matches.length; i += 1) {
+      const start = (matches[i].index ?? 0) + matches[i][0].length;
+      const end =
+        i + 1 < matches.length
+          ? (matches[i + 1].index ?? audioTextEn.length)
+          : audioTextEn.length;
+      const rawSpeaker = matches[i][1].toLowerCase();
+      const text = audioTextEn.slice(start, end).trim();
+      if (!text) continue;
+      const speaker: 'M' | 'F' | 'N' =
+        rawSpeaker === 'girl' ||
+        rawSpeaker === 'woman' ||
+        rawSpeaker === 'mom' ||
+        rawSpeaker === 'mother' ||
+        rawSpeaker === 'f' ||
+        rawSpeaker === 'w'
+          ? 'F'
+          : rawSpeaker === 'boy' ||
+              rawSpeaker === 'man' ||
+              rawSpeaker === 'dad' ||
+              rawSpeaker === 'father' ||
+              rawSpeaker === 'm'
+            ? 'M'
+            : i % 2 === 0
+              ? 'F'
+              : 'M';
+      parsedTurns.push({
+        speaker,
+        label: matches[i][1],
+        text,
+      });
+    }
+  }
+
+  if (parsedTurns.length === 0) {
+    // Sentence-split fallback so every sentence is clickable & loopable
+    const sentences = audioTextEn
+      .split(/(?<=[.!?])\s+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    parsedTurns =
+      sentences.length > 0
+        ? sentences.map((s, idx) => ({
+            speaker: idx % 2 === 0 ? 'F' : 'M',
+            label: `句 ${idx + 1}`,
+            text: s,
+          }))
+        : [{ speaker: 'N', label: '播报', text: audioTextEn }];
+  }
+
+  // Enrich parsed turns with manifest speaker tags when aligned
+  if (entry && entry.turns.length > 0) {
+    parsedTurns = parsedTurns.map((t, idx) => {
+      const mTurn = entry.turns[idx];
+      if (!mTurn) return t;
+      return {
+        ...t,
+        speaker: mTurn.speaker,
+        label:
+          t.label.startsWith('句 ')
+            ? mTurn.speaker === 'M'
+              ? '男声'
+              : mTurn.speaker === 'F'
+                ? '女声'
+                : '播报'
+            : t.label,
+      };
+    });
+  }
+
+  return { turns: parsedTurns, accent, hasNeuralMp3 };
+}
+
+function classifyMissionListeningType(
+  item: UnitMissionQuestionItem,
+  turnCount: number
+): ListeningAnalyticsType {
+  const combined = `${item.prompt} ${item.audioTextEn || ''}`;
+  if (/\b(\d+[:.]\d+|\$\d+|yuan|how much|what time|how long|how many|o'clock|price|cost|change)\b/i.test(combined)) {
+    return 'number_time_trap';
+  }
+  if (turnCount <= 2) return 'monologue';
+  if (turnCount >= 4) return 'long_dialogue';
+  return 'short_dialogue';
+}
 
 const PHASE_BRIEFING_ROWS: Array<{
   key: UnitMissionSectionKey;
@@ -219,9 +337,27 @@ function UnitFullMissionModalInner({
   const [gradeResult, setGradeResult] = useState<UnitMissionGradeResult | null>(null);
   const [reportFilter, setReportFilter] = useState<'wrong' | 'listening' | 'all'>('wrong');
   const [reviewListenSpeed, setReviewListenSpeed] = useState<number>(() =>
-    speechRate <= 0.82 ? 0.75 : speechRate >= 1.08 ? 1.15 : 1.0
+    speechRate <= 0.85 ? 0.8 : speechRate >= 1.08 ? 1.15 : 1.0
   );
   const [expandedReviewIds, setExpandedReviewIds] = useState<Record<string, boolean>>({});
+  const [reviewPlayingItemId, setReviewPlayingItemId] = useState<string | null>(null);
+  const [reviewActiveTurnIdx, setReviewActiveTurnIdx] = useState<number>(-1);
+  const [reviewLoopTarget, setReviewLoopTarget] = useState<{ itemId: string; turnIdx: number } | null>(null);
+
+  const chimeTimerRef = useRef<number | null>(null);
+  const clearAllMissionAudio = useCallback(() => {
+    if (chimeTimerRef.current !== null) {
+      window.clearTimeout(chimeTimerRef.current);
+      chimeTimerRef.current = null;
+    }
+    stopListeningLoop();
+    stopSpeech();
+    setReviewPlayingItemId(null);
+    setReviewActiveTurnIdx(-1);
+    setReviewLoopTarget(null);
+  }, []);
+
+  useEffect(() => () => clearAllMissionAudio(), [clearAllMissionAudio]);
 
   const runnerScrollRef = useRef<HTMLDivElement | null>(null);
   const autoSubmittedRef = useRef(false);
@@ -296,7 +432,7 @@ function UnitFullMissionModalInner({
       finalElapsedSec: number,
       timedOut = false
     ) => {
-      stopSpeech();
+      clearAllMissionAudio();
       const graded = gradeUnitFullMission(
         accountId,
         activePaper,
@@ -306,6 +442,24 @@ function UnitFullMissionModalInner({
         timedOut
       );
       clearUnitMissionDraft(accountId, activePaper.sectorId);
+
+      // Record Phase 1 listening items into Parent Listening Heatmap analytics
+      const listeningSec = activePaper.sections.find((s) => s.key === 'listening');
+      if (listeningSec) {
+        for (const lItem of listeningSec.items) {
+          const chosen = finalAnswers[lItem.id];
+          const isCorrect = typeof chosen === 'number' && chosen === lItem.answerIndex;
+          const parsed = lItem.audioTextEn
+            ? parseMissionAudioTurns(lItem.id, lItem.audioTextEn)
+            : { turns: [], accent: null, hasNeuralMp3: false };
+          recordListeningAttempt(accountId, {
+            taskType: classifyMissionListeningType(lItem, parsed.turns.length),
+            correct: isCorrect,
+            playsUsed: Math.max(1, audioPlayCountsRef.current[lItem.id] || 1),
+            playbackRate: 1.0,
+          });
+        }
+      }
 
       // Push wrong items to Shadow Bounty Board if callback provided
       if (onRecordWrongBounties && graded.wrongItems.length > 0) {
@@ -342,7 +496,7 @@ function UnitFullMissionModalInner({
       }
       onCompleteMission(graded);
     },
-    [accountId, passThresholdPct, onCompleteMission, onRecordWrongBounties]
+    [accountId, clearAllMissionAudio, passThresholdPct, onCompleteMission, onRecordWrongBounties]
   );
 
   // 1-second live tactical countdown + 5-second auto-draft checkpoint while in runner stage
@@ -386,7 +540,7 @@ function UnitFullMissionModalInner({
 
   // Escape key closes modal safely (auto-saves draft including audioPlayCounts if running)
   const handleSafeClose = useCallback(() => {
-    stopSpeech();
+    clearAllMissionAudio();
     if (stage === 'runner' && paperRef.current) {
       persistCurrentDraft(
         paperRef.current,
@@ -398,7 +552,7 @@ function UnitFullMissionModalInner({
       );
     }
     onClose();
-  }, [stage, persistCurrentDraft, onClose]);
+  }, [clearAllMissionAudio, stage, persistCurrentDraft, onClose]);
 
   useEffect(() => {
     if (!open) return;
@@ -477,7 +631,7 @@ function UnitFullMissionModalInner({
     []
   );
 
-  // Strict exam-standard 2-play cap at 1.0x speed during active mission (persisted across reloads!)
+  // Strict 2-play cap at 1.0x speed during active mission with warm Ding-Dong chime + Studio Neural MP3!
   const handlePlayMissionAudio = useCallback(
     (itemId: string, audioTextEn: string) => {
       const used = audioPlayCountsRef.current[itemId] || 0;
@@ -496,9 +650,71 @@ function UnitFullMissionModalInner({
         elapsedRef.current,
         nextCounts
       );
-      speakEnglish(audioTextEn, 1.0);
+      clearAllMissionAudio();
+      SFX.examChime();
+      const parsed = parseMissionAudioTurns(itemId, audioTextEn);
+      chimeTimerRef.current = window.setTimeout(() => {
+        chimeTimerRef.current = null;
+        playListeningTrack(itemId, parsed.turns, { rate: 1.0 });
+      }, 420);
     },
-    [persistCurrentDraft]
+    [clearAllMissionAudio, persistCurrentDraft]
+  );
+
+  const handlePlayReviewFull = useCallback(
+    (itemId: string, audioTextEn: string) => {
+      clearAllMissionAudio();
+      const parsed = parseMissionAudioTurns(itemId, audioTextEn);
+      setReviewPlayingItemId(itemId);
+      setReviewActiveTurnIdx(0);
+      playListeningTrack(itemId, parsed.turns, {
+        rate: reviewListenSpeed,
+        onTurnStart: (idx) => setReviewActiveTurnIdx(idx),
+        onEnd: () => {
+          setReviewPlayingItemId(null);
+          setReviewActiveTurnIdx(-1);
+        },
+      });
+    },
+    [clearAllMissionAudio, reviewListenSpeed]
+  );
+
+  const handlePlayReviewSingleTurn = useCallback(
+    (itemId: string, audioTextEn: string, turnIdx: number) => {
+      clearAllMissionAudio();
+      const parsed = parseMissionAudioTurns(itemId, audioTextEn);
+      setReviewPlayingItemId(itemId);
+      setReviewActiveTurnIdx(turnIdx);
+      playListeningTrack(itemId, parsed.turns, {
+        rate: reviewListenSpeed,
+        startTurnIndex: turnIdx,
+        stopAfterTurnIndex: turnIdx,
+        onTurnStart: (idx) => setReviewActiveTurnIdx(idx),
+        onEnd: () => {
+          setReviewPlayingItemId(null);
+          setReviewActiveTurnIdx(-1);
+        },
+      });
+    },
+    [clearAllMissionAudio, reviewListenSpeed]
+  );
+
+  const handleToggleReviewLoopTurn = useCallback(
+    (itemId: string, audioTextEn: string, turnIdx: number) => {
+      const isSame = reviewLoopTarget?.itemId === itemId && reviewLoopTarget?.turnIdx === turnIdx;
+      clearAllMissionAudio();
+      if (isSame) return;
+      const parsed = parseMissionAudioTurns(itemId, audioTextEn);
+      setReviewPlayingItemId(itemId);
+      setReviewActiveTurnIdx(turnIdx);
+      setReviewLoopTarget({ itemId, turnIdx });
+      playListeningTrack(itemId, parsed.turns, {
+        rate: reviewListenSpeed,
+        loopTurnIndex: turnIdx,
+        onTurnStart: (idx) => setReviewActiveTurnIdx(idx),
+      });
+    },
+    [clearAllMissionAudio, reviewListenSpeed, reviewLoopTarget]
   );
 
   const handleSelectOption = useCallback(
@@ -1607,40 +1823,50 @@ function UnitFullMissionModalInner({
                         </div>
 
                         <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-                          {item.audioTextEn && (
-                            <button
-                              id={`btn-mission-audio-${item.indexInPaper}`}
-                              type="button"
-                              disabled={audioLocked}
-                              onClick={() => handlePlayMissionAudio(item.id, item.audioTextEn!)}
-                              style={{
-                                minHeight: '34px',
-                                padding: '0 10px',
-                                borderRadius: '7px',
-                                background: audioLocked
-                                  ? '#161D2A'
-                                  : 'rgba(56, 189, 248, 0.12)',
-                                border: audioLocked
-                                  ? '1px solid rgba(255, 255, 255, 0.08)'
-                                  : '1px solid rgba(56, 189, 248, 0.36)',
-                                color: audioLocked ? '#64748B' : '#7DD3FC',
-                                fontSize: '12px',
-                                fontWeight: 700,
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: '5px',
-                                cursor: audioLocked ? 'not-allowed' : 'pointer',
-                                opacity: audioLocked ? 0.72 : 1,
-                              }}
-                            >
-                              <Volume2 size={13} />
-                              <span>
-                                {audioLocked
-                                  ? '已听完 2 遍（结算复盘可无限回听）'
-                                  : `播放声呐录音（剩余 ${playsLeft} / ${MAX_MISSION_AUDIO_PLAYS} 遍）`}
-                              </span>
-                            </button>
-                          )}
+                          {item.audioTextEn && (() => {
+                            const neuralEntry = getListeningAudioEntry(item.id);
+                            return (
+                              <>
+                                {neuralEntry && (
+                                  <span className="listen-neural-badge">
+                                    真人神经语音 · {neuralEntry.accent}
+                                  </span>
+                                )}
+                                <button
+                                  id={`btn-mission-audio-${item.indexInPaper}`}
+                                  type="button"
+                                  disabled={audioLocked}
+                                  onClick={() => handlePlayMissionAudio(item.id, item.audioTextEn!)}
+                                  style={{
+                                    minHeight: '34px',
+                                    padding: '0 10px',
+                                    borderRadius: '7px',
+                                    background: audioLocked
+                                      ? '#161D2A'
+                                      : 'rgba(56, 189, 248, 0.12)',
+                                    border: audioLocked
+                                      ? '1px solid rgba(255, 255, 255, 0.08)'
+                                      : '1px solid rgba(56, 189, 248, 0.36)',
+                                    color: audioLocked ? '#64748B' : '#7DD3FC',
+                                    fontSize: '12px',
+                                    fontWeight: 700,
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: '5px',
+                                    cursor: audioLocked ? 'not-allowed' : 'pointer',
+                                    opacity: audioLocked ? 0.72 : 1,
+                                  }}
+                                >
+                                  <Volume2 size={13} />
+                                  <span>
+                                    {audioLocked
+                                      ? '已听完 2 遍（结算复盘可无限回听）'
+                                      : `播放声呐录音（剩余 ${playsLeft} / ${MAX_MISSION_AUDIO_PLAYS} 遍）`}
+                                  </span>
+                                </button>
+                              </>
+                            );
+                          })()}
 
                           <button
                             type="button"
@@ -2491,29 +2717,25 @@ function UnitFullMissionModalInner({
                       全部 41 题解析
                     </button>
 
-                    {/* Review Speed Selector (0.75x / 1.0x / 1.15x) */}
-                    <div
-                      style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '4px',
-                        marginLeft: '4px',
-                      }}
-                    >
-                      <span style={{ fontSize: '11px', color: '#94A3B8' }}>复盘语速</span>
+                    {/* Review Speed Selector (0.8x / 1.0x / 1.15x) */}
+                    <div className="listen-speed-group" style={{ marginLeft: '4px' }}>
+                      <span style={{ fontSize: '11px', color: '#94A3B8', marginRight: '4px' }}>精听语速</span>
                       {REVIEW_SPEED_OPTIONS.map((spd) => {
                         const active = Math.abs(reviewListenSpeed - spd) < 0.01;
+                        const label = spd <= 0.85 ? '0.8× 拆听' : spd >= 1.1 ? '1.15× 提速' : '1.0× 标准';
                         return (
                           <button
                             key={spd}
                             type="button"
+                            className={`listen-speed-btn ${active ? 'active' : ''}`.trim()}
                             onClick={() => {
                               SFX.click();
+                              clearAllMissionAudio();
                               setReviewListenSpeed(spd);
                             }}
                             style={{
                               minHeight: '30px',
-                              padding: '0 7px',
+                              padding: '0 8px',
                               borderRadius: '6px',
                               fontFamily: 'var(--font-mono)',
                               fontSize: '11px',
@@ -2526,7 +2748,7 @@ function UnitFullMissionModalInner({
                               cursor: 'pointer',
                             }}
                           >
-                            {spd}×
+                            {label}
                           </button>
                         );
                       })}
@@ -2691,61 +2913,145 @@ function UnitFullMissionModalInner({
                               {safeText(item.explanation)}
                             </div>
 
-                            {item.audioTextEn && (
-                              <div
-                                style={{
-                                  padding: '9px 11px',
-                                  borderRadius: '8px',
-                                  background: '#0C1018',
-                                  border: '1px solid rgba(56, 189, 248, 0.24)',
-                                  display: 'flex',
-                                  flexDirection: 'column',
-                                  gap: '5px',
-                                }}
-                              >
+                            {item.audioTextEn && (() => {
+                              const parsedAudio = parseMissionAudioTurns(item.id, item.audioTextEn);
+                              const isThisPlaying = reviewPlayingItemId === item.id;
+                              const zhLines = item.audioTranscriptZh
+                                ? item.audioTranscriptZh.split('\n').map((s) => s.trim()).filter(Boolean)
+                                : [];
+
+                              return (
                                 <div
                                   style={{
+                                    padding: '10px 12px',
+                                    borderRadius: '10px',
+                                    background: '#0C1018',
+                                    border: '1px solid rgba(56, 189, 248, 0.24)',
                                     display: 'flex',
-                                    alignItems: 'center',
-                                    justifyContent: 'space-between',
+                                    flexDirection: 'column',
                                     gap: '8px',
-                                    flexWrap: 'wrap',
                                   }}
                                 >
-                                  <span style={{ fontSize: '11.5px', fontWeight: 700, color: '#7DD3FC' }}>
-                                    声呐双语精听原文（已解除 2 遍限制）
-                                  </span>
-                                  <button
-                                    type="button"
-                                    onClick={() => speakEnglish(item.audioTextEn!, reviewListenSpeed)}
+                                  <div
                                     style={{
-                                      minHeight: '32px',
-                                      padding: '0 10px',
-                                      borderRadius: '6px',
-                                      background: 'rgba(56, 189, 248, 0.14)',
-                                      border: '1px solid rgba(56, 189, 248, 0.35)',
-                                      color: '#7DD3FC',
-                                      fontSize: '11.5px',
-                                      fontWeight: 700,
-                                      display: 'inline-flex',
+                                      display: 'flex',
                                       alignItems: 'center',
-                                      gap: '5px',
-                                      cursor: 'pointer',
+                                      justifyContent: 'space-between',
+                                      gap: '8px',
+                                      flexWrap: 'wrap',
                                     }}
                                   >
-                                    <Volume2 size={12} /> 无限次反复精听 ({reviewListenSpeed}×)
-                                  </button>
-                                </div>
-                                <div style={{ fontSize: '12.8px', color: '#E2E8F0', lineHeight: 1.55 }}>
-                                  {item.audioTextEn}
-                                </div>
-                                {item.audioTranscriptZh && (
-                                  <div style={{ fontSize: '12px', color: '#94A3B8', lineHeight: 1.5 }}>
-                                    {item.audioTranscriptZh}
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                                      <span style={{ fontSize: '11.5px', fontWeight: 700, color: '#7DD3FC' }}>
+                                        声呐逐句精听复盘（点击任意一句单句重播 · 支持 A-B 循环）
+                                      </span>
+                                      {parsedAudio.hasNeuralMp3 && (
+                                        <span className="listen-neural-badge">
+                                          真人神经语音 · {parsedAudio.accent || 'US'}
+                                        </span>
+                                      )}
+                                    </div>
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                      <button
+                                        type="button"
+                                        onClick={() => handlePlayReviewFull(item.id, item.audioTextEn!)}
+                                        style={{
+                                          minHeight: '32px',
+                                          padding: '0 10px',
+                                          borderRadius: '6px',
+                                          background: 'rgba(56, 189, 248, 0.14)',
+                                          border: '1px solid rgba(56, 189, 248, 0.35)',
+                                          color: '#7DD3FC',
+                                          fontSize: '11.5px',
+                                          fontWeight: 700,
+                                          display: 'inline-flex',
+                                          alignItems: 'center',
+                                          gap: '5px',
+                                          cursor: 'pointer',
+                                        }}
+                                      >
+                                        <Volume2 size={12} /> 整段精听 ({reviewListenSpeed}×)
+                                      </button>
+                                      {isThisPlaying && (
+                                        <button
+                                          type="button"
+                                          onClick={clearAllMissionAudio}
+                                          style={{
+                                            minHeight: '32px',
+                                            padding: '0 9px',
+                                            borderRadius: '6px',
+                                            background: 'rgba(245, 158, 11, 0.14)',
+                                            border: '1px solid rgba(245, 158, 11, 0.38)',
+                                            color: '#FDE68A',
+                                            fontSize: '11.5px',
+                                            fontWeight: 700,
+                                            cursor: 'pointer',
+                                          }}
+                                        >
+                                          停止
+                                        </button>
+                                      )}
+                                    </div>
                                   </div>
-                                )}
-                              </div>
-                            )}
+
+                                  <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                                    {parsedAudio.turns.map((turn, tIdx) => {
+                                      const isTurnPlaying = isThisPlaying && reviewActiveTurnIdx === tIdx;
+                                      const isLooping =
+                                        reviewLoopTarget?.itemId === item.id &&
+                                        reviewLoopTarget?.turnIdx === tIdx;
+                                      return (
+                                        <div
+                                          key={`${item.id}-turn-${tIdx}`}
+                                          className={`listen-turn-row ${isTurnPlaying ? 'listen-turn-row--playing' : ''}`.trim()}
+                                          onClick={() =>
+                                            handlePlayReviewSingleTurn(item.id, item.audioTextEn!, tIdx)
+                                          }
+                                          role="button"
+                                          tabIndex={0}
+                                          onKeyDown={(e) => {
+                                            if (e.key === 'Enter' || e.key === ' ') {
+                                              e.preventDefault();
+                                              handlePlayReviewSingleTurn(item.id, item.audioTextEn!, tIdx);
+                                            }
+                                          }}
+                                        >
+                                          <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                                              <span className="listen-turn-badge">{turn.label}</span>
+                                              <span style={{ fontSize: '12.8px', color: '#E2E8F0', lineHeight: 1.5 }}>
+                                                {turn.text}
+                                              </span>
+                                            </div>
+                                            {zhLines[tIdx] && (
+                                              <span style={{ fontSize: '11.8px', color: '#94A3B8', lineHeight: 1.45 }}>
+                                                {zhLines[tIdx]}
+                                              </span>
+                                            )}
+                                          </div>
+                                          <button
+                                            type="button"
+                                            className={`btn-turn-loop ${isLooping ? 'active' : ''}`.trim()}
+                                            onClick={(e) => {
+                                              e.stopPropagation();
+                                              handleToggleReviewLoopTurn(item.id, item.audioTextEn!, tIdx);
+                                            }}
+                                          >
+                                            <RotateCcw size={11} /> {isLooping ? '停止循环' : '单句循环'}
+                                          </button>
+                                        </div>
+                                      );
+                                    })}
+                                  </div>
+
+                                  {zhLines.length > parsedAudio.turns.length && (
+                                    <div style={{ fontSize: '12px', color: '#94A3B8', lineHeight: 1.5 }}>
+                                      {item.audioTranscriptZh}
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })()}
                           </div>
                         )}
                       </div>

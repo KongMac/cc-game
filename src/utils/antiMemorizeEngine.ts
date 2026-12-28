@@ -2422,3 +2422,325 @@ export function getTransferMasterySummary(
     notebookSentenceCount: notebook.length,
   };
 }
+
+// ============================================================================
+// v20 LISTENING HEATMAP & FIRST/SECOND-PLAY ANALYTICS
+// (`apex_listening_stats_v1_<accountId>`)
+// - Seeds realistic demo telemetry strictly on `test` demo account
+// - Keeps `aaa` and all new/fresh accounts strictly at 0
+// ============================================================================
+
+export type ListeningAnalyticsType =
+  | 'short_dialogue'
+  | 'long_dialogue'
+  | 'monologue'
+  | 'number_time_trap'
+  | 'signal_catcher';
+
+export interface ListeningTypeStat {
+  taskType: ListeningAnalyticsType;
+  label: string;
+  attempts: number;
+  hits: number;
+  accuracyPct: number;
+}
+
+export interface ListeningAnalyticsSummary {
+  totalAttempts: number;
+  overallAccuracyPct: number;
+  firstPlayAttempts: number;
+  firstPlayAccuracyPct: number;
+  secondPlayAttempts: number;
+  secondPlayAccuracyPct: number;
+  fastSpeedClearedCount: number;
+  signalCatcherClearedCount: number;
+  weakestType: ListeningTypeStat | null;
+  byType: ListeningTypeStat[];
+}
+
+export const LISTENING_STATS_STORAGE_PREFIX = 'apex_listening_stats_v1_';
+
+const LISTENING_TYPE_ORDER: readonly ListeningAnalyticsType[] = [
+  'short_dialogue',
+  'long_dialogue',
+  'monologue',
+  'number_time_trap',
+  'signal_catcher',
+];
+
+const LISTENING_TYPE_LABELS: Record<ListeningAnalyticsType, string> = {
+  short_dialogue: '短对话理解',
+  long_dialogue: '长对话精听',
+  monologue: '独白信息抓取',
+  number_time_trap: '数字时间陷阱',
+  signal_catcher: '信号词抓捕',
+};
+
+interface PersistedListeningBucket {
+  attempts: number;
+  hits: number;
+}
+
+interface PersistedListeningStatsStore {
+  byType: Record<ListeningAnalyticsType, PersistedListeningBucket>;
+  firstPlayAttempts: number;
+  firstPlayHits: number;
+  secondPlayAttempts: number;
+  secondPlayHits: number;
+  fastSpeedClearedCount: number;
+  signalCatcherClearedCount: number;
+  trapStats: Record<string, PersistedListeningBucket>;
+  updatedAt: number;
+}
+
+function listeningStatsKeyForAccount(accountId: string): string {
+  return `${LISTENING_STATS_STORAGE_PREFIX}${sanitizeAccountId(accountId)}`;
+}
+
+function createDefaultListeningStatsStore(accountId: string): PersistedListeningStatsStore {
+  if (sanitizeAccountId(accountId) === 'test') {
+    // Realistic Day-5 demo telemetry: short 90%, long 78%, monologue 72%, number/time 62%, signal 81%;
+    // 1st-play 35/49 = 71% vs 2nd-play 15/17 = 88% (both sum coherently to 50/66 = 76% overall).
+    return {
+      byType: {
+        short_dialogue: { attempts: 10, hits: 9 },
+        long_dialogue: { attempts: 9, hits: 7 },
+        monologue: { attempts: 18, hits: 13 },
+        number_time_trap: { attempts: 13, hits: 8 },
+        signal_catcher: { attempts: 16, hits: 13 },
+      },
+      firstPlayAttempts: 49,
+      firstPlayHits: 35,
+      secondPlayAttempts: 17,
+      secondPlayHits: 15,
+      fastSpeedClearedCount: 6,
+      signalCatcherClearedCount: 13,
+      trapStats: {
+        teens_vs_tens: { attempts: 4, hits: 3 },
+        time_conversion: { attempts: 5, hits: 3 },
+        price_change: { attempts: 4, hits: 2 },
+        twist_reversal: { attempts: 3, hits: 3 },
+      },
+      updatedAt: Date.now() - 1800 * 1000,
+    };
+  }
+
+  return {
+    byType: {
+      short_dialogue: { attempts: 0, hits: 0 },
+      long_dialogue: { attempts: 0, hits: 0 },
+      monologue: { attempts: 0, hits: 0 },
+      number_time_trap: { attempts: 0, hits: 0 },
+      signal_catcher: { attempts: 0, hits: 0 },
+    },
+    firstPlayAttempts: 0,
+    firstPlayHits: 0,
+    secondPlayAttempts: 0,
+    secondPlayHits: 0,
+    fastSpeedClearedCount: 0,
+    signalCatcherClearedCount: 0,
+    trapStats: {},
+    updatedAt: 0,
+  };
+}
+
+function sanitizeListeningBucket(raw: unknown, fallback: PersistedListeningBucket): PersistedListeningBucket {
+  if (!raw || typeof raw !== 'object') return { ...fallback };
+  const obj = raw as Partial<PersistedListeningBucket>;
+  const attempts =
+    typeof obj.attempts === 'number' && Number.isFinite(obj.attempts)
+      ? Math.max(0, Math.floor(obj.attempts))
+      : fallback.attempts;
+  const rawHits =
+    typeof obj.hits === 'number' && Number.isFinite(obj.hits)
+      ? Math.max(0, Math.floor(obj.hits))
+      : fallback.hits;
+  return { attempts, hits: Math.min(attempts, rawHits) };
+}
+
+function loadListeningStatsStore(accountId: string): PersistedListeningStatsStore {
+  const fallback = createDefaultListeningStatsStore(accountId);
+  try {
+    const ls = getLocalStorageSafe();
+    if (!ls) return fallback;
+    const raw = ls.getItem(listeningStatsKeyForAccount(accountId));
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw) as Partial<PersistedListeningStatsStore> | null;
+    if (!parsed || typeof parsed !== 'object') return fallback;
+
+    const cleanByType = {} as Record<ListeningAnalyticsType, PersistedListeningBucket>;
+    const parsedByType = parsed.byType && typeof parsed.byType === 'object' ? parsed.byType : {};
+    for (const t of LISTENING_TYPE_ORDER) {
+      cleanByType[t] = sanitizeListeningBucket(
+        (parsedByType as Record<string, unknown>)[t],
+        fallback.byType[t]
+      );
+    }
+
+    const cleanNonNeg = (val: unknown, defVal: number) =>
+      typeof val === 'number' && Number.isFinite(val) ? Math.max(0, Math.floor(val)) : defVal;
+
+    const firstPlayAttempts = cleanNonNeg(parsed.firstPlayAttempts, fallback.firstPlayAttempts);
+    const firstPlayHits = Math.min(
+      firstPlayAttempts,
+      cleanNonNeg(parsed.firstPlayHits, fallback.firstPlayHits)
+    );
+    const secondPlayAttempts = cleanNonNeg(parsed.secondPlayAttempts, fallback.secondPlayAttempts);
+    const secondPlayHits = Math.min(
+      secondPlayAttempts,
+      cleanNonNeg(parsed.secondPlayHits, fallback.secondPlayHits)
+    );
+
+    const cleanTrapStats: Record<string, PersistedListeningBucket> = {};
+    if (parsed.trapStats && typeof parsed.trapStats === 'object') {
+      for (const [k, v] of Object.entries(parsed.trapStats)) {
+        if (!k.trim()) continue;
+        cleanTrapStats[k] = sanitizeListeningBucket(v, { attempts: 0, hits: 0 });
+      }
+    }
+
+    return {
+      byType: cleanByType,
+      firstPlayAttempts,
+      firstPlayHits,
+      secondPlayAttempts,
+      secondPlayHits,
+      fastSpeedClearedCount: cleanNonNeg(
+        parsed.fastSpeedClearedCount,
+        fallback.fastSpeedClearedCount
+      ),
+      signalCatcherClearedCount: cleanNonNeg(
+        parsed.signalCatcherClearedCount,
+        fallback.signalCatcherClearedCount
+      ),
+      trapStats: cleanTrapStats,
+      updatedAt:
+        typeof parsed.updatedAt === 'number' && Number.isFinite(parsed.updatedAt)
+          ? parsed.updatedAt
+          : 0,
+    };
+  } catch {
+    return fallback;
+  }
+}
+
+function saveListeningStatsStore(accountId: string, store: PersistedListeningStatsStore): void {
+  try {
+    const ls = getLocalStorageSafe();
+    if (!ls) return;
+    ls.setItem(listeningStatsKeyForAccount(accountId), JSON.stringify(store));
+  } catch {
+    // Ignore storage quota or private-mode restrictions cleanly
+  }
+}
+
+/**
+ * Records a listening attempt with play count (1st-play vs 2nd-play), playback speed, and optional trap category.
+ */
+export function recordListeningAttempt(
+  accountId: string,
+  payload: {
+    taskType: ListeningAnalyticsType;
+    correct: boolean;
+    playsUsed: number;
+    playbackRate?: number;
+    trapType?: string;
+  }
+): void {
+  const store = loadListeningStatsStore(accountId);
+  const taskType: ListeningAnalyticsType = LISTENING_TYPE_ORDER.includes(payload.taskType)
+    ? payload.taskType
+    : 'short_dialogue';
+  const bucket = store.byType[taskType];
+  bucket.attempts += 1;
+  if (payload.correct) {
+    bucket.hits += 1;
+  }
+
+  const plays = Number.isFinite(payload.playsUsed) ? Math.max(1, Math.floor(payload.playsUsed)) : 1;
+  if (plays <= 1) {
+    store.firstPlayAttempts += 1;
+    if (payload.correct) store.firstPlayHits += 1;
+  } else {
+    store.secondPlayAttempts += 1;
+    if (payload.correct) store.secondPlayHits += 1;
+  }
+
+  if (payload.correct && typeof payload.playbackRate === 'number' && payload.playbackRate >= 1.1) {
+    store.fastSpeedClearedCount += 1;
+  }
+
+  if (payload.correct && taskType === 'signal_catcher') {
+    store.signalCatcherClearedCount += 1;
+  }
+
+  if (payload.trapType && payload.trapType.trim()) {
+    const trapKey = payload.trapType.trim();
+    const prevTrap = store.trapStats[trapKey] || { attempts: 0, hits: 0 };
+    store.trapStats[trapKey] = {
+      attempts: prevTrap.attempts + 1,
+      hits: prevTrap.hits + (payload.correct ? 1 : 0),
+    };
+  }
+
+  store.updatedAt = Date.now();
+  saveListeningStatsStore(accountId, store);
+}
+
+/**
+ * Returns structured 5-type listening heatmap & 1st-vs-2nd-play diagnostics for Parent Dashboard.
+ */
+export function getListeningAnalyticsSummary(accountId: string): ListeningAnalyticsSummary {
+  const store = loadListeningStatsStore(accountId);
+  let totalAttempts = 0;
+  let totalHits = 0;
+
+  const byType: ListeningTypeStat[] = LISTENING_TYPE_ORDER.map((taskType) => {
+    const b = store.byType[taskType] || { attempts: 0, hits: 0 };
+    totalAttempts += b.attempts;
+    totalHits += b.hits;
+    return {
+      taskType,
+      label: LISTENING_TYPE_LABELS[taskType],
+      attempts: b.attempts,
+      hits: b.hits,
+      accuracyPct: b.attempts > 0 ? Math.round((b.hits / b.attempts) * 100) : 0,
+    };
+  });
+
+  const attemptedTypes = byType.filter((item) => item.attempts > 0);
+  let weakestType: ListeningTypeStat | null = null;
+  for (const item of attemptedTypes) {
+    if (
+      !weakestType ||
+      item.accuracyPct < weakestType.accuracyPct ||
+      (item.accuracyPct === weakestType.accuracyPct && item.attempts > weakestType.attempts)
+    ) {
+      weakestType = item;
+    }
+  }
+
+  const overallAccuracyPct = totalAttempts > 0 ? Math.round((totalHits / totalAttempts) * 100) : 0;
+  const firstPlayAccuracyPct =
+    store.firstPlayAttempts > 0
+      ? Math.round((store.firstPlayHits / store.firstPlayAttempts) * 100)
+      : 0;
+  const secondPlayAccuracyPct =
+    store.secondPlayAttempts > 0
+      ? Math.round((store.secondPlayHits / store.secondPlayAttempts) * 100)
+      : 0;
+
+  return {
+    totalAttempts,
+    overallAccuracyPct,
+    firstPlayAttempts: store.firstPlayAttempts,
+    firstPlayAccuracyPct,
+    secondPlayAttempts: store.secondPlayAttempts,
+    secondPlayAccuracyPct,
+    fastSpeedClearedCount: store.fastSpeedClearedCount,
+    signalCatcherClearedCount: store.signalCatcherClearedCount,
+    weakestType,
+    byType,
+  };
+}
+

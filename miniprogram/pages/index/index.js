@@ -1,11 +1,46 @@
 const app = getApp();
+const { getListeningDrillsByScope } = require('../../data/quickVocab');
+const audioPlayer = require('../../utils/audioPlayer');
+
+const OPTION_LABELS = ['A', 'B', 'C', 'D'];
+const SCOPE_OPTIONS = [
+  { id: 'all', label: '全部题组' },
+  { id: 'midterm', label: '期中前半册' },
+  { id: 'final', label: '期末全册' },
+];
+const SPEED_OPTIONS = [
+  { value: 0.8, label: '0.8× 拆听' },
+  { value: 1.0, label: '1.0× 标准原速' },
+  { value: 1.15, label: '1.15× 提速' },
+];
+
+function formatClock(sec) {
+  const safe = Math.max(0, Math.floor(Number(sec) || 0));
+  const m = Math.floor(safe / 60);
+  const s = safe % 60;
+  return `${m}:${String(s).padStart(2, '0')}`;
+}
 
 Page({
   data: {
-    webUrl: '',
-    loadError: false,
-    errorDetail: '',
-    isLoaded: false,
+    optionLabels: OPTION_LABELS,
+    scopeOptions: SCOPE_OPTIONS,
+    speedOptions: SPEED_OPTIONS,
+    activeScope: 'all',
+    filteredDrills: [],
+    activeDrillIndex: 0,
+    currentDrill: null,
+    playbackRate: 1.0,
+    isPlaying: false,
+    activeTurnIndex: -1,
+    loopTurnIndex: -1,
+    progressPct: 0,
+    progressText: '0:00 / 0:00',
+    showTranscript: false,
+    audioNotice: '',
+    answered: false,
+    selectedOption: -1,
+    isCorrect: false,
   },
 
   onLoad(options) {
@@ -16,153 +51,210 @@ Page({
       });
     }
 
-    const extraParams = {
-      mp_mode: 'learning',
-    };
-    if (options && options.mode) {
-      extraParams.mp_mode = options.mode === 'learning' ? 'learning' : options.mode;
-    }
-    if (options && options.universe) {
-      extraParams.universe = options.universe;
-    }
-    if (options && options.guest) {
-      extraParams.guest = options.guest;
-    }
-    if (options && options.fromShare) {
-      extraParams.fromShare = options.fromShare;
-    }
-    if (options && options.tab) {
-      extraParams.tab = options.tab;
-    }
+    const reqScope = options && (options.scope === 'midterm' || options.scope === 'final')
+      ? options.scope
+      : 'all';
 
-    this._launchParams = extraParams;
+    // 预热远端音频清单（离线或未配域名时静默降级，绝不抛错）
+    audioPlayer.getManifest(false);
+    this.applyScope(reqScope, 0);
+  },
+
+  onHide() {
+    this.stopAudioCleanly();
+  },
+
+  onUnload() {
+    this.stopAudioCleanly();
+  },
+
+  applyScope(scope, startIdx) {
+    this.stopAudioCleanly();
+    const list = getListeningDrillsByScope(scope);
+    const safeIdx = Math.max(0, Math.min(list.length - 1, Number(startIdx) || 0));
+    const drill = list[safeIdx] || null;
+    const recRate = drill && drill.recommendedRate ? drill.recommendedRate : 1.0;
+    audioPlayer.setPlaybackRate(recRate);
 
     this.setData({
-      webUrl: app.buildWebViewUrl(extraParams),
-      loadError: false,
-      errorDetail: '',
+      activeScope: scope,
+      filteredDrills: list,
+      activeDrillIndex: safeIdx,
+      currentDrill: drill,
+      playbackRate: recRate,
+      showTranscript: false,
+      audioNotice: '',
+      answered: false,
+      selectedOption: -1,
+      isCorrect: false,
+      progressPct: 0,
+      progressText: '0:00 / 0:00',
     });
   },
 
-  onShow() {
-    if (app.globalData.reviewSafeFreeMode) {
+  stopAudioCleanly() {
+    audioPlayer.stop();
+    this.setData({
+      isPlaying: false,
+      activeTurnIndex: -1,
+      loopTurnIndex: -1,
+    });
+  },
+
+  onSelectScope(event) {
+    const nextScope = event.currentTarget.dataset.scope || 'all';
+    if (nextScope === this.data.activeScope) return;
+    this.applyScope(nextScope, 0);
+  },
+
+  onSelectDrill(event) {
+    const idx = Number(event.currentTarget.dataset.idx);
+    if (!Number.isFinite(idx) || idx === this.data.activeDrillIndex) return;
+    this.applyScope(this.data.activeScope, idx);
+  },
+
+  onSelectSpeed(event) {
+    const rate = Number(event.currentTarget.dataset.rate) || 1.0;
+    const applied = audioPlayer.setPlaybackRate(rate);
+    this.setData({ playbackRate: applied });
+  },
+
+  onTogglePlayFull() {
+    const drill = this.data.currentDrill;
+    if (!drill) return;
+
+    if (this.data.isPlaying && this.data.loopTurnIndex === -1) {
+      this.stopAudioCleanly();
       return;
     }
-    // 消费正式商户支付页回传的结果，并附带回调参数刷新 WebView
-    const payResult = app.globalData.pendingPayResult;
-    if (payResult && payResult.orderId) {
-      app.globalData.pendingPayResult = null;
-      const nextUrl = app.buildWebViewUrl(
-        Object.assign({}, this._launchParams || {}, {
-          payStatus: payResult.status || 'success',
-          payOrderId: payResult.orderId,
-          payPlanId: payResult.planId || '',
-          payMode: payResult.mode || 'live',
-          payTxId: payResult.transactionId || '',
-          payTs: String(payResult.timestamp || Date.now()),
-          tab: payResult.returnTab || 'parent',
-        }),
-      );
-      this.setData({
-        webUrl: nextUrl,
-        loadError: false,
-      });
-    }
+
+    this.setData({
+      isPlaying: true,
+      loopTurnIndex: -1,
+      activeTurnIndex: 0,
+      audioNotice: '',
+      progressPct: 0,
+    });
+
+    audioPlayer.playTrack(drill.id, {
+      playbackRate: this.data.playbackRate,
+      onTurnStart: (turnIdx) => {
+        this.setData({ activeTurnIndex: turnIdx });
+      },
+      onProgress: (curSec, durSec) => {
+        const pct = durSec > 0 ? Math.min(100, Math.round((curSec / durSec) * 100)) : 0;
+        this.setData({
+          progressPct: pct,
+          progressText: `${formatClock(curSec)} / ${formatClock(durSec)}`,
+        });
+      },
+      onEnd: () => {
+        this.setData({
+          isPlaying: false,
+          activeTurnIndex: -1,
+          loopTurnIndex: -1,
+          progressPct: 100,
+        });
+      },
+      onError: (errInfo) => {
+        this.setData({
+          isPlaying: false,
+          activeTurnIndex: -1,
+          loopTurnIndex: -1,
+          showTranscript: true,
+          audioNotice:
+            (errInfo && errInfo.offlineHint) ||
+            '当前音频流暂不可用，已为您展开双语原文对照练习。',
+        });
+      },
+    });
   },
 
-  /**
-   * 接收来自 Web 端 `wx.miniProgram.postMessage` 的结构化消息队列
-   */
-  onWebMessage(event) {
-    const messages = (event && event.detail && event.detail.data) || [];
-    if (!Array.isArray(messages) || messages.length === 0) {
+  onToggleLoopTurn(event) {
+    const drill = this.data.currentDrill;
+    if (!drill) return;
+
+    const turnIdx = Number(event.currentTarget.dataset.turn);
+    if (!Number.isFinite(turnIdx)) return;
+
+    if (this.data.isPlaying && this.data.loopTurnIndex === turnIdx) {
+      this.stopAudioCleanly();
       return;
     }
 
-    messages.forEach((msg) => {
-      if (!msg || typeof msg !== 'object') {
-        return;
-      }
+    this.setData({
+      isPlaying: true,
+      loopTurnIndex: turnIdx,
+      activeTurnIndex: turnIdx,
+      audioNotice: '',
+    });
 
-      if (msg.type === 'sync_summary') {
-        const current = app.globalData.latestSummary || {};
-        app.globalData.latestSummary = Object.assign({}, current, {
-          studentName: msg.studentName || current.studentName,
-          gradeLabel: msg.gradeLabel || current.gradeLabel,
-          streakDays:
-            typeof msg.streakDays === 'number' ? msg.streakDays : current.streakDays,
-          todayMasteredWords:
-            typeof msg.todayMasteredWords === 'number'
-              ? msg.todayMasteredWords
-              : current.todayMasteredWords,
-          completedDimensionsCount:
-            typeof msg.completedDimensionsCount === 'number'
-              ? msg.completedDimensionsCount
-              : current.completedDimensionsCount,
-          estimatedScore:
-            typeof msg.estimatedScore === 'number'
-              ? msg.estimatedScore
-              : current.estimatedScore,
-          shareTitle: msg.shareTitle || current.shareTitle,
+    audioPlayer.playTrack(drill.id, {
+      playbackRate: this.data.playbackRate,
+      loopTurnIndex: turnIdx,
+      onTurnStart: (idx) => {
+        this.setData({ activeTurnIndex: idx });
+      },
+      onProgress: (curSec, durSec) => {
+        const pct = durSec > 0 ? Math.min(100, Math.round((curSec / durSec) * 100)) : 0;
+        this.setData({
+          progressPct: pct,
+          progressText: `${formatClock(curSec)} / ${formatClock(durSec)}`,
         });
-      } else if (msg.type === 'share_report' && msg.report) {
-        app.globalData.latestReport = msg.report;
-        const report = msg.report;
-        const completed =
-          typeof report.completedDimensionsCount === 'number'
-            ? report.completedDimensionsCount
-            : 0;
-        const dynamicTitle =
-          msg.title ||
-          `星穹词域助手｜今日学习打卡 ${report.todayMasteredWords || 0} 词，连续 ${report.streakDays || 1} 天`;
-
-        app.globalData.latestSummary = Object.assign({}, app.globalData.latestSummary, {
-          studentName: report.studentName || app.globalData.latestSummary.studentName,
-          gradeLabel: report.gradeLabel || app.globalData.latestSummary.gradeLabel,
-          streakDays: report.streakDays || 0,
-          todayMasteredWords: report.todayMasteredWords || 0,
-          completedDimensionsCount: completed,
-          estimatedScore: report.estimatedScore || 0,
-          shareTitle: dynamicTitle,
+      },
+      onEnd: () => {
+        this.setData({
+          isPlaying: false,
+          activeTurnIndex: -1,
+          loopTurnIndex: -1,
         });
-      } else if (msg.type === 'haptic') {
-        if (wx.vibrateShort) {
-          wx.vibrateShort({ type: msg.style || 'light' });
-        }
-      }
+      },
+      onError: (errInfo) => {
+        this.setData({
+          isPlaying: false,
+          activeTurnIndex: -1,
+          loopTurnIndex: -1,
+          showTranscript: true,
+          audioNotice:
+            (errInfo && errInfo.offlineHint) ||
+            '当前音频流暂不可用，已为您展开双语原文对照练习。',
+        });
+      },
     });
   },
 
-  onWebLoad() {
+  onToggleTranscript() {
+    this.setData({ showTranscript: !this.data.showTranscript });
+  },
+
+  onPickOption(event) {
+    if (this.data.answered || !this.data.currentDrill) return;
+    const picked = Number(event.currentTarget.dataset.idx);
+    const ok = picked === this.data.currentDrill.correctIndex;
+
+    if (wx.vibrateShort) {
+      wx.vibrateShort({ type: ok ? 'light' : 'medium' });
+    }
+
+    app.recordLocalQuizSession(1, ok ? 1 : 0);
+
     this.setData({
-      isLoaded: true,
-      loadError: false,
-      errorDetail: '',
+      answered: true,
+      selectedOption: picked,
+      isCorrect: ok,
+      showTranscript: true,
     });
   },
 
-  onWebError(event) {
-    const detail =
-      (event && event.detail && (event.detail.errMsg || JSON.stringify(event.detail))) ||
-      '互动页面加载失败，请检查网络连接';
-    console.warn('[StarlightMP] web-view error:', detail);
-    this.setData({
-      loadError: true,
-      errorDetail: detail,
-    });
-  },
-
-  onRetryLoad() {
-    this.setData({
-      loadError: false,
-      errorDetail: '',
-      webUrl: app.buildWebViewUrl(
-        Object.assign({}, this._launchParams || {}, { retryTs: String(Date.now()) }),
-      ),
-    });
+  onNextDrill() {
+    const total = this.data.filteredDrills.length;
+    if (total === 0) return;
+    const nextIdx = (this.data.activeDrillIndex + 1) % total;
+    this.applyScope(this.data.activeScope, nextIdx);
   },
 
   onBackHome() {
+    this.stopAudioCleanly();
     const pages = getCurrentPages();
     if (pages && pages.length > 1) {
       wx.navigateBack({ delta: 1 });
@@ -171,30 +263,16 @@ Page({
     }
   },
 
-  onOpenReportPreview() {
-    wx.navigateTo({
-      url: '/pages/report/index',
-    });
-  },
-
-  buildDynamicShareTitle() {
-    const summary = app.globalData.latestSummary || {};
-    if (summary.todayMasteredWords > 0 || summary.streakDays > 0) {
-      return `星穹词域助手｜连续打卡 ${summary.streakDays || 1} 天，今日练习 ${summary.todayMasteredWords || 0} 词`;
-    }
-    return '星穹词域助手｜情景词汇记忆与听说训练工具';
-  },
-
   onShareAppMessage() {
     return {
-      title: this.buildDynamicShareTitle(),
+      title: '星穹词域助手｜全学段英美双音精听与词汇训练工具',
       path: '/pages/home/index',
     };
   },
 
   onShareTimeline() {
     return {
-      title: this.buildDynamicShareTitle(),
+      title: '星穹词域助手｜英美双音精听与日常词汇记忆工具',
       query: 'from=timeline',
     };
   },
