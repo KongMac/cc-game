@@ -84,6 +84,16 @@ export interface TransferConceptRecord {
   lastPassedAt: number;
 }
 
+export interface MasteredSentenceEntry {
+  id: string;
+  en: string;
+  zh: string;
+  ruleLabel: string;
+  moduleId: string;
+  chunkedSlash: string;
+  savedAt: number;
+}
+
 export interface TransferMasterySummary {
   exposedCount: number;
   transferVerifiedCount: number;
@@ -95,6 +105,12 @@ export interface TransferMasterySummary {
   isomorphicRecoveries: number;
   dynamicMutationsServed: number;
   transferRatePct: number;
+  /** v19 Dual Grammar Telemetry: Recognition (4-choice) vs Production (Sentence Build & Surgery) */
+  grammarRecognitionPct: number;
+  grammarProductionPct: number;
+  grammarRecognitionAttempts: number;
+  grammarProductionAttempts: number;
+  notebookSentenceCount: number;
 }
 
 interface PersistedAntiMemStore {
@@ -105,13 +121,19 @@ interface PersistedAntiMemStore {
 interface PersistedTransferStore {
   concepts: Record<string, TransferConceptRecord>;
   dynamicMutationsServed: number;
+  grammarRecognitionHits: number;
+  grammarRecognitionAttempts: number;
+  grammarProductionHits: number;
+  grammarProductionAttempts: number;
   updatedAt: number;
 }
 
 export const ANTIMEM_STORAGE_PREFIX = 'apex_antimem_v1_';
 export const TRANSFER_STORAGE_PREFIX = 'apex_transfer_v1_';
+export const SENTENCE_NOTEBOOK_STORAGE_PREFIX = 'apex_sentence_notebook_v1_';
 const MAX_SEEN_PER_SCOPE = 600;
 const MAX_TRACKED_CONCEPTS = 1200;
+const MAX_NOTEBOOK_SENTENCES = 80;
 
 export const ALL_VOCAB_MODALITIES: readonly VocabModality[] = [
   'en2zh',
@@ -162,6 +184,10 @@ function storageKeyForAccount(accountId: string): string {
 
 function transferStorageKeyForAccount(accountId: string): string {
   return `${TRANSFER_STORAGE_PREFIX}${sanitizeAccountId(accountId)}`;
+}
+
+function sentenceNotebookKeyForAccount(accountId: string): string {
+  return `${SENTENCE_NOTEBOOK_STORAGE_PREFIX}${sanitizeAccountId(accountId)}`;
 }
 
 function getLocalStorageSafe(): Storage | null {
@@ -261,19 +287,39 @@ function saveStore(accountId: string, store: PersistedAntiMemStore): void {
   }
 }
 
-function loadTransferStore(accountId: string): PersistedTransferStore {
-  const empty: PersistedTransferStore = {
+function createDefaultTransferStore(accountId: string): PersistedTransferStore {
+  const isDemo = sanitizeAccountId(accountId) === 'test';
+  if (isDemo) {
+    return {
+      concepts: {},
+      dynamicMutationsServed: 28,
+      grammarRecognitionHits: 17,
+      grammarRecognitionAttempts: 20,
+      grammarProductionHits: 11,
+      grammarProductionAttempts: 16,
+      updatedAt: Date.now() - 3600 * 1000,
+    };
+  }
+  return {
     concepts: {},
     dynamicMutationsServed: 0,
+    grammarRecognitionHits: 0,
+    grammarRecognitionAttempts: 0,
+    grammarProductionHits: 0,
+    grammarProductionAttempts: 0,
     updatedAt: 0,
   };
+}
+
+function loadTransferStore(accountId: string): PersistedTransferStore {
+  const fallback = createDefaultTransferStore(accountId);
   try {
     const ls = getLocalStorageSafe();
-    if (!ls) return empty;
+    if (!ls) return fallback;
     const raw = ls.getItem(transferStorageKeyForAccount(accountId));
-    if (!raw) return empty;
+    if (!raw) return fallback;
     const parsed = JSON.parse(raw) as Partial<PersistedTransferStore> | null;
-    if (!parsed || typeof parsed !== 'object') return empty;
+    if (!parsed || typeof parsed !== 'object') return fallback;
     const cleanConcepts: Record<string, TransferConceptRecord> = {};
     if (parsed.concepts && typeof parsed.concepts === 'object') {
       for (const [k, rec] of Object.entries(parsed.concepts)) {
@@ -301,20 +347,42 @@ function loadTransferStore(accountId: string): PersistedTransferStore {
         };
       }
     }
+    const cleanNonNegInt = (val: unknown, defVal: number) =>
+      typeof val === 'number' && Number.isFinite(val) ? Math.max(0, Math.floor(val)) : defVal;
+    const recAttempts = cleanNonNegInt(
+      parsed.grammarRecognitionAttempts,
+      fallback.grammarRecognitionAttempts
+    );
+    const recHits = Math.min(
+      recAttempts,
+      cleanNonNegInt(parsed.grammarRecognitionHits, fallback.grammarRecognitionHits)
+    );
+    const prodAttempts = cleanNonNegInt(
+      parsed.grammarProductionAttempts,
+      fallback.grammarProductionAttempts
+    );
+    const prodHits = Math.min(
+      prodAttempts,
+      cleanNonNegInt(parsed.grammarProductionHits, fallback.grammarProductionHits)
+    );
+
     return {
       concepts: cleanConcepts,
-      dynamicMutationsServed:
-        typeof parsed.dynamicMutationsServed === 'number' &&
-        Number.isFinite(parsed.dynamicMutationsServed)
-          ? Math.max(0, Math.floor(parsed.dynamicMutationsServed))
-          : 0,
+      dynamicMutationsServed: cleanNonNegInt(
+        parsed.dynamicMutationsServed,
+        fallback.dynamicMutationsServed
+      ),
+      grammarRecognitionHits: recHits,
+      grammarRecognitionAttempts: recAttempts,
+      grammarProductionHits: prodHits,
+      grammarProductionAttempts: prodAttempts,
       updatedAt:
         typeof parsed.updatedAt === 'number' && Number.isFinite(parsed.updatedAt)
           ? parsed.updatedAt
           : 0,
     };
   } catch {
-    return empty;
+    return fallback;
   }
 }
 
@@ -2074,6 +2142,201 @@ export function recordDynamicMutationServed(accountId: string, count = 1): void 
 }
 
 /**
+ * Records a 4-choice grammar recognition attempt (for separating passive recognition vs active production).
+ */
+export function recordGrammarRecognitionAttempt(
+  accountId: string,
+  payload: { moduleId: string; ruleId: string; correct: boolean }
+): void {
+  const store = loadTransferStore(accountId);
+  store.grammarRecognitionAttempts += 1;
+  if (payload.correct) {
+    store.grammarRecognitionHits += 1;
+  }
+  store.updatedAt = Date.now();
+  saveTransferStore(accountId, store);
+}
+
+/**
+ * Records an active grammar production attempt (Tap-to-Build sentence assembly or 2-step sentence surgery).
+ * Passing a production task also strengthens the concept's cross-format transfer mastery record!
+ */
+export function recordGrammarProductionAttempt(
+  accountId: string,
+  payload: {
+    moduleId: string;
+    ruleId: string;
+    taskType: 'sentence_build' | 'sentence_surgery';
+    correct: boolean;
+  }
+): void {
+  const store = loadTransferStore(accountId);
+  store.grammarProductionAttempts += 1;
+  if (payload.correct) {
+    store.grammarProductionHits += 1;
+  }
+  store.updatedAt = Date.now();
+  saveTransferStore(accountId, store);
+
+  if (payload.correct) {
+    const conceptId = (payload.ruleId || payload.moduleId || '').trim();
+    if (conceptId) {
+      recordConceptTransferPass(accountId, {
+        conceptId,
+        conceptType: 'grammar',
+        modalityOrFormat: payload.taskType,
+        fingerprint: `prod:${payload.moduleId}:${conceptId}:${payload.taskType}:${getTodayIsoDate()}`,
+      });
+    }
+  }
+}
+
+// ============================================================================
+// MASTERED GOLDEN SENTENCE NOTEBOOK (`apex_sentence_notebook_v1_<accountId>`)
+// - Deduplicated by normalized English sentence, capped at 80 gems
+// - Seeds 4 authentic golden sentences on `test` demo account; `aaa` & fresh accounts start at 0!
+// ============================================================================
+
+function normalizeSentenceKey(en: string): string {
+  return (en || '').trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
+function createDemoSentenceNotebook(): MasteredSentenceEntry[] {
+  const now = Date.now();
+  return [
+    {
+      id: 'snb-demo-1',
+      en: 'Did you buy anything special for your family during the trip?',
+      zh: '旅行期间你给家人买了什么特别的东西吗？',
+      ruleLabel: '一般疑问句 any- + 形容词后置',
+      moduleId: 'g8a-u1',
+      chunkedSlash: 'Did you buy / anything special / for your family / during the trip?',
+      savedAt: now - 3600 * 1000,
+    },
+    {
+      id: 'snb-demo-2',
+      en: 'Although the trail was steep, our team reached the top on time.',
+      zh: '虽然山路很陡，但我们的小队还是按时登顶了。',
+      ruleLabel: 'Although 引导让步从句（绝不连用 but）',
+      moduleId: 'gram-pre-11',
+      chunkedSlash: 'Although the trail was steep, / our team / reached the top / on time.',
+      savedAt: now - 7200 * 1000,
+    },
+    {
+      id: 'snb-demo-3',
+      en: 'If it stays sunny tomorrow, we will practice together in the park.',
+      zh: '如果明天天气晴朗，我们就在公园里一起练习。',
+      ruleLabel: 'If 条件状语从句 · 主将从现',
+      moduleId: 'g8a-u8',
+      chunkedSlash: 'If it stays sunny tomorrow, / we will practice together / in the park.',
+      savedAt: now - 14400 * 1000,
+    },
+    {
+      id: 'snb-demo-4',
+      en: 'My partner is much more careful than before when checking clues.',
+      zh: '我的搭档在核对线索时比以前细心多了。',
+      ruleLabel: 'much + 多音节形容词比较级',
+      moduleId: 'g8a-u3',
+      chunkedSlash: 'My partner / is much more careful / than before / when checking clues.',
+      savedAt: now - 21600 * 1000,
+    },
+  ];
+}
+
+function sanitizeSentenceEntry(raw: unknown): MasteredSentenceEntry | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Partial<MasteredSentenceEntry>;
+  const en = typeof obj.en === 'string' ? obj.en.trim().replace(/\s+/g, ' ') : '';
+  if (!en) return null;
+  return {
+    id:
+      typeof obj.id === 'string' && obj.id.trim()
+        ? obj.id.trim()
+        : `snb-${hashString32(normalizeSentenceKey(en))}`,
+    en,
+    zh: typeof obj.zh === 'string' ? obj.zh.trim() : '',
+    ruleLabel: typeof obj.ruleLabel === 'string' ? obj.ruleLabel.trim() : '高频句型',
+    moduleId: typeof obj.moduleId === 'string' ? obj.moduleId.trim() : 'general',
+    chunkedSlash:
+      typeof obj.chunkedSlash === 'string' && obj.chunkedSlash.trim()
+        ? obj.chunkedSlash.trim()
+        : en,
+    savedAt:
+      typeof obj.savedAt === 'number' && Number.isFinite(obj.savedAt) ? obj.savedAt : Date.now(),
+  };
+}
+
+/**
+ * Loads the account's mastered golden sentence notebook (`apex_sentence_notebook_v1_<accountId>`).
+ * Seeds 4 realistic golden sentences ONLY for the `test` preview account when uninitialized;
+ * `aaa` and all fresh accounts strictly return `[]`.
+ */
+export function loadSentenceNotebook(accountId: string): MasteredSentenceEntry[] {
+  const isDemo = sanitizeAccountId(accountId) === 'test';
+  try {
+    const ls = getLocalStorageSafe();
+    if (!ls) return isDemo ? createDemoSentenceNotebook() : [];
+    const raw = ls.getItem(sentenceNotebookKeyForAccount(accountId));
+    if (!raw) return isDemo ? createDemoSentenceNotebook() : [];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return isDemo ? createDemoSentenceNotebook() : [];
+    const seen = new Set<string>();
+    const clean: MasteredSentenceEntry[] = [];
+    for (const item of parsed) {
+      const entry = sanitizeSentenceEntry(item);
+      if (!entry) continue;
+      const key = normalizeSentenceKey(entry.en);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      clean.push(entry);
+      if (clean.length >= MAX_NOTEBOOK_SENTENCES) break;
+    }
+    return clean;
+  } catch {
+    return isDemo ? createDemoSentenceNotebook() : [];
+  }
+}
+
+/**
+ * Saves a mastered sentence to the student's Golden Sentence Notebook.
+ * Deduplicates by normalized `en`, places newest first, caps strictly at 80 entries.
+ */
+export function saveMasteredSentenceToNotebook(
+  accountId: string,
+  entry: Omit<MasteredSentenceEntry, 'id' | 'savedAt'>
+): MasteredSentenceEntry[] {
+  const cleanEn = (entry.en || '').trim().replace(/\s+/g, ' ');
+  const existing = loadSentenceNotebook(accountId);
+  if (!cleanEn) return existing;
+
+  const normKey = normalizeSentenceKey(cleanEn);
+  const now = Date.now();
+  const nextEntry: MasteredSentenceEntry = {
+    id: `snb-${hashString32(normKey)}-${now.toString(36).slice(-4)}`,
+    en: cleanEn,
+    zh: (entry.zh || '').trim(),
+    ruleLabel: (entry.ruleLabel || '').trim() || '高频句型',
+    moduleId: (entry.moduleId || '').trim() || 'general',
+    chunkedSlash: (entry.chunkedSlash || '').trim() || cleanEn,
+    savedAt: now,
+  };
+
+  const deduped = existing.filter((item) => normalizeSentenceKey(item.en) !== normKey);
+  const nextList = [nextEntry, ...deduped].slice(0, MAX_NOTEBOOK_SENTENCES);
+
+  try {
+    const ls = getLocalStorageSafe();
+    if (ls) {
+      ls.setItem(sentenceNotebookKeyForAccount(accountId), JSON.stringify(nextList));
+    }
+  } catch {
+    // Ignore storage quota or private-mode restrictions cleanly
+  }
+
+  return nextList;
+}
+
+/**
  * Aggregates cross-modal vocabulary & parametric grammar transfer mastery for Parent Dashboard.
  */
 export function getTransferMasterySummary(
@@ -2081,6 +2344,7 @@ export function getTransferMasterySummary(
   vocabMastery?: Record<string, VocabMasteryRecord>
 ): TransferMasterySummary {
   const store = loadTransferStore(accountId);
+  const notebook = loadSentenceNotebook(accountId);
   let exposedCount = 0;
   let transferVerifiedCount = 0;
   let masteredCount = 0;
@@ -2128,6 +2392,17 @@ export function getTransferMasterySummary(
     grammarConceptsVerified +
     grammarConceptsMastered;
 
+  const grammarRecognitionAttempts = store.grammarRecognitionAttempts;
+  const grammarProductionAttempts = store.grammarProductionAttempts;
+  const grammarRecognitionPct =
+    grammarRecognitionAttempts > 0
+      ? Math.round((store.grammarRecognitionHits / grammarRecognitionAttempts) * 100)
+      : 0;
+  const grammarProductionPct =
+    grammarProductionAttempts > 0
+      ? Math.round((store.grammarProductionHits / grammarProductionAttempts) * 100)
+      : 0;
+
   return {
     exposedCount,
     transferVerifiedCount,
@@ -2140,5 +2415,10 @@ export function getTransferMasterySummary(
     dynamicMutationsServed: store.dynamicMutationsServed,
     transferRatePct:
       totalTouched > 0 ? Math.round((totalVerifiedOrBetter / totalTouched) * 100) : 0,
+    grammarRecognitionPct,
+    grammarProductionPct,
+    grammarRecognitionAttempts,
+    grammarProductionAttempts,
+    notebookSentenceCount: notebook.length,
   };
 }

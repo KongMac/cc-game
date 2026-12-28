@@ -12,22 +12,34 @@ import {
   type GrammarStageBand,
   type SprintGrammarSummary,
 } from '../data/grammarMasteryEngine';
+import { loadCurriculumSettings } from '../data/k12Curriculum';
 import {
   getExpandedGrammarPoolForModule,
   type RealExamTwinQuestion,
 } from '../data/realExamTwinBank';
 import {
+  getVisualFormulaBlocks,
+  resolveGradeBand,
   synthesizeIsomorphicGrammarTwin,
   synthesizeParametricGrammarBatch,
+  synthesizeSentenceBuildTask,
+  synthesizeSentenceSurgeryTask,
+  type GradeBand,
   type GrammarFormatMode,
   type ParametricGrammarItem,
+  type ParametricSentenceBuildItem,
+  type ParametricSentenceSurgeryItem,
 } from '../engine/parametricGrammarEngine';
 import type { SectorId, SkillDimension, WrongBounty } from '../types/game';
 import {
   loadSeenQuestionIds,
+  loadSentenceNotebook,
   markQuestionsSeen,
   recordConceptTransferPass,
   recordDynamicMutationServed,
+  recordGrammarProductionAttempt,
+  recordGrammarRecognitionAttempt,
+  saveMasteredSentenceToNotebook,
   selectAntiMemorizeSession,
   shuffleOptionsBalanced,
   type ShuffledChoiceQuestion,
@@ -48,8 +60,6 @@ import {
   IconTrophy,
 } from './UiIcons';
 
-const GRAMMAR_DRILL_LIMIT_SEC = 360; // 6:00 standard 45s/question hard countdown per 8-question drill
-
 function formatMmSs(totalSec: number): string {
   const s = Math.max(0, Math.floor(totalSec));
   const mm = String(Math.floor(s / 60)).padStart(2, '0');
@@ -64,6 +74,7 @@ export interface GrammarEngineLabProps {
   variant?: 'tactical' | 'starlight';
   initialModuleId?: string;
   speechRate?: number;
+  gradeBand?: GradeBand;
   onCompleteModule?: (result: GrammarAttemptResult, moduleSpec: GrammarModuleSpec) => void;
   onRecordAnswer?: (payload: {
     dimension: SkillDimension;
@@ -78,6 +89,8 @@ export interface GrammarEngineLabProps {
 
 type BandFilter = 'ALL' | GrammarStageBand;
 type LabStage = 'hub' | 'formula' | 'drill' | 'recheck' | 'summary';
+type WorkshopPracticeMode = 'ladder' | 'build_only' | 'surgery_only';
+
 type ActiveGrammarQuestion = ShuffledChoiceQuestion<RealExamTwinQuestion | GrammarDrillQuestion> & {
   ruleId?: string;
   ruleLabel?: string;
@@ -86,6 +99,53 @@ type ActiveGrammarQuestion = ShuffledChoiceQuestion<RealExamTwinQuestion | Gramm
   fingerprint?: string;
   isParametric?: boolean;
   isIsomorphicRetest?: boolean;
+};
+
+type WorkshopDrillItem =
+  | {
+      kind: 'choice';
+      id: string;
+      stepTag: string;
+      question: ActiveGrammarQuestion;
+      isIsomorphicRetest?: boolean;
+    }
+  | {
+      kind: 'sentence_build';
+      id: string;
+      stepTag: string;
+      data: ParametricSentenceBuildItem;
+      isIsomorphicRetest?: boolean;
+    }
+  | {
+      kind: 'sentence_surgery';
+      id: string;
+      stepTag: string;
+      data: ParametricSentenceSurgeryItem;
+      isIsomorphicRetest?: boolean;
+    };
+
+const GRADE_BAND_LABELS: Record<GradeBand, string> = {
+  primary: '小学情景版',
+  junior: '初中进阶版',
+  senior: '高中强化版',
+};
+
+const PRACTICE_MODE_OPTIONS: Array<{
+  id: WorkshopPracticeMode;
+  label: string;
+  desc: string;
+}> = [
+  { id: 'ladder', label: '四步综合通关', desc: '3 信号辨析 + 2 词块拼句 + 2 病句手术 + 1 换壳终检' },
+  { id: 'build_only', label: '专项词块拼句', desc: '6 句零打字点击拼整句 + 剔除 1 枚陷阱干扰块' },
+  { id: 'surgery_only', label: '专项病句手术', desc: '6 句两步互动排雷：先点病灶词，再选修复药方' },
+];
+
+const BRICK_ROLE_TAG: Record<'signal' | 'subject' | 'verb' | 'object' | 'trap', string> = {
+  signal: '信号',
+  subject: '主语',
+  verb: '核心动词',
+  object: '补全/搭配',
+  trap: '避坑警戒',
 };
 
 function adaptParametricToActiveQuestion(
@@ -144,7 +204,12 @@ function buildFilledSentence(prompt: string, answerText: string): string {
   return `${prompt} ${answerText}`.trim();
 }
 
-function renderHighlightedPrompt(prompt: string, filledText: string | null, isCorrect: boolean | null, isStarlight: boolean) {
+function renderHighlightedPrompt(
+  prompt: string,
+  filledText: string | null,
+  isCorrect: boolean | null,
+  isStarlight: boolean
+) {
   const parts = prompt.split(/(_{2,})/);
   if (parts.length <= 1) {
     return <span>{prompt}</span>;
@@ -210,12 +275,19 @@ export function GrammarEngineLab({
   variant = 'tactical',
   initialModuleId,
   speechRate = 0.92,
+  gradeBand: gradeBandProp,
   onCompleteModule,
   onRecordAnswer,
   onBack,
 }: GrammarEngineLabProps) {
   const isStarlight = variant === 'starlight';
   const isSprint = studyMode === 'sprint';
+
+  const activeGradeBand = useMemo<GradeBand>(() => {
+    if (gradeBandProp) return gradeBandProp;
+    const cur = loadCurriculumSettings(accountId);
+    return resolveGradeBand(cur.currentGrade);
+  }, [accountId, gradeBandProp]);
 
   const [masteryRev, setMasteryRev] = useState(0);
   const masteryMap = useMemo<Record<string, GrammarModuleProgress>>(() => {
@@ -226,7 +298,13 @@ export function GrammarEngineLab({
     void masteryRev;
     return getSprintGrammarSummary(accountId, passThresholdPct);
   }, [accountId, passThresholdPct, masteryRev]);
+  const notebookCount = useMemo(() => {
+    void masteryRev;
+    return loadSentenceNotebook(accountId).length;
+  }, [accountId, masteryRev]);
+
   const [bandFilter, setBandFilter] = useState<BandFilter>('ALL');
+  const [practiceMode, setPracticeMode] = useState<WorkshopPracticeMode>('ladder');
 
   const initialMod = useMemo(
     () => (initialModuleId ? ALL_GRAMMAR_MODULES.find((m) => m.id === initialModuleId) || null : null),
@@ -236,26 +314,38 @@ export function GrammarEngineLab({
   const [stage, setStage] = useState<LabStage>(() => (initialMod ? 'formula' : 'hub'));
   const [activeModule, setActiveModule] = useState<GrammarModuleSpec | null>(() => initialMod);
 
-  // Active 8-question blended curated + live parametric drill state + 6:00 countdown
+  // Active 4-step workshop drill state (calm focus clock, zero stressful countdown!)
   const sessionNonceRef = useRef(1);
-  const warned30sRef = useRef(false);
-  const autoSubmitRef = useRef(false);
   const usedFingerprintsRef = useRef<Set<string>>(new Set());
   const baseDrillCountRef = useRef(8);
-  const deferredRecheckSourcesRef = useRef<ActiveGrammarQuestion[]>([]);
-  const [sessionQuestions, setSessionQuestions] = useState<ActiveGrammarQuestion[]>([]);
+  const deferredRecheckSourcesRef = useRef<WorkshopDrillItem[]>([]);
+  const [baseDrillCount, setBaseDrillCount] = useState(8);
+  const [deferredRecheckCount, setDeferredRecheckCount] = useState(0);
+
+  const [sessionItems, setSessionItems] = useState<WorkshopDrillItem[]>([]);
   const [qIdx, setQIdx] = useState(0);
-  const [pickedOpt, setPickedOpt] = useState<number | null>(null);
   const [showQuickFormula, setShowQuickFormula] = useState(false);
   const [firstPassCorrect, setFirstPassCorrect] = useState(0);
   const [wrongIds, setWrongIds] = useState<string[]>([]);
-  const [timeLeftSec, setTimeLeftSec] = useState(GRAMMAR_DRILL_LIMIT_SEC);
-  const [timedOut, setTimedOut] = useState(false);
+  const [focusElapsedSec, setFocusElapsedSec] = useState(0);
+  const [sessionSavedSentences, setSessionSavedSentences] = useState(0);
 
-  // Recheck missed-question loop state (always fresh isomorphic twins!)
-  const [recheckQueue, setRecheckQueue] = useState<ActiveGrammarQuestion[]>([]);
+  // Per-item interactive state (Choice / Sentence Build / 2-Step Surgery)
+  const [pickedOpt, setPickedOpt] = useState<number | null>(null);
+  const [selectedChunkIds, setSelectedChunkIds] = useState<string[]>([]);
+  const [buildSubmitted, setBuildSubmitted] = useState<boolean>(false);
+  const [buildPassed, setBuildPassed] = useState<boolean>(false);
+  const [buildSavedFlag, setBuildSavedFlag] = useState<boolean>(false);
+
+  const [surgeryBugFound, setSurgeryBugFound] = useState<boolean>(false);
+  const [surgeryWrongTokenIdx, setSurgeryWrongTokenIdx] = useState<number | null>(null);
+  const [surgeryMissedLocate, setSurgeryMissedLocate] = useState<boolean>(false);
+  const [surgeryPickedFix, setSurgeryPickedFix] = useState<number | null>(null);
+  const [surgerySavedFlag, setSurgerySavedFlag] = useState<boolean>(false);
+
+  // End-of-drill isomorphic recheck queue
+  const [recheckQueue, setRecheckQueue] = useState<WorkshopDrillItem[]>([]);
   const [recheckIdx, setRecheckIdx] = useState(0);
-  const [recheckPicked, setRecheckPicked] = useState<number | null>(null);
   const [recheckSolvedCount, setRecheckSolvedCount] = useState(0);
 
   // Summary result
@@ -265,127 +355,294 @@ export function GrammarEngineLab({
     return () => stopSpeech();
   }, []);
 
+  const resetItemInputs = useCallback(() => {
+    setPickedOpt(null);
+    setSelectedChunkIds([]);
+    setBuildSubmitted(false);
+    setBuildPassed(false);
+    setBuildSavedFlag(false);
+    setSurgeryBugFound(false);
+    setSurgeryWrongTokenIdx(null);
+    setSurgeryMissedLocate(false);
+    setSurgeryPickedFix(null);
+    setSurgerySavedFlag(false);
+    setShowQuickFormula(false);
+  }, []);
+
   const filteredModules = useMemo(() => {
     if (bandFilter === 'ALL') return ALL_GRAMMAR_MODULES;
     return ALL_GRAMMAR_MODULES.filter((m) => m.band === bandFilter);
   }, [bandFilter]);
 
-  const openModuleFormula = useCallback((mod: GrammarModuleSpec) => {
-    SFX.click();
-    stopSpeech();
-    setActiveModule(mod);
-    setStage('formula');
-    setSessionQuestions([]);
-    setQIdx(0);
-    setPickedOpt(null);
-    setShowQuickFormula(false);
-    setFirstPassCorrect(0);
-    setWrongIds([]);
-    setTimeLeftSec(GRAMMAR_DRILL_LIMIT_SEC);
-    setTimedOut(false);
-    warned30sRef.current = false;
-    autoSubmitRef.current = false;
-    deferredRecheckSourcesRef.current = [];
-    setRecheckQueue([]);
-    setRecheckIdx(0);
-    setRecheckPicked(null);
-    setRecheckSolvedCount(0);
-    setAttemptResult(null);
-  }, []);
+  const openModuleFormula = useCallback(
+    (mod: GrammarModuleSpec, modeOverride?: WorkshopPracticeMode) => {
+      SFX.click();
+      stopSpeech();
+      if (modeOverride) setPracticeMode(modeOverride);
+      setActiveModule(mod);
+      setStage('formula');
+      setSessionItems([]);
+      setQIdx(0);
+      resetItemInputs();
+      setFirstPassCorrect(0);
+      setWrongIds([]);
+      setFocusElapsedSec(0);
+      setSessionSavedSentences(0);
+      deferredRecheckSourcesRef.current = [];
+      setDeferredRecheckCount(0);
+      setRecheckQueue([]);
+      setRecheckIdx(0);
+      setRecheckSolvedCount(0);
+      setAttemptResult(null);
+    },
+    [resetItemInputs]
+  );
 
-  const startModuleDrill = useCallback(() => {
-    if (!activeModule) return;
-    SFX.click();
-    stopSpeech();
-    sessionNonceRef.current += 1;
-    const totalNeeded = Math.max(8, activeModule.questions.length);
-    baseDrillCountRef.current = totalNeeded;
-    deferredRecheckSourcesRef.current = [];
+  const synthesizeFreshTwinForItem = useCallback(
+    (mod: GrammarModuleSpec, src: WorkshopDrillItem, seedBump: number): WorkshopDrillItem => {
+      const seed = (Date.now() ^ (sessionNonceRef.current * 6133) ^ (seedBump * 97)) >>> 0;
+      if (src.kind === 'sentence_build') {
+        const fresh = synthesizeSentenceBuildTask(mod.id, {
+          excludeFingerprints: usedFingerprintsRef.current,
+          gradeBand: activeGradeBand,
+          seed,
+        });
+        usedFingerprintsRef.current.add(fresh.fingerprint);
+        return {
+          kind: 'sentence_build',
+          id: `${fresh.id}-rt-${seedBump}`,
+          stepTag: '同源拼句复检',
+          data: fresh,
+          isIsomorphicRetest: true,
+        };
+      }
+      if (src.kind === 'sentence_surgery') {
+        const fresh = synthesizeSentenceSurgeryTask(mod.id, {
+          excludeFingerprints: usedFingerprintsRef.current,
+          gradeBand: activeGradeBand,
+          seed,
+        });
+        usedFingerprintsRef.current.add(fresh.fingerprint);
+        return {
+          kind: 'sentence_surgery',
+          id: `${fresh.id}-rt-${seedBump}`,
+          stepTag: '同源手术复检',
+          data: fresh,
+          isIsomorphicRetest: true,
+        };
+      }
+      const twin = synthesizeIsomorphicGrammarTwin(
+        {
+          moduleId: mod.id,
+          ruleId: src.question.ruleId,
+          lexicalKey: src.question.lexicalKey,
+          formatMode: src.question.formatMode,
+          answerIndex: src.question.answerIndex,
+        },
+        usedFingerprintsRef.current
+      );
+      usedFingerprintsRef.current.add(twin.fingerprint);
+      const adapted = adaptParametricToActiveQuestion(twin, true);
+      return {
+        kind: 'choice',
+        id: adapted.id,
+        stepTag: '同源变式复检',
+        question: adapted,
+        isIsomorphicRetest: true,
+      };
+    },
+    [activeGradeBand]
+  );
 
-    const scope = `grammar:${activeModule.id}`;
-    const seenIds = new Set(loadSeenQuestionIds(accountId, scope));
-    const expandedPool = getExpandedGrammarPoolForModule(activeModule.id, activeModule.questions);
-    const unseenCuratedCount = expandedPool.filter((q) => !seenIds.has(q.id)).length;
+  const startModuleDrill = useCallback(
+    (modeOverride?: WorkshopPracticeMode) => {
+      if (!activeModule) return;
+      const mode = modeOverride ?? practiceMode;
+      if (modeOverride) setPracticeMode(modeOverride);
+      SFX.click();
+      stopSpeech();
+      sessionNonceRef.current += 1;
+      deferredRecheckSourcesRef.current = [];
 
-    // Blend curated unseen real-exam items (up to 4) + live parametric items so replays NEVER exhaust static stems!
-    const curatedCount = Math.min(4, unseenCuratedCount);
-    const parametricCount = Math.max(4, totalNeeded - curatedCount);
+      const scope = `grammar:${activeModule.id}`;
+      const seenIds = new Set(loadSeenQuestionIds(accountId, scope));
+      const fpSet = new Set<string>(seenIds);
+      const baseSeed = (Date.now() ^ (sessionNonceRef.current * 4999)) >>> 0;
+      const builtItems: WorkshopDrillItem[] = [];
+      let dynamicCount = 0;
 
-    const curatedDrawn: ActiveGrammarQuestion[] =
-      curatedCount > 0
-        ? selectAntiMemorizeSession(accountId, scope, expandedPool, curatedCount, {
-            allowSurfaceVariation: true,
-            sessionNonce: sessionNonceRef.current,
-          }).map((q) => {
-            const balanced = shuffleOptionsBalanced(
-              q.options,
-              q.answerIndex,
-              `${scope}:${q.id}`
-            );
-            return {
-              ...q,
-              options: balanced.options,
-              answerIndex: balanced.answerIndex,
-              originalOptionOrder: balanced.originalOptionOrder,
-              formatMode: 'fill_blank' as GrammarFormatMode,
-              fingerprint: q.id,
-            };
-          })
-        : [];
+      if (mode === 'build_only') {
+        for (let i = 0; i < 6; i += 1) {
+          const item = synthesizeSentenceBuildTask(activeModule.id, {
+            excludeFingerprints: fpSet,
+            gradeBand: activeGradeBand,
+            seed: baseSeed + i * 317,
+          });
+          fpSet.add(item.fingerprint);
+          dynamicCount += 1;
+          builtItems.push({
+            kind: 'sentence_build',
+            id: `${item.id}-${i}`,
+            stepTag: '专项 · 词块拼句',
+            data: item,
+          });
+        }
+      } else if (mode === 'surgery_only') {
+        for (let i = 0; i < 6; i += 1) {
+          const item = synthesizeSentenceSurgeryTask(activeModule.id, {
+            excludeFingerprints: fpSet,
+            gradeBand: activeGradeBand,
+            seed: baseSeed + i * 353,
+          });
+          fpSet.add(item.fingerprint);
+          dynamicCount += 1;
+          builtItems.push({
+            kind: 'sentence_surgery',
+            id: `${item.id}-${i}`,
+            stepTag: '专项 · 病句手术',
+            data: item,
+          });
+        }
+      } else {
+        // 4-Step Full Ladder (8 items: 3 signal recognition + 2 sentence build + 2 sentence surgery + 1 transfer check)
+        const expandedPool = getExpandedGrammarPoolForModule(activeModule.id, activeModule.questions);
+        const unseenCuratedCount = expandedPool.filter((q) => !seenIds.has(q.id)).length;
+        const curatedCount = Math.min(1, unseenCuratedCount);
+        const paramRecCount = 3 - curatedCount;
 
-    const parametricBatch = synthesizeParametricGrammarBatch(activeModule.id, parametricCount, {
-      excludeFingerprints: seenIds,
-      seed: Date.now() ^ (sessionNonceRef.current * 4999),
-    }).map((item) => adaptParametricToActiveQuestion(item, false));
+        const curatedDrawn: ActiveGrammarQuestion[] =
+          curatedCount > 0
+            ? selectAntiMemorizeSession(accountId, scope, expandedPool, curatedCount, {
+                allowSurfaceVariation: true,
+                sessionNonce: sessionNonceRef.current,
+              }).map((q) => {
+                const balanced = shuffleOptionsBalanced(q.options, q.answerIndex, `${scope}:${q.id}`);
+                return {
+                  ...q,
+                  options: balanced.options,
+                  answerIndex: balanced.answerIndex,
+                  originalOptionOrder: balanced.originalOptionOrder,
+                  formatMode: 'fill_blank' as GrammarFormatMode,
+                  fingerprint: q.id,
+                };
+              })
+            : [];
 
-    // Interleave curated + parametric so format variety hits right from Q1
-    const blended: ActiveGrammarQuestion[] = [];
-    const maxLen = Math.max(curatedDrawn.length, parametricBatch.length);
-    for (let i = 0; i < maxLen; i += 1) {
-      if (i < parametricBatch.length) blended.push(parametricBatch[i]);
-      if (i < curatedDrawn.length) blended.push(curatedDrawn[i]);
-    }
-    const finalSession = blended.slice(0, totalNeeded);
+        const paramRecBatch = synthesizeParametricGrammarBatch(activeModule.id, paramRecCount, {
+          excludeFingerprints: fpSet,
+          preferFormat: 'mini_dialogue',
+          seed: baseSeed + 17,
+        }).map((item) => {
+          fpSet.add(item.fingerprint);
+          return adaptParametricToActiveQuestion(item, false);
+        });
+        dynamicCount += paramRecBatch.length;
 
-    const fpSet = new Set<string>(seenIds);
-    for (const q of finalSession) {
-      fpSet.add(q.fingerprint || q.id);
-    }
-    usedFingerprintsRef.current = fpSet;
-    recordDynamicMutationServed(accountId, parametricBatch.length);
+        const step1Choices = [...paramRecBatch, ...curatedDrawn].slice(0, 3);
+        for (const q of step1Choices) {
+          fpSet.add(q.fingerprint || q.id);
+          builtItems.push({
+            kind: 'choice',
+            id: q.id,
+            stepTag: '一 · 信号辨析',
+            question: q,
+          });
+        }
 
-    setSessionQuestions(finalSession);
-    setStage('drill');
-    setQIdx(0);
-    setPickedOpt(null);
-    setShowQuickFormula(false);
-    setFirstPassCorrect(0);
-    setWrongIds([]);
-    setTimeLeftSec(GRAMMAR_DRILL_LIMIT_SEC);
-    setTimedOut(false);
-    warned30sRef.current = false;
-    autoSubmitRef.current = false;
-    setRecheckQueue([]);
-    setRecheckIdx(0);
-    setRecheckPicked(null);
-    setRecheckSolvedCount(0);
-    setAttemptResult(null);
-  }, [accountId, activeModule]);
+        // Items 4-5: Dynamic Chunk Sentence Build (+ 1 trap chunk)
+        for (let b = 0; b < 2; b += 1) {
+          const buildItem = synthesizeSentenceBuildTask(activeModule.id, {
+            excludeFingerprints: fpSet,
+            gradeBand: activeGradeBand,
+            seed: baseSeed + 101 + b * 233,
+          });
+          fpSet.add(buildItem.fingerprint);
+          dynamicCount += 1;
+          builtItems.push({
+            kind: 'sentence_build',
+            id: `${buildItem.id}-${b}`,
+            stepTag: '二 · 词块拼句',
+            data: buildItem,
+          });
+        }
+
+        // Items 6-7: Interactive 2-Step Sentence Surgery
+        for (let s = 0; s < 2; s += 1) {
+          const surgItem = synthesizeSentenceSurgeryTask(activeModule.id, {
+            excludeFingerprints: fpSet,
+            gradeBand: activeGradeBand,
+            seed: baseSeed + 409 + s * 271,
+          });
+          fpSet.add(surgItem.fingerprint);
+          dynamicCount += 1;
+          builtItems.push({
+            kind: 'sentence_surgery',
+            id: `${surgItem.id}-${s}`,
+            stepTag: '三 · 病句手术',
+            data: surgItem,
+          });
+        }
+
+        // Item 8: Final Transfer Check (polarity_flip / error_spot)
+        const transferBatch = synthesizeParametricGrammarBatch(activeModule.id, 1, {
+          excludeFingerprints: fpSet,
+          preferFormat: sessionNonceRef.current % 2 === 0 ? 'error_spot' : 'polarity_flip',
+          seed: baseSeed + 887,
+        });
+        if (transferBatch[0]) {
+          fpSet.add(transferBatch[0].fingerprint);
+          dynamicCount += 1;
+          const adapted = adaptParametricToActiveQuestion(transferBatch[0], false);
+          builtItems.push({
+            kind: 'choice',
+            id: adapted.id,
+            stepTag: '四 · 换壳终检',
+            question: adapted,
+          });
+        }
+      }
+
+      baseDrillCountRef.current = builtItems.length;
+      setBaseDrillCount(builtItems.length);
+      setDeferredRecheckCount(0);
+      usedFingerprintsRef.current = fpSet;
+      if (dynamicCount > 0) {
+        recordDynamicMutationServed(accountId, dynamicCount);
+      }
+
+      setSessionItems(builtItems);
+      setStage('drill');
+      setQIdx(0);
+      resetItemInputs();
+      setFirstPassCorrect(0);
+      setWrongIds([]);
+      setFocusElapsedSec(0);
+      setSessionSavedSentences(0);
+      setRecheckQueue([]);
+      setRecheckIdx(0);
+      setRecheckSolvedCount(0);
+      setAttemptResult(null);
+    },
+    [accountId, activeGradeBand, activeModule, practiceMode, resetItemInputs]
+  );
 
   const finalizeModuleAttempt = useCallback(
     (
       mod: GrammarModuleSpec,
       correctCount: number,
       missedIds: string[],
-      seenPool: ActiveGrammarQuestion[],
-      didTimeOut = false
+      seenPool: WorkshopDrillItem[]
     ) => {
       const baseTotal = baseDrillCountRef.current || mod.questions.length;
       if (seenPool.length > 0) {
         markQuestionsSeen(
           accountId,
           `grammar:${mod.id}`,
-          seenPool.map((q) => q.fingerprint || q.id)
+          seenPool.map((it) =>
+            it.kind === 'choice'
+              ? it.question.fingerprint || it.question.id
+              : it.data.fingerprint || it.id
+          )
         );
       }
       const res = recordGrammarModuleAttempt(
@@ -396,7 +653,6 @@ export function GrammarEngineLab({
         missedIds,
         passThresholdPct
       );
-      setTimedOut(didTimeOut);
       setAttemptResult(res);
       setMasteryRev((r) => r + 1);
       setStage('summary');
@@ -410,311 +666,426 @@ export function GrammarEngineLab({
     [accountId, onCompleteModule, passThresholdPct]
   );
 
-  const currentQuestion = stage === 'drill' ? sessionQuestions[qIdx] || null : null;
-  const currentRecheckQ = stage === 'recheck' ? recheckQueue[recheckIdx] || null : null;
-  const isWrongReviewPaused =
-    stage === 'drill' &&
-    currentQuestion !== null &&
-    pickedOpt !== null &&
-    pickedOpt !== currentQuestion.answerIndex;
+  const activeItem: WorkshopDrillItem | null =
+    stage === 'drill'
+      ? sessionItems[qIdx] || null
+      : stage === 'recheck'
+        ? recheckQueue[recheckIdx] || null
+        : null;
 
-  // Hard 6:00 countdown timer during active drill (auto-pauses while studying wrong-answer calibration!)
+  // Calm upward focus timer during practice (ZERO stressful countdown or forced timeout!)
   useEffect(() => {
-    if (stage !== 'drill' || !activeModule || isWrongReviewPaused) return;
-    if (timeLeftSec <= 0) return;
-
+    if (stage !== 'drill' || !activeModule) return;
     const timerId = window.setInterval(() => {
-      setTimeLeftSec((prev) => {
-        if (prev <= 1) {
-          window.clearInterval(timerId);
-          return 0;
-        }
-        const next = prev - 1;
-        if (next === 30 && !warned30sRef.current) {
-          warned30sRef.current = true;
-          SFX.click();
-        }
-        return next;
-      });
+      setFocusElapsedSec((prev) => prev + 1);
     }, 1000);
-
     return () => window.clearInterval(timerId);
-  }, [activeModule, isWrongReviewPaused, stage, timeLeftSec]);
+  }, [activeModule, stage]);
 
-  // Auto-lock & finalize immediately when countdown reaches 00:00
-  useEffect(() => {
-    if (stage !== 'drill' || !activeModule || timeLeftSec > 0 || autoSubmitRef.current) return;
-    autoSubmitRef.current = true;
-    const timeoutId = window.setTimeout(() => {
-      SFX.ricochet();
-      stopSpeech();
-      const remainingIds = sessionQuestions
-        .slice(pickedOpt !== null ? qIdx + 1 : qIdx)
-        .filter((q) => !q.isIsomorphicRetest)
-        .map((q) => q.id);
-      const mergedMissed = Array.from(new Set([...wrongIds, ...remainingIds]));
-      finalizeModuleAttempt(activeModule, firstPassCorrect, mergedMissed, sessionQuestions, true);
-    }, 0);
-    return () => window.clearTimeout(timeoutId);
-  }, [
-    activeModule,
-    finalizeModuleAttempt,
-    firstPassCorrect,
-    pickedOpt,
-    qIdx,
-    sessionQuestions,
-    stage,
-    timeLeftSec,
-    wrongIds,
-  ]);
+  const scheduleIsomorphicRetest = useCallback(
+    (mod: GrammarModuleSpec, src: WorkshopDrillItem) => {
+      if (stage === 'recheck') return;
+      const twinItem = synthesizeFreshTwinForItem(mod, src, sessionItems.length + 1);
+      recordDynamicMutationServed(accountId, 1);
+      if (!src.isIsomorphicRetest && qIdx + 2 < sessionItems.length) {
+        const insertAt = Math.min(sessionItems.length, qIdx + 3);
+        setSessionItems((prev) => {
+          const next = [...prev];
+          next.splice(insertAt, 0, twinItem);
+          return next;
+        });
+      } else {
+        const nextDeferred = [...deferredRecheckSourcesRef.current, src];
+        deferredRecheckSourcesRef.current = nextDeferred;
+        setDeferredRecheckCount(nextDeferred.length);
+      }
+    },
+    [accountId, qIdx, sessionItems.length, stage, synthesizeFreshTwinForItem]
+  );
 
-  const handleSelectDrillOption = useCallback(
+  // ---------- HANDLER 1: CHOICE ITEM (Items 1-3 Signal Discrimination + Item 8 Transfer) ----------
+  const handleSelectChoiceOption = useCallback(
     (optIdx: number) => {
-      if (!activeModule || !currentQuestion || pickedOpt !== null) return;
+      if (!activeModule || !activeItem || activeItem.kind !== 'choice' || pickedOpt !== null) return;
+      const q = activeItem.question;
       setPickedOpt(optIdx);
-      const isCorrect = optIdx === currentQuestion.answerIndex;
-      const correctText = currentQuestion.options[currentQuestion.answerIndex];
-      const filledSentence = buildFilledSentence(currentQuestion.prompt, correctText);
+      const isCorrect = optIdx === q.answerIndex;
+      const correctText = q.options[q.answerIndex];
+      const filledSentence = buildFilledSentence(q.prompt, correctText);
+      const isRecheck = stage === 'recheck';
+      const ruleId = q.ruleId || `${activeModule.id}:${q.id}`;
+
+      recordGrammarRecognitionAttempt(accountId, {
+        moduleId: activeModule.id,
+        ruleId,
+        correct: isCorrect,
+      });
 
       if (isCorrect) {
         SFX.hit(Math.min(5, firstPassCorrect + 2));
-        if (!currentQuestion.isIsomorphicRetest) {
+        if (isRecheck) {
+          setRecheckSolvedCount((c) => c + 1);
+        } else if (!activeItem.isIsomorphicRetest) {
           setFirstPassCorrect((c) => c + 1);
         }
         recordConceptTransferPass(accountId, {
-          conceptId: currentQuestion.ruleId || `${activeModule.id}:${currentQuestion.id}`,
+          conceptId: ruleId,
           conceptType: 'grammar',
-          modalityOrFormat: currentQuestion.formatMode || 'fill_blank',
-          fingerprint: currentQuestion.fingerprint || currentQuestion.id,
-          isIsomorphicRetest: Boolean(currentQuestion.isIsomorphicRetest),
+          modalityOrFormat: q.formatMode || 'fill_blank',
+          fingerprint: q.fingerprint || q.id,
+          isIsomorphicRetest: isRecheck || Boolean(activeItem.isIsomorphicRetest),
         });
         speakEnglish(filledSentence, speechRate);
       } else {
         SFX.ricochet();
-        if (!currentQuestion.isIsomorphicRetest) {
-          setWrongIds((prev) =>
-            prev.includes(currentQuestion.id) ? prev : [...prev, currentQuestion.id]
-          );
+        if (!isRecheck && !activeItem.isIsomorphicRetest) {
+          setWrongIds((prev) => (prev.includes(activeItem.id) ? prev : [...prev, activeItem.id]));
         }
-
-        // Synthesize a brand-new unseen isomorphic twin of the EXACT SAME rule (different lexicon + format + answer slot!)
-        const twinItem = synthesizeIsomorphicGrammarTwin(
-          {
-            moduleId: activeModule.id,
-            ruleId: currentQuestion.ruleId,
-            lexicalKey: currentQuestion.lexicalKey,
-            formatMode: currentQuestion.formatMode,
-            answerIndex: currentQuestion.answerIndex,
-          },
-          usedFingerprintsRef.current
-        );
-        usedFingerprintsRef.current.add(twinItem.fingerprint);
-        recordDynamicMutationServed(accountId, 1);
-        const adaptedTwin = adaptParametricToActiveQuestion(twinItem, true);
-
-        // Schedule spaced isomorphic re-test 2-3 questions ahead when enough runway remains; otherwise queue for end-of-drill isomorphic recheck!
-        if (!currentQuestion.isIsomorphicRetest && qIdx + 2 < sessionQuestions.length) {
-          const insertAt = Math.min(sessionQuestions.length, qIdx + 3);
-          setSessionQuestions((prev) => {
-            const next = [...prev];
-            next.splice(insertAt, 0, adaptedTwin);
-            return next;
-          });
-        } else {
-          deferredRecheckSourcesRef.current = [...deferredRecheckSourcesRef.current, currentQuestion];
+        if (!isRecheck) {
+          scheduleIsomorphicRetest(activeModule, activeItem);
         }
-
         speakEnglish(filledSentence, Math.min(0.76, speechRate));
       }
 
-      onRecordAnswer?.({
-        dimension: 'grammar',
-        correct: isCorrect,
-        coinsBonus: isCorrect ? 120 : 0,
-        wrongBounty: isCorrect
-          ? undefined
-          : {
-              sourceType: 'grammar',
-              sector: resolveSectorFromModule(activeModule),
-              prompt: `${activeModule.title}：${currentQuestion.prompt}`,
-              correctAnswer: correctText,
-              userAnswer: currentQuestion.options[optIdx],
-              ruleOrTip: `${currentQuestion.ruleHint}（${activeModule.formula}）`,
-              options: [...currentQuestion.options],
-              rewardCoins: 1200,
-              moduleId: activeModule.id,
-              ruleId: currentQuestion.ruleId,
-              lexicalKey: currentQuestion.lexicalKey,
-              formatMode: currentQuestion.formatMode,
-            },
-      });
+      if (!isRecheck) {
+        onRecordAnswer?.({
+          dimension: 'grammar',
+          correct: isCorrect,
+          coinsBonus: isCorrect ? 120 : 0,
+          wrongBounty: isCorrect
+            ? undefined
+            : {
+                sourceType: 'grammar',
+                sector: resolveSectorFromModule(activeModule),
+                prompt: `${activeModule.title}：${q.prompt}`,
+                correctAnswer: correctText,
+                userAnswer: q.options[optIdx],
+                ruleOrTip: `${q.ruleHint}（${activeModule.formula}）`,
+                options: [...q.options],
+                rewardCoins: 1200,
+                moduleId: activeModule.id,
+                ruleId: q.ruleId,
+                lexicalKey: q.lexicalKey,
+                formatMode: q.formatMode,
+              },
+        });
+      }
     },
     [
       accountId,
+      activeItem,
       activeModule,
-      currentQuestion,
       firstPassCorrect,
       onRecordAnswer,
       pickedOpt,
-      qIdx,
-      sessionQuestions.length,
+      scheduleIsomorphicRetest,
       speechRate,
+      stage,
     ]
   );
 
-  const handleAdvanceDrill = useCallback(() => {
-    if (!activeModule || pickedOpt === null) return;
+  // ---------- HANDLER 2: ZERO-TYPING SENTENCE BUILD (+ 1 TRAP CHUNK) ----------
+  const handleToggleBuildChunk = useCallback(
+    (chunkId: string) => {
+      if (!activeItem || activeItem.kind !== 'sentence_build' || buildSubmitted) return;
+      SFX.click();
+      setSelectedChunkIds((prev) => {
+        if (prev.includes(chunkId)) {
+          return prev.filter((id) => id !== chunkId);
+        }
+        if (prev.length >= activeItem.data.correctChunks.length) {
+          return prev;
+        }
+        return [...prev, chunkId];
+      });
+    },
+    [activeItem, buildSubmitted]
+  );
+
+  const handleSubmitSentenceBuild = useCallback(() => {
+    if (!activeModule || !activeItem || activeItem.kind !== 'sentence_build' || buildSubmitted) return;
+    const data = activeItem.data;
+    if (selectedChunkIds.length < data.correctChunks.length) return;
+
+    const poolMap = new Map(data.shuffledPool.map((c) => [c.id, c]));
+    const selectedChunks = selectedChunkIds
+      .map((id) => poolMap.get(id))
+      .filter((c): c is NonNullable<typeof c> => Boolean(c));
+    const pickedTrap = selectedChunks.some((c) => c.isTrap);
+    const exactMatch =
+      !pickedTrap &&
+      selectedChunks.length === data.correctChunks.length &&
+      selectedChunks.every(
+        (c, idx) => c.text.trim().toLowerCase() === data.correctChunks[idx].trim().toLowerCase()
+      );
+
+    setBuildSubmitted(true);
+    setBuildPassed(exactMatch);
+    const isRecheck = stage === 'recheck';
+
+    recordGrammarProductionAttempt(accountId, {
+      moduleId: activeModule.id,
+      ruleId: data.ruleId,
+      taskType: 'sentence_build',
+      correct: exactMatch,
+    });
+
+    if (exactMatch) {
+      SFX.hit(5);
+      if (isRecheck) {
+        setRecheckSolvedCount((c) => c + 1);
+      } else if (!activeItem.isIsomorphicRetest) {
+        setFirstPassCorrect((c) => c + 1);
+      }
+      saveMasteredSentenceToNotebook(accountId, {
+        en: data.targetSentence,
+        zh: data.zhCue,
+        ruleLabel: data.ruleLabel,
+        moduleId: activeModule.id,
+        chunkedSlash: data.chunkedSlashSentence,
+      });
+      setBuildSavedFlag(true);
+      setSessionSavedSentences((n) => n + 1);
+      setMasteryRev((r) => r + 1);
+      speakEnglish(data.targetSentence, speechRate);
+    } else {
+      SFX.ricochet();
+      if (!isRecheck && !activeItem.isIsomorphicRetest) {
+        setWrongIds((prev) => (prev.includes(activeItem.id) ? prev : [...prev, activeItem.id]));
+      }
+      if (!isRecheck) {
+        scheduleIsomorphicRetest(activeModule, activeItem);
+      }
+      speakEnglish(data.targetSentence, Math.min(0.75, speechRate));
+    }
+
+    if (!isRecheck) {
+      onRecordAnswer?.({
+        dimension: 'grammar',
+        correct: exactMatch,
+        coinsBonus: exactMatch ? 180 : 0,
+      });
+    }
+  }, [
+    accountId,
+    activeItem,
+    activeModule,
+    buildSubmitted,
+    onRecordAnswer,
+    scheduleIsomorphicRetest,
+    selectedChunkIds,
+    speechRate,
+    stage,
+  ]);
+
+  // ---------- HANDLER 3: 2-STEP INTERACTIVE SENTENCE SURGERY ----------
+  const handleTapSurgeryToken = useCallback(
+    (tokenIndex: number) => {
+      if (!activeItem || activeItem.kind !== 'sentence_surgery' || surgeryBugFound) return;
+      const tok = activeItem.data.tokens[tokenIndex];
+      if (!tok) return;
+      if (tok.isBug) {
+        SFX.hit(3);
+        setSurgeryBugFound(true);
+        setSurgeryWrongTokenIdx(null);
+      } else {
+        SFX.ricochet();
+        setSurgeryWrongTokenIdx(tokenIndex);
+        setSurgeryMissedLocate(true);
+      }
+    },
+    [activeItem, surgeryBugFound]
+  );
+
+  const handlePickSurgeryFix = useCallback(
+    (fixIdx: number) => {
+      if (
+        !activeModule ||
+        !activeItem ||
+        activeItem.kind !== 'sentence_surgery' ||
+        !surgeryBugFound ||
+        surgeryPickedFix !== null
+      ) {
+        return;
+      }
+      const data = activeItem.data;
+      setSurgeryPickedFix(fixIdx);
+      const fixCorrect = fixIdx === data.correctFixIndex;
+      const fullCleanPass = fixCorrect && !surgeryMissedLocate;
+      const isRecheck = stage === 'recheck';
+
+      recordGrammarProductionAttempt(accountId, {
+        moduleId: activeModule.id,
+        ruleId: data.ruleId,
+        taskType: 'sentence_surgery',
+        correct: fixCorrect,
+      });
+
+      if (fixCorrect) {
+        SFX.hit(5);
+        if (isRecheck) {
+          setRecheckSolvedCount((c) => c + 1);
+        } else if (!activeItem.isIsomorphicRetest && fullCleanPass) {
+          setFirstPassCorrect((c) => c + 1);
+        } else if (!isRecheck && !activeItem.isIsomorphicRetest) {
+          // Located wrong token first, still reward half/pass learning credit if fix is right
+          setFirstPassCorrect((c) => c + 1);
+        }
+        saveMasteredSentenceToNotebook(accountId, {
+          en: data.fixedSentence,
+          zh: data.zhCue,
+          ruleLabel: data.ruleLabel,
+          moduleId: activeModule.id,
+          chunkedSlash: data.chunkedSlashSentence,
+        });
+        setSurgerySavedFlag(true);
+        setSessionSavedSentences((n) => n + 1);
+        setMasteryRev((r) => r + 1);
+        speakEnglish(data.fixedSentence, speechRate);
+      } else {
+        SFX.ricochet();
+        if (!isRecheck && !activeItem.isIsomorphicRetest) {
+          setWrongIds((prev) => (prev.includes(activeItem.id) ? prev : [...prev, activeItem.id]));
+        }
+        if (!isRecheck) {
+          scheduleIsomorphicRetest(activeModule, activeItem);
+        }
+        speakEnglish(data.fixedSentence, Math.min(0.75, speechRate));
+      }
+
+      if (!isRecheck) {
+        onRecordAnswer?.({
+          dimension: 'grammar',
+          correct: fixCorrect,
+          coinsBonus: fixCorrect ? 180 : 0,
+        });
+      }
+    },
+    [
+      accountId,
+      activeItem,
+      activeModule,
+      onRecordAnswer,
+      scheduleIsomorphicRetest,
+      speechRate,
+      stage,
+      surgeryBugFound,
+      surgeryMissedLocate,
+      surgeryPickedFix,
+    ]
+  );
+
+  const isCurrentItemSettled = useMemo(() => {
+    if (!activeItem) return false;
+    if (activeItem.kind === 'choice') return pickedOpt !== null;
+    if (activeItem.kind === 'sentence_build') return buildSubmitted;
+    return surgeryPickedFix !== null;
+  }, [activeItem, buildSubmitted, pickedOpt, surgeryPickedFix]);
+
+  const isCurrentItemPassed = useMemo(() => {
+    if (!activeItem || !isCurrentItemSettled) return false;
+    if (activeItem.kind === 'choice') return pickedOpt === activeItem.question.answerIndex;
+    if (activeItem.kind === 'sentence_build') return buildPassed;
+    return surgeryPickedFix === activeItem.data.correctFixIndex;
+  }, [activeItem, buildPassed, isCurrentItemSettled, pickedOpt, surgeryPickedFix]);
+
+  const handleAdvanceActiveItem = useCallback(() => {
+    if (!activeModule || !activeItem || !isCurrentItemSettled) return;
     SFX.click();
     stopSpeech();
-    const isLast = qIdx + 1 >= sessionQuestions.length;
-    if (!isLast) {
-      setQIdx((i) => i + 1);
-      setPickedOpt(null);
-      setShowQuickFormula(false);
+
+    if (stage === 'recheck') {
+      if (!isCurrentItemPassed) {
+        const fresh = synthesizeFreshTwinForItem(activeModule, activeItem, recheckQueue.length + 11);
+        recordDynamicMutationServed(accountId, 1);
+        setRecheckQueue((prev) => [...prev, fresh]);
+        setRecheckIdx((i) => i + 1);
+        resetItemInputs();
+        return;
+      }
+      if (recheckIdx + 1 < recheckQueue.length) {
+        setRecheckIdx((i) => i + 1);
+        resetItemInputs();
+        return;
+      }
+      finalizeModuleAttempt(activeModule, firstPassCorrect, wrongIds, sessionItems);
       return;
     }
 
-    // End of drill: any late-missed or unresolved rules trigger a fresh isomorphic twin recheck (NEVER verbatim replay!)
+    if (qIdx + 1 < sessionItems.length) {
+      setQIdx((i) => i + 1);
+      resetItemInputs();
+      return;
+    }
+
     if (deferredRecheckSourcesRef.current.length > 0) {
-      const twinQueue = deferredRecheckSourcesRef.current.map((src) => {
-        const twin = synthesizeIsomorphicGrammarTwin(
-          {
-            moduleId: activeModule.id,
-            ruleId: src.ruleId,
-            lexicalKey: src.lexicalKey,
-            formatMode: src.formatMode,
-            answerIndex: src.answerIndex,
-          },
-          usedFingerprintsRef.current
-        );
-        usedFingerprintsRef.current.add(twin.fingerprint);
-        return adaptParametricToActiveQuestion(twin, true);
-      });
-      recordDynamicMutationServed(accountId, twinQueue.length);
+      const twins = deferredRecheckSourcesRef.current.map((src, idx) =>
+        synthesizeFreshTwinForItem(activeModule, src, idx + 31)
+      );
+      recordDynamicMutationServed(accountId, twins.length);
       deferredRecheckSourcesRef.current = [];
-      setRecheckQueue(twinQueue);
+      setDeferredRecheckCount(0);
+      setRecheckQueue(twins);
       setRecheckIdx(0);
-      setRecheckPicked(null);
       setRecheckSolvedCount(0);
+      resetItemInputs();
       setStage('recheck');
       return;
     }
 
-    finalizeModuleAttempt(activeModule, firstPassCorrect, wrongIds, sessionQuestions, false);
+    finalizeModuleAttempt(activeModule, firstPassCorrect, wrongIds, sessionItems);
   }, [
     accountId,
+    activeItem,
     activeModule,
     finalizeModuleAttempt,
     firstPassCorrect,
-    pickedOpt,
+    isCurrentItemPassed,
+    isCurrentItemSettled,
     qIdx,
-    sessionQuestions,
-    wrongIds,
-  ]);
-
-  const handleSelectRecheckOption = useCallback(
-    (optIdx: number) => {
-      if (!activeModule || !currentRecheckQ || recheckPicked !== null) return;
-      setRecheckPicked(optIdx);
-      const isCorrect = optIdx === currentRecheckQ.answerIndex;
-      const correctText = currentRecheckQ.options[currentRecheckQ.answerIndex];
-      const filledSentence = buildFilledSentence(currentRecheckQ.prompt, correctText);
-      if (isCorrect) {
-        SFX.hit(4);
-        setRecheckSolvedCount((c) => c + 1);
-        recordConceptTransferPass(accountId, {
-          conceptId: currentRecheckQ.ruleId || `${activeModule.id}:${currentRecheckQ.id}`,
-          conceptType: 'grammar',
-          modalityOrFormat: currentRecheckQ.formatMode || 'fill_blank',
-          fingerprint: currentRecheckQ.fingerprint || currentRecheckQ.id,
-          isIsomorphicRetest: true,
-        });
-        speakEnglish(filledSentence, speechRate);
-      } else {
-        SFX.ricochet();
-        speakEnglish(filledSentence, Math.min(0.76, speechRate));
-      }
-    },
-    [accountId, activeModule, currentRecheckQ, recheckPicked, speechRate]
-  );
-
-  const handleAdvanceRecheck = useCallback(() => {
-    if (!activeModule || !currentRecheckQ || recheckPicked === null) return;
-    SFX.click();
-    stopSpeech();
-    const isCorrect = recheckPicked === currentRecheckQ.answerIndex;
-    if (!isCorrect) {
-      // Missed again during recheck: synthesize a BRAND-NEW isomorphic twin instead of re-showing the same sentence!
-      const freshTwin = synthesizeIsomorphicGrammarTwin(
-        {
-          moduleId: activeModule.id,
-          ruleId: currentRecheckQ.ruleId,
-          lexicalKey: currentRecheckQ.lexicalKey,
-          formatMode: currentRecheckQ.formatMode,
-          answerIndex: currentRecheckQ.answerIndex,
-        },
-        usedFingerprintsRef.current
-      );
-      usedFingerprintsRef.current.add(freshTwin.fingerprint);
-      recordDynamicMutationServed(accountId, 1);
-      setRecheckQueue((prev) => [...prev, adaptParametricToActiveQuestion(freshTwin, true)]);
-      setRecheckIdx((i) => i + 1);
-      setRecheckPicked(null);
-      return;
-    }
-    if (recheckIdx + 1 < recheckQueue.length) {
-      setRecheckIdx((i) => i + 1);
-      setRecheckPicked(null);
-      return;
-    }
-    finalizeModuleAttempt(activeModule, firstPassCorrect, wrongIds, sessionQuestions, false);
-  }, [
-    accountId,
-    activeModule,
-    currentRecheckQ,
-    finalizeModuleAttempt,
-    firstPassCorrect,
     recheckIdx,
-    recheckPicked,
     recheckQueue.length,
-    sessionQuestions,
+    resetItemInputs,
+    sessionItems,
+    stage,
+    synthesizeFreshTwinForItem,
     wrongIds,
   ]);
 
-  // Desktop keyboard shortcuts (1-4 to pick option, Enter/Space to advance after feedback)
+  // Desktop keyboard shortcuts (1-4 for choices, Enter/Space to advance after settlement)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
-      if (stage === 'drill' && currentQuestion) {
-        if (pickedOpt === null && ['1', '2', '3', '4'].includes(e.key)) {
-          e.preventDefault();
-          handleSelectDrillOption(Number(e.key) - 1);
-        } else if (pickedOpt !== null && (e.code === 'Space' || e.code === 'Enter')) {
-          e.preventDefault();
-          handleAdvanceDrill();
-        }
-      } else if (stage === 'recheck' && currentRecheckQ) {
-        if (recheckPicked === null && ['1', '2', '3', '4'].includes(e.key)) {
-          e.preventDefault();
-          handleSelectRecheckOption(Number(e.key) - 1);
-        } else if (recheckPicked !== null && (e.code === 'Space' || e.code === 'Enter')) {
-          e.preventDefault();
-          handleAdvanceRecheck();
-        }
+      if ((stage !== 'drill' && stage !== 'recheck') || !activeItem) return;
+
+      if (activeItem.kind === 'choice' && pickedOpt === null && ['1', '2', '3', '4'].includes(e.key)) {
+        e.preventDefault();
+        handleSelectChoiceOption(Number(e.key) - 1);
+      } else if (
+        activeItem.kind === 'sentence_surgery' &&
+        surgeryBugFound &&
+        surgeryPickedFix === null &&
+        ['1', '2', '3'].includes(e.key)
+      ) {
+        e.preventDefault();
+        handlePickSurgeryFix(Number(e.key) - 1);
+      } else if (isCurrentItemSettled && (e.code === 'Space' || e.code === 'Enter')) {
+        e.preventDefault();
+        handleAdvanceActiveItem();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
-    currentQuestion,
-    currentRecheckQ,
-    handleAdvanceDrill,
-    handleAdvanceRecheck,
-    handleSelectDrillOption,
-    handleSelectRecheckOption,
+    activeItem,
+    handleAdvanceActiveItem,
+    handlePickSurgeryFix,
+    handleSelectChoiceOption,
+    isCurrentItemSettled,
     pickedOpt,
-    recheckPicked,
     stage,
+    surgeryBugFound,
+    surgeryPickedFix,
   ]);
 
   // Scoped theme palette (Tactical Matte Carbon Gold vs Starlight Warm Champagne Ivory Silk)
@@ -840,6 +1211,18 @@ export function GrammarEngineLab({
                   </span>
                 </span>
                 <span
+                  id="grammar-grade-band-badge"
+                  className="tag"
+                  style={{
+                    background: theme.pillBg,
+                    border: `1px solid ${theme.accentRim}`,
+                    color: theme.accentGold,
+                    fontWeight: 700,
+                  }}
+                >
+                  {GRADE_BAND_LABELS[activeGradeBand]}
+                </span>
+                <span
                   className="tag"
                   style={{
                     fontFamily: 'var(--font-mono)',
@@ -849,6 +1232,17 @@ export function GrammarEngineLab({
                   }}
                 >
                   达标线 ≥ {passThresholdPct}%
+                </span>
+                <span
+                  className="tag"
+                  style={{
+                    fontFamily: 'var(--font-mono)',
+                    background: theme.okBg,
+                    border: `1px solid ${theme.okColor}44`,
+                    color: theme.okColor,
+                  }}
+                >
+                  王牌句型本 {notebookCount} 句
                 </span>
               </div>
 
@@ -904,6 +1298,51 @@ export function GrammarEngineLab({
                 </>
               )}
             </button>
+          </div>
+
+          {/* 3-Mode Workshop Sub-Bar (四步综合通关 | 专项词块拼句 | 专项病句手术) */}
+          <div
+            id="grammar-workshop-mode-bar"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              flexWrap: 'wrap',
+              gap: 8,
+              padding: '8px 10px',
+              borderRadius: 10,
+              background: theme.inset,
+              border: `1px solid ${theme.rim}`,
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+              {PRACTICE_MODE_OPTIONS.map((opt) => {
+                const active = practiceMode === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    id={`btn-grammar-mode-${opt.id}`}
+                    type="button"
+                    className={`btn btn-sm ${active ? 'btn-primary' : 'btn-secondary'}`}
+                    style={{
+                      minHeight: 34,
+                      padding: '4px 12px',
+                      fontSize: 12.5,
+                      fontWeight: active ? 700 : 500,
+                    }}
+                    onClick={() => {
+                      SFX.click();
+                      setPracticeMode(opt.id);
+                    }}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+            <span style={{ fontSize: 12, color: theme.ink2 }}>
+              {PRACTICE_MODE_OPTIONS.find((m) => m.id === practiceMode)?.desc}
+            </span>
           </div>
 
           {/* Progress Track */}
@@ -1238,9 +1677,13 @@ export function GrammarEngineLab({
     );
   }
 
-  // ==================== VIEW 2: 3-SECOND FORMULA CARD ====================
+  // ==================== VIEW 2: STEP 1 · TRUE 3-SECOND VISUAL BRICK FORMULA CARD ====================
   if (stage === 'formula') {
     const prog = masteryMap[activeModule.id];
+    const visualSpec = getVisualFormulaBlocks(activeModule.id);
+    const activeModeMeta =
+      PRACTICE_MODE_OPTIONS.find((m) => m.id === practiceMode) || PRACTICE_MODE_OPTIONS[0];
+
     return (
       <div
         id="grammar-formula-stage"
@@ -1272,7 +1715,7 @@ export function GrammarEngineLab({
           >
             ← 返回 20 阶图谱
           </button>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
             <span
               className="tag"
               style={{
@@ -1283,6 +1726,16 @@ export function GrammarEngineLab({
               }}
             >
               NO.{String(activeModule.order).padStart(2, '0')} · {activeModule.gradeLabel}
+            </span>
+            <span
+              className="tag"
+              style={{
+                background: theme.pillBg,
+                border: `1px solid ${theme.rim}`,
+                color: theme.ink2,
+              }}
+            >
+              {GRADE_BAND_LABELS[activeGradeBand]}
             </span>
             {prog && prog.attempts > 0 && (
               <span
@@ -1306,109 +1759,144 @@ export function GrammarEngineLab({
           </h2>
         </div>
 
-        {/* 3-Second Core Formula Box */}
+        {/* True 3-Second Visual Formula Lego Bricks */}
         <div
+          id="gram-visual-formula-card"
           style={{
             padding: '16px 18px',
             borderRadius: 12,
             background: theme.inset,
             border: `1px solid ${theme.accentRim}`,
-            borderLeft: `3.5px solid ${theme.accent}`,
             display: 'flex',
             flexDirection: 'column',
-            gap: 6,
+            gap: 12,
           }}
         >
-          <div
-            style={{
-              fontSize: 12,
-              fontWeight: 700,
-              color: theme.accent,
-              letterSpacing: '0.04em',
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 6,
-            }}
-          >
-            <IconBolt size={13} /> 3 秒核心口诀公式
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+            <span
+              style={{
+                fontSize: 12,
+                fontWeight: 800,
+                color: theme.accent,
+                letterSpacing: '0.04em',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 6,
+              }}
+            >
+              <IconBolt size={13} /> 3 秒视觉积木公式
+            </span>
+            <strong style={{ fontSize: 14, color: theme.ink }}>{visualSpec.oneLineKey}</strong>
           </div>
-          <div style={{ fontSize: 16.5, fontWeight: 800, color: theme.ink, lineHeight: 1.55 }}>
-            {activeModule.formula}
-          </div>
-        </div>
 
-        {/* 2 Authentic Example Sentences with Audio Playback */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          <div style={{ fontSize: 12.5, fontWeight: 700, color: theme.ink2 }}>高频实战例句（点击听标准发音）</div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            {activeModule.examples.map((ex, i) => (
+          <div className="gram-brick-row">
+            {visualSpec.bricks.map((brick, bIdx) => (
               <div
-                key={`ex-${i}`}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: 10,
-                  padding: '11px 14px',
-                  borderRadius: 10,
-                  background: theme.inset,
-                  border: `1px solid ${theme.rim}`,
-                }}
+                key={`brick-${bIdx}`}
+                className={`gram-brick gram-brick--${brick.role}`}
               >
-                <span style={{ fontSize: 14.5, fontWeight: 600, color: theme.ink, lineHeight: 1.5 }}>
-                  <span style={{ fontFamily: 'var(--font-mono)', color: theme.accent, marginRight: 8 }}>
-                    0{i + 1}
-                  </span>
-                  {ex}
-                </span>
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  style={{ minHeight: 36, minWidth: 36, padding: '4px 10px', flexShrink: 0 }}
-                  onClick={() => speakEnglish(ex, speechRate)}
-                  aria-label="播放例句发音"
-                >
-                  <IconHeadphones size={14} />
-                </button>
+                <span className="gram-brick-role">{BRICK_ROLE_TAG[brick.role]}</span>
+                <span className="gram-brick-text">{brick.text}</span>
               </div>
             ))}
           </div>
+
+          {/* Wrong vs Right High-Contrast Visual Comparison */}
+          <div className="gram-compare-grid">
+            <div className="gram-compare-bad">
+              <span className="gram-compare-label">常见踩坑错句</span>
+              <span className="gram-compare-text">{visualSpec.wrongExample}</span>
+            </div>
+            <div className="gram-compare-good">
+              <span className="gram-compare-label">标准高分正句</span>
+              <span className="gram-compare-text">{visualSpec.rightExample}</span>
+            </div>
+          </div>
+
+          {/* Prosodic Chunked Slash Reading + 0.75x Slow Audio */}
+          <div className="gram-slash-read">
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0, flex: '1 1 200px' }}>
+              <span style={{ fontSize: 11, color: theme.muted, fontWeight: 700 }}>
+                意群断句跟读节拍
+              </span>
+              <span style={{ fontSize: 14.5, fontWeight: 700, color: theme.ink, fontFamily: 'var(--font-mono)' }}>
+                {visualSpec.chunkedRead}
+              </span>
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+              <button
+                id="btn-formula-slow-audio"
+                type="button"
+                className="btn btn-secondary btn-sm"
+                style={{ minHeight: 36, padding: '4px 10px', fontSize: 12 }}
+                onClick={() => speakEnglish(visualSpec.rightExample, Math.min(0.75, speechRate))}
+              >
+                <Volume2 size={14} /> 0.75× 慢速听
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                style={{ minHeight: 36, padding: '4px 10px', fontSize: 12 }}
+                onClick={() => speakEnglish(visualSpec.rightExample, speechRate)}
+              >
+                <IconHeadphones size={14} /> 原速听整句
+              </button>
+            </div>
+          </div>
         </div>
 
-        {/* Common Trap Warning */}
+        {/* 3-Mode Workshop Picker inside Formula Card */}
         <div
           style={{
-            padding: '12px 15px',
-            borderRadius: 10,
-            background: theme.warnBg,
-            border: `1px solid ${theme.warnRim}`,
-            borderLeft: `3px solid ${isStarlight ? '#C97A18' : '#f59e0b'}`,
+            padding: '12px 14px',
+            borderRadius: 11,
+            background: theme.inset,
+            border: `1px solid ${theme.rim}`,
             display: 'flex',
             flexDirection: 'column',
-            gap: 4,
+            gap: 8,
           }}
         >
-          <div style={{ fontSize: 12, fontWeight: 800, color: theme.warnColor }}>最易踩坑预警</div>
-          <div style={{ fontSize: 13.5, color: theme.ink, lineHeight: 1.5 }}>{activeModule.trapWarning}</div>
+          <div style={{ fontSize: 12, fontWeight: 700, color: theme.ink2 }}>选择训练路径</div>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            {PRACTICE_MODE_OPTIONS.map((opt) => {
+              const active = practiceMode === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  id={`btn-formula-mode-${opt.id}`}
+                  type="button"
+                  className={`btn btn-sm ${active ? 'btn-primary' : 'btn-secondary'}`}
+                  style={{ minHeight: 36, padding: '5px 12px', fontSize: 12.5 }}
+                  onClick={() => {
+                    SFX.click();
+                    setPracticeMode(opt.id);
+                  }}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+          <div style={{ fontSize: 12.2, color: theme.ink2 }}>{activeModeMeta.desc}</div>
         </div>
 
-        {/* Sole Primary CTA + Prominent 5-Min Hard Countdown Notice */}
+        {/* Sole Primary CTA (Calm Focus Mode — NO stressful countdown!) */}
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10, paddingTop: 4 }}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
             <span
               className="tag"
               style={{
-                background: theme.accentSoft,
-                border: `1px solid ${theme.accentRim}`,
-                color: theme.accentGold,
-                fontFamily: 'var(--font-mono)',
+                background: theme.okBg,
+                border: `1px solid ${theme.okColor}44`,
+                color: theme.okColor,
                 fontWeight: 700,
               }}
             >
-              <Clock size={12} /> 限时 6 分钟 · 到时自动锁定交卷 · 双卷变式防背
+              无压迫精练 · 拼句与手术通关自动收录至王牌句型本
             </span>
             <span style={{ fontSize: 12.2, color: theme.ink2 }}>
-              共 {activeModule.questions.length} 关 · 正确率 ≥ {passThresholdPct}% 即刻打通本阶（解析定格时暂停计时）
+              达标线 ≥ {passThresholdPct}% 即刻打通本阶（答错自动出同源新题验证真懂）
             </span>
           </div>
           <button
@@ -1416,41 +1904,37 @@ export function GrammarEngineLab({
             type="button"
             className="btn btn-primary"
             style={{ minHeight: 48, padding: '10px 24px', fontSize: 15 }}
-            onClick={startModuleDrill}
+            onClick={() => startModuleDrill()}
           >
-            <IconBolt size={16} /> 开始 {activeModule.questions.length} 关限时特训（6:00）
+            <IconBolt size={16} /> 开始{activeModeMeta.label}
           </button>
         </div>
       </div>
     );
   }
 
-  // ==================== VIEW 3: 8-QUESTION 4-CHOICE KEYCAP DRILL / RECHECK LOOP ====================
-  if ((stage === 'drill' && currentQuestion) || (stage === 'recheck' && currentRecheckQ)) {
+  // ==================== VIEW 3: 4-STEP INTERACTIVE WORKSHOP (CHOICE / BUILD / SURGERY) ====================
+  if ((stage === 'drill' || stage === 'recheck') && activeItem) {
     const isRecheck = stage === 'recheck';
-    const activeQ = (isRecheck ? currentRecheckQ : currentQuestion)!;
-    const activePicked = isRecheck ? recheckPicked : pickedOpt;
-    const isAnswered = activePicked !== null;
-    const isCorrect = isAnswered && activePicked === activeQ.answerIndex;
-    const totalCount = isRecheck ? recheckQueue.length : sessionQuestions.length || activeModule.questions.length;
+    const totalCount = isRecheck ? recheckQueue.length : sessionItems.length;
     const currentNum = (isRecheck ? recheckIdx : qIdx) + 1;
-    const correctAnswerText = activeQ.options[activeQ.answerIndex];
-    const filledSentence = buildFilledSentence(activeQ.prompt, correctAnswerText);
-    const timePct = Math.max(0, Math.min(100, (timeLeftSec / GRAMMAR_DRILL_LIMIT_SEC) * 100));
-    const timerStateCls = isWrongReviewPaused
-      ? 'is-paused'
-      : timeLeftSec <= 36
-        ? 'is-critical'
-        : timeLeftSec <= 90
-          ? 'is-warn'
-          : '';
-    const timerStatusLabel = isWrongReviewPaused
-      ? '解析暂停中 · 吃透公式后继续计时'
-      : timeLeftSec <= 36
-        ? '最后 36 秒 · 到时自动锁定交卷'
-        : timeLeftSec <= 90
-          ? '剩余不足 2 分钟 · 请抓紧核对'
-          : '双卷防背变式 · 标准限时 6 分钟';
+    const visualQuick = getVisualFormulaBlocks(activeModule.id);
+
+    const nextCtaLabel = isRecheck
+      ? isCurrentItemPassed
+        ? recheckIdx + 1 < recheckQueue.length
+          ? '已吃透，下一复检项 →'
+          : '复检全部清零 · 查看结算 →'
+        : '记住了，换新变式再练一次 →'
+      : isCurrentItemPassed
+        ? qIdx + 1 < totalCount
+          ? '下一关 →'
+          : deferredRecheckCount > 0
+            ? `进入同源变式复检 (${deferredRecheckCount}) →`
+            : '查看本阶结算 →'
+        : qIdx + 1 < totalCount
+          ? '已吃透，下一关 →'
+          : '已吃透，进入同源复检 →';
 
     return (
       <div
@@ -1469,74 +1953,48 @@ export function GrammarEngineLab({
           gap: 15,
         }}
       >
-        {/* Prominent Sticky 5:00 Countdown Banner (#grammar-drill-timer-bar) */}
-        {!isRecheck && (
-          <div
-            id="grammar-drill-timer-bar"
-            className={`mission-timer-bar ${timerStateCls}`}
-            role="timer"
-            aria-live="polite"
-          >
-            <div className="mission-timer-row">
-              <div className="mission-timer-clock">
-                <Clock size={16} />
-                <span>
-                  剩余 <strong>{formatMmSs(timeLeftSec)}</strong> / {formatMmSs(GRAMMAR_DRILL_LIMIT_SEC)}
-                </span>
-              </div>
-              <span className="mission-timer-status">{timerStatusLabel}</span>
-            </div>
-            <div className="mission-timer-track">
-              <div className="mission-timer-fill" style={{ width: `${timePct}%` }} />
-            </div>
-          </div>
-        )}
-
-        {/* Top Progress Header */}
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
-          <button
-            type="button"
-            className="btn btn-secondary btn-sm"
-            style={{ minHeight: 36 }}
-            onClick={() => {
-              SFX.click();
-              stopSpeech();
-              setStage('formula');
-            }}
-          >
-            ← 返回公式卡
-          </button>
-
+        {/* Calm Focus Progress Header (Zero stressful red countdown!) */}
+        <div
+          id="grammar-focus-header"
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: 8,
+            padding: '10px 12px',
+            borderRadius: 10,
+            background: theme.inset,
+            border: `1px solid ${theme.rim}`,
+          }}
+        >
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              style={{ minHeight: 34, padding: '4px 10px' }}
+              onClick={() => {
+                SFX.click();
+                stopSpeech();
+                setStage('formula');
+              }}
+            >
+              ← 积木公式卡
+            </button>
             <span
               className="tag"
               style={{
-                background: isRecheck || activeQ.isIsomorphicRetest ? theme.warnBg : theme.accentSoft,
-                border: `1px solid ${isRecheck || activeQ.isIsomorphicRetest ? theme.warnRim : theme.accentRim}`,
-                color: isRecheck || activeQ.isIsomorphicRetest ? theme.warnColor : theme.accentGold,
+                background: isRecheck || activeItem.isIsomorphicRetest ? theme.warnBg : theme.accentSoft,
+                border: `1px solid ${isRecheck || activeItem.isIsomorphicRetest ? theme.warnRim : theme.accentRim}`,
+                color: isRecheck || activeItem.isIsomorphicRetest ? theme.warnColor : theme.accentGold,
                 fontWeight: 700,
               }}
             >
-              {isRecheck || activeQ.isIsomorphicRetest
-                ? '同源变式复检 · 规则迁移验证'
-                : `${activeModule.gradeLabel} · ${activeModule.title}`}
+              {activeItem.stepTag}
             </span>
-            {activeQ.formatMode && activeQ.formatMode !== 'fill_blank' && (
-              <span
-                className="tag"
-                style={{
-                  background: theme.pillBg,
-                  color: theme.ink2,
-                  fontSize: 11,
-                }}
-              >
-                {activeQ.formatMode === 'mini_dialogue'
-                  ? '情景对话'
-                  : activeQ.formatMode === 'polarity_flip'
-                    ? '句式变换'
-                    : '慧眼纠错'}
-              </span>
-            )}
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
             <span
               style={{
                 fontFamily: 'var(--font-mono)',
@@ -1545,20 +2003,32 @@ export function GrammarEngineLab({
                 color: theme.ink,
               }}
             >
-              {currentNum} / {totalCount}
+              第 {currentNum} / {totalCount} 关 · 无压迫精练
+            </span>
+            <span
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 4,
+                fontFamily: 'var(--font-mono)',
+                fontSize: 12,
+                color: theme.muted,
+              }}
+            >
+              <Clock size={12} /> {formatMmSs(focusElapsedSec)}
             </span>
             <button
               type="button"
               className="btn btn-secondary btn-sm"
-              style={{ minHeight: 34, padding: '4px 10px', fontSize: 12 }}
+              style={{ minHeight: 32, padding: '4px 10px', fontSize: 12 }}
               onClick={() => setShowQuickFormula((v) => !v)}
             >
-              {showQuickFormula ? '收起口诀' : '看口诀'}
+              {showQuickFormula ? '收起积木' : '看积木'}
             </button>
           </div>
         </div>
 
-        {/* Thin Progress Track */}
+        {/* Thin Calm Progress Track */}
         <div style={{ height: 5, borderRadius: 999, background: theme.trackBg, overflow: 'hidden' }}>
           <div
             style={{
@@ -1571,7 +2041,7 @@ export function GrammarEngineLab({
           />
         </div>
 
-        {/* Optional Quick Formula Drawer */}
+        {/* Optional Quick Visual Brick Formula Drawer */}
         {showQuickFormula && (
           <div
             style={{
@@ -1579,157 +2049,546 @@ export function GrammarEngineLab({
               borderRadius: 9,
               background: theme.inset,
               border: `1px solid ${theme.accentRim}`,
-              fontSize: 12.8,
-              color: theme.ink2,
-              lineHeight: 1.5,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 8,
             }}
           >
-            <strong style={{ color: theme.accent, marginRight: 6 }}>核心口诀：</strong>
-            {activeModule.formula}
+            <div style={{ fontSize: 12.6, color: theme.ink, fontWeight: 700 }}>
+              {visualQuick.oneLineKey}
+            </div>
+            <div className="gram-brick-row">
+              {visualQuick.bricks.map((b, idx) => (
+                <span key={`qb-${idx}`} className={`gram-brick gram-brick--${b.role}`}>
+                  <span className="gram-brick-text">{b.text}</span>
+                </span>
+              ))}
+            </div>
           </div>
         )}
 
-        {/* Question Prompt Surface */}
-        <div
-          className="v13-question-surface"
-          style={{
-            padding: '20px 18px',
-            borderRadius: 12,
-            background: theme.inset,
-            border: `1px solid ${theme.rim}`,
-            fontSize: 18.5,
-            fontWeight: 700,
-            color: theme.ink,
-            lineHeight: 1.65,
-          }}
-        >
-          {renderHighlightedPrompt(
-            activeQ.prompt,
-            isAnswered ? correctAnswerText : null,
-            isAnswered ? isCorrect : null,
-            isStarlight
-          )}
-        </div>
+        {/* ==================== BRANCH A: CHOICE ITEM ==================== */}
+        {activeItem.kind === 'choice' && (() => {
+          const activeQ = activeItem.question;
+          const isAnswered = pickedOpt !== null;
+          const isCorrect = isAnswered && pickedOpt === activeQ.answerIndex;
+          const correctAnswerText = activeQ.options[activeQ.answerIndex];
+          const filledSentence = buildFilledSentence(activeQ.prompt, correctAnswerText);
 
-        {/* 4-Choice A/B/C/D Keycap Grid */}
-        <div className="option-grid" style={{ gap: 10 }}>
-          {activeQ.options.map((opt, idx) => {
-            let cls = 'v13-option-btn option-btn';
-            if (isAnswered) {
-              if (idx === activeQ.answerIndex) cls += ' correct';
-              else if (idx === activePicked) cls += ' wrong';
-            }
-            return (
-              <button
-                key={`${activeQ.id}-opt-${idx}`}
-                id={`grammar-opt-${idx}`}
-                type="button"
-                className={cls}
-                disabled={isAnswered}
-                onClick={() =>
-                  isRecheck ? handleSelectRecheckOption(idx) : handleSelectDrillOption(idx)
-                }
-              >
-                <span className="opt-keycap option-key">{String.fromCharCode(65 + idx)}</span>
-                <span>{opt}</span>
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Answer Feedback (STRICT MANUAL CONFIRM ON WRONG ANSWER — NEVER AUTO-ADVANCES!) */}
-        {isAnswered && (
-          <div
-            id="grammar-feedback-card"
-            style={{
-              padding: '14px 16px',
-              borderRadius: 12,
-              background: isCorrect ? theme.okBg : theme.warnBg,
-              border: `1px solid ${isCorrect ? `${theme.okColor}55` : theme.warnRim}`,
-              borderLeft: `4px solid ${isCorrect ? theme.okColor : isStarlight ? '#C97A18' : '#f59e0b'}`,
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 10,
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
-              <strong
+          return (
+            <>
+              <div
+                className="v13-question-surface"
                 style={{
-                  fontSize: 15,
-                  color: isCorrect ? theme.okColor : theme.warnColor,
-                  display: 'inline-flex',
-                  alignItems: 'center',
+                  padding: '20px 18px',
+                  borderRadius: 12,
+                  background: theme.inset,
+                  border: `1px solid ${theme.rim}`,
+                  fontSize: 18.5,
+                  fontWeight: 700,
+                  color: theme.ink,
+                  lineHeight: 1.65,
+                }}
+              >
+                {renderHighlightedPrompt(
+                  activeQ.prompt,
+                  isAnswered ? correctAnswerText : null,
+                  isAnswered ? isCorrect : null,
+                  isStarlight
+                )}
+              </div>
+
+              <div className="option-grid" style={{ gap: 10 }}>
+                {activeQ.options.map((opt, idx) => {
+                  let cls = 'v13-option-btn option-btn';
+                  if (isAnswered) {
+                    if (idx === activeQ.answerIndex) cls += ' correct';
+                    else if (idx === pickedOpt) cls += ' wrong';
+                  }
+                  return (
+                    <button
+                      key={`${activeQ.id}-opt-${idx}`}
+                      id={`grammar-opt-${idx}`}
+                      type="button"
+                      className={cls}
+                      disabled={isAnswered}
+                      onClick={() => handleSelectChoiceOption(idx)}
+                    >
+                      <span className="opt-keycap option-key">{String.fromCharCode(65 + idx)}</span>
+                      <span>{opt}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {isAnswered && (
+                <div
+                  id="grammar-feedback-card"
+                  style={{
+                    padding: '14px 16px',
+                    borderRadius: 12,
+                    background: isCorrect ? theme.okBg : theme.warnBg,
+                    border: `1px solid ${isCorrect ? `${theme.okColor}55` : theme.warnRim}`,
+                    borderLeft: `4px solid ${isCorrect ? theme.okColor : isStarlight ? '#C97A18' : '#f59e0b'}`,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 10,
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+                    <strong style={{ fontSize: 15, color: isCorrect ? theme.okColor : theme.warnColor, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                      {isCorrect ? (
+                        <>
+                          <IconCheck size={16} color={theme.okColor} />
+                          <span>{isRecheck ? '同源复检命中！' : '精准命中！'} 正确填入：{correctAnswerText}</span>
+                        </>
+                      ) : (
+                        <span>
+                          {isStarlight ? '星光偏差 · 句法校准' : '弹道偏差 · 公式校准'} · 正确选项：{correctAnswerText}
+                        </span>
+                      )}
+                    </strong>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      style={{ minHeight: 36, padding: '4px 10px', fontSize: 12 }}
+                      onClick={() => speakEnglish(filledSentence, isCorrect ? speechRate : Math.min(0.75, speechRate))}
+                    >
+                      <Volume2 size={14} /> {isCorrect ? '再听整句' : '0.75× 慢速听整句'}
+                    </button>
+                  </div>
+
+                  <div style={{ fontSize: 13.5, color: theme.ink, lineHeight: 1.55 }}>
+                    <strong>解析：</strong>
+                    {activeQ.explanation}
+                  </div>
+
+                  <div style={{ display: 'flex', justifyContent: 'flex-end', paddingTop: 2 }}>
+                    <button
+                      id="btn-grammar-next-q"
+                      type="button"
+                      className="btn btn-primary"
+                      style={{ minHeight: 44, padding: '8px 20px', fontWeight: 800 }}
+                      onClick={handleAdvanceActiveItem}
+                    >
+                      {nextCtaLabel}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </>
+          );
+        })()}
+
+        {/* ==================== BRANCH B: ZERO-TYPING SENTENCE BUILD (+ 1 TRAP CHUNK) ==================== */}
+        {activeItem.kind === 'sentence_build' && (() => {
+          const data = activeItem.data;
+          const poolMap = new Map(data.shuffledPool.map((c) => [c.id, c]));
+          const selectedChunks = selectedChunkIds
+            .map((id) => poolMap.get(id))
+            .filter((c): c is NonNullable<typeof c> => Boolean(c));
+          const neededCount = data.correctChunks.length;
+          const canSubmit = !buildSubmitted && selectedChunks.length === neededCount;
+
+          return (
+            <div id="gram-sentence-build-board" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+              <div
+                style={{
+                  padding: '16px 18px',
+                  borderRadius: 12,
+                  background: theme.inset,
+                  border: `1px solid ${theme.rim}`,
+                  display: 'flex',
+                  flexDirection: 'column',
                   gap: 6,
                 }}
               >
-                {isCorrect ? (
-                  <>
-                    <IconCheck size={16} color={theme.okColor} />
-                    <span>{isRecheck ? '复检秒杀成功！' : '精准命中！'} 正确填入：{correctAnswerText}</span>
-                  </>
-                ) : (
-                  <span>
-                    {isStarlight ? '星光偏差 · 句法校准' : '弹道偏差 · 公式校准'} · 正确选项：{correctAnswerText}
+                <div style={{ fontSize: 12, fontWeight: 700, color: theme.accent }}>
+                  点击下方英文词块，拼出完整地道句子（已混入 1 枚陷阱干扰块，请剔除！）
+                </div>
+                <div style={{ fontSize: 18, fontWeight: 800, color: theme.ink, lineHeight: 1.5 }}>
+                  {data.zhCue}
+                </div>
+                <div style={{ fontSize: 12, color: theme.muted }}>
+                  考点：{data.ruleLabel} · 需要选入 {neededCount} 枚词块（已选 {selectedChunks.length} / {neededCount}）
+                </div>
+              </div>
+
+              <div className="sentence-build-tray">
+                {selectedChunks.length === 0 ? (
+                  <span style={{ fontSize: 13.5, color: theme.muted }}>
+                    点击下方词块依次装入此处组装整句（点已装词块可退回）
                   </span>
+                ) : (
+                  selectedChunks.map((chunk, idx) => {
+                    let extraCls = '';
+                    if (buildSubmitted && !buildPassed) {
+                      if (chunk.isTrap) {
+                        extraCls = 'sentence-chunk-chip--trap';
+                      } else if (
+                        chunk.text.trim().toLowerCase() !==
+                        (data.correctChunks[idx] || '').trim().toLowerCase()
+                      ) {
+                        extraCls = 'sentence-chunk-chip--misplaced';
+                      }
+                    }
+                    return (
+                      <button
+                        key={`tray-${chunk.id}`}
+                        type="button"
+                        className={`sentence-chunk-chip ${extraCls}`.trim()}
+                        disabled={buildSubmitted}
+                        onClick={() => handleToggleBuildChunk(chunk.id)}
+                      >
+                        <span style={{ fontFamily: 'var(--font-mono)', fontSize: 11, opacity: 0.65, marginRight: 5 }}>
+                          {idx + 1}
+                        </span>
+                        <span>{chunk.text}</span>
+                      </button>
+                    );
+                  })
                 )}
-              </strong>
+              </div>
 
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                style={{ minHeight: 36, padding: '4px 10px', fontSize: 12 }}
-                onClick={() => speakEnglish(filledSentence, isCorrect ? speechRate : Math.min(0.75, speechRate))}
+              <div className="sentence-chunk-pool">
+                {data.shuffledPool.map((chunk) => {
+                  const inTray = selectedChunkIds.includes(chunk.id);
+                  const revealTrap = buildSubmitted && chunk.isTrap;
+                  return (
+                    <button
+                      key={chunk.id}
+                      type="button"
+                      className={`sentence-chunk-chip ${inTray ? 'sentence-chunk-chip--in-tray' : ''} ${revealTrap ? 'sentence-chunk-chip--trap' : ''}`.trim()}
+                      disabled={buildSubmitted || inTray}
+                      onClick={() => handleToggleBuildChunk(chunk.id)}
+                    >
+                      {chunk.text}
+                      {revealTrap && <span style={{ marginLeft: 6, fontSize: 10.5, fontWeight: 800 }}>陷阱块</span>}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {!buildSubmitted && (
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+                  <button
+                    id="btn-grammar-reset-build"
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    style={{ minHeight: 40 }}
+                    disabled={selectedChunkIds.length === 0}
+                    onClick={() => {
+                      SFX.click();
+                      setSelectedChunkIds([]);
+                    }}
+                  >
+                    <RotateCcw size={13} /> 清空重拼
+                  </button>
+                  <button
+                    id="btn-grammar-submit-build"
+                    type="button"
+                    className="btn btn-primary"
+                    style={{ minHeight: 44, padding: '8px 22px', fontWeight: 800 }}
+                    disabled={!canSubmit}
+                    onClick={handleSubmitSentenceBuild}
+                  >
+                    <IconCheck size={15} /> 确认拼装整句 ({selectedChunks.length}/{neededCount})
+                  </button>
+                </div>
+              )}
+
+              {buildSubmitted && (
+                <div
+                  id="grammar-feedback-card"
+                  style={{
+                    padding: '14px 16px',
+                    borderRadius: 12,
+                    background: buildPassed ? theme.okBg : theme.warnBg,
+                    border: `1px solid ${buildPassed ? `${theme.okColor}55` : theme.warnRim}`,
+                    borderLeft: `4px solid ${buildPassed ? theme.okColor : isStarlight ? '#C97A18' : '#f59e0b'}`,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 10,
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+                    <strong style={{ fontSize: 15, color: buildPassed ? theme.okColor : theme.warnColor, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                      {buildPassed ? (
+                        <>
+                          <IconCheck size={16} color={theme.okColor} />
+                          <span>造句完美通关！精准避开陷阱块「{data.trapChunk}」</span>
+                        </>
+                      ) : (
+                        <span>语序或陷阱校准 · 干扰块「{data.trapChunk}」应剔除</span>
+                      )}
+                    </strong>
+                    {buildSavedFlag && (
+                      <span
+                        className="tag"
+                        style={{
+                          background: theme.accentSoft,
+                          border: `1px solid ${theme.accentRim}`,
+                          color: theme.accentGold,
+                          fontWeight: 700,
+                        }}
+                      >
+                        <IconBook size={12} /> 已收录至我的王牌句型本
+                      </span>
+                    )}
+                  </div>
+
+                  {!buildPassed && (
+                    <div style={{ fontSize: 13.2, color: theme.warnColor, lineHeight: 1.5 }}>
+                      <strong>陷阱拆解：</strong>
+                      {data.trapReason}
+                    </div>
+                  )}
+
+                  <div className="gram-slash-read">
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 3, minWidth: 0, flex: '1 1 200px' }}>
+                      <span style={{ fontSize: 11, color: theme.muted, fontWeight: 700 }}>标准整句与意群断句</span>
+                      <span style={{ fontSize: 15.5, fontWeight: 800, color: theme.ink }}>{data.targetSentence}</span>
+                      <span style={{ fontSize: 13, fontFamily: 'var(--font-mono)', color: theme.ink2 }}>
+                        {data.chunkedSlashSentence}
+                      </span>
+                    </div>
+                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        style={{ minHeight: 36, fontSize: 12 }}
+                        onClick={() => speakEnglish(data.targetSentence, Math.min(0.75, speechRate))}
+                      >
+                        <Volume2 size={14} /> 0.75× 慢速听
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        style={{ minHeight: 36, fontSize: 12 }}
+                        onClick={() => speakEnglish(data.targetSentence, speechRate)}
+                      >
+                        <IconHeadphones size={14} /> 原速跟读
+                      </button>
+                    </div>
+                  </div>
+
+                  <div style={{ fontSize: 13.2, color: theme.ink, lineHeight: 1.55 }}>
+                    <strong>句法解析：</strong>
+                    {data.explanation}
+                  </div>
+
+                  <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                    <button
+                      id="btn-grammar-next-q"
+                      type="button"
+                      className="btn btn-primary"
+                      style={{ minHeight: 44, padding: '8px 20px', fontWeight: 800 }}
+                      onClick={handleAdvanceActiveItem}
+                    >
+                      {nextCtaLabel}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          );
+        })()}
+
+        {/* ==================== BRANCH C: 2-STEP INTERACTIVE SENTENCE SURGERY ==================== */}
+        {activeItem.kind === 'sentence_surgery' && (() => {
+          const data = activeItem.data;
+          const isSettled = surgeryPickedFix !== null;
+          const isHealed = isSettled && surgeryPickedFix === data.correctFixIndex;
+          const correctFixText = data.fixChoices[data.correctFixIndex];
+
+          return (
+            <div id="gram-sentence-surgery-board" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+              <div
+                style={{
+                  padding: '16px 18px',
+                  borderRadius: 12,
+                  background: theme.inset,
+                  border: `1px solid ${theme.rim}`,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 6,
+                }}
               >
-                <Volume2 size={14} /> {isCorrect ? '再听整句' : '0.75× 慢速听整句'}
-              </button>
-            </div>
+                <div style={{ fontSize: 12, fontWeight: 700, color: surgeryBugFound ? theme.okColor : theme.accent }}>
+                  {!surgeryBugFound
+                    ? '第 1 步（定位病灶）：直接点击下面句子中唯一有语法错误的词块'
+                    : !isSettled
+                      ? `第 2 步（精准修复）：已锁定病灶「${data.bugText}」，请选出正确修复药方`
+                      : isHealed
+                        ? '手术成功！病句已彻底修复为地道高分句'
+                        : '手术校准：对照正确修复药方吃透规律'}
+                </div>
+                <div style={{ fontSize: 14.5, color: theme.ink2 }}>句意参考：{data.zhCue}</div>
+              </div>
 
-            <div style={{ fontSize: 13.5, color: theme.ink, lineHeight: 1.55 }}>
-              <strong>解析：</strong>
-              {activeQ.explanation}
-            </div>
+              <div className="surgery-token-row">
+                {data.tokens.map((tok) => {
+                  let cls = 'surgery-token';
+                  let displayText = tok.text;
+                  if (tok.isBug && isHealed) {
+                    cls += ' surgery-token--healed';
+                    displayText = correctFixText;
+                  } else if (tok.isBug && surgeryBugFound) {
+                    cls += ' surgery-token--bug';
+                  } else if (surgeryWrongTokenIdx === tok.index && !surgeryBugFound) {
+                    cls += ' surgery-token--selected';
+                  }
+                  return (
+                    <button
+                      key={`surg-tok-${tok.index}`}
+                      id={`surgery-token-${tok.index}`}
+                      type="button"
+                      className={cls}
+                      disabled={surgeryBugFound}
+                      onClick={() => handleTapSurgeryToken(tok.index)}
+                    >
+                      {displayText}
+                    </button>
+                  );
+                })}
+              </div>
 
-            <div
-              style={{
-                fontSize: 12.6,
-                color: theme.ink2,
-                padding: '7px 10px',
-                borderRadius: 8,
-                background: isStarlight ? 'rgba(255,255,255,0.68)' : 'rgba(9, 12, 17, 0.55)',
-                border: `1px solid ${theme.rim}`,
-              }}
-            >
-              <strong style={{ color: theme.accent, marginRight: 6 }}>速记口诀：</strong>
-              {activeQ.ruleHint} · {activeModule.formula}
-            </div>
+              {surgeryWrongTokenIdx !== null && !surgeryBugFound && (
+                <div
+                  style={{
+                    fontSize: 12.8,
+                    color: theme.warnColor,
+                    padding: '8px 12px',
+                    borderRadius: 8,
+                    background: theme.warnBg,
+                    border: `1px solid ${theme.warnRim}`,
+                  }}
+                >
+                  这一处语法没有问题，再顺着「{data.ruleLabel}」排查核心动词、冠词或连词位置！
+                </div>
+              )}
 
-            <div style={{ display: 'flex', justifyContent: 'flex-end', paddingTop: 2 }}>
-              <button
-                id="btn-grammar-next-q"
-                type="button"
-                className="btn btn-primary"
-                style={{ minHeight: 44, padding: '8px 20px', fontWeight: 800 }}
-                onClick={isRecheck ? handleAdvanceRecheck : handleAdvanceDrill}
-              >
-                {isRecheck
-                  ? isCorrect
-                    ? recheckIdx + 1 < recheckQueue.length
-                      ? '已吃透，下一复检项 →'
-                      : '复检全部清零 · 查看结算 →'
-                    : '记住了，稍后再秒杀这一句 →'
-                  : isCorrect
-                    ? qIdx + 1 < totalCount
-                      ? '下一关 →'
-                      : wrongIds.length > 0
-                        ? `进入脱靶项复检 (${wrongIds.length}) →`
-                        : '查看本阶结算 →'
-                    : qIdx + 1 < totalCount
-                      ? '已吃透，下一关 →'
-                      : `已吃透，进入复检 (${wrongIds.length}) →`}
-              </button>
+              {surgeryBugFound && (
+                <div className="surgery-fix-bar">
+                  <div style={{ fontSize: 12.5, fontWeight: 700, color: theme.ink2, width: '100%' }}>
+                    将病灶「<strong style={{ color: theme.warnColor }}>{data.bugText}</strong>」替换为：
+                  </div>
+                  {data.fixChoices.map((choice, fIdx) => {
+                    let cls = 'surgery-fix-chip';
+                    if (isSettled) {
+                      if (fIdx === data.correctFixIndex) cls += ' is-correct';
+                      else if (fIdx === surgeryPickedFix) cls += ' is-wrong';
+                    }
+                    return (
+                      <button
+                        key={`surg-fix-${fIdx}`}
+                        id={`surgery-fix-${fIdx}`}
+                        type="button"
+                        className={cls}
+                        disabled={isSettled}
+                        onClick={() => handlePickSurgeryFix(fIdx)}
+                      >
+                        <span className="opt-keycap option-key" style={{ marginRight: 8 }}>
+                          {fIdx + 1}
+                        </span>
+                        <span>{choice}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {isSettled && (
+                <div
+                  id="grammar-feedback-card"
+                  style={{
+                    padding: '14px 16px',
+                    borderRadius: 12,
+                    background: isHealed ? theme.okBg : theme.warnBg,
+                    border: `1px solid ${isHealed ? `${theme.okColor}55` : theme.warnRim}`,
+                    borderLeft: `4px solid ${isHealed ? theme.okColor : isStarlight ? '#C97A18' : '#f59e0b'}`,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 10,
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+                    <strong style={{ fontSize: 15, color: isHealed ? theme.okColor : theme.warnColor, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                      {isHealed ? (
+                        <>
+                          <IconCheck size={16} color={theme.okColor} />
+                          <span>病句手术治愈！「{data.bugText}」→「{correctFixText}」</span>
+                        </>
+                      ) : (
+                        <span>
+                          手术校准：应将「{data.bugText}」修复为「{correctFixText}」
+                        </span>
+                      )}
+                    </strong>
+                    {surgerySavedFlag && (
+                      <span
+                        className="tag"
+                        style={{
+                          background: theme.accentSoft,
+                          border: `1px solid ${theme.accentRim}`,
+                          color: theme.accentGold,
+                          fontWeight: 700,
+                        }}
+                      >
+                        <IconBook size={12} /> 已收录至我的王牌句型本
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="gram-slash-read">
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 3, minWidth: 0, flex: '1 1 200px' }}>
+                      <span style={{ fontSize: 11, color: theme.muted, fontWeight: 700 }}>治愈后标准整句与断句</span>
+                      <span style={{ fontSize: 15.5, fontWeight: 800, color: theme.ink }}>{data.fixedSentence}</span>
+                      <span style={{ fontSize: 13, fontFamily: 'var(--font-mono)', color: theme.ink2 }}>
+                        {data.chunkedSlashSentence}
+                      </span>
+                    </div>
+                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        style={{ minHeight: 36, fontSize: 12 }}
+                        onClick={() => speakEnglish(data.fixedSentence, Math.min(0.75, speechRate))}
+                      >
+                        <Volume2 size={14} /> 0.75× 慢速听
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        style={{ minHeight: 36, fontSize: 12 }}
+                        onClick={() => speakEnglish(data.fixedSentence, speechRate)}
+                      >
+                        <IconHeadphones size={14} /> 原速跟读
+                      </button>
+                    </div>
+                  </div>
+
+                  <div style={{ fontSize: 13.2, color: theme.ink, lineHeight: 1.55 }}>
+                    <strong>手术原理：</strong>
+                    {data.explanation}
+                  </div>
+
+                  <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                    <button
+                      id="btn-grammar-next-q"
+                      type="button"
+                      className="btn btn-primary"
+                      style={{ minHeight: 44, padding: '8px 20px', fontWeight: 800 }}
+                      onClick={handleAdvanceActiveItem}
+                    >
+                      {nextCtaLabel}
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
-          </div>
-        )}
+          );
+        })()}
       </div>
     );
   }
@@ -1737,8 +2596,7 @@ export function GrammarEngineLab({
   // ==================== VIEW 4: MODULE COMPLETION SUMMARY ====================
   const passed = Boolean(attemptResult?.passed);
   const accuracy = attemptResult?.accuracy ?? 0;
-  const elapsedSec = Math.max(0, GRAMMAR_DRILL_LIMIT_SEC - timeLeftSec);
-  const totalAttemptedCount = sessionQuestions.length || activeModule.questions.length;
+  const totalAttemptedCount = baseDrillCount || activeModule.questions.length;
 
   return (
     <div
@@ -1793,21 +2651,32 @@ export function GrammarEngineLab({
             className="tag"
             style={{
               fontFamily: 'var(--font-mono)',
-              background: timedOut ? theme.warnBg : theme.pillBg,
-              color: timedOut ? theme.warnColor : theme.ink2,
+              background: theme.pillBg,
+              color: theme.ink2,
             }}
           >
-            <Clock size={11} /> {timedOut ? '到时自动交卷 · 06:00' : `用时 ${formatMmSs(elapsedSec)}`}
+            <Clock size={11} /> 专注用时 {formatMmSs(focusElapsedSec)}
           </span>
+          {sessionSavedSentences > 0 && (
+            <span
+              className="tag"
+              style={{
+                background: theme.accentSoft,
+                border: `1px solid ${theme.accentRim}`,
+                color: theme.accentGold,
+                fontWeight: 700,
+              }}
+            >
+              <IconBook size={11} /> 新增 {sessionSavedSentences} 句王牌句型
+            </span>
+          )}
         </div>
         <h2 style={{ fontSize: 24, margin: '6px 0 4px', color: theme.ink }}>
           {passed
             ? attemptResult?.all20NewlyCompleted
               ? '20 阶语法构装大满贯全部打通！'
               : `本阶打通：${activeModule.title}`
-            : timedOut
-              ? `倒计时归零自动锁定交卷（首轮 ${accuracy}%，达标线 ${passThresholdPct}%）`
-              : `差一点就打通了（首轮 ${accuracy}%，达标线 ${passThresholdPct}%）`}
+            : `差一点就打通了（首轮 ${accuracy}%，达标线 ${passThresholdPct}%）`}
         </h2>
         <p style={{ margin: 0, fontSize: 13.5, color: theme.ink2 }}>
           首轮命中 {firstPassCorrect} / {totalAttemptedCount}

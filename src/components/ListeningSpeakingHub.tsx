@@ -25,16 +25,19 @@ import { isSpeechRecognitionSupported } from '../data/sentenceSpeakingDeck';
 import type { SkillDimension, WrongBounty } from '../types/game';
 import {
   loadSeenQuestionIds,
+  loadSentenceNotebook,
   markQuestionsSeen,
   recordDynamicMutationServed,
   selectAntiMemorizeSession,
   shuffleOptionsBalanced,
+  type MasteredSentenceEntry,
   type ShuffledChoiceQuestion,
 } from '../utils/antiMemorizeEngine';
 import { isWeChatMpLearningMode, sanitizeTacticalCopyForMp } from '../utils/mpCompliance';
 import { SFX, speakDialogue, speakEnglish, stopSpeech } from '../utils/sound';
 import {
   IconBolt,
+  IconBook,
   IconCheck,
   IconChevronRight,
   IconCrosshair,
@@ -504,6 +507,15 @@ export function ListeningSpeakingHub({
   const speakWarnPingedRef = useRef(false);
   const micSupported = useMemo(() => isSpeechRecognitionSupported(), []);
 
+  // v19 Golden Sentence Notebook Shadow-Reading Strip state
+  const [activeNotebookIdx, setActiveNotebookIdx] = useState(0);
+  const [nbMicRecording, setNbMicRecording] = useState(false);
+  const [nbMicTranscript, setNbMicTranscript] = useState('');
+  const [nbMicScorePct, setNbMicScorePct] = useState<number | null>(null);
+  const [nbMicError, setNbMicError] = useState('');
+  const [nbBeatStep, setNbBeatStep] = useState(-1);
+  const [nbBeatCompletedIds, setNbBeatCompletedIds] = useState<Record<string, boolean>>({});
+
   const progress = useMemo(() => {
     void progressTick;
     return loadListeningSpeakingProgress(accountId);
@@ -513,6 +525,15 @@ export function ListeningSpeakingHub({
     void progressTick;
     return getListeningSpeakingSummary(accountId, passThresholdPct);
   }, [accountId, passThresholdPct, progressTick]);
+
+  const notebookSentences: MasteredSentenceEntry[] = useMemo(() => {
+    void progressTick;
+    void activeTab;
+    return loadSentenceNotebook(accountId);
+  }, [accountId, activeTab, progressTick]);
+
+  const activeNotebookEntry: MasteredSentenceEntry | null =
+    notebookSentences[activeNotebookIdx] ?? notebookSentences[0] ?? null;
 
   const stopAllAudioAndMic = useCallback(() => {
     stopSpeech();
@@ -527,6 +548,87 @@ export function ListeningSpeakingHub({
       recognitionRef.current = null;
     }
     setIsRecording(false);
+    setNbMicRecording(false);
+  }, []);
+
+  const startNotebookMicShadow = useCallback(
+    (entry: MasteredSentenceEntry) => {
+      stopAllAudioAndMic();
+      const Ctor = getSpeechRecognitionCtor();
+      if (!Ctor) {
+        setNbMicError('当前浏览器暂不支持麦克风收音，可使用右侧「无麦意群节拍打卡」。');
+        return;
+      }
+      setNbMicError('');
+      setNbMicTranscript('');
+      setNbMicScorePct(null);
+      try {
+        const rec = new Ctor();
+        rec.lang = 'en-US';
+        rec.continuous = false;
+        rec.interimResults = false;
+        rec.maxAlternatives = 1;
+        let finalText = '';
+        rec.onresult = (ev) => {
+          const t = ev.results?.[0]?.[0]?.transcript || '';
+          finalText = t.trim();
+          setNbMicTranscript(finalText);
+          const targetTokens = normalizeEnTokens(entry.en).filter((w) => w.length >= 2);
+          const spokenSet = new Set(normalizeEnTokens(finalText));
+          const hits = targetTokens.filter((w) => spokenSet.has(w)).length;
+          const pct = targetTokens.length > 0 ? Math.round((hits / targetTokens.length) * 100) : 100;
+          setNbMicScorePct(pct);
+          if (pct >= 65) {
+            SFX.hit(2);
+            setNbBeatCompletedIds((prev) => ({ ...prev, [entry.id]: true }));
+          } else {
+            SFX.click();
+          }
+        };
+        rec.onerror = (err) => {
+          setNbMicRecording(false);
+          setNbMicError(
+            err.error === 'not-allowed'
+              ? '麦克风权限未开启，可改用「无麦意群节拍打卡」。'
+              : '未识别到清晰英语语音，请贴近麦克风再试一次。'
+          );
+        };
+        rec.onend = () => {
+          setNbMicRecording(false);
+          recognitionRef.current = null;
+        };
+        recognitionRef.current = rec;
+        setNbMicRecording(true);
+        rec.start();
+      } catch {
+        setNbMicRecording(false);
+        setNbMicError('语音识别启动失败，可改用「无麦意群节拍打卡」。');
+      }
+    },
+    [stopAllAudioAndMic]
+  );
+
+  const handleAdvanceNotebookBeat = useCallback((entry: MasteredSentenceEntry) => {
+    const rawSlash = (entry.chunkedSlash || entry.en).trim();
+    const chunks = rawSlash
+      .split('/')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const total = Math.max(1, chunks.length);
+    setNbBeatStep((prev) => {
+      if (prev >= total - 1) {
+        SFX.click();
+        return 0;
+      }
+      const next = prev + 1;
+      if (next >= total - 1) {
+        SFX.hit(2);
+        setNbBeatCompletedIds((m) => ({ ...m, [entry.id]: true }));
+        return total - 1;
+      }
+      SFX.click();
+      return next;
+    });
   }, []);
 
   useEffect(() => {
@@ -2197,6 +2299,240 @@ export function ListeningSpeakingHub({
           renderSpeakingDisabledGate()
         ) : !activeSpeakTask ? (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            {/* v19 Compact Golden Sentence Notebook Shadow-Reading Strip (#speaking-notebook-strip) */}
+            <div id="speaking-notebook-strip" className="panel" style={{ padding: '14px 16px', display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>
+                  <IconBook size={15} color="#E2B86B" />
+                  <strong style={{ fontSize: 14.5, color: '#F4F6FA' }}>我的王牌句型仿说</strong>
+                  <span className="tag" style={{ fontSize: 11, fontFamily: 'var(--font-mono)' }}>
+                    {notebookSentences.length} 句
+                  </span>
+                </div>
+                <span style={{ fontSize: 12, color: '#9AA6B8' }}>
+                  按意群斜杠停顿跟读 · 把亲手拼出的句型练成脱口而出
+                </span>
+              </div>
+
+              {notebookSentences.length === 0 ? (
+                <div className="panel-inset" style={{ padding: '10px 12px', fontSize: 12.5, color: '#9AA6B8' }}>
+                  在「语法构装」完成词块拼句或病句修复后，你的王牌句子会自动同步到这里供 0.75× / 1.0× 仿说跟读。
+                </div>
+              ) : (
+                activeNotebookEntry && (() => {
+                  const slashText = (activeNotebookEntry.chunkedSlash || activeNotebookEntry.en).trim();
+                  const chunks = slashText
+                    .split('/')
+                    .map((s) => s.trim())
+                    .filter(Boolean);
+                  const beatDone = Boolean(nbBeatCompletedIds[activeNotebookEntry.id]);
+                  return (
+                    <>
+                      {notebookSentences.length > 1 && (
+                        <div style={{ display: 'flex', gap: 6, overflowX: 'auto', paddingBottom: 2 }}>
+                          {notebookSentences.slice(0, 8).map((entry, idx) => {
+                            const selected = entry.id === activeNotebookEntry.id;
+                            const done = Boolean(nbBeatCompletedIds[entry.id]);
+                            return (
+                              <button
+                                key={entry.id}
+                                type="button"
+                                className={`notebook-sentence-chip ${selected ? 'active' : ''}`}
+                                style={{
+                                  flex: '0 0 auto',
+                                  maxWidth: 230,
+                                  padding: '6px 10px',
+                                  borderColor: selected
+                                    ? 'rgba(226, 184, 107, 0.65)'
+                                    : done
+                                      ? 'rgba(45, 212, 138, 0.38)'
+                                      : undefined,
+                                  background: selected ? 'rgba(226, 184, 107, 0.12)' : undefined,
+                                }}
+                                onClick={() => {
+                                  stopAllAudioAndMic();
+                                  SFX.click();
+                                  setActiveNotebookIdx(idx);
+                                  setNbBeatStep(-1);
+                                  setNbMicTranscript('');
+                                  setNbMicScorePct(null);
+                                  setNbMicError('');
+                                }}
+                              >
+                                <span
+                                  style={{
+                                    fontSize: 12,
+                                    color: selected ? '#F0CF8E' : '#CBD4E1',
+                                    whiteSpace: 'nowrap',
+                                    overflow: 'hidden',
+                                    textOverflow: 'ellipsis',
+                                  }}
+                                >
+                                  {entry.ruleLabel}
+                                </span>
+                                {done && <IconCheck size={12} color="#2DD48A" />}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      <div
+                        className="panel-inset"
+                        style={{
+                          padding: '12px 14px',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: 8,
+                          borderLeft: beatDone ? '3px solid #2DD48A' : '3px solid #E2B86B',
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                          <span className="tag" style={{ fontSize: 11 }}>
+                            {activeNotebookEntry.ruleLabel}
+                          </span>
+                          {beatDone && (
+                            <span className="tag tag-emerald" style={{ fontSize: 11 }}>
+                              <IconCheck size={11} /> 已完成仿说节奏
+                            </span>
+                          )}
+                        </div>
+
+                        {/* Prosodic chunkedSlash display */}
+                        <div
+                          className="gram-slash-read"
+                          style={{
+                            display: 'flex',
+                            flexWrap: 'wrap',
+                            alignItems: 'center',
+                            gap: '4px 6px',
+                            fontSize: 15.5,
+                            fontWeight: 700,
+                            color: '#F4F6FA',
+                            lineHeight: 1.6,
+                          }}
+                        >
+                          {chunks.map((chunk, ci) => {
+                            const activeChunk = nbBeatStep >= 0 && ci <= nbBeatStep;
+                            return (
+                              <span
+                                key={`${activeNotebookEntry.id}-ch-${ci}`}
+                                style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
+                              >
+                                <span
+                                  style={{
+                                    padding: '2px 6px',
+                                    borderRadius: 6,
+                                    background: activeChunk
+                                      ? 'rgba(45, 212, 138, 0.16)'
+                                      : 'rgba(255, 255, 255, 0.04)',
+                                    color: activeChunk ? '#6EE7B7' : '#F4F6FA',
+                                    border: activeChunk
+                                      ? '1px solid rgba(45, 212, 138, 0.4)'
+                                      : '1px solid transparent',
+                                  }}
+                                >
+                                  {chunk}
+                                </span>
+                                {ci < chunks.length - 1 && (
+                                  <span style={{ color: '#E2B86B', fontFamily: 'var(--font-mono)', opacity: 0.7 }}>
+                                    /
+                                  </span>
+                                )}
+                              </span>
+                            );
+                          })}
+                        </div>
+
+                        {activeNotebookEntry.zh && (
+                          <div style={{ fontSize: 12.5, color: '#9AA6B8' }}>
+                            {activeNotebookEntry.zh}
+                          </div>
+                        )}
+
+                        <div style={{ display: 'flex', gap: 7, flexWrap: 'wrap', alignItems: 'center', marginTop: 2 }}>
+                          <button
+                            id="btn-nb-play-slow"
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            style={{ minHeight: 34, padding: '4px 10px', fontSize: 12 }}
+                            onClick={() =>
+                              playSingleEnglish(`nb-slow-${activeNotebookEntry.id}`, activeNotebookEntry.en, 0.75)
+                            }
+                          >
+                            <Volume2 size={13} /> 0.75× 慢速拆听
+                          </button>
+                          <button
+                            id="btn-nb-play-normal"
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            style={{ minHeight: 34, padding: '4px 10px', fontSize: 12 }}
+                            onClick={() =>
+                              playSingleEnglish(`nb-norm-${activeNotebookEntry.id}`, activeNotebookEntry.en, 1.0)
+                            }
+                          >
+                            <IconMusicWave size={13} /> 1.0× 原速跟读
+                          </button>
+                          {micSupported && (
+                            <button
+                              id="btn-nb-mic-shadow"
+                              type="button"
+                              className={`btn btn-sm ${nbMicRecording ? 'btn-primary' : 'btn-outline-gold'}`}
+                              style={{ minHeight: 34, padding: '4px 11px', fontSize: 12 }}
+                              onClick={() => {
+                                if (nbMicRecording) {
+                                  recognitionRef.current?.stop();
+                                } else {
+                                  startNotebookMicShadow(activeNotebookEntry);
+                                }
+                              }}
+                            >
+                              <Mic size={13} />
+                              <span>{nbMicRecording ? '收音中（点此结束）' : '开麦仿说评分'}</span>
+                            </button>
+                          )}
+                          <button
+                            id="btn-nb-rhythm-beat"
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            style={{ minHeight: 34, padding: '4px 10px', fontSize: 12 }}
+                            onClick={() => handleAdvanceNotebookBeat(activeNotebookEntry)}
+                          >
+                            <IconStarlight size={13} color="#E2B86B" />
+                            <span>
+                              {nbBeatStep >= chunks.length - 1
+                                ? '已完成意群节拍（再打一遍）'
+                                : `无麦意群节拍 (${Math.max(0, nbBeatStep + 1)}/${chunks.length})`}
+                            </span>
+                          </button>
+                        </div>
+
+                        {nbMicError && (
+                          <div style={{ fontSize: 12, color: '#E2B86B' }}>{nbMicError}</div>
+                        )}
+                        {nbMicTranscript && (
+                          <div style={{ fontSize: 12.5, color: '#CBD4E1' }}>
+                            仿说识别：{nbMicTranscript}
+                            {nbMicScorePct !== null && (
+                              <strong
+                                style={{
+                                  marginLeft: 8,
+                                  color: nbMicScorePct >= 65 ? '#2DD48A' : '#E2B86B',
+                                  fontFamily: 'var(--font-mono)',
+                                }}
+                              >
+                                匹配度 {nbMicScorePct}%
+                              </strong>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    </>
+                  );
+                })()
+              )}
+            </div>
+
             <div className="v13-sector-strip" role="tablist" aria-label="口语 4 阶题型筛选">
               <button
                 type="button"

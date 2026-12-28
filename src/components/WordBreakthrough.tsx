@@ -120,6 +120,10 @@ import {
 } from '../data/tacticalGachaCards';
 import { VOCAB_LIST } from '../data/vocab';
 import {
+  getUnitGoldenSentences,
+  resolveGradeBand,
+} from '../engine/parametricGrammarEngine';
+import {
   TacticalRange3D,
   type GameMode3D,
   type Range3DMode,
@@ -2812,6 +2816,35 @@ export function WordBreakthrough({
     return ids;
   }, [activeRoamTasks]);
 
+  const roamVocabPracticeWords = useMemo(() => {
+    const base = selectedWordsList.length > 0 ? selectedWordsList : unitWords;
+    const unmastered = base.filter((w) => (state.vocabMastery[w.id]?.spellingHits || 0) === 0);
+    const mastered = base.filter((w) => (state.vocabMastery[w.id]?.spellingHits || 0) > 0);
+    return [...unmastered, ...mastered];
+  }, [selectedWordsList, unitWords, state.vocabMastery]);
+
+  const roamGoldenPatterns = useMemo(
+    () =>
+      getUnitGoldenSentences(
+        activeRoamStageDef.sector.toLowerCase(),
+        resolveGradeBand(curriculum.currentGrade)
+      ),
+    [activeRoamStageDef.sector, curriculum.currentGrade]
+  );
+
+  const isRoamGrammarStage =
+    activeRoamStageDef.stage === 3 && selectedWordsList.length === 0;
+
+  const isRoamVocabPractice = useMemo(
+    () =>
+      !isRoamGrammarStage &&
+      (activeRoamStageDef.stage === 1 ||
+        activeRoamStageDef.stage === 2 ||
+        selectedWordsList.length > 0 ||
+        activeRoamTasks.some((t) => t.dimension === 'vocab')),
+    [isRoamGrammarStage, activeRoamStageDef.stage, selectedWordsList.length, activeRoamTasks]
+  );
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
       {phase === 'roam_arena' ? (
@@ -2835,6 +2868,9 @@ export function WordBreakthrough({
             armorBonus={combatPower.totalArmorBonus}
             stageDef={activeRoamStageDef}
             tasks={activeRoamTasks}
+            vocabPracticeWords={roamVocabPracticeWords}
+            isVocabPractice={isRoamVocabPractice}
+            goldenPatternSentences={roamGoldenPatterns}
             speechRate={state.speechRate}
             gadgetStock={eco.gadgetStock}
             onConsumeGadget={onConsumeGadget}

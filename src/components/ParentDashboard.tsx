@@ -1129,6 +1129,92 @@ export function ParentDashboard({
             </span>
           </div>
         </div>
+
+        {/* v19 Grammar Recognition vs Production Dual Telemetry + Sentence Notebook Strip */}
+        <div
+          id="parent-gram-dual-grid"
+          className="parent-gram-dual-grid"
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))',
+            gap: 10,
+            paddingTop: 4,
+            borderTop: '1px solid rgba(255, 255, 255, 0.06)',
+          }}
+        >
+          <div
+            id="parent-gram-dual-recognition"
+            className="parent-gram-dual-item panel-inset"
+            style={{
+              padding: '12px 14px',
+              background: '#0C1018',
+              border: '1px solid rgba(56, 189, 248, 0.22)',
+              borderRadius: 10,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 4,
+            }}
+          >
+            <span style={{ fontSize: 12, color: '#9AA6B8' }}>四选一辨析识别率</span>
+            <div style={{ fontFamily: 'var(--font-mono)', fontSize: 22, fontWeight: 700, fontVariantNumeric: 'tabular-nums', color: '#7DD3FC' }}>
+              {transferSummary.grammarRecognitionPct}%
+              <span style={{ fontSize: 12, color: '#647287', fontWeight: 500 }}>
+                {' '}· {transferSummary.grammarRecognitionAttempts} 次
+              </span>
+            </div>
+            <span style={{ fontSize: 11, color: '#647287' }}>
+              信号词与语境选择题辨析准确率
+            </span>
+          </div>
+
+          <div
+            id="parent-gram-dual-production"
+            className="parent-gram-dual-item panel-inset"
+            style={{
+              padding: '12px 14px',
+              background: '#0C1018',
+              border: '1px solid rgba(45, 212, 138, 0.28)',
+              borderRadius: 10,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 4,
+            }}
+          >
+            <span style={{ fontSize: 12, color: '#9AA6B8' }}>拼句 / 排雷实操产出率</span>
+            <div style={{ fontFamily: 'var(--font-mono)', fontSize: 22, fontWeight: 700, fontVariantNumeric: 'tabular-nums', color: '#2DD48A' }}>
+              {transferSummary.grammarProductionPct}%
+              <span style={{ fontSize: 12, color: '#647287', fontWeight: 500 }}>
+                {' '}· {transferSummary.grammarProductionAttempts} 次
+              </span>
+            </div>
+            <span style={{ fontSize: 11, color: '#647287' }}>
+              零打字词块拼整句 + 两步病句手术真实产出率
+            </span>
+          </div>
+
+          <div
+            id="parent-gram-dual-notebook"
+            className="parent-gram-dual-item panel-inset"
+            style={{
+              padding: '12px 14px',
+              background: '#0C1018',
+              border: '1px solid rgba(226, 184, 107, 0.28)',
+              borderRadius: 10,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 4,
+            }}
+          >
+            <span style={{ fontSize: 12, color: '#9AA6B8' }}>个人王牌句型本</span>
+            <div style={{ fontFamily: 'var(--font-mono)', fontSize: 22, fontWeight: 700, fontVariantNumeric: 'tabular-nums', color: '#F0CF8E' }}>
+              {transferSummary.notebookSentenceCount}
+              <span style={{ fontSize: 12, color: '#647287', fontWeight: 500 }}> 句</span>
+            </div>
+            <span style={{ fontSize: 11, color: '#647287' }}>
+              孩子亲手拼通/治愈的高分句，写作与跟读一键复用
+            </span>
+          </div>
+        </div>
       </section>
 
       {/* Flagship v13: 20-Stage Pre-8A & 8A Grammar Sprint Mastery Matrix (Apple Screen Time / Linear style) */}

@@ -9,6 +9,10 @@ export function setGlobalSoundEnabled(enabled: boolean) {
   soundEnabledGlobal = enabled;
 }
 
+export function isSoundEnabled(): boolean {
+  return soundEnabledGlobal;
+}
+
 function getCtx(): AudioContext | null {
   if (!soundEnabledGlobal) return null;
   if (typeof window === 'undefined') return null;
@@ -2641,6 +2645,8 @@ export interface DialogueTurn {
 let dialogueToken = 0;
 let activeFallbackAudio: HTMLAudioElement | null = null;
 let speechWatchdogTimer: number | null = null;
+let wordEnZhPauseTimer: number | null = null;
+let wordEnZhWatchdogTimer: number | null = null;
 
 type TtsFallbackReason =
   | 'unsupported'
@@ -2654,6 +2660,19 @@ function clearSpeechWatchdog(): void {
     window.clearTimeout(speechWatchdogTimer);
   }
   speechWatchdogTimer = null;
+}
+
+function clearWordEnZhTimers(): void {
+  if (typeof window !== 'undefined') {
+    if (wordEnZhPauseTimer !== null) {
+      window.clearTimeout(wordEnZhPauseTimer);
+    }
+    if (wordEnZhWatchdogTimer !== null) {
+      window.clearTimeout(wordEnZhWatchdogTimer);
+    }
+  }
+  wordEnZhPauseTimer = null;
+  wordEnZhWatchdogTimer = null;
 }
 
 function clearActiveFallbackAudio(): void {
@@ -2814,6 +2833,7 @@ function triggerTtsFallback(
 export function stopSpeech() {
   dialogueToken += 1;
   clearSpeechWatchdog();
+  clearWordEnZhTimers();
   clearActiveFallbackAudio();
   if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
     try {
@@ -2857,6 +2877,7 @@ export function speakEnglish(text: string, rate = 0.92) {
 
   const token = ++dialogueToken;
   clearSpeechWatchdog();
+  clearWordEnZhTimers();
   clearActiveFallbackAudio();
 
   if (!('speechSynthesis' in window) || typeof SpeechSynthesisUtterance === 'undefined') {
@@ -2948,6 +2969,7 @@ export function speakDialogue(
 
   const token = ++dialogueToken;
   clearSpeechWatchdog();
+  clearWordEnZhTimers();
   clearActiveFallbackAudio();
 
   const rate = Math.max(0.68, Math.min(1.18, options?.rate ?? 0.9));
@@ -3068,5 +3090,224 @@ export function speakDialogue(
 
   playStep(1, 0);
 }
+
+const POS_PREFIX_RE =
+  /^(?:(?:modal\s+)?(?:vt|vi|adj|adv|prep|conj|pron|num|art|int|aux|phr|n|v)\.(?:\s*[/&·]\s*(?:vt|vi|adj|adv|prep|conj|pron|num|art|int|aux|phr|n|v)\.)*\s*)+/i;
+
+function countZhChars(text: string): number {
+  const matches = text.match(/[\u4e00-\u9fff]/g);
+  return matches ? matches.length : 0;
+}
+
+function trimToMaxZhChars(text: string, maxZh: number): string {
+  if (countZhChars(text) <= maxZh) return text;
+  let zhSeen = 0;
+  let cutIdx = text.length;
+  for (let i = 0; i < text.length; i++) {
+    if (/[\u4e00-\u9fff]/.test(text[i])) {
+      zhSeen += 1;
+      if (zhSeen > maxZh) {
+        cutIdx = i;
+        break;
+      }
+    }
+  }
+  return text
+    .slice(0, cutIdx)
+    .replace(/[，,、/；;：:\s]+$/, '')
+    .trim();
+}
+
+/**
+ * Cleans a vocab Chinese gloss for crisp combat pronunciation:
+ * - Strips POS prefixes (n., v., vt., vi., adj., adv., prep., conj., pron., num., art., int.)
+ * - Removes parenthetical notes (...) / （...）
+ * - Splits on ; / ； and joins at most the first 1–2 concise meanings (<= 10 Chinese chars)
+ */
+export function cleanSpokenZhMeaning(rawZh: string): string {
+  if (!rawZh) return '';
+  let stripped = rawZh.trim();
+  if (!stripped) return '';
+
+  // Remove parenthetical notes (2 passes handle adjacent/nested notes)
+  for (let pass = 0; pass < 2; pass++) {
+    stripped = stripped.replace(/[（(][^）)]*[）)]/g, '');
+  }
+
+  // Turn space-separated secondary POS markers into semicolon splits
+  stripped = stripped.replace(
+    /\s+(?=(?:modal\s+)?(?:vt|vi|adj|adv|prep|conj|pron|num|art|int|aux|phr|n|v)\.\s*)/gi,
+    '；'
+  );
+
+  const rawSegments = stripped.split(/[;；]+/);
+  const cleanedSegments: string[] = [];
+  for (const seg of rawSegments) {
+    const cleaned = seg
+      .trim()
+      .replace(POS_PREFIX_RE, '')
+      .replace(/^[/&·、，,\s]+/, '')
+      .replace(/[/&·、，,\s]+$/, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (cleaned && !cleanedSegments.includes(cleaned)) {
+      cleanedSegments.push(cleaned);
+    }
+  }
+
+  if (cleanedSegments.length === 0) return '';
+
+  let first = cleanedSegments[0];
+  if (countZhChars(first) > 10) {
+    const subParts = first
+      .split(/[，,、/]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (subParts.length > 0 && countZhChars(subParts[0]) > 0 && countZhChars(subParts[0]) <= 10) {
+      first = subParts[0];
+    } else {
+      first = trimToMaxZhChars(first, 10);
+    }
+  }
+
+  if (cleanedSegments.length >= 2) {
+    const second = cleanedSegments[1];
+    const firstCount = countZhChars(first);
+    const secondCount = countZhChars(second);
+    if (secondCount > 0 && firstCount + secondCount <= 10) {
+      return `${first}，${second}`;
+    }
+  }
+
+  return first;
+}
+
+/**
+ * Rapid bilingual combat pronunciation: speaks wordEn (en-US) -> 90ms pause -> concise Chinese meaning (zh-CN).
+ * Never ducks, mutes, or blocks Web Audio SFX (gunshots & hit markers play seamlessly alongside TTS).
+ * Respects muted state, interrupts cleanly via shared dialogueToken/stopSpeech(), and guarantees onEnd via 3.2s watchdog.
+ */
+export function speakWordEnZh(
+  wordEn: string,
+  meaningZh: string,
+  opts?: { rate?: number; onEnd?: () => void }
+): boolean {
+  if (!isSoundEnabled()) return false;
+  const trimmedEn = wordEn.trim();
+  if (!trimmedEn || typeof window === 'undefined') return false;
+
+  const token = ++dialogueToken;
+  clearSpeechWatchdog();
+  clearWordEnZhTimers();
+  clearActiveFallbackAudio();
+
+  if (!('speechSynthesis' in window) || typeof SpeechSynthesisUtterance === 'undefined') {
+    opts?.onEnd?.();
+    return false;
+  }
+
+  const enRate = Math.max(0.8, Math.min(1.15, opts?.rate ?? 1.0));
+  const cleanedZh = cleanSpokenZhMeaning(meaningZh);
+
+  let finished = false;
+  const finishOnce = () => {
+    if (finished) return;
+    finished = true;
+    clearWordEnZhTimers();
+    if (token === dialogueToken) {
+      opts?.onEnd?.();
+    }
+  };
+
+  try {
+    const voices = window.speechSynthesis.getVoices();
+    const enVoices = voices.filter((v) => /^en[-_]/i.test(v.lang));
+    if (isAndroidWeChatBrowser() && enVoices.length === 0) {
+      triggerTtsFallback(trimmedEn, 'android_wechat_no_voice', token, enRate, () => finishOnce());
+      return true;
+    }
+
+    // Avoid iOS Safari bug where unconditional cancel() right before speak() drops audio
+    if (window.speechSynthesis.speaking || window.speechSynthesis.pending) {
+      window.speechSynthesis.cancel();
+    }
+
+    const enVoice =
+      voices.find(
+        (v) => /en[-_]US/i.test(v.lang) && /Samantha|Google US English|Natural|Aria|Jenny/i.test(v.name)
+      ) ||
+      voices.find((v) => /en[-_](US|GB)/i.test(v.lang)) ||
+      enVoices[0];
+
+    const zhVoice =
+      voices.find(
+        (v) =>
+          /zh[-_]CN/i.test(v.lang) &&
+          /Ting-?Ting|Xiaoxiao|Meijia|Google 普通话|Natural|Microsoft/i.test(v.name)
+      ) ||
+      voices.find((v) => /zh[-_](CN|Hans)/i.test(v.lang)) ||
+      voices.find((v) => /^zh/i.test(v.lang));
+
+    const enUtter = new SpeechSynthesisUtterance(trimmedEn);
+    enUtter.lang = 'en-US';
+    enUtter.rate = enRate;
+    enUtter.pitch = 1.0;
+    if (enVoice) enUtter.voice = enVoice;
+
+    wordEnZhWatchdogTimer = window.setTimeout(() => {
+      wordEnZhWatchdogTimer = null;
+      if (finished || token !== dialogueToken) return;
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        // ignore
+      }
+      finishOnce();
+    }, 3200);
+
+    enUtter.onend = () => {
+      if (finished || token !== dialogueToken || !isSoundEnabled()) return;
+      if (!cleanedZh) {
+        finishOnce();
+        return;
+      }
+      wordEnZhPauseTimer = window.setTimeout(() => {
+        wordEnZhPauseTimer = null;
+        if (finished || token !== dialogueToken || !isSoundEnabled()) return;
+        try {
+          const zhUtter = new SpeechSynthesisUtterance(cleanedZh);
+          zhUtter.lang = 'zh-CN';
+          zhUtter.rate = 1.08;
+          zhUtter.pitch = 1.0;
+          if (zhVoice) zhUtter.voice = zhVoice;
+          zhUtter.onend = () => finishOnce();
+          zhUtter.onerror = (ev) => {
+            if (finished || token !== dialogueToken) return;
+            const errCode = (ev as SpeechSynthesisErrorEvent | undefined)?.error;
+            if (errCode === 'canceled' || errCode === 'interrupted') return;
+            finishOnce();
+          };
+          window.speechSynthesis.speak(zhUtter);
+        } catch {
+          finishOnce();
+        }
+      }, 90);
+    };
+
+    enUtter.onerror = (ev) => {
+      if (finished || token !== dialogueToken) return;
+      const errCode = (ev as SpeechSynthesisErrorEvent | undefined)?.error;
+      if (errCode === 'canceled' || errCode === 'interrupted') return;
+      finishOnce();
+    };
+
+    window.speechSynthesis.speak(enUtter);
+    return true;
+  } catch {
+    finishOnce();
+    return false;
+  }
+}
+
 
 

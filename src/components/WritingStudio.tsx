@@ -5,21 +5,35 @@ import {
   BookOpen,
   Bot,
   CheckCircle2,
+  Layers,
+  PenLine,
+  Plus,
   RotateCcw,
+  Sparkles,
   Volume2,
 } from 'lucide-react';
 import { SECTORS } from '../data/sectors';
-import { WRITING_MISSIONS } from '../data/writing';
+import {
+  getGuidedSentenceFrames,
+  WRITING_MISSIONS,
+  type GuidedSentenceFrame,
+} from '../data/writing';
 import type { PlayerState, SectorId } from '../types/game';
+import {
+  loadSentenceNotebook,
+  type MasteredSentenceEntry,
+} from '../utils/antiMemorizeEngine';
 import { SFX, speakEnglish } from '../utils/sound';
+import { getActiveAccountId } from '../utils/storage';
 import {
   evaluateEssayLocally,
   requestAiEssayCritique,
-  type WritingEvaluationResult,
+  type WritingEvalReport,
 } from '../utils/writingEvaluator';
-import { IconCheck, IconPen, IconStarlight } from './UiIcons';
+import { IconBook, IconCheck, IconPen, IconStarlight } from './UiIcons';
 
 interface WritingStudioProps {
+  accountId?: string;
   state: PlayerState;
   initialSector: SectorId;
   onSaveEssay: (payload: {
@@ -30,6 +44,12 @@ interface WritingStudioProps {
   }) => void;
 }
 
+const PARAGRAPH_LABELS: Record<1 | 2 | 3, { title: string; accent: string }> = {
+  1: { title: '第 1 段 · 开篇切入', accent: '#E2B86B' },
+  2: { title: '第 2 段 · 核心展开', accent: '#2DD48A' },
+  3: { title: '第 3 段 · 强势收尾', accent: '#38BDF8' },
+};
+
 function shuffle<T>(arr: T[]): T[] {
   const copy = [...arr];
   for (let i = copy.length - 1; i > 0; i--) {
@@ -39,14 +59,71 @@ function shuffle<T>(arr: T[]): T[] {
   return copy;
 }
 
-export function WritingStudio({ state, initialSector, onSaveEssay }: WritingStudioProps) {
+function isMobileViewportDefault(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+    return false;
+  }
+  return window.matchMedia('(max-width: 768px)').matches;
+}
+
+function createInitialBranchMap(frames: GuidedSentenceFrame[]): Record<string, string> {
+  const map: Record<string, string> = {};
+  for (const frame of frames) {
+    if (frame.branches[0]) {
+      map[frame.id] = frame.branches[0].id;
+    }
+  }
+  return map;
+}
+
+function assembleGuidedDraft(
+  frames: GuidedSentenceFrame[],
+  branchMap: Record<string, string>,
+  upgradeMap: Record<string, boolean>
+): string {
+  const paragraphs: Record<1 | 2 | 3, string[]> = { 1: [], 2: [], 3: [] };
+  for (const frame of frames) {
+    const chosenId = branchMap[frame.id] || frame.branches[0]?.id;
+    const branch = frame.branches.find((b) => b.id === chosenId) || frame.branches[0];
+    if (!branch) continue;
+    const useUpgraded = Boolean(upgradeMap[frame.id] && branch.upgradedEn);
+    const text = (useUpgraded ? branch.upgradedEn : branch.en) || branch.en;
+    paragraphs[frame.paragraph].push(text.trim());
+  }
+  return ([1, 2, 3] as const)
+    .map((p) => paragraphs[p].join(' ').trim())
+    .filter(Boolean)
+    .join('\n\n');
+}
+
+export function WritingStudio({
+  accountId,
+  state,
+  initialSector,
+  onSaveEssay,
+}: WritingStudioProps) {
+  const resolvedAccountId = accountId || getActiveAccountId() || 'default';
   const [sector, setSector] = useState<SectorId>(initialSector);
   const [subStage, setSubStage] = useState<'puzzle' | 'draft'>('puzzle');
+  const [draftMode, setDraftMode] = useState<'guided' | 'free'>(() =>
+    isMobileViewportDefault() ? 'guided' : 'free'
+  );
 
   const mission = useMemo(
     () => WRITING_MISSIONS.find((m) => m.sector === sector) || WRITING_MISSIONS[0],
     [sector]
   );
+
+  const guidedFrames = useMemo(
+    () => getGuidedSentenceFrames(mission.sector),
+    [mission.sector]
+  );
+
+  const [selectedBranches, setSelectedBranches] = useState<Record<string, string>>(() =>
+    createInitialBranchMap(getGuidedSentenceFrames(initialSector))
+  );
+  const [upgradedFrames, setUpgradedFrames] = useState<Record<string, boolean>>({});
+  const [insertedNotice, setInsertedNotice] = useState<string>('');
 
   const [puzzleIdx, setPuzzleIdx] = useState(0);
   const [shuffledChunks, setShuffledChunks] = useState<string[]>(() =>
@@ -56,25 +133,84 @@ export function WritingStudio({ state, initialSector, onSaveEssay }: WritingStud
   const [puzzleStatus, setPuzzleStatus] = useState<'idle' | 'correct' | 'wrong'>('idle');
   const [puzzlesCleared, setPuzzlesCleared] = useState(0);
 
-  const [draftText, setDraftText] = useState('');
-  const [evalResult, setEvalResult] = useState<WritingEvaluationResult | null>(null);
+  const [draftText, setDraftText] = useState<string>(() =>
+    isMobileViewportDefault()
+      ? assembleGuidedDraft(
+          getGuidedSentenceFrames(initialSector),
+          createInitialBranchMap(getGuidedSentenceFrames(initialSector)),
+          {}
+        )
+      : ''
+  );
+  const [evalResult, setEvalResult] = useState<WritingEvalReport | null>(null);
   const [showModel, setShowModel] = useState(false);
   const [aiLoading, setAiLoading] = useState(false);
   const [aiError, setAiError] = useState('');
 
+  const notebookEntries: MasteredSentenceEntry[] = useMemo(() => {
+    void sector;
+    void subStage;
+    return loadSentenceNotebook(resolvedAccountId);
+  }, [resolvedAccountId, sector, subStage]);
+
   const handleSelectSector = (nextSec: SectorId) => {
     SFX.click();
     const nextMission = WRITING_MISSIONS.find((m) => m.sector === nextSec) || WRITING_MISSIONS[0];
+    const nextFrames = getGuidedSentenceFrames(nextMission.sector);
+    const nextBranches = createInitialBranchMap(nextFrames);
     setSector(nextSec);
     setPuzzleIdx(0);
     setPuzzlesCleared(0);
     setSelectedIndices([]);
     setPuzzleStatus('idle');
     setShuffledChunks(shuffle(nextMission.puzzles[0].chunks));
-    setDraftText('');
+    setSelectedBranches(nextBranches);
+    setUpgradedFrames({});
+    setDraftText(
+      draftMode === 'guided' ? assembleGuidedDraft(nextFrames, nextBranches, {}) : ''
+    );
     setEvalResult(null);
     setShowModel(false);
     setAiError('');
+    setInsertedNotice('');
+  };
+
+  const handleSwitchDraftMode = (nextMode: 'guided' | 'free') => {
+    SFX.click();
+    setDraftMode(nextMode);
+    if (nextMode === 'guided') {
+      const nextBranches =
+        Object.keys(selectedBranches).length > 0
+          ? selectedBranches
+          : createInitialBranchMap(guidedFrames);
+      setSelectedBranches(nextBranches);
+      setDraftText(assembleGuidedDraft(guidedFrames, nextBranches, upgradedFrames));
+      setEvalResult(null);
+    }
+  };
+
+  const handlePickGuidedBranch = (frameId: string, branchId: string) => {
+    SFX.click();
+    const nextBranches = { ...selectedBranches, [frameId]: branchId };
+    const nextUpgrades = { ...upgradedFrames, [frameId]: false };
+    setSelectedBranches(nextBranches);
+    setUpgradedFrames(nextUpgrades);
+    setDraftText(assembleGuidedDraft(guidedFrames, nextBranches, nextUpgrades));
+    setEvalResult(null);
+  };
+
+  const handleToggleGuidedUpgrade = (frameId: string) => {
+    SFX.click();
+    const nextUpgrades = { ...upgradedFrames, [frameId]: !upgradedFrames[frameId] };
+    setUpgradedFrames(nextUpgrades);
+    setDraftText(assembleGuidedDraft(guidedFrames, selectedBranches, nextUpgrades));
+    setEvalResult(null);
+  };
+
+  const handleSyncGuidedDraft = () => {
+    SFX.click();
+    setDraftText(assembleGuidedDraft(guidedFrames, selectedBranches, upgradedFrames));
+    setEvalResult(null);
   };
 
   const currentPuzzle = mission.puzzles[puzzleIdx];
@@ -104,6 +240,13 @@ export function WritingStudio({ state, initialSector, onSaveEssay }: WritingStud
     }
   };
 
+  const enterDraftStage = () => {
+    setSubStage('draft');
+    if (draftMode === 'guided' && !draftText.trim()) {
+      setDraftText(assembleGuidedDraft(guidedFrames, selectedBranches, upgradedFrames));
+    }
+  };
+
   const nextPuzzle = () => {
     SFX.click();
     if (puzzleIdx + 1 < mission.puzzles.length) {
@@ -113,17 +256,21 @@ export function WritingStudio({ state, initialSector, onSaveEssay }: WritingStud
       setSelectedIndices([]);
       setPuzzleStatus('idle');
     } else {
-      setSubStage('draft');
+      enterDraftStage();
     }
   };
 
-  const insertText = (snippet: string) => {
+  const insertText = (snippet: string, noticeLabel?: string) => {
     SFX.click();
     setDraftText((prev) => {
-      if (!prev.trim()) return snippet + ' ';
+      if (!prev.trim()) return `${snippet} `;
       const needsSpace = !prev.endsWith(' ') && !prev.endsWith('\n');
-      return prev + (needsSpace ? ' ' : '') + snippet + ' ';
+      return `${prev}${needsSpace ? ' ' : ''}${snippet} `;
     });
+    if (noticeLabel) {
+      setInsertedNotice(`已插入：${noticeLabel}`);
+      window.setTimeout(() => setInsertedNotice(''), 2200);
+    }
   };
 
   const loadBlueprintTemplate = () => {
@@ -131,6 +278,7 @@ export function WritingStudio({ state, initialSector, onSaveEssay }: WritingStud
     setDraftText(
       `${mission.blueprint.openingStarter}\n\n${mission.blueprint.bodyStarter}\n\n${mission.blueprint.closingStarter}`
     );
+    setEvalResult(null);
   };
 
   const handleLocalGrade = () => {
@@ -138,7 +286,7 @@ export function WritingStudio({ state, initialSector, onSaveEssay }: WritingStud
     const res = evaluateEssayLocally(draftText, mission);
     setEvalResult(res);
     setAiError('');
-    if (res.score >= 10) SFX.extractSuccess();
+    if (!res.spamDetected && res.score >= 10) SFX.extractSuccess();
     else SFX.hit(2);
     onSaveEssay({
       sector,
@@ -165,6 +313,14 @@ export function WritingStudio({ state, initialSector, onSaveEssay }: WritingStud
   };
 
   const liveWordCount = (draftText.trim().match(/[A-Za-z0-9'’-]+/g) || []).length;
+
+  const framesByParagraph = useMemo(() => {
+    return ([1, 2, 3] as const).map((p) => ({
+      paragraph: p,
+      meta: PARAGRAPH_LABELS[p],
+      frames: guidedFrames.filter((f) => f.paragraph === p),
+    }));
+  }, [guidedFrames]);
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
@@ -200,7 +356,7 @@ export function WritingStudio({ state, initialSector, onSaveEssay }: WritingStud
               id="btn-writing-stage-draft"
               type="button"
               className={`v13-underline-tab ${subStage === 'draft' ? 'active' : ''}`}
-              onClick={() => setSubStage('draft')}
+              onClick={enterDraftStage}
             >
               阶段 2：战报合成台
             </button>
@@ -238,7 +394,7 @@ export function WritingStudio({ state, initialSector, onSaveEssay }: WritingStud
         </div>
       </div>
 
-      {/* STAGE 1: SENTENCE BUILDER PUZZLES (Flat 2-Layer Surface, Generous Typography, Single Primary CTA) */}
+      {/* STAGE 1: SENTENCE BUILDER PUZZLES */}
       {subStage === 'puzzle' && currentPuzzle && (
         <div className="panel" style={{ padding: '20px 22px', display: 'flex', flexDirection: 'column', gap: 16 }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
@@ -334,7 +490,7 @@ export function WritingStudio({ state, initialSector, onSaveEssay }: WritingStud
             >
               <RotateCcw size={14} /> 重排
             </button>
-            <button type="button" className="btn btn-secondary" onClick={() => setSubStage('draft')}>
+            <button type="button" className="btn btn-secondary" onClick={enterDraftStage}>
               直接进入战报合成台 →
             </button>
           </div>
@@ -368,75 +524,315 @@ export function WritingStudio({ state, initialSector, onSaveEssay }: WritingStud
         </div>
       )}
 
-      {/* STAGE 2: GUIDED BLUEPRINT & RATING */}
+      {/* STAGE 2: GUIDED 5-SENTENCE BUILDER / FREE DRAFT + GOLDEN NOTEBOOK + LOCALIZED DIAGNOSTICS */}
       {subStage === 'draft' && (
         <div className="grid-2" style={{ alignItems: 'start' }}>
           <div className="panel" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-            <div className="section-header" style={{ marginBottom: 0 }}>
-              <h3 style={{ fontSize: 16 }}>前线战报合成台（点下方芯片直接拼装）</h3>
-              <button
-                id="btn-load-blueprint"
-                type="button"
-                className="btn btn-secondary btn-sm"
-                onClick={loadBlueprintTemplate}
+            {/* Clean 2-Mode Toggle: Guided Block Builder vs Free Handwrite */}
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 10,
+                flexWrap: 'wrap',
+              }}
+            >
+              <div
+                role="tablist"
+                aria-label="选择写作模式"
+                style={{
+                  display: 'inline-flex',
+                  padding: 3,
+                  borderRadius: 10,
+                  background: '#0B0F16',
+                  border: '1px solid rgba(255, 255, 255, 0.09)',
+                  gap: 4,
+                }}
               >
-                <IconStarlight size={14} /> 一键载入战报骨架
-              </button>
+                <button
+                  id="btn-writing-mode-guided"
+                  type="button"
+                  role="tab"
+                  aria-selected={draftMode === 'guided'}
+                  className={`btn btn-sm ${draftMode === 'guided' ? 'btn-outline-gold' : 'btn-secondary'}`}
+                  style={{
+                    minHeight: 36,
+                    padding: '5px 12px',
+                    borderColor: draftMode === 'guided' ? undefined : 'transparent',
+                    background: draftMode === 'guided' ? undefined : 'transparent',
+                  }}
+                  onClick={() => handleSwitchDraftMode('guided')}
+                >
+                  <Layers size={14} /> 分句积木写作
+                </button>
+                <button
+                  id="btn-writing-mode-free"
+                  type="button"
+                  role="tab"
+                  aria-selected={draftMode === 'free'}
+                  className={`btn btn-sm ${draftMode === 'free' ? 'btn-outline-gold' : 'btn-secondary'}`}
+                  style={{
+                    minHeight: 36,
+                    padding: '5px 12px',
+                    borderColor: draftMode === 'free' ? undefined : 'transparent',
+                    background: draftMode === 'free' ? undefined : 'transparent',
+                  }}
+                  onClick={() => handleSwitchDraftMode('free')}
+                >
+                  <PenLine size={14} /> 自由手写模式
+                </button>
+              </div>
+
+              {draftMode === 'guided' ? (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={handleSyncGuidedDraft}
+                  title="用当前 5 句积木重新合成三段战报"
+                >
+                  <RotateCcw size={13} /> 重置为积木合成稿
+                </button>
+              ) : (
+                <button
+                  id="btn-load-blueprint"
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={loadBlueprintTemplate}
+                >
+                  <IconStarlight size={14} /> 一键载入战报骨架
+                </button>
+              )}
             </div>
 
-            <div className="panel-inset" style={{ fontSize: 12.5, color: 'var(--text-secondary)', display: 'flex', flexDirection: 'column', gap: 4 }}>
-              <div>
-                <strong style={{ color: 'var(--accent-amber)' }}>① 开篇切入：</strong>
-                {mission.blueprint.openingHint}
-              </div>
-              <div>
-                <strong style={{ color: 'var(--accent-emerald)' }}>② 核心展开：</strong>
-                {mission.blueprint.bodyHint}
-              </div>
-              <div>
-                <strong style={{ color: 'var(--accent-cyan)' }}>③ 强势收尾：</strong>
-                {mission.blueprint.closingHint}
-              </div>
-            </div>
+            {/* MODE A: 5-Sentence Guided Paragraph Builder (#writing-guided-builder) */}
+            {draftMode === 'guided' ? (
+              <div
+                id="writing-guided-builder"
+                style={{ display: 'flex', flexDirection: 'column', gap: 12 }}
+              >
+                <div style={{ fontSize: 12.5, color: '#9AA6B8', lineHeight: 1.5 }}>
+                  无需手机长段手打：为三段 5 句分别挑选最贴合你的表达分支，点「进阶升级」一键换装高阶句式，实时合成为规范三段战报！
+                </div>
 
-            <div>
-              <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 6 }}>
-                点击战术芯片一键装填表达（不卡壳）：
-              </div>
-              <div className="pill-bank">
-                {mission.phrasePills.map((p) => (
-                  <button
-                    key={p.en}
-                    type="button"
-                    className="phrase-pill"
-                    onClick={() => insertText(p.en)}
+                {framesByParagraph.map(({ paragraph, meta, frames }) => (
+                  <div
+                    key={`para-${paragraph}`}
+                    style={{ display: 'flex', flexDirection: 'column', gap: 8 }}
                   >
-                    <span
+                    <div
                       style={{
-                        color:
-                          p.category === '高分加分'
-                            ? 'var(--accent-amber)'
-                            : p.category === '连接词'
-                              ? 'var(--accent-cyan)'
-                              : 'var(--accent-emerald)',
-                        fontWeight: 700,
+                        fontSize: 12,
+                        fontWeight: 800,
+                        color: meta.accent,
+                        letterSpacing: '0.02em',
                       }}
                     >
-                      {p.en}
-                    </span>
-                    <span style={{ color: 'var(--text-muted)', fontSize: 11 }}>{p.zh}</span>
-                  </button>
+                      {meta.title}
+                    </div>
+
+                    {frames.map((frame) => {
+                      const activeBranchId =
+                        selectedBranches[frame.id] || frame.branches[0]?.id;
+                      const activeBranch =
+                        frame.branches.find((b) => b.id === activeBranchId) ||
+                        frame.branches[0];
+                      const isUpgraded = Boolean(
+                        upgradedFrames[frame.id] && activeBranch?.upgradedEn
+                      );
+                      const resolvedEn =
+                        (isUpgraded ? activeBranch?.upgradedEn : activeBranch?.en) || '';
+
+                      return (
+                        <div key={frame.id} className="guided-writing-card">
+                          <div
+                            style={{
+                              display: 'flex',
+                              justifyContent: 'space-between',
+                              alignItems: 'flex-start',
+                              gap: 8,
+                              flexWrap: 'wrap',
+                            }}
+                          >
+                            <div style={{ minWidth: 0, flex: 1 }}>
+                              <div style={{ fontSize: 13.5, fontWeight: 700, color: '#F4F6FA' }}>
+                                {frame.zhIntent}
+                              </div>
+                              <div
+                                style={{
+                                  fontSize: 11.5,
+                                  color: '#9AA6B8',
+                                  fontFamily: 'var(--font-mono)',
+                                  marginTop: 2,
+                                }}
+                              >
+                                骨架：{frame.skeleton}
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-sm"
+                              style={{ minHeight: 32, padding: '3px 8px' }}
+                              onClick={() => speakEnglish(resolvedEn, state.speechRate)}
+                              title="朗读当前装配句"
+                            >
+                              <Volume2 size={13} />
+                            </button>
+                          </div>
+
+                          <div
+                            style={{
+                              display: 'flex',
+                              flexWrap: 'wrap',
+                              gap: 6,
+                              marginTop: 8,
+                            }}
+                          >
+                            {frame.branches.map((branch) => {
+                              const active = branch.id === activeBranchId;
+                              return (
+                                <button
+                                  key={branch.id}
+                                  type="button"
+                                  className={`guided-branch-chip ${active ? 'active' : ''}`}
+                                  onClick={() => handlePickGuidedBranch(frame.id, branch.id)}
+                                >
+                                  {branch.label}
+                                </button>
+                              );
+                            })}
+                          </div>
+
+                          {activeBranch && (
+                            <div
+                              style={{
+                                marginTop: 8,
+                                padding: '8px 10px',
+                                borderRadius: 8,
+                                background: '#0B0F16',
+                                border: '1px solid rgba(255, 255, 255, 0.07)',
+                                fontSize: 13.2,
+                                color: isUpgraded ? '#F0CF8E' : '#E2E8F0',
+                                lineHeight: 1.5,
+                              }}
+                            >
+                              {resolvedEn}
+                            </div>
+                          )}
+
+                          {activeBranch?.upgradeLabel && activeBranch?.upgradedEn && (
+                            <div style={{ marginTop: 7, display: 'flex', justifyContent: 'flex-end' }}>
+                              <button
+                                type="button"
+                                className={`btn btn-sm ${isUpgraded ? 'btn-outline-gold' : 'btn-secondary'}`}
+                                style={{ minHeight: 32, padding: '3px 10px', fontSize: 11.5 }}
+                                onClick={() => handleToggleGuidedUpgrade(frame.id)}
+                              >
+                                <Sparkles size={12} />
+                                <span>
+                                  {isUpgraded
+                                    ? `已启用高阶表达 · ${activeBranch.upgradeLabel}`
+                                    : `升级高阶表达：${activeBranch.upgradeLabel}`}
+                                </span>
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
                 ))}
               </div>
-            </div>
+            ) : (
+              /* MODE B: FREE HANDWRITE SCAFFOLDING */
+              <>
+                <div
+                  className="panel-inset"
+                  style={{
+                    fontSize: 12.5,
+                    color: 'var(--text-secondary)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 4,
+                  }}
+                >
+                  <div>
+                    <strong style={{ color: 'var(--accent-amber)' }}>1. 开篇切入：</strong>
+                    {mission.blueprint.openingHint}
+                  </div>
+                  <div>
+                    <strong style={{ color: 'var(--accent-emerald)' }}>2. 核心展开：</strong>
+                    {mission.blueprint.bodyHint}
+                  </div>
+                  <div>
+                    <strong style={{ color: 'var(--accent-cyan)' }}>3. 强势收尾：</strong>
+                    {mission.blueprint.closingHint}
+                  </div>
+                </div>
 
-            <textarea
-              id="textarea-essay"
-              className="tactical-textarea"
-              placeholder="输入你的英文前线战报，或者先点右上角「一键载入战报骨架」再补充细节..."
-              value={draftText}
-              onChange={(e) => setDraftText(e.target.value)}
-            />
+                <div>
+                  <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 6 }}>
+                    点击战术芯片一键装填表达（不卡壳）：
+                  </div>
+                  <div className="pill-bank">
+                    {mission.phrasePills.map((p) => (
+                      <button
+                        key={p.en}
+                        type="button"
+                        className="phrase-pill"
+                        onClick={() => insertText(p.en)}
+                      >
+                        <span
+                          style={{
+                            color:
+                              p.category === '高分加分'
+                                ? 'var(--accent-amber)'
+                                : p.category === '连接词'
+                                  ? 'var(--accent-cyan)'
+                                  : 'var(--accent-emerald)',
+                            fontWeight: 700,
+                          }}
+                        >
+                          {p.en}
+                        </span>
+                        <span style={{ color: 'var(--text-muted)', fontSize: 11 }}>{p.zh}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </>
+            )}
+
+            {/* Live Synced Essay Editor (Always editable for final tweaks in both modes!) */}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 8,
+                  fontSize: 12,
+                  color: '#9AA6B8',
+                }}
+              >
+                <span>
+                  {draftMode === 'guided'
+                    ? '实时三段合成战报（可直接微调字词，或从右侧王牌句型本插入）'
+                    : '战报正文编辑区'}
+                </span>
+                {insertedNotice && (
+                  <span style={{ color: '#2DD48A', fontWeight: 700 }}>{insertedNotice}</span>
+                )}
+              </div>
+              <textarea
+                id="textarea-essay"
+                className="tactical-textarea"
+                style={draftMode === 'guided' ? { minHeight: 132 } : undefined}
+                placeholder="输入你的英文前线战报，或切换到「分句积木写作」逐句拼装..."
+                value={draftText}
+                onChange={(e) => setDraftText(e.target.value)}
+              />
+            </div>
 
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
               <div style={{ fontFamily: 'var(--font-mono)', fontSize: 13 }}>
@@ -481,13 +877,15 @@ export function WritingStudio({ state, initialSector, onSaveEssay }: WritingStud
             )}
           </div>
 
+          {/* RIGHT COLUMN: DIAGNOSTIC REPORT + GOLDEN SENTENCE NOTEBOOK + UPGRADES + MODEL */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+            {/* Evaluation Report (with Anti-Spam Alert & Per-Sentence Localization!) */}
             {evalResult ? (
-              <div className="panel">
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+              <div className="panel" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <div>
                     <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>战报加密评级</div>
-                    <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--accent-amber)' }}>
+                    <div style={{ fontSize: 14.5, fontWeight: 700, color: 'var(--accent-amber)' }}>
                       {evalResult.bandLabel}
                     </div>
                   </div>
@@ -496,7 +894,10 @@ export function WritingStudio({ state, initialSector, onSaveEssay }: WritingStud
                       fontFamily: 'var(--font-mono)',
                       fontSize: 34,
                       fontWeight: 700,
-                      color: evalResult.score >= 12 ? 'var(--accent-emerald)' : 'var(--accent-amber)',
+                      color:
+                        !evalResult.spamDetected && evalResult.score >= 12
+                          ? 'var(--accent-emerald)'
+                          : 'var(--accent-amber)',
                     }}
                   >
                     {evalResult.score}
@@ -504,13 +905,43 @@ export function WritingStudio({ state, initialSector, onSaveEssay }: WritingStud
                   </div>
                 </div>
 
-                <p style={{ fontSize: 13.5, color: 'var(--text-secondary)', margin: '0 0 12px' }}>
+                {/* Anti-Keyword-Spam Alert */}
+                {evalResult.spamDetected && (
+                  <div className="writing-spam-alert" role="alert">
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 8,
+                        fontWeight: 800,
+                        fontSize: 13.5,
+                      }}
+                    >
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                        <AlertTriangle size={15} /> 检测到堆词 / 残句结构，已触发防刷分保护
+                      </span>
+                      <span style={{ fontFamily: 'var(--font-mono)', fontSize: 11.5 }}>
+                        有效主谓句 {Math.round(evalResult.validClauseRatio * 100)}%
+                      </span>
+                    </div>
+                    {evalResult.spamReason && (
+                      <div style={{ fontSize: 12.5, lineHeight: 1.5, marginTop: 4 }}>
+                        {evalResult.spamReason}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                <p style={{ fontSize: 13.5, color: 'var(--text-secondary)', margin: 0 }}>
                   {evalResult.praise}
                 </p>
 
-                <div className="panel-inset" style={{ marginBottom: 10, fontSize: 13 }}>
+                <div className="panel-inset" style={{ fontSize: 13 }}>
                   <div style={{ marginBottom: 6 }}>
-                    <strong style={{ color: 'var(--accent-emerald)' }}>已装填核心信号词 ({evalResult.keywordsHit.length})：</strong>
+                    <strong style={{ color: 'var(--accent-emerald)' }}>
+                      已装填核心信号词 ({evalResult.keywordsHit.length})：
+                    </strong>
                     {evalResult.keywordsHit.length > 0 ? evalResult.keywordsHit.join(', ') : '暂无'}
                   </div>
                   <div>
@@ -519,8 +950,64 @@ export function WritingStudio({ state, initialSector, onSaveEssay }: WritingStud
                   </div>
                 </div>
 
-                {evalResult.grammarWarnings.length > 0 ? (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 12 }}>
+                {/* Per-Sentence Localized Diagnostics (28-rule engine!) */}
+                {evalResult.sentenceIssues.length > 0 ? (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    <div style={{ fontSize: 12.5, fontWeight: 700, color: '#F0CF8E' }}>
+                      逐句精准定位（共发现 {evalResult.sentenceIssues.length} 处可立刻修复）：
+                    </div>
+                    {evalResult.sentenceIssues.map((iss, idx) => (
+                      <div key={`si-${iss.sentenceIndex}-${idx}`} className="writing-sentence-issue">
+                        <div
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            gap: 8,
+                            flexWrap: 'wrap',
+                          }}
+                        >
+                          <span
+                            className="tag tag-amber"
+                            style={{ fontSize: 11, fontFamily: 'var(--font-mono)' }}
+                          >
+                            第 {iss.sentenceIndex + 1} 句
+                          </span>
+                          <span style={{ fontSize: 12, color: '#CBD4E1', fontWeight: 600 }}>
+                            {iss.rule}
+                          </span>
+                        </div>
+                        <div
+                          style={{
+                            marginTop: 6,
+                            fontSize: 13,
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 8,
+                            flexWrap: 'wrap',
+                          }}
+                        >
+                          <span style={{ color: '#FB7185', textDecoration: 'line-through' }}>
+                            {iss.badSnippet}
+                          </span>
+                          <span style={{ color: '#9AA6B8' }}>→</span>
+                          <strong style={{ color: '#2DD48A' }}>{iss.suggestedFix}</strong>
+                        </div>
+                        <div
+                          style={{
+                            marginTop: 4,
+                            fontSize: 11.5,
+                            color: '#9AA6B8',
+                            lineHeight: 1.45,
+                          }}
+                        >
+                          原句：{iss.sentence}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : evalResult.grammarWarnings.length > 0 ? (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                     {evalResult.grammarWarnings.map((w, i) => (
                       <div key={i} className="killcam-box miss" style={{ marginTop: 0, padding: '9px 12px' }}>
                         <div style={{ fontWeight: 700, fontSize: 13, display: 'flex', alignItems: 'center', gap: 6 }}>
@@ -531,13 +1018,41 @@ export function WritingStudio({ state, initialSector, onSaveEssay }: WritingStud
                     ))}
                   </div>
                 ) : (
-                  <div className="killcam-box" style={{ marginTop: 0, marginBottom: 12, padding: '9px 12px' }}>
-                    信号清晰无干扰，没有常见编码毛刺，稳！
+                  <div className="killcam-box" style={{ marginTop: 0, padding: '9px 12px' }}>
+                    信号清晰无干扰，28 项常见句法毛刺零触发，稳！
+                  </div>
+                )}
+
+                {/* Real Matched Vocabulary Upgrade Hints */}
+                {evalResult.upgradeHints.length > 0 && (
+                  <div className="panel-inset" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                    <div style={{ fontSize: 12, fontWeight: 700, color: '#E2B86B' }}>
+                      检测到可升级为高阶表达的词汇：
+                    </div>
+                    {evalResult.upgradeHints.map((u) => (
+                      <div
+                        key={u.basic}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 8,
+                          fontSize: 12.5,
+                        }}
+                      >
+                        <div>
+                          <span style={{ color: '#9AA6B8', textDecoration: 'line-through' }}>{u.basic}</span>
+                          <span style={{ margin: '0 6px', color: '#E2B86B' }}>→</span>
+                          <strong style={{ color: '#2DD48A' }}>{u.upgraded}</strong>
+                        </div>
+                        <span style={{ fontSize: 11.5, color: '#9AA6B8' }}>{u.zh}</span>
+                      </div>
+                    ))}
                   </div>
                 )}
 
                 {evalResult.aiCritique && (
-                  <div className="panel-inset" style={{ whiteSpace: 'pre-wrap', fontSize: 13.5, marginBottom: 12 }}>
+                  <div className="panel-inset" style={{ whiteSpace: 'pre-wrap', fontSize: 13.5 }}>
                     <strong style={{ color: 'var(--accent-cyan)', display: 'block', marginBottom: 6 }}>
                       AI 战术教官精修建议：
                     </strong>
@@ -553,7 +1068,11 @@ export function WritingStudio({ state, initialSector, onSaveEssay }: WritingStud
                 </p>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                   {mission.intlUpgrades.map((u) => (
-                    <div key={u.basic} className="panel-inset" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+                    <div
+                      key={u.basic}
+                      className="panel-inset"
+                      style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}
+                    >
                       <div>
                         <span style={{ color: 'var(--text-muted)', textDecoration: 'line-through' }}>{u.basic}</span>
                         <span style={{ margin: '0 8px', color: 'var(--accent-amber)' }}>→</span>
@@ -565,6 +1084,60 @@ export function WritingStudio({ state, initialSector, onSaveEssay }: WritingStud
                 </div>
               </div>
             )}
+
+            {/* GOLDEN SENTENCE NOTEBOOK (#writing-notebook-panel) */}
+            <div id="writing-notebook-panel" className="panel" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                <h3 style={{ fontSize: 15, margin: 0, display: 'inline-flex', alignItems: 'center', gap: 7, color: '#F4F6FA' }}>
+                  <IconBook size={15} color="#E2B86B" /> 我的王牌句型本
+                </h3>
+                <span className="tag" style={{ fontSize: 11, fontFamily: 'var(--font-mono)' }}>
+                  {notebookEntries.length} 句已收录
+                </span>
+              </div>
+
+              {notebookEntries.length === 0 ? (
+                <div className="panel-inset" style={{ fontSize: 12.5, color: '#9AA6B8', lineHeight: 1.55 }}>
+                  在「语法构装」中亲手拼句或修复病句后，你造出的王牌句子会自动收入这里，写作时一键插入！
+                </div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 7, maxHeight: 240, overflowY: 'auto' }}>
+                  {notebookEntries.slice(0, 12).map((entry) => (
+                    <div key={entry.id} className="notebook-sentence-chip">
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div style={{ fontSize: 13, fontWeight: 600, color: '#F4F6FA', lineHeight: 1.45 }}>
+                          {entry.en}
+                        </div>
+                        <div style={{ fontSize: 11.5, color: '#9AA6B8', marginTop: 2 }}>
+                          {entry.ruleLabel}
+                          {entry.zh ? ` · ${entry.zh}` : ''}
+                        </div>
+                      </div>
+                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: 5, flexShrink: 0 }}>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          style={{ minHeight: 32, padding: '3px 7px' }}
+                          onClick={() => speakEnglish(entry.en, state.speechRate)}
+                          title="听句型发音"
+                          aria-label="听句型发音"
+                        >
+                          <Volume2 size={13} />
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-outline-gold btn-sm"
+                          style={{ minHeight: 32, padding: '3px 9px', fontSize: 11.5 }}
+                          onClick={() => insertText(entry.en, entry.ruleLabel)}
+                        >
+                          <Plus size={12} /> 插入
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
 
             <div className="panel">
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>

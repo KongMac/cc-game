@@ -50,8 +50,15 @@ import {
   TACTICAL_GADGETS,
   type TacticalGadgetId,
 } from '../data/tacticalEcosystem';
-import type { SkillDimension, WeaponSkinId, WrongBounty } from '../types/game';
-import { SFX, speakDialogue, speakEnglish, stopSpeech } from '../utils/sound';
+import type { SkillDimension, VocabWord, WeaponSkinId, WrongBounty } from '../types/game';
+import {
+  cleanSpokenZhMeaning,
+  SFX,
+  speakDialogue,
+  speakEnglish,
+  speakWordEnZh,
+  stopSpeech,
+} from '../utils/sound';
 import { splitSyllables } from '../utils/syllables';
 import {
   animateEnemy3D,
@@ -349,6 +356,17 @@ interface TacticalRoamArena3DProps {
   armorBonus: number;
   stageDef: CampaignStageDef;
   tasks: UnifiedTacticalTask[];
+  /** Unit/selected vocabulary words spoken EN+ZH on every enemy hit during vocab sandbox practice */
+  vocabPracticeWords?: VocabWord[];
+  /** Explicitly enables or disables vocab hit-speech mode (defaults to stage 1-2 or vocab tasks) */
+  isVocabPractice?: boolean;
+  /** Unit golden grammar pattern sentences broadcast EN+ZH on enemy hit during grammar-focus stages */
+  goldenPatternSentences?: Array<{
+    en: string;
+    zh: string;
+    ruleLabel: string;
+    blocks: string;
+  }>;
   speechRate: number;
   gadgetStock?: Record<TacticalGadgetId, number>;
   onConsumeGadget?: (id: TacticalGadgetId) => void;
@@ -646,6 +664,9 @@ export function TacticalRoamArena3D({
   armorBonus,
   stageDef,
   tasks,
+  vocabPracticeWords,
+  isVocabPractice,
+  goldenPatternSentences,
   speechRate,
   gadgetStock,
   onConsumeGadget,
@@ -758,6 +779,95 @@ export function TacticalRoamArena3D({
       typeof window !== 'undefined' &&
       (Boolean(window.matchMedia?.('(pointer: coarse)').matches) || 'ontouchstart' in window)
   );
+  const [hitReadEnabled, setHitReadEnabled] = useState(true);
+  const [hitWordCallout, setHitWordCallout] = useState<null | {
+    id: number;
+    mode: 'vocab' | 'grammar';
+    en: string;
+    ipa: string;
+    zh: string;
+    ruleLabel?: string;
+    blocks?: string;
+  }>(null);
+
+  const isGrammarPatternHitMode = useMemo(() => {
+    if (!goldenPatternSentences || goldenPatternSentences.length === 0) return false;
+    if (isVocabPractice === false) return true;
+    if (isVocabPractice === undefined && stageDef.stage === 3) return true;
+    return false;
+  }, [goldenPatternSentences, isVocabPractice, stageDef.stage]);
+
+  // Normalized hit-speech deck: golden grammar sentences on grammar-focus stages, or vocab EN+ZH deck on vocab stages
+  const hitVocabDeck = useMemo(() => {
+    const out: Array<{
+      id: string;
+      mode: 'vocab' | 'grammar';
+      en: string;
+      ipa: string;
+      zh: string;
+      ruleLabel?: string;
+      blocks?: string;
+    }> = [];
+    const seen = new Set<string>();
+
+    if (isGrammarPatternHitMode && goldenPatternSentences && goldenPatternSentences.length > 0) {
+      goldenPatternSentences.forEach((g, idx) => {
+        const en = (g.en || '').trim();
+        const zh = (g.zh || '').trim();
+        if (!en || !zh) return;
+        const key = en.toLowerCase();
+        if (seen.has(key)) return;
+        seen.add(key);
+        out.push({
+          id: `gp-${idx}`,
+          mode: 'grammar',
+          en,
+          ipa: '',
+          zh,
+          ruleLabel: (g.ruleLabel || '').trim(),
+          blocks: (g.blocks || '').trim(),
+        });
+      });
+      return shuffle(out);
+    }
+
+    const pushWord = (id: string, rawEn: string | undefined, rawZh: string | undefined, ipa = '') => {
+      const en = (rawEn || '').trim();
+      const zh = (rawZh || '').trim();
+      if (!en || !zh) return;
+      const key = en.toLowerCase();
+      if (seen.has(key)) return;
+      seen.add(key);
+      out.push({ id, mode: 'vocab', en, ipa: ipa.trim(), zh });
+    };
+    if (vocabPracticeWords && vocabPracticeWords.length > 0) {
+      for (const w of vocabPracticeWords) {
+        pushWord(w.id, w.word, w.zh, w.ipa);
+      }
+    }
+    if (out.length === 0) {
+      for (const t of tasks) {
+        if (t.dimension !== 'vocab') continue;
+        const en = t.audioText || t.spellTarget || (t.kind === 'vocab_audio' ? t.prompt : '');
+        const zhCandidate =
+          t.kind === 'vocab_audio' && t.options && typeof t.answerIndex === 'number'
+            ? t.options[t.answerIndex]
+            : t.kind === 'vocab_silent' || t.kind === 'spell'
+              ? t.prompt
+              : t.explanation;
+        pushWord(t.vocabId || t.id, en, zhCandidate, t.ipa || '');
+      }
+    }
+    return shuffle(out);
+  }, [isGrammarPatternHitMode, goldenPatternSentences, vocabPracticeWords, tasks]);
+
+  const isVocabHitReadActive =
+    (isGrammarPatternHitMode ||
+      (isVocabPractice ??
+        (stageDef.stage === 1 ||
+          stageDef.stage === 2 ||
+          tasks.some((t) => t.dimension === 'vocab')))) &&
+    hitVocabDeck.length > 0;
 
   // Supply Crate Decryption Terminal State
   const [activeCrateIdx, setActiveCrateIdx] = useState<number | null>(null);
@@ -780,6 +890,7 @@ export function TacticalRoamArena3D({
   const repairInputRef = useRef<HTMLInputElement | null>(null);
   const calloutTimerRef = useRef<number | null>(null);
   const dmgPopupTimerRef = useRef<number | null>(null);
+  const hitWordTimerRef = useRef<number | null>(null);
   const quizCloseTimerRef = useRef<number | null>(null);
   const reinforcementToastTimerRef = useRef<number | null>(null);
   const fireHoldTimerRef = useRef<number | null>(null);
@@ -790,6 +901,14 @@ export function TacticalRoamArena3D({
   const pausedRef = useRef(false);
   const adsRef = useRef(false);
   const autoFireAssistRef = useRef(autoFireAssist);
+  const hitReadActiveRef = useRef(isVocabHitReadActive);
+  const hitReadEnabledRef = useRef(hitReadEnabled);
+  const speechRateRef = useRef(speechRate);
+  const hitVocabDeckRef = useRef(hitVocabDeck);
+  const hitWordDeckIdxRef = useRef(0);
+  const hitWordSpeakingRef = useRef(false);
+  const hitWordLastSpokenAtRef = useRef(0);
+  const hitWordSeqRef = useRef(0);
   const pointerLockedRef = useRef(false);
   const requestPointerLockFnRef = useRef<(() => void) | null>(null);
   const waypointElRef = useRef<HTMLDivElement | null>(null);
@@ -828,6 +947,90 @@ export function TacticalRoamArena3D({
   const addLookFnRef = useRef<((dx: number, dy: number) => void) | null>(null);
   const firePointerIdRef = useRef<number | null>(null);
   const fireLastPosRef = useRef({ x: 0, y: 0 });
+
+  const resetHitWordSpeech = useCallback((shouldStopAudio = false) => {
+    hitWordSpeakingRef.current = false;
+    if (hitWordTimerRef.current !== null) {
+      window.clearTimeout(hitWordTimerRef.current);
+      hitWordTimerRef.current = null;
+    }
+    setHitWordCallout(null);
+    if (shouldStopAudio) {
+      stopSpeech();
+    }
+  }, []);
+
+  const triggerHitWordSpeech = useCallback((enemyKilled = false) => {
+    if (
+      !hitReadActiveRef.current ||
+      !hitReadEnabledRef.current ||
+      pausedRef.current ||
+      finishedRef.current
+    ) {
+      return;
+    }
+    const deck = hitVocabDeckRef.current;
+    if (deck.length === 0) return;
+
+    const nextPeek = deck[hitWordDeckIdxRef.current % deck.length];
+    const isGrammarMode = nextPeek?.mode === 'grammar';
+    const nowMs = performance.now();
+    const elapsed = nowMs - hitWordLastSpokenAtRef.current;
+    const minIdleOverrideMs = isGrammarMode ? 3800 : 2200;
+    const minKillOverrideMs = isGrammarMode ? 2200 : 1050;
+    const canSpeak =
+      !hitWordSpeakingRef.current ||
+      elapsed >= minIdleOverrideMs ||
+      (enemyKilled && elapsed >= minKillOverrideMs);
+    if (!canSpeak) return;
+
+    if (hitWordDeckIdxRef.current >= deck.length) {
+      hitVocabDeckRef.current = shuffle(deck);
+      hitWordDeckIdxRef.current = 0;
+    }
+    const entry = hitVocabDeckRef.current[hitWordDeckIdxRef.current++];
+    if (!entry) return;
+
+    hitWordSpeakingRef.current = true;
+    hitWordLastSpokenAtRef.current = nowMs;
+    const seq = ++hitWordSeqRef.current;
+    const shortZh =
+      entry.mode === 'grammar'
+        ? entry.zh.slice(0, 22)
+        : cleanSpokenZhMeaning(entry.zh) || entry.zh;
+
+    setHitWordCallout({
+      id: seq,
+      mode: entry.mode,
+      en: entry.en,
+      ipa: entry.ipa,
+      zh: shortZh,
+      ruleLabel: entry.ruleLabel,
+      blocks: entry.blocks,
+    });
+    if (hitWordTimerRef.current !== null) {
+      window.clearTimeout(hitWordTimerRef.current);
+    }
+    hitWordTimerRef.current = window.setTimeout(() => {
+      if (hitWordSeqRef.current === seq) {
+        setHitWordCallout(null);
+      }
+      hitWordTimerRef.current = null;
+    }, entry.mode === 'grammar' ? 3800 : 2600);
+
+    const started = speakWordEnZh(entry.en, entry.zh, {
+      rate: speechRateRef.current,
+      onEnd: () => {
+        if (hitWordSeqRef.current === seq) {
+          hitWordSpeakingRef.current = false;
+        }
+      },
+    });
+    if (!started) {
+      hitWordSpeakingRef.current = false;
+    }
+  }, []);
+  const triggerHitWordSpeechRef = useRef(triggerHitWordSpeech);
 
   const clearQuizCloseTimer = useCallback(() => {
     if (quizCloseTimerRef.current !== null) {
@@ -915,9 +1118,11 @@ export function TacticalRoamArena3D({
       window.clearTimeout(t);
       if (calloutTimerRef.current !== null) window.clearTimeout(calloutTimerRef.current);
       if (dmgPopupTimerRef.current !== null) window.clearTimeout(dmgPopupTimerRef.current);
+      if (hitWordTimerRef.current !== null) window.clearTimeout(hitWordTimerRef.current);
       if (reinforcementToastTimerRef.current !== null) {
         window.clearTimeout(reinforcementToastTimerRef.current);
       }
+      hitWordSpeakingRef.current = false;
       clearQuizCloseTimer();
       stopAutoFire();
       stopSpeech();
@@ -1037,10 +1242,22 @@ export function TacticalRoamArena3D({
   }, [autoFireAssist]);
 
   useEffect(() => {
+    hitReadActiveRef.current = isVocabHitReadActive;
+    hitReadEnabledRef.current = hitReadEnabled;
+    speechRateRef.current = speechRate;
+    hitVocabDeckRef.current = hitVocabDeck;
+    triggerHitWordSpeechRef.current = triggerHitWordSpeech;
+  }, [isVocabHitReadActive, hitReadEnabled, speechRate, hitVocabDeck, triggerHitWordSpeech]);
+
+  useEffect(() => {
     const isPaused = activeCrateIdx !== null || pauseMenuOpen;
     pausedRef.current = isPaused;
     if (isPaused) {
       stopAutoFire();
+      hitWordSpeakingRef.current = false;
+      if (pauseMenuOpen) {
+        stopSpeech();
+      }
       if (typeof document !== 'undefined' && document.pointerLockElement) {
         try {
           document.exitPointerLock?.();
@@ -1162,7 +1379,7 @@ export function TacticalRoamArena3D({
       finishedRef.current = true;
       clearQuizCloseTimer();
       stopAutoFire();
-      stopSpeech();
+      resetHitWordSpeech(true);
 
       const pct = totalChecks > 0 ? Math.round((firstTryHits / totalChecks) * 100) : 100;
       const bossBonus = bossHud.defeated ? 1200 + stageDef.stage * 350 : 0;
@@ -1196,6 +1413,7 @@ export function TacticalRoamArena3D({
     [
       clearQuizCloseTimer,
       stopAutoFire,
+      resetHitWordSpeech,
       totalChecks,
       firstTryHits,
       bossHud.defeated,
@@ -1224,7 +1442,7 @@ export function TacticalRoamArena3D({
       clearQuizCloseTimer();
       SFX.click();
       stopAutoFire();
-      stopSpeech();
+      resetHitWordSpeech(true);
       setActiveCrateIdx(idx);
       setQuizFeedback(null);
       setCrateHadWrong(false);
@@ -1260,7 +1478,7 @@ export function TacticalRoamArena3D({
         }
       }
     },
-    [clearQuizCloseTimer, speechRate, stopAutoFire]
+    [clearQuizCloseTimer, resetHitWordSpeech, speechRate, stopAutoFire]
   );
 
   useEffect(() => {
@@ -3157,6 +3375,7 @@ export function TacticalRoamArena3D({
         flashDmgPopup(popupLabel, dmgTone);
         if (shieldBlocked) SFX.ricochet();
         else SFX.hit(isHead || dmgTone === 'crit' ? 5 : 2);
+        triggerHitWordSpeechRef.current(enemy.hp <= 0);
         if (enemy.isBoss) syncBossHud();
 
         if (enemy.hp <= 0) {
@@ -4623,6 +4842,29 @@ export function TacticalRoamArena3D({
         </div>
 
         <div className="range3d-hud-cluster">
+          {!isTouchDevice && !isOverlayPaused && isVocabHitReadActive && (
+            <button
+              id="btn-roam-hit-speech"
+              type="button"
+              className={`btn btn-sm ${hitReadEnabled ? 'btn-emerald' : 'btn-secondary'}`}
+              onClick={() => {
+                SFX.click();
+                setHitReadEnabled((v) => {
+                  const next = !v;
+                  if (!next) resetHitWordSpeech(true);
+                  return next;
+                });
+              }}
+              title={
+                isGrammarPatternHitMode
+                  ? '语法沙箱练习：击中目标自动播报本单元黄金句型（英文 + 中文 + 结构色块）'
+                  : '单词沙箱练习：击中目标自动朗读英文 + 中文释义'
+              }
+            >
+              <Volume2 size={13} /> {isGrammarPatternHitMode ? '句型朗读' : '击中朗读'}:
+              {hitReadEnabled ? '开' : '关'}
+            </button>
+          )}
           {!isTouchDevice && !isOverlayPaused && (
             <button
               id="btn-roam-fps-lock"
@@ -4688,6 +4930,72 @@ export function TacticalRoamArena3D({
             <div className="boss-bar-track" style={{ marginTop: 4 }}>
               <div className="boss-bar-fill" style={{ width: `${bossHpPct}%` }} />
             </div>
+          )}
+        </div>
+      )}
+
+      {/* VOCAB / GOLDEN GRAMMAR PATTERN HIT-SPEECH FLOATING COMBAT FLASH CHIP */}
+      {!isOverlayPaused && hitWordCallout && (
+        <div
+          id="roam-hit-word-callout"
+          key={hitWordCallout.id}
+          role="status"
+          aria-live="polite"
+          style={
+            hitWordCallout.mode === 'grammar'
+              ? { flexDirection: 'column', alignItems: 'flex-start', gap: 3, maxWidth: 'min(540px, calc(100% - 28px))' }
+              : undefined
+          }
+        >
+          {hitWordCallout.mode === 'grammar' ? (
+            <>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                <Volume2 size={13} className="hit-word-icon" />
+                {hitWordCallout.ruleLabel && (
+                  <span
+                    style={{
+                      fontSize: 10.5,
+                      fontWeight: 700,
+                      color: '#0b0f16',
+                      background: '#e2b86b',
+                      borderRadius: 4,
+                      padding: '1px 5px',
+                      lineHeight: 1.3,
+                    }}
+                  >
+                    {hitWordCallout.ruleLabel}
+                  </span>
+                )}
+                <strong className="hit-word-en" style={{ fontSize: 13 }}>
+                  {hitWordCallout.en}
+                </strong>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', paddingLeft: 19 }}>
+                <span className="hit-word-zh" style={{ fontSize: 11.5 }}>
+                  {hitWordCallout.zh}
+                </span>
+                {hitWordCallout.blocks && (
+                  <span
+                    style={{
+                      fontSize: 10.5,
+                      color: '#93c5fd',
+                      fontFamily: 'var(--font-mono)',
+                      opacity: 0.92,
+                    }}
+                  >
+                    · {hitWordCallout.blocks}
+                  </span>
+                )}
+              </div>
+            </>
+          ) : (
+            <>
+              <Volume2 size={13} className="hit-word-icon" />
+              <strong className="hit-word-en">{hitWordCallout.en}</strong>
+              {hitWordCallout.ipa && <span className="hit-word-ipa">{hitWordCallout.ipa}</span>}
+              <span className="hit-word-sep">·</span>
+              <span className="hit-word-zh">{hitWordCallout.zh}</span>
+            </>
           )}
         </div>
       )}
@@ -4849,25 +5157,52 @@ export function TacticalRoamArena3D({
 
           <div className="roam3d-action-pad">
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8, alignItems: 'flex-end' }}>
-              <button
-                id="btn-roam-autofire"
-                type="button"
-                className={`btn btn-sm ${autoFireAssist ? 'btn-emerald' : 'btn-secondary'}`}
-                style={{
-                  minHeight: 32,
-                  padding: '3px 9px',
-                  fontSize: 11,
-                  borderRadius: 999,
-                  whiteSpace: 'nowrap',
-                }}
-                onPointerDown={(e) => {
-                  e.stopPropagation();
-                  SFX.click();
-                  setAutoFireAssist((v) => !v);
-                }}
-              >
-                自动开火:{autoFireAssist ? '开' : '关'}
-              </button>
+              <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                {isVocabHitReadActive && (
+                  <button
+                    id="btn-roam-hit-speech"
+                    type="button"
+                    className={`btn btn-sm ${hitReadEnabled ? 'btn-emerald' : 'btn-secondary'}`}
+                    style={{
+                      minHeight: 32,
+                      padding: '3px 9px',
+                      fontSize: 11,
+                      borderRadius: 999,
+                      whiteSpace: 'nowrap',
+                    }}
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      SFX.click();
+                      setHitReadEnabled((v) => {
+                        const next = !v;
+                        if (!next) resetHitWordSpeech(true);
+                        return next;
+                      });
+                    }}
+                  >
+                    <Volume2 size={12} /> 朗读:{hitReadEnabled ? '开' : '关'}
+                  </button>
+                )}
+                <button
+                  id="btn-roam-autofire"
+                  type="button"
+                  className={`btn btn-sm ${autoFireAssist ? 'btn-emerald' : 'btn-secondary'}`}
+                  style={{
+                    minHeight: 32,
+                    padding: '3px 9px',
+                    fontSize: 11,
+                    borderRadius: 999,
+                    whiteSpace: 'nowrap',
+                  }}
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    SFX.click();
+                    setAutoFireAssist((v) => !v);
+                  }}
+                >
+                  自动开火:{autoFireAssist ? '开' : '关'}
+                </button>
+              </div>
               <div style={{ display: 'flex', alignItems: 'flex-end', gap: 10 }}>
                 <button
                   id="btn-roam-ads"
@@ -4980,6 +5315,43 @@ export function TacticalRoamArena3D({
                 </div>
               </div>
             </div>
+
+            {isVocabHitReadActive && (
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 10,
+                  padding: '8px 12px',
+                  borderRadius: 10,
+                  background: 'rgba(20, 26, 36, 0.88)',
+                  border: '1px solid rgba(226, 184, 107, 0.25)',
+                }}
+              >
+                <span style={{ fontSize: 12.5, color: '#e2e8f0' }}>
+                  {isGrammarPatternHitMode
+                    ? '击中目标自动播报本单元黄金句型（英文 + 中文）'
+                    : '击中目标自动朗读英文 + 中文释义'}
+                </span>
+                <button
+                  id="btn-roam-hit-speech-pause"
+                  type="button"
+                  className={`btn btn-sm ${hitReadEnabled ? 'btn-emerald' : 'btn-secondary'}`}
+                  onClick={() => {
+                    SFX.click();
+                    setHitReadEnabled((v) => {
+                      const next = !v;
+                      if (!next) resetHitWordSpeech(true);
+                      return next;
+                    });
+                  }}
+                >
+                  <Volume2 size={13} /> {isGrammarPatternHitMode ? '句型朗读' : '击中朗读'}:
+                  {hitReadEnabled ? '开' : '关'}
+                </button>
+              </div>
+            )}
 
             <div style={{ fontSize: 12.5, color: '#cbd5e1', lineHeight: 1.65 }}>
               {isTouchDevice ? (

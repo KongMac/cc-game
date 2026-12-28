@@ -2877,7 +2877,7 @@ export function computeDailyFullPlan(
       current: grammarCurrent,
       target: targets.grammar,
       done: grammarCurrent >= targets.grammar,
-      targetTab: 'ops',
+      targetTab: 'grammar',
       actionLabel: isSprint ? '去语法攻坚' : '去练语法',
     },
     {

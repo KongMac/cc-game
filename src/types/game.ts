@@ -107,6 +107,22 @@ export interface SentencePuzzle {
   grammarHint: string;
 }
 
+export interface GuidedSentenceBranch {
+  id: string;
+  label: string;
+  en: string;
+  upgradeLabel?: string;
+  upgradedEn?: string;
+}
+
+export interface GuidedSentenceFrame {
+  id: string;
+  paragraph: 1 | 2 | 3;
+  zhIntent: string;
+  skeleton: string;
+  branches: GuidedSentenceBranch[];
+}
+
 export interface WritingMission {
   id: string;
   sector: SectorId;
@@ -126,6 +142,8 @@ export interface WritingMission {
   targetKeywords: string[];
   intlUpgrades: { basic: string; upgraded: string; zh: string }[];
   modelEssay: string;
+  /** Optional v19 guided 5-sentence zero-typing paragraph builder frames */
+  guidedSentenceFrames?: GuidedSentenceFrame[];
 }
 
 export interface MathQuestion {

@@ -24,6 +24,7 @@ import {
 import { SFX, speakEnglish, stopSpeech } from '../utils/sound';
 import { getActiveAccountId, pickSmartVocab } from '../utils/storage';
 import { HaidianOpsLab, type HaidianOpsSubMode } from './HaidianOpsLab';
+import { IconBook, IconChevronRight } from './UiIcons';
 
 function fisherYates<T>(items: readonly T[]): T[] {
   const copy = [...items];
@@ -39,6 +40,7 @@ interface VocabArmoryProps {
   initialMode?: 'browse' | 'ops';
   initialOpsMode?: HaidianOpsSubMode;
   initialSector?: SectorId;
+  onOpenGrammarWorkshop?: () => void;
   onRecordAnswer: (payload: {
     dimension: SkillDimension;
     correct: boolean;
@@ -146,12 +148,73 @@ export function VocabArmory({
   initialMode = 'browse',
   initialOpsMode = 'radio',
   initialSector = 'U1',
+  onOpenGrammarWorkshop,
   onRecordAnswer,
 }: VocabArmoryProps) {
   const accountId = getActiveAccountId() || 'default';
   const [sectorFilter, setSectorFilter] = useState<SectorId | 'ALL'>('ALL');
   const [statusFilter, setStatusFilter] = useState<'all' | 'unspelled' | 'weak'>('all');
   const [query, setQuery] = useState('');
+
+  const handleJumpToGrammarWorkshop = () => {
+    SFX.click();
+    stopSpeech();
+    if (onOpenGrammarWorkshop) {
+      onOpenGrammarWorkshop();
+      return;
+    }
+    const navBtn =
+      (document.getElementById('nav-grammar') as HTMLButtonElement | null) ||
+      (document.getElementById('mob-nav-grammar') as HTMLButtonElement | null);
+    navBtn?.click();
+  };
+
+  const renderGrammarConsolidationBanner = (bannerId: string) => (
+    <div
+      id={bannerId}
+      style={{
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        flexWrap: 'wrap',
+        gap: 10,
+        padding: '10px 13px',
+        marginBottom: 14,
+        borderRadius: 10,
+        background: '#101622',
+        border: '1px solid rgba(226, 184, 107, 0.28)',
+        borderLeft: '3px solid #E2B86B',
+      }}
+    >
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 3, minWidth: 0, flex: '1 1 240px' }}>
+        <div
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 6,
+            fontSize: 13,
+            fontWeight: 800,
+            color: '#F4F6FA',
+          }}
+        >
+          <IconBook size={14} color="#E2B86B" />
+          <span>20 阶「语法构装」新版工坊已上线</span>
+        </div>
+        <div style={{ fontSize: 12.2, color: '#9AA6B8', lineHeight: 1.45 }}>
+          升级支持 3 秒积木公式、动态词块拼句、两步互动病句手术与个人王牌句型本（当前经典特训仍可正常练习）。
+        </div>
+      </div>
+      <button
+        type="button"
+        className="btn btn-outline-gold btn-sm"
+        style={{ minHeight: 34, padding: '5px 11px', fontSize: 12.2, whiteSpace: 'nowrap', flexShrink: 0 }}
+        onClick={handleJumpToGrammarWorkshop}
+      >
+        <span>前往语法构装</span>
+        <IconChevronRight size={13} />
+      </button>
+    </div>
+  );
 
   // 5 Interactive Hands-On Drill Modes + Fused Special Ops!
   const [drillMode, setDrillMode] = useState<'browse' | 'spelling' | 'listening' | 'morph' | 'sniper' | 'ops'>(
@@ -550,6 +613,8 @@ export function VocabArmory({
           </button>
         </div>
 
+        {renderGrammarConsolidationBanner('vocab-morph-grammar-notice')}
+
         <div className="panel-inset" style={{ fontSize: 18, fontWeight: 700, padding: '22px 18px', marginBottom: 14 }}>
           {currentMorph.sentence}
         </div>
@@ -632,6 +697,8 @@ export function VocabArmory({
             返回军械库
           </button>
         </div>
+
+        {renderGrammarConsolidationBanner('vocab-sniper-grammar-notice')}
 
         <div
           className="panel-inset"
@@ -951,6 +1018,7 @@ export function VocabArmory({
           state={state}
           initialMode={initialOpsMode}
           initialSector={sectorFilter === 'ALL' ? initialSector : sectorFilter}
+          onOpenGrammarWorkshop={onOpenGrammarWorkshop}
           onRecordAnswer={onRecordAnswer}
         />
       </div>

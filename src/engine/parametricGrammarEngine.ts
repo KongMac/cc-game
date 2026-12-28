@@ -3699,3 +3699,1765 @@ export function synthesizeIsomorphicGrammarTwin(
     avoidAnswerIndex: source.answerIndex,
   });
 }
+
+// ============================================================================
+// v19 VISUAL FORMULA BRICKS, SENTENCE-BUILD & SENTENCE-SURGERY PRODUCTION ENGINE
+// - 100% backward-compatible with v18 recognition exports
+// - Zero exam jargon, zero system emojis, zero third-party IP
+// ============================================================================
+
+export type GradeBand = 'primary' | 'junior' | 'senior';
+
+export interface VisualFormulaBrick {
+  text: string;
+  role: 'signal' | 'subject' | 'verb' | 'object' | 'trap';
+}
+
+export interface VisualFormulaSpec {
+  moduleId: string;
+  bricks: VisualFormulaBrick[];
+  wrongExample: string;
+  rightExample: string;
+  chunkedRead: string;
+  oneLineKey: string;
+}
+
+export interface SentenceChunkOption {
+  id: string;
+  text: string;
+  isTrap: boolean;
+}
+
+export interface ParametricSentenceBuildItem {
+  id: string;
+  moduleId: string;
+  ruleId: string;
+  ruleLabel: string;
+  fingerprint: string;
+  zhCue: string;
+  correctChunks: string[];
+  trapChunk: string;
+  trapReason: string;
+  shuffledPool: SentenceChunkOption[];
+  targetSentence: string;
+  chunkedSlashSentence: string;
+  explanation: string;
+}
+
+export interface SentenceSurgeryToken {
+  index: number;
+  text: string;
+  isBug: boolean;
+}
+
+export interface ParametricSentenceSurgeryItem {
+  id: string;
+  moduleId: string;
+  ruleId: string;
+  ruleLabel: string;
+  fingerprint: string;
+  zhCue: string;
+  tokens: SentenceSurgeryToken[];
+  bugIndex: number;
+  bugText: string;
+  fixChoices: [string, string, string];
+  correctFixIndex: number;
+  fixedSentence: string;
+  chunkedSlashSentence: string;
+  explanation: string;
+}
+
+export interface GoldenPatternEntry {
+  en: string;
+  zh: string;
+  ruleLabel: string;
+  blocks: string;
+}
+
+/**
+ * Resolves a grade number (1..12) or Chinese/English grade label into
+ * 'primary' (G1-G6) | 'junior' (G7-G9) | 'senior' (G10-G12).
+ */
+export function resolveGradeBand(grade?: string | number): GradeBand {
+  if (typeof grade === 'number' && Number.isFinite(grade)) {
+    if (grade <= 6) return 'primary';
+    if (grade >= 10) return 'senior';
+    return 'junior';
+  }
+  const raw = String(grade ?? '').trim().toLowerCase();
+  if (!raw) return 'junior';
+  if (raw === 'primary' || /小学|一年级|二年级|三年级|四年级|五年级|六年级|k[1-6]/.test(raw)) {
+    return 'primary';
+  }
+  if (raw === 'senior' || /高中|高一|高二|高三|k1[0-2]/.test(raw)) {
+    return 'senior';
+  }
+  if (raw === 'junior' || /初中|初一|初二|初三|七年级|八年级|九年级|七上|七下|八上|八下|九上|九下/.test(raw)) {
+    return 'junior';
+  }
+  const numMatch = raw.match(/(\d{1,2})/);
+  if (numMatch) {
+    const n = Number(numMatch[1]);
+    if (n >= 1 && n <= 6) return 'primary';
+    if (n >= 10 && n <= 12) return 'senior';
+    return 'junior';
+  }
+  return 'junior';
+}
+
+// ============================================================================
+// 1. ALL 20 MODULE VISUAL FORMULA BRICK SPECS (oneLineKey strictly <= 24 chars)
+// ============================================================================
+
+const VISUAL_FORMULA_SPECS: Record<ParametricModuleId, VisualFormulaSpec> = {
+  'gram-pre-01': {
+    moduleId: 'gram-pre-01',
+    bricks: [
+      { text: '数词/量词', role: 'signal' },
+      { text: '复数量词 + of', role: 'subject' },
+      { text: '不可数原形 / 规则复数', role: 'object' },
+      { text: '禁加 a/s 于不可数词', role: 'trap' },
+    ],
+    wrongExample: 'Leo shared two useful advices with our group.',
+    rightExample: 'Leo shared two pieces of useful advice with our group.',
+    chunkedRead: 'Leo shared / two pieces of useful advice / with our group.',
+    oneLineKey: '不可数靠量词，s尾复数所有格只加撇号',
+  },
+  'gram-pre-02': {
+    moduleId: 'gram-pre-02',
+    bricks: [
+      { text: '首音素判定', role: 'signal' },
+      { text: 'an + 元音音 / a + 辅音音', role: 'verb' },
+      { text: 'play the 乐器 / 零冠球类', role: 'object' },
+      { text: 'an hour 但 a university', role: 'trap' },
+    ],
+    wrongExample: 'Maya studied at an university for a hour.',
+    rightExample: 'Maya studied at a university for an hour.',
+    chunkedRead: 'Maya studied / at a university / for an hour.',
+    oneLineKey: 'a/an听音素不看字母，动介后一律用宾格',
+  },
+  'gram-pre-03': {
+    moduleId: 'gram-pre-03',
+    bricks: [
+      { text: 'usually / every day', role: 'signal' },
+      { text: '三单主语', role: 'subject' },
+      { text: 'V-s/es 或 does + 动原', role: 'verb' },
+      { text: 'doesn’t 后绝不留 -s', role: 'trap' },
+    ],
+    wrongExample: 'Does Noah studies science notes every evening?',
+    rightExample: 'Does Noah study science notes every evening?',
+    chunkedRead: 'Does Noah study / science notes / every evening?',
+    oneLineKey: '三单实义加s/es，does一出动词回原形',
+  },
+  'gram-pre-04': {
+    moduleId: 'gram-pre-04',
+    bricks: [
+      { text: 'at 钟点 · on 具体天 · in 年月季', role: 'signal' },
+      { text: 'across 平面 / through 内部', role: 'verb' },
+      { text: 'two hundred / hundreds of', role: 'object' },
+      { text: '修饰的早中晚改用 on', role: 'trap' },
+    ],
+    wrongExample: 'We planted cedar trees in a warm spring morning.',
+    rightExample: 'We planted cedar trees on a warm spring morning.',
+    chunkedRead: 'We planted cedar trees / on a warm spring morning.',
+    oneLineKey: 'at点on天in年月，确数无s概数s加of',
+  },
+  'gram-pre-05': {
+    moduleId: 'gram-pre-05',
+    bricks: [
+      { text: 'There + is / are', role: 'verb' },
+      { text: '最近名词定单复', role: 'subject' },
+      { text: 'any 问否 / some 肯定', role: 'object' },
+      { text: '严禁写成 There have', role: 'trap' },
+    ],
+    wrongExample: 'There have a lamp and two folders on the desk.',
+    rightExample: 'There is a lamp and two folders on the desk.',
+    chunkedRead: 'There is / a lamp and two folders / on the desk.',
+    oneLineKey: 'There be就近定单复，绝不能与have连用',
+  },
+  'gram-pre-06': {
+    moduleId: 'gram-pre-06',
+    bricks: [
+      { text: 'Must I ...?', role: 'signal' },
+      { text: 'No, you needn’t.', role: 'verb' },
+      { text: 'Be / Don’t be + 形容词', role: 'object' },
+      { text: '禁答 mustn’t 替 needn’t', role: 'trap' },
+    ],
+    wrongExample: 'Must I return the atlas today? — No, you mustn’t.',
+    rightExample: 'Must I return the atlas today? — No, you needn’t.',
+    chunkedRead: 'Must I return / the atlas today? / No, you needn’t.',
+    oneLineKey: 'Must否答needn’t，形容词祈使补Be',
+  },
+  'gram-pre-07': {
+    moduleId: 'gram-pre-07',
+    bricks: [
+      { text: 'Look! / right now', role: 'signal' },
+      { text: 'am / is / are', role: 'subject' },
+      { text: 'V-ing (lying / swimming)', role: 'verb' },
+      { text: '常态用一般现在时', role: 'trap' },
+    ],
+    wrongExample: 'Look! The cat is lieing on the sunny cushion.',
+    rightExample: 'Look! The cat is lying on the sunny cushion.',
+    chunkedRead: 'Look! / The cat is lying / on the sunny cushion.',
+    oneLineKey: 'Look/now用be+doing，莫漏be',
+  },
+  'gram-pre-08': {
+    moduleId: 'gram-pre-08',
+    bricks: [
+      { text: 'yesterday / ago / last', role: 'signal' },
+      { text: 'Did + 主语', role: 'subject' },
+      { text: '动词原形 / 不规则过去式', role: 'verb' },
+      { text: 'didn’t 后绝不用过去式', role: 'trap' },
+    ],
+    wrongExample: 'Did Clara bought a bright paper kite yesterday?',
+    rightExample: 'Did Clara buy a bright paper kite yesterday?',
+    chunkedRead: 'Did Clara buy / a bright paper kite / yesterday?',
+    oneLineKey: '过去时间用过去式，did/didn’t后立刻还原',
+  },
+  'gram-pre-09': {
+    moduleId: 'gram-pre-09',
+    bricks: [
+      { text: '过去被迫', role: 'signal' },
+      { text: 'had to + 动原', role: 'verb' },
+      { text: '否定推测 can’t be', role: 'object' },
+      { text: 'must 无过去式且禁 mustn’t be', role: 'trap' },
+    ],
+    wrongExample: 'That cyclist mustn’t be Owen; he is in Chengdu.',
+    rightExample: 'That cyclist can’t be Owen; he is in Chengdu.',
+    chunkedRead: 'That cyclist / can’t be Owen; / he is in Chengdu.',
+    oneLineKey: '过去被迫had to，否定高把握推测用can’t',
+  },
+  'gram-pre-10': {
+    moduleId: 'gram-pre-10',
+    bricks: [
+      { text: 'Although / Because', role: 'signal' },
+      { text: '主句无 but / 无 so', role: 'subject' },
+      { text: 'enjoy + doing / decide + to do', role: 'verb' },
+      { text: 'although 禁碰 but', role: 'trap' },
+    ],
+    wrongExample: 'Although the hill was steep, but nobody gave up.',
+    rightExample: 'Although the hill was steep, nobody gave up.',
+    chunkedRead: 'Although the hill was steep, / nobody gave up.',
+    oneLineKey: 'although禁but，because禁so',
+  },
+  'gram-pre-11': {
+    moduleId: 'gram-pre-11',
+    bricks: [
+      { text: '感官系动词', role: 'verb' },
+      { text: '+ 形容词原级', role: 'object' },
+      { text: 'neither...nor 就近一致', role: 'subject' },
+      { text: 'smell/taste 后禁接副词', role: 'trap' },
+    ],
+    wrongExample: 'The jasmine tea smells sweetly in the warm room.',
+    rightExample: 'The jasmine tea smells sweet in the warm room.',
+    chunkedRead: 'The jasmine tea / smells sweet / in the warm room.',
+    oneLineKey: '感官系动配形容词，两者neither三者none',
+  },
+  'gram-pre-12': {
+    moduleId: 'gram-pre-12',
+    bricks: [
+      { text: 'It takes sb. + 时间', role: 'subject' },
+      { text: '+ to do sth.', role: 'verb' },
+      { text: '人 spend doing / pay for', role: 'object' },
+      { text: 'in + 时间段问 How soon', role: 'trap' },
+    ],
+    wrongExample: 'Noah spends half an hour to read English aloud.',
+    rightExample: 'Noah spends half an hour reading English aloud.',
+    chunkedRead: 'Noah spends / half an hour / reading English aloud.',
+    oneLineKey: 'takes配to do，spend配doing',
+  },
+  'g8a-u1': {
+    moduleId: 'g8a-u1',
+    bricks: [
+      { text: 'something / anything', role: 'subject' },
+      { text: '+ 后置形容词', role: 'object' },
+      { text: '作主语配三单谓语', role: 'verb' },
+      { text: '形容词禁放不定代词前', role: 'trap' },
+    ],
+    wrongExample: 'Did you find special anything in the museum?',
+    rightExample: 'Did you find anything special in the museum?',
+    chunkedRead: 'Did you find / anything special / in the museum?',
+    oneLineKey: '不定代词定语后置，作主语谓语恒单数',
+  },
+  'g8a-u2': {
+    moduleId: 'g8a-u2',
+    bricks: [
+      { text: 'Could I / you please', role: 'signal' },
+      { text: '+ (not) 动词原形', role: 'verb' },
+      { text: 'borrow from / lend to / keep for', role: 'object' },
+      { text: 'How long 借阅必须用 keep', role: 'trap' },
+    ],
+    wrongExample: 'How long may I borrow this illustrated bird guide?',
+    rightExample: 'How long may I keep this illustrated bird guide?',
+    chunkedRead: 'How long / may I keep / this illustrated bird guide?',
+    oneLineKey: 'Could答can，借阅接时长用keep',
+  },
+  'g8a-u3': {
+    moduleId: 'g8a-u3',
+    bricks: [
+      { text: 'much / even / a lot', role: 'signal' },
+      { text: '+ 比较级 + than', role: 'verb' },
+      { text: 'the + 比较级 + of the two', role: 'object' },
+      { text: '禁 very + 比较级 / as...as 禁比较级', role: 'trap' },
+    ],
+    wrongExample: 'This curved lamp feels very softer than the old one.',
+    rightExample: 'This curved lamp feels much softer than the old one.',
+    chunkedRead: 'This curved lamp / feels much softer / than the old one.',
+    oneLineKey: 'much修饰比较级，as...as中间永远用原级',
+  },
+  'g8a-u4': {
+    moduleId: 'g8a-u4',
+    bricks: [
+      { text: 'one of + the', role: 'signal' },
+      { text: '+ 最高级 + 复数名词', role: 'object' },
+      { text: 'in order not to + 动原', role: 'verb' },
+      { text: 'my best 绝不加 the', role: 'trap' },
+    ],
+    wrongExample: 'The Yangtze is one of the longest river in Asia.',
+    rightExample: 'The Yangtze is one of the longest rivers in Asia.',
+    chunkedRead: 'The Yangtze is / one of the longest rivers / in Asia.',
+    oneLineKey: 'one of+最高级+复数，物主代词去the',
+  },
+  'g8a-u5': {
+    moduleId: 'g8a-u5',
+    bricks: [
+      { text: 'What + (a/an) + 名词短语', role: 'signal' },
+      { text: 'How + 形/副 + 主谓', role: 'verb' },
+      { text: 'much too + 形 / too much + 不可数', role: 'object' },
+      { text: '不可数感叹词前禁加 a', role: 'trap' },
+    ],
+    wrongExample: 'What a helpful advice our mentor shared today!',
+    rightExample: 'What helpful advice our mentor shared today!',
+    chunkedRead: 'What helpful advice / our mentor shared / today!',
+    oneLineKey: '留名用What形副用How，不可数感叹绝不加a',
+  },
+  'g8a-u6': {
+    moduleId: 'g8a-u6',
+    bricks: [
+      { text: 'There is/are going to be', role: 'verb' },
+      { text: 'promise / plan + (not) to do', role: 'object' },
+      { text: '反身代词随主语/称呼变', role: 'subject' },
+      { text: '禁写 to not do / going to have', role: 'trap' },
+    ],
+    wrongExample: 'There is going to have a lantern night this Friday.',
+    rightExample: 'There is going to be a lantern night this Friday.',
+    chunkedRead: 'There is going to be / a lantern night / this Friday.',
+    oneLineKey: 'going to be，不定式否定not to',
+  },
+  'g8a-u7': {
+    moduleId: 'g8a-u7',
+    bricks: [
+      { text: 'in + 一段时间', role: 'signal' },
+      { text: 'There will be', role: 'verb' },
+      { text: 'less 不可数 · fewer 可数复数', role: 'object' },
+      { text: '严禁 There will have', role: 'trap' },
+    ],
+    wrongExample: 'There will be fewer air pollution in ten years.',
+    rightExample: 'There will be less air pollution in ten years.',
+    chunkedRead: 'There will be / less air pollution / in ten years.',
+    oneLineKey: 'less不可数fewer复数，will be',
+  },
+  'g8a-u8': {
+    moduleId: 'g8a-u8',
+    bricks: [
+      { text: 'If / Unless + 一般现在时', role: 'signal' },
+      { text: '主句 will + 动原', role: 'verb' },
+      { text: 'It is + adj. + of/for sb. + to do', role: 'object' },
+      { text: 'if 从句绝不加 will', role: 'trap' },
+    ],
+    wrongExample: 'If it will rain tomorrow, we will read indoors.',
+    rightExample: 'If it rains tomorrow, we will read indoors.',
+    chunkedRead: 'If it rains tomorrow, / we will read indoors.',
+    oneLineKey: 'if/unless主将从现，品格of事情for',
+  },
+};
+
+export function getVisualFormulaBlocks(moduleId: string): VisualFormulaSpec {
+  const resolved = resolveModuleIdForUnit(moduleId) as ParametricModuleId;
+  return VISUAL_FORMULA_SPECS[resolved] || VISUAL_FORMULA_SPECS['g8a-u1'];
+}
+
+// ============================================================================
+// 2. SENTENCE-BUILD PRODUCTION ENGINE (ALL 20 MODULES × GRADE BANDS)
+// ============================================================================
+
+interface RawSentenceBuildDraft {
+  ruleId: string;
+  ruleLabel: string;
+  lexicalKey: string;
+  zhCue: string;
+  correctChunks: string[];
+  trapChunk: string;
+  trapReason: string;
+  explanation: string;
+}
+
+function joinChunksToSentence(chunks: readonly string[]): string {
+  return chunks
+    .join(' ')
+    .replace(/\s+([.,!?;:])/g, '$1')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
+function buildSentencePool(
+  correctChunks: string[],
+  trapChunk: string,
+  rng: () => number
+): SentenceChunkOption[] {
+  const items: SentenceChunkOption[] = [
+    ...correctChunks.map((text, idx) => ({ id: `ck-${idx}`, text, isTrap: false })),
+    { id: 'ck-trap', text: trapChunk, isTrap: true },
+  ];
+  for (let i = items.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(rng() * (i + 1));
+    const tmp = items[i];
+    items[i] = items[j];
+    items[j] = tmp;
+  }
+  return items;
+}
+
+function pickBandPerson(band: GradeBand, rng: () => number): PersonSlot {
+  if (band === 'primary') {
+    return pick(SG_PEOPLE.slice(0, 6), rng);
+  }
+  if (band === 'senior') {
+    return pick(SG_PEOPLE.slice(6), rng);
+  }
+  return pick(SG_PEOPLE, rng);
+}
+
+const SENTENCE_BUILD_FACTORIES: Record<
+  ParametricModuleId,
+  (band: GradeBand, rng: () => number) => RawSentenceBuildDraft
+> = {
+  'gram-pre-01': (band, rng) => {
+    const p = pickBandPerson(band, rng);
+    const items = [
+      { key: 'advice', chunk: 'two pieces of useful advice', trap: 'two useful advices', zh: `${p.name} 和我们分享了两条有用的建议。`, why: 'advice 是不可数名词，绝不能加 -s，须用 two pieces of advice。' },
+      { key: 'paper', chunk: 'three sheets of clean paper', trap: 'three clean papers', zh: `${p.name} 给我们带了三张干净的纸。`, why: 'paper 表“纸张”不可数，表达数量须借量词 sheets。' },
+      { key: 'info', chunk: 'some clear information', trap: 'many clear informations', zh: `${p.name} 整理了一些清晰的信息。`, why: 'information 不可数，绝不能加 many 或 -s。' },
+    ] as const;
+    const it = pick(items, rng);
+    const tail = band === 'primary' ? 'at school.' : band === 'senior' ? 'for our research seminar.' : 'in the science studio.';
+    const verb = it.key === 'paper' ? 'brought' : it.key === 'info' ? 'organized' : 'shared';
+    return {
+      ruleId: 'pre01_uncountable_quantifier',
+      ruleLabel: '不可数名词量词拼句',
+      lexicalKey: `sb_pre01_${it.key}_${p.name}_${band}`,
+      zhCue: it.zh,
+      correctChunks: [p.name, verb, it.chunk, tail],
+      trapChunk: it.trap,
+      trapReason: it.why,
+      explanation: `先立主谓「${p.name} ${verb}」，再拼合规不可数名词量词结构「${it.chunk}」，避开干扰项「${it.trap}」。`,
+    };
+  },
+  'gram-pre-02': (band, rng) => {
+    const p = pickBandPerson(band, rng);
+    const cases = [
+      { key: 'uni_hour', c1: 'a useful book', c2: 'for an hour', trap: 'an useful book', zh: `${p.name} 读了一本有用的书整整一小时。`, why: 'useful 以辅音音素 /j/ 开头用 a；hour 首字母 h 不发音用 an。' },
+      { key: 'honest', c1: 'an honest guide', c2: 'at a university', trap: 'a honest guide', zh: `${p.name} 在一所大学遇见了一位诚实的向导。`, why: 'honest 以元音音素开头用 an；university 以 /j/ 开头用 a。' },
+      { key: 'piano', c1: 'the piano', c2: 'before playing badminton', trap: 'playing the badminton', zh: `${p.name} 在打羽毛球之前先弹了一会儿钢琴。`, why: '西洋乐器加 the（the piano），球类运动前用零冠词（playing badminton）。' },
+    ] as const;
+    const c = pick(cases, rng);
+    const v = c.key === 'uni_hour' ? 'read' : c.key === 'honest' ? 'met' : 'played';
+    const end = band === 'primary' ? 'today.' : band === 'senior' ? 'before the forum.' : 'this afternoon.';
+    return {
+      ruleId: c.key === 'piano' ? 'pre02_article_sport_instrument' : 'pre02_article_sound_trap',
+      ruleLabel: '冠词音素与乐器球类拼句',
+      lexicalKey: `sb_pre02_${c.key}_${p.name}_${band}`,
+      zhCue: c.zh,
+      correctChunks: [p.name, v, c.c1, c.c2, end],
+      trapChunk: c.trap,
+      trapReason: c.why,
+      explanation: `${c.why} 正确语序为：${p.name} ${v} ${c.c1} ${c.c2} ${end}`,
+    };
+  },
+  'gram-pre-03': (band, rng) => {
+    const p = pickBandPerson(band, rng);
+    const v = pick(VERB_SLOTS.slice(0, 6), rng);
+    const t = band === 'primary' ? 'every day?' : band === 'senior' ? 'before each seminar?' : pick(['every evening?', 'on weekends?', 'after school?'] as const, rng);
+    return {
+      ruleId: 'pre03_does_base_revert',
+      ruleLabel: '一般现在时 Does 疑问句还原',
+      lexicalKey: `sb_pre03_${p.name}_${v.key}_${band}`,
+      zhCue: `${p.name}${t === 'every day?' ? '每天' : '平时'}都会${v.zh}吗？`,
+      correctChunks: ['Does', p.name, v.base, v.obj, t],
+      trapChunk: v.s3,
+      trapReason: `句首已有助动词 Does，实义动词必须打回原形 ${v.base}，不能再用三单 ${v.s3}！`,
+      explanation: `一般现在时三单疑问句公式：Does + 主语(${p.name}) + 动词原形(${v.base}) + 宾语 + 时间状语。`,
+    };
+  },
+  'gram-pre-04': (band, rng) => {
+    const acts = [
+      { key: 'trees', subj: 'Our class', verb: 'planted young trees', time: 'on a warm spring morning.', trap: 'in a warm spring morning.', zh: '我们班在一个温暖的春日早晨种了小树。', why: 'morning 前有形容词 warm spring 修饰，介词必须由 in 改为 on！' },
+      { key: 'walk', subj: 'Hundreds of readers', verb: 'walked through', obj: 'the quiet cedar park.', trap: 'Two hundreds of readers', zh: '成百上千名读者穿过了安静的雪松公园。', why: '概数表“成百上千”用 Hundreds of，不可与具体数字混写为 Two hundreds of！' },
+      { key: 'train', subj: 'The morning shuttle', verb: 'leaves at 8:15', time: 'on Saturday.', trap: 'leaves in 8:15', zh: '早班接驳车在周六上午八点十五分发车。', why: '精确钟点 8:15 前必须用介词 at，不能用 in！' },
+    ] as const;
+    const a = pick(acts, rng);
+    const tail = 'obj' in a ? a.obj : a.time;
+    const extra = band === 'senior' ? 'together' : 'happily';
+    return {
+      ruleId: a.key === 'walk' ? 'pre04_numerals_ordinals' : 'pre04_time_prep_at_on_in',
+      ruleLabel: '时空介词与概数拼句',
+      lexicalKey: `sb_pre04_${a.key}_${band}`,
+      zhCue: a.zh,
+      correctChunks: [a.subj, extra, a.verb, tail],
+      trapChunk: a.trap,
+      trapReason: a.why,
+      explanation: `${a.why} 正确语序：${a.subj} ${extra} ${a.verb} ${tail}`,
+    };
+  },
+  'gram-pre-05': (band, rng) => {
+    const sgFirst = rng() < 0.5;
+    const sg = band === 'primary' ? 'a red pen' : 'a brass compass';
+    const pl = band === 'senior' ? 'three field journals' : 'two map folders';
+    const loc = band === 'primary' ? 'on the desk.' : pick(['on the workbench.', 'inside the wooden locker.', 'beside the window.'] as const, rng);
+    return {
+      ruleId: 'pre05_there_be_nearest',
+      ruleLabel: 'There be 就近原则拼句',
+      lexicalKey: `sb_pre05_${sgFirst ? 'sg' : 'pl'}_${loc.slice(0, 6)}_${band}`,
+      zhCue: `桌/柜里放着${sgFirst ? '一件单数物品和几本资料' : '几本资料和一件单数物品'}。`,
+      correctChunks: [sgFirst ? 'There is' : 'There are', sgFirst ? sg : pl, 'and', sgFirst ? pl : sg, loc],
+      trapChunk: 'There have',
+      trapReason: 'There be 句型表示“某处存在某物”，绝不能写成 There have！',
+      explanation: `紧跟在 be 后面的是「${sgFirst ? sg : pl}」，按就近原则用 ${sgFirst ? 'There is' : 'There are'}，且彻底避开干扰块 There have。`,
+    };
+  },
+  'gram-pre-06': (band, rng) => {
+    const isNeg = rng() < 0.55;
+    if (isNeg) {
+      const adj = pick(['late', 'afraid', 'careless'] as const, rng);
+      const tail = adj === 'late' ? 'for morning reading!' : adj === 'afraid' ? 'of speaking aloud!' : 'during the lab check!';
+      return {
+        ruleId: 'pre06_imperative_forms',
+        ruleLabel: '否定祈使句 Don’t be 拼句',
+        lexicalKey: `sb_pre06_neg_${adj}_${band}`,
+        zhCue: adj === 'late' ? '早读千万别迟到！' : adj === 'afraid' ? '别害怕大声朗读！' : '实验核对时别粗心！',
+        correctChunks: ['Please', 'don’t be', adj, tail],
+        trapChunk: 'don’t',
+        trapReason: `${adj} 是形容词，否定祈使句必须补齐系动词原形 be（don’t be ${adj}）！`,
+        explanation: `形容词作表语构成否定祈使句时，结构为 Please don’t be + 形容词(${adj}) + 其余成分。`,
+      };
+    }
+    const obj = band === 'primary' ? 'the picture book' : 'the star atlas';
+    return {
+      ruleId: 'pre06_must_neednt_trap',
+      ruleLabel: 'Must 提问与 needn’t 应答',
+      lexicalKey: `sb_pre06_must_${band}`,
+      zhCue: '不，你不必今天就还这本图册。',
+      correctChunks: ['No,', 'you needn’t', 'return', obj, 'today.'],
+      trapChunk: 'you mustn’t',
+      trapReason: 'mustn’t 表示“严禁”，回答 Must I ...? 表“不必”必须选 needn’t！',
+      explanation: '表示“不必今天归还”用 No, you needn’t return ... today.。',
+    };
+  },
+  'gram-pre-07': (band, rng) => {
+    const p = pickBandPerson(band, rng);
+    const items = [
+      { key: 'swim', ing: 'is swimming', trap: 'is swiming', tail: 'across the indoor pool', zh: `看！${p.name} 此刻正在室内泳池游泳。`, why: 'swim 重读闭音节单辅音结尾，变 -ing 须双写 m（swimming）。' },
+      { key: 'write', ing: 'is writing', trap: 'is writting', tail: 'a neat travel note', zh: `看！${p.name} 此刻正在写一份工整的旅行笔记。`, why: 'write 以不发音 e 结尾，去 e 加 -ing 写作 writing，不双写 t。' },
+      { key: 'lie', ing: 'is lying', trap: 'is lieing', tail: 'on the sunny green grass', zh: `看！${p.name} 此刻正躺在温暖的草地上休息。`, why: 'lie 变现在分词须改 ie 为 y 加 -ing（lying）。' },
+    ] as const;
+    const it = pick(items, rng);
+    const end = band === 'primary' ? 'now.' : 'right now.';
+    return {
+      ruleId: 'pre07_present_cont_signals',
+      ruleLabel: '现在进行时 be + V-ing 拼句',
+      lexicalKey: `sb_pre07_${it.key}_${p.name}_${band}`,
+      zhCue: it.zh,
+      correctChunks: ['Look!', p.name, it.ing, it.tail, end],
+      trapChunk: it.trap,
+      trapReason: it.why,
+      explanation: `Look! 与 ${end} 锁定现在进行时，正确结构为 ${p.name} ${it.ing} ${it.tail} ${end}`,
+    };
+  },
+  'gram-pre-08': (band, rng) => {
+    const p = pickBandPerson(band, rng);
+    const v = pick(VERB_SLOTS.filter((x) => ['buy', 'bring', 'fly', 'write', 'teach'].includes(x.key)), rng);
+    const pt = band === 'primary' ? 'yesterday?' : pick(['yesterday?', 'last Saturday?', 'two days ago?'] as const, rng);
+    return {
+      ruleId: 'pre08_did_base_revert',
+      ruleLabel: '一般过去时 Did 疑问句还原拼句',
+      lexicalKey: `sb_pre08_${p.name}_${v.key}_${band}`,
+      zhCue: `${p.name} 之前${v.zh}了吗？`,
+      correctChunks: ['Did', p.name, v.base, v.obj, pt],
+      trapChunk: v.past,
+      trapReason: `助动词 Did 已承载过去时态，实义动词必须恢复原形 ${v.base}，绝不能选过去式 ${v.past}！`,
+      explanation: `一般过去时疑问句语序：Did + 主语(${p.name}) + 动词原形(${v.base}) + 宾语 + 过去时间。`,
+    };
+  },
+  'gram-pre-09': (band, rng) => {
+    const p = pickBandPerson(band, rng);
+    const isDed = rng() < 0.5;
+    if (isDed) {
+      const city = pick(['Chengdu', 'Hangzhou', 'Nanjing'] as const, rng);
+      return {
+        ruleId: 'pre09_deduction_must_cant',
+        ruleLabel: '情态动词高把握否定推测拼句',
+        lexicalKey: `sb_pre09_ded_${p.name}_${city}_${band}`,
+        zhCue: `那绝不可能是 ${p.name}，因为人正在去 ${city} 的路上。`,
+        correctChunks: ['That', 'can’t be', `${p.name},`, `because ${p.subj} is`, `in ${city}.`],
+        trapChunk: 'mustn’t be',
+        trapReason: '表达有证据的“绝不可能是”固定用 can’t be，绝不能用 mustn’t be！',
+        explanation: '否定推测结构为 That can’t be + 人名，排除误导项 mustn’t be。',
+      };
+    }
+    return {
+      ruleId: 'pre09_had_to_vs_must',
+      ruleLabel: '过去被迫 had to 拼句',
+      lexicalKey: `sb_pre09_hadto_${p.name}_${band}`,
+      zhCue: `昨天因为下雨，${p.name} 不得不走室内连廊。`,
+      correctChunks: ['Because of the rain,', p.name, 'had to', 'walk indoors', 'yesterday.'],
+      trapChunk: 'must',
+      trapReason: 'must 没有过去式，描述昨天因客观原因“不得不”必须用 had to！',
+      explanation: '时间词 yesterday 要求过去式，客观被迫用 had to + 动词原形 walk。',
+    };
+  },
+  'gram-pre-10': (band, rng) => {
+    const p = pickBandPerson(band, rng);
+    const isAlth = rng() < 0.55;
+    if (isAlth) {
+      return {
+        ruleId: 'pre10_conjunction_iron_law',
+        ruleLabel: 'Although 无 but 铁律拼句',
+        lexicalKey: `sb_pre10_alth_${p.name}_${band}`,
+        zhCue: `尽管山路很陡，${p.name} 还是坚持走完了全程。`,
+        correctChunks: ['Although', 'the trail was steep,', p.name, 'finished the hike', 'calmly.'],
+        trapChunk: 'but',
+        trapReason: '英语铁律：句首已有 Although，主句前绝不能再出现 but！',
+        explanation: 'Although 引导让步状语从句，后接完整主句，必须主动淘汰干扰词 but。',
+      };
+    }
+    const v = pick(VERB_SLOTS.slice(0, 5), rng);
+    return {
+      ruleId: 'pre10_gerund_vs_infinitive',
+      ruleLabel: 'look forward to + V-ing 拼句',
+      lexicalKey: `sb_pre10_lft_${p.name}_${v.key}_${band}`,
+      zhCue: `${p.name} 非常期待周末一起${v.zh}。`,
+      correctChunks: [p.name, 'looks forward to', v.ing, v.obj, 'this weekend.'],
+      trapChunk: v.base,
+      trapReason: `look forward to 中的 to 是介词，后面必须接动名词 ${v.ing}，绝不能接原形 ${v.base}！`,
+      explanation: `完整搭配：${p.name} looks forward to + V-ing(${v.ing}) + 宾语。`,
+    };
+  },
+  'gram-pre-11': (band, rng) => {
+    const p = pickBandPerson(band, rng);
+    const useLink = rng() < 0.55;
+    if (useLink) {
+      const pair = pick([
+        { key: 'tea', subj: 'The jasmine tea', v: 'smells', adj: 'sweet', trap: 'sweetly', end: 'in the sunroom.', zh: '这杯茉莉茶在阳光房里闻起来很香甜。' },
+        { key: 'music', subj: 'The flute duet', v: 'sounds', adj: 'peaceful', trap: 'peacefully', end: 'in the evening.', zh: '这段长笛二重奏在傍晚听起来很宁静。' },
+      ] as const, rng);
+      return {
+        ruleId: 'pre11_linking_adj_vs_verb_adv',
+        ruleLabel: '感官系动词 + 形容词拼句',
+        lexicalKey: `sb_pre11_${pair.key}_${band}`,
+        zhCue: pair.zh,
+        correctChunks: [pair.subj, pair.v, pair.adj, pair.end],
+        trapChunk: pair.trap,
+        trapReason: `${pair.v} 是感官系动词，后接形容词 ${pair.adj} 作表语，不能选副词 ${pair.trap}！`,
+        explanation: `感官系动词（smell / sound / taste / feel / look）直接接形容词 ${pair.adj}。`,
+      };
+    }
+    return {
+      ruleId: 'pre11_correlative_agreement',
+      ruleLabel: 'neither...nor 就近一致拼句',
+      lexicalKey: `sb_pre11_nn_${p.name}_${band}`,
+      zhCue: `${p.name} 和他的两位队友都不怕上台发言。`,
+      correctChunks: [`Neither ${p.name}`, 'nor his teammates', 'are afraid of', 'speaking on stage.'],
+      trapChunk: 'is afraid of',
+      trapReason: 'neither A nor B 遵循就近原则，靠近谓语的 teammates 是复数，必须用 are！',
+      explanation: '按就近原则看复数 teammates，谓语选 are afraid of。',
+    };
+  },
+  'gram-pre-12': (band, rng) => {
+    const p = pickBandPerson(band, rng);
+    const useTake = rng() < 0.5;
+    if (useTake) {
+      const mins = pick(['fifteen minutes', 'twenty minutes', 'half an hour'] as const, rng);
+      return {
+        ruleId: 'pre12_four_spend_verbs',
+        ruleLabel: 'It takes sb. time to do 黄金句型拼句',
+        lexicalKey: `sb_pre12_take_${p.name}_${mins.slice(0, 4)}_${band}`,
+        zhCue: `每天步行去图书馆通常花 ${p.name} ${mins === 'half an hour' ? '半小时' : '十几二十分钟'}。`,
+        correctChunks: ['It usually takes', p.name, mins, 'to walk', 'to the library.'],
+        trapChunk: 'walking',
+        trapReason: '固定句型 It takes sb. + 时间 + to do sth. 必须配不定式 to walk，不能用 walking！',
+        explanation: `It takes ${p.name} ${mins} to walk to the library. 为最经典形式主语花费句型。`,
+      };
+    }
+    return {
+      ruleId: 'pre12_spend_verb_collocation',
+      ruleLabel: 'sb. spend time doing 拼句',
+      lexicalKey: `sb_pre12_spend_${p.name}_${band}`,
+      zhCue: `${p.name} 每天晚上花二十分钟练习跟读英文。`,
+      correctChunks: [p.name, 'spends twenty minutes', 'practicing English', 'every evening.'],
+      trapChunk: 'to practice English',
+      trapReason: '人作主语用 spend 时，后接动词固定用动名词 V-ing（practicing），不能接 to do！',
+      explanation: `句型公式：主语(${p.name}) + spend + 时间 + V-ing(practicing...)。`,
+    };
+  },
+  'g8a-u1': (band, rng) => {
+    const p = pickBandPerson(band, rng);
+    const adj = pick(['special', 'interesting', 'unusual'] as const, rng);
+    const loc = band === 'primary' ? 'at the park?' : band === 'senior' ? 'during the symposium?' : 'in the science museum?';
+    return {
+      ruleId: 'u1_indefinite_adj_after',
+      ruleLabel: '复合不定代词 + 后置形容词拼句',
+      lexicalKey: `sb_u1_${p.name}_${adj}_${band}`,
+      zhCue: `${p.name} 在馆里发现什么特别的东西了吗？`,
+      correctChunks: ['Did', p.name, 'find', `anything ${adj}`, loc],
+      trapChunk: `${adj} anything`,
+      trapReason: `修饰复合不定代词的形容词必须后置（anything ${adj}），绝不能放前面！`,
+      explanation: `疑问句用 anything，形容词 ${adj} 紧随其后，动词在 Did 后保持原形 find。`,
+    };
+  },
+  'g8a-u2': (band, rng) => {
+    const item = band === 'primary' ? 'this storybook' : 'this illustrated bird guide';
+    const dur = pick(['for two weeks?', 'for ten days?'] as const, rng);
+    return {
+      ruleId: 'u2_borrow_lend_keep',
+      ruleLabel: 'How long + keep 延续借阅拼句',
+      lexicalKey: `sb_u2_keep_${dur.slice(0, 7)}_${band}`,
+      zhCue: '这本书我可以从图书馆借多久？',
+      correctChunks: ['How long', 'may I', 'keep', item, 'from the library?'],
+      trapChunk: 'borrow',
+      trapReason: 'How long 询问持续时间段，瞬间动词 borrow 不能搭配时长，必须换延续动词 keep！',
+      explanation: '与 How long / for two weeks 搭配表借阅保留时，唯一合规动词是 keep。',
+    };
+  },
+  'g8a-u3': (band, rng) => {
+    const isOfTwo = rng() < 0.5;
+    if (isOfTwo) {
+      return {
+        ruleId: 'u3_the_comp_of_two',
+        ruleLabel: 'the + 比较级 + of the two 拼句',
+        lexicalKey: `sb_u3_oftwo_${band}`,
+        zhCue: '在这两座石桥中，东边那座更宽敞。',
+        correctChunks: ['Of the two bridges,', 'the east one', 'is', 'the wider', 'for cyclists.'],
+        trapChunk: 'the widest',
+        trapReason: '限定在两者之中（Of the two）绝不能用最高级，必须用 the + 比较级（the wider）！',
+        explanation: '特指两者中较……的那一个：Of the two ..., ... is the + 比较级。',
+      };
+    }
+    return {
+      ruleId: 'u3_comparative_modifiers',
+      ruleLabel: 'much + 比较级 + than 拼句',
+      lexicalKey: `sb_u3_much_${band}`,
+      zhCue: '这盏弧形台灯比旧的那盏柔和得多。',
+      correctChunks: ['This curved lamp', 'feels', 'much softer', 'than the old one.'],
+      trapChunk: 'very softer',
+      trapReason: 'very 不能修饰比较级，加强比较级程度必须用 much / even / a lot！',
+      explanation: '主语 + 系动词 feels + 程度副词 much + 比较级 softer + than 对比对象。',
+    };
+  },
+  'g8a-u4': (band, rng) => {
+    const isOneOf = rng() < 0.55;
+    if (isOneOf) {
+      const subj = pick(['The Yangtze River', 'This cedar wetland', 'The National Library'] as const, rng);
+      const supPl = subj === 'The Yangtze River' ? 'the longest rivers' : subj === 'This cedar wetland' ? 'the most peaceful parks' : 'the largest libraries';
+      const trap = supPl.replace(/s$/, '').replace(/ie$/, 'y');
+      return {
+        ruleId: 'u4_one_of_superlative_pl',
+        ruleLabel: 'one of the + 最高级 + 复数名词拼句',
+        lexicalKey: `sb_u4_oneof_${subj.slice(0, 6)}_${band}`,
+        zhCue: '它是这一区域最著名的地标之一。',
+        correctChunks: [subj, 'is', 'one of', supPl, 'in Asia.'],
+        trapChunk: trap,
+        trapReason: `one of 后必须接复数名词（${supPl}），漏掉复数会直接失分！`,
+        explanation: `黄金结构：one of + the + 最高级 + 复数名词(${supPl}) + 范围状语。`,
+      };
+    }
+    const p = pickBandPerson(band, rng);
+    return {
+      ruleId: 'u4_purpose_in_order_to_gerund',
+      ruleLabel: 'in order not to 目的不定式拼句',
+      lexicalKey: `sb_u4_inord_${p.name}_${band}`,
+      zhCue: `${p.name} 贴好清晰标签，以免把盐和糖弄混。`,
+      correctChunks: [p.name, 'labeled every jar', 'in order', 'not to mix', 'salt and sugar.'],
+      trapChunk: 'to not mix',
+      trapReason: '不定式否定必须把 not 放在 to 之前：in order not to mix！',
+      explanation: '目的不定式否定语序：in order + not to + 动词原形。',
+    };
+  },
+  'g8a-u5': (band, rng) => {
+    const isWhat = rng() < 0.6;
+    if (isWhat) {
+      const noun = pick(['helpful advice', 'crisp autumn weather', 'exciting news'] as const, rng);
+      return {
+        ruleId: 'u5_what_vs_how_exclamation',
+        ruleLabel: '不可数名词感叹句 What 拼句',
+        lexicalKey: `sb_u5_what_${noun.slice(0, 6)}_${band}`,
+        zhCue: '我们今天收获的建议/天气多么棒啊！',
+        correctChunks: ['What', noun, 'our team', 'enjoyed', 'today!'],
+        trapChunk: 'What a',
+        trapReason: `${noun} 的中心词为不可数名词，感叹句中绝不能加不定冠词 a！`,
+        explanation: `不可数感叹句语序：What + 形容词 + 不可数名词 + 主语 + 谓语！`,
+      };
+    }
+    return {
+      ruleId: 'u5_what_vs_how_exclamation',
+      ruleLabel: '副词感叹句 How 拼句',
+      lexicalKey: `sb_u5_how_owl_${band}`,
+      zhCue: '雪鸮滑过松林山谷的姿态多么宁静啊！',
+      correctChunks: ['How', 'peacefully', 'the snowy owls', 'glide', 'across the valley!'],
+      trapChunk: 'What',
+      trapReason: '中心词是副词 peacefully，没有名词短语中心词，感叹词必须用 How！',
+      explanation: 'How + 副词(peacefully) + 主语 + 谓语，简洁精准。',
+    };
+  },
+  'g8a-u6': (band, rng) => {
+    const p = pickBandPerson(band, rng);
+    const useThere = rng() < 0.5;
+    if (useThere) {
+      return {
+        ruleId: 'u6_be_going_to_plan',
+        ruleLabel: 'There is going to be 将来计划拼句',
+        lexicalKey: `sb_u6_there_${band}`,
+        zhCue: '本周六操场上将举办一场露天观星夜活动。',
+        correctChunks: ['There is going to be', 'an astronomy night', 'on our playground', 'this Saturday.'],
+        trapChunk: 'There is going to have',
+        trapReason: 'There be 句型的将来时是 There is/are going to be，严禁把 be 换成 have！',
+        explanation: '单数活动主语搭配 There is going to be，彻底避开干扰块 have。',
+      };
+    }
+    return {
+      ruleId: 'u6_infinitive_object_verbs',
+      ruleLabel: 'promise + not to do 拼句',
+      lexicalKey: `sb_u6_prom_${p.name}_${band}`,
+      zhCue: `${p.name} 承诺这学期再也不迟到了。`,
+      correctChunks: [p.name, 'promised', 'not to be late', 'for morning reading', 'this term.'],
+      trapChunk: 'to not be late',
+      trapReason: 'promise 后接不定式否定必须写 not to do，绝不能写成 to not do！',
+      explanation: `主语(${p.name}) + promised + not to be late + 其余成分。`,
+    };
+  },
+  'g8a-u7': (band, rng) => {
+    const useLess = rng() < 0.55;
+    if (useLess) {
+      return {
+        ruleId: 'u7_less_vs_fewer_redline',
+        ruleLabel: 'There will be + less/fewer 红线拼句',
+        lexicalKey: `sb_u7_less_${band}`,
+        zhCue: '十年后，城市里将会有更少的空气污染。',
+        correctChunks: ['There will be', 'less air pollution', 'in our city', 'in ten years.'],
+        trapChunk: 'fewer air pollution',
+        trapReason: 'air pollution 是不可数名词，表达“更少”必须用 less，绝不能用修饰可数复数的 fewer！',
+        explanation: '一般将来时 There will be + less + 不可数名词 + in ten years。',
+      };
+    }
+    return {
+      ruleId: 'u7_less_vs_fewer_redline',
+      ruleLabel: 'fewer + 可数复数将来预测拼句',
+      lexicalKey: `sb_u7_fewer_${band}`,
+      zhCue: '随着电动接驳车普及，路上将会有更少的燃油卡车。',
+      correctChunks: ['We will see', 'fewer fuel trucks', 'along the avenue', 'in five years.'],
+      trapChunk: 'less fuel trucks',
+      trapReason: 'fuel trucks 是可数名词复数，修饰可数复数“更少”唯一正确词是 fewer！',
+      explanation: '可数复数配 fewer，不可数配 less，将来“五年后”用 in five years。',
+    };
+  },
+  'g8a-u8': (band, rng) => {
+    const p = pickBandPerson(band, rng);
+    const useIf = rng() < 0.55;
+    if (useIf) {
+      const v = pick(VERB_SLOTS.slice(0, 5), rng);
+      return {
+        ruleId: 'u8_if_main_future_sub_present',
+        ruleLabel: 'if 条件句“主将从现”拼句',
+        lexicalKey: `sb_u8_if_${p.name}_${v.key}_${band}`,
+        zhCue: `如果 ${p.name} 明天坚持${v.zh}，我们小组就能提前完成任务。`,
+        correctChunks: ['If', p.name, v.s3, v.obj, 'tomorrow,', 'our team will finish early.'],
+        trapChunk: `will ${v.base}`,
+        trapReason: `if 条件从句严守“主将从现”，即使有 tomorrow 也绝不加 will，用三单 ${v.s3}！`,
+        explanation: `从句 If ${p.name} ${v.s3} ... 用一般现在时，主句 will finish 用一般将来时。`,
+      };
+    }
+    return {
+      ruleId: 'u8_it_is_adj_for_of_to_do',
+      ruleLabel: '形式主语 It is + adj. + of/for sb. + to do 拼句',
+      lexicalKey: `sb_u8_itof_${p.name}_${band}`,
+      zhCue: `${p.name} 把清晰的思维导图分享给全班，真是太友善了。`,
+      correctChunks: ['It is truly kind', `of ${p.name}`, 'to share clear notes', 'with the whole class.'],
+      trapChunk: `for ${p.name}`,
+      trapReason: `kind 评价的是 ${p.name} 的善良品格（${p.name} is kind），介词必须用 of 而非 for！`,
+      explanation: '赞人品格（kind / polite / clever）用 It is + adj. + of sb. + to do sth.。',
+    };
+  },
+};
+
+export function synthesizeSentenceBuildTask(
+  moduleId: string,
+  opts?: { excludeFingerprints?: Iterable<string>; gradeBand?: GradeBand; seed?: number }
+): ParametricSentenceBuildItem {
+  const resolvedMod = resolveModuleIdForUnit(moduleId) as ParametricModuleId;
+  const band = opts?.gradeBand ?? 'junior';
+  const factory = SENTENCE_BUILD_FACTORIES[resolvedMod] || SENTENCE_BUILD_FACTORIES['g8a-u1'];
+  const excludeFp = new Set<string>(opts?.excludeFingerprints || []);
+  const baseSeed =
+    typeof opts?.seed === 'number' && Number.isFinite(opts.seed)
+      ? hash32(`sb:${resolvedMod}:${band}:${Math.floor(opts.seed)}`) || 1
+      : nextSeed(`sb:${resolvedMod}:${band}`);
+  const rng = createRng(baseSeed);
+
+  let chosen: ParametricSentenceBuildItem | null = null;
+  for (let attempt = 0; attempt < 24; attempt += 1) {
+    const draft = factory(band, rng);
+    const fingerprint = `sb_${hash32(`${resolvedMod}|${draft.ruleId}|${draft.lexicalKey}`).toString(36)}`;
+    const shuffledPool = buildSentencePool(draft.correctChunks, draft.trapChunk, rng);
+    const targetSentence = joinChunksToSentence(draft.correctChunks);
+    const chunkedSlashSentence = draft.correctChunks.join(' / ');
+    const item: ParametricSentenceBuildItem = {
+      id: `psb-${resolvedMod}-${hash32(`${fingerprint}:${attempt}:${Math.floor(rng() * 1e9)}`).toString(36).slice(0, 6)}`,
+      moduleId: resolvedMod,
+      ruleId: draft.ruleId,
+      ruleLabel: draft.ruleLabel,
+      fingerprint,
+      zhCue: draft.zhCue,
+      correctChunks: draft.correctChunks,
+      trapChunk: draft.trapChunk,
+      trapReason: draft.trapReason,
+      shuffledPool,
+      targetSentence,
+      chunkedSlashSentence,
+      explanation: draft.explanation,
+    };
+    chosen = item;
+    if (!excludeFp.has(fingerprint)) {
+      return item;
+    }
+  }
+  return chosen!;
+}
+
+// ============================================================================
+// 3. SENTENCE-SURGERY PRODUCTION ENGINE (ALL 20 MODULES × GRADE BANDS)
+// - Guarantees EXACTLY 1 `isBug: true` token, 3 distinct fixChoices, clean fixedSentence
+// ============================================================================
+
+interface RawSentenceSurgeryDraft {
+  ruleId: string;
+  ruleLabel: string;
+  lexicalKey: string;
+  zhCue: string;
+  /** Sentence tokens with exact 1 buggy token at `bugIndex` */
+  tokenTexts: string[];
+  bugIndex: number;
+  correctFix: string;
+  distractorFixes: [string, string];
+  /** Prosodic slash indexes or clean explicit slash string for the fixed sentence */
+  chunkedSlashSentence: string;
+  explanation: string;
+}
+
+function shuffleThreeChoices(
+  correctFix: string,
+  distractors: [string, string],
+  rng: () => number
+): { fixChoices: [string, string, string]; correctFixIndex: number } {
+  const raw: [string, string, string] = [correctFix, distractors[0], distractors[1]];
+  const order = [0, 1, 2];
+  for (let i = order.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(rng() * (i + 1));
+    const tmp = order[i];
+    order[i] = order[j];
+    order[j] = tmp;
+  }
+  return {
+    fixChoices: [raw[order[0]], raw[order[1]], raw[order[2]]],
+    correctFixIndex: order.indexOf(0),
+  };
+}
+
+const SENTENCE_SURGERY_FACTORIES: Record<
+  ParametricModuleId,
+  (band: GradeBand, rng: () => number) => RawSentenceSurgeryDraft
+> = {
+  'gram-pre-01': (band, rng) => {
+    const p = pickBandPerson(band, rng);
+    const pair = pick([
+      { key: 'advices', bug: 'advices', fix: 'advice', d1: 'an advice', d2: 'advicing', lead: [p.name, 'shared', 'some', 'useful'], tail: ['with', 'our', 'team.'], slash: `${p.name} shared / some useful advice / with our team.`, zh: `${p.name} 和我们分享了一些有用的建议。`, why: 'advice 是不可数名词，不能加 -s，也不能加 an。' },
+      { key: 'sheeps', bug: 'sheeps', fix: 'sheep', d1: 'sheepes', d2: 'a sheep', lead: ['We', 'counted', 'twelve', 'white'], tail: ['on', 'the', 'hillside.'], slash: 'We counted / twelve white sheep / on the hillside.', zh: '我们在山坡上数了十二只白绵羊。', why: 'sheep 单复数同形，十二只绵羊仍用 sheep。' },
+      { key: 'childs', bug: 'childs', fix: 'children', d1: 'childrens', d2: 'child', lead: ['Those', 'cheerful'], tail: ['are', 'sketching', 'maple', 'leaves.'], slash: 'Those cheerful children / are sketching / maple leaves.', zh: '那些开心的孩子正在素描枫叶。', why: 'child 的不规则复数为 children（绝不加 -s）。' },
+    ] as const, rng);
+    const tokenTexts = [...pair.lead, pair.bug, ...pair.tail];
+    return {
+      ruleId: pair.key === 'advices' ? 'pre01_uncountable_quantifier' : 'pre01_irregular_plural',
+      ruleLabel: '名词单复数与不可数找错修复',
+      lexicalKey: `ss_pre01_${pair.key}_${p.name}_${band}`,
+      zhCue: pair.zh,
+      tokenTexts,
+      bugIndex: pair.lead.length,
+      correctFix: pair.fix,
+      distractorFixes: [pair.d1, pair.d2],
+      chunkedSlashSentence: pair.slash,
+      explanation: `${pair.why} 将病词「${pair.bug}」修复为「${pair.fix}」。`,
+    };
+  },
+  'gram-pre-02': (band, rng) => {
+    const p = pickBandPerson(band, rng);
+    const pair = pick([
+      { key: 'an_uni', bug: 'an', fix: 'a', d1: 'the', d2: 'some', lead: [p.name, 'hopes', 'to', 'visit'], tail: ['university', 'near', 'the', 'coast.'], slash: `${p.name} hopes to visit / a university / near the coast.`, zh: `${p.name} 希望参观海边的一所大学。`, why: 'university 以辅音音素 /j/ 开头，泛指一所大学用 a 不用 an。' },
+      { key: 'a_hour', bug: 'a', fix: 'an', d1: 'the', d2: 'one of', lead: ['We', 'walked', 'for'], tail: ['hour', 'along', 'the', 'canal.'], slash: 'We walked / for an hour / along the canal.', zh: '我们沿着河道走了一小时。', why: 'hour 首字母 h 不发音，以元音音素开头，用 an hour。' },
+      { key: 'between_i', bug: 'I,', fix: 'me,', d1: 'my,', d2: 'mine,', lead: ['Between', 'you', 'and'], tail: ['this', 'compass', 'works', 'best.'], slash: 'Between you and me, / this compass / works best.', zh: '悄悄说，这只指南针最好用。', why: '介词 between 后人称代词必须用宾格 me。' },
+    ] as const, rng);
+    const tokenTexts = [...pair.lead, pair.bug, ...pair.tail];
+    return {
+      ruleId: pair.key === 'between_i' ? 'pre02_pronoun_case_poss' : 'pre02_article_sound_trap',
+      ruleLabel: '代词宾格与冠词音素修复',
+      lexicalKey: `ss_pre02_${pair.key}_${p.name}_${band}`,
+      zhCue: pair.zh,
+      tokenTexts,
+      bugIndex: pair.lead.length,
+      correctFix: pair.fix,
+      distractorFixes: [pair.d1, pair.d2],
+      chunkedSlashSentence: pair.slash,
+      explanation: `${pair.why} 把「${pair.bug}」改为「${pair.fix}」。`,
+    };
+  },
+  'gram-pre-03': (band, rng) => {
+    const p = pickBandPerson(band, rng);
+    const v = pick(VERB_SLOTS.slice(0, 6), rng);
+    const useDoes = rng() < 0.6;
+    if (useDoes) {
+      const tokenTexts = ['Does', p.name, v.s3, ...v.obj.split(' '), 'every', 'evening?'];
+      return {
+        ruleId: 'pre03_does_base_revert',
+        ruleLabel: 'Does 疑问句动词还原手术',
+        lexicalKey: `ss_pre03_does_${p.name}_${v.key}_${band}`,
+        zhCue: `${p.name} 每天晚上都会${v.zh}吗？`,
+        tokenTexts,
+        bugIndex: 2,
+        correctFix: v.base,
+        distractorFixes: [v.past, v.ing],
+        chunkedSlashSentence: `Does ${p.name} ${v.base} / ${v.obj} / every evening?`,
+        explanation: `句首已有助动词 Does，后面的实义动词不能保留三单 ${v.s3}，必须立刻打回原形 ${v.base}！`,
+      };
+    }
+    const tokenTexts = ['Everyone', 'in', 'our', 'club', 'are', 'ready', 'for', 'the', 'showcase.'];
+    return {
+      ruleId: 'pre03_subject_verb_agreement',
+      ruleLabel: '复合不定代词主谓一致手术',
+      lexicalKey: `ss_pre03_sva_${band}`,
+      zhCue: '我们社团里的每个人都为展示做好了准备。',
+      tokenTexts,
+      bugIndex: 4,
+      correctFix: 'is',
+      distractorFixes: ['were', 'be'],
+      chunkedSlashSentence: 'Everyone in our club / is ready / for the showcase.',
+      explanation: '复合不定代词 Everyone 作主语视为第三人称单数，be 动词必须由 are 改为 is！',
+    };
+  },
+  'gram-pre-04': (band, rng) => {
+    const cases = [
+      { key: 'in_morn', lead: ['We', 'held', 'a', 'lantern', 'walk'], bug: 'in', fix: 'on', d1: 'at', d2: 'for', tail: ['a', 'warm', 'autumn', 'morning.'], slash: 'We held a lantern walk / on a warm autumn morning.', zh: '我们在一个温暖的秋日早晨举行了灯笼漫步。', why: 'morning 前一旦有形容词 warm autumn 修饰，介词必须改用 on。' },
+      { key: 'two_huns', lead: ['About', 'two'], bug: 'hundreds', fix: 'hundred', d1: 'hundreds of', d2: 'hundred of', tail: ['students', 'visited', 'the', 'garden.'], slash: 'About two hundred students / visited / the garden.', zh: '大约两百名学生参观了植物园。', why: '前面有确数 two 时，hundred 绝不加 s 也不加 of。' },
+      { key: 'across_win', lead: ['Bright', 'sunlight', 'shone'], bug: 'across', fix: 'through', d1: 'between', d2: 'among', tail: ['the', 'clean', 'glass', 'window.'], slash: 'Bright sunlight shone / through the clean glass window.', zh: '明媚的阳光透过洁净的玻璃窗照了进来。', why: '阳光从玻璃窗内部穿透过去用 through，不用表表面横穿的 across。' },
+    ] as const;
+    const c = pick(cases, rng);
+    return {
+      ruleId: c.key === 'two_huns' ? 'pre04_numerals_ordinals' : c.key === 'across_win' ? 'pre04_place_prep_motion' : 'pre04_time_prep_at_on_in',
+      ruleLabel: '时间/方位介词与确数修复',
+      lexicalKey: `ss_pre04_${c.key}_${band}`,
+      zhCue: c.zh,
+      tokenTexts: [...c.lead, c.bug, ...c.tail],
+      bugIndex: c.lead.length,
+      correctFix: c.fix,
+      distractorFixes: [c.d1, c.d2],
+      chunkedSlashSentence: c.slash,
+      explanation: `${c.why} 将「${c.bug}」修复为「${c.fix}」。`,
+    };
+  },
+  'gram-pre-05': (band, rng) => {
+    const isHave = rng() < 0.6;
+    if (isHave) {
+      const tokenTexts = ['There', 'have', 'a', 'warm', 'lamp', 'and', 'two', 'notebooks', 'on', 'the', 'desk.'];
+      return {
+        ruleId: 'pre05_there_be_nearest',
+        ruleLabel: 'There be 禁用 have 与就近修复',
+        lexicalKey: `ss_pre05_have_${band}`,
+        zhCue: '书桌上放着一盏暖光台灯和两本笔记本。',
+        tokenTexts,
+        bugIndex: 1,
+        correctFix: 'is',
+        distractorFixes: ['are', 'has'],
+        chunkedSlashSentence: 'There is / a warm lamp and two notebooks / on the desk.',
+        explanation: 'There be 句型绝不可用 have，且离 be 最近的 a warm lamp 为单数，须修复为 is！',
+      };
+    }
+    const tokenTexts = ['How', 'is', 'your', 'new', 'science', 'mentor', 'like?'];
+    return {
+      ruleId: 'pre05_wh_question_match',
+      ruleLabel: 'What is sb. like? 疑问词手术',
+      lexicalKey: `ss_pre05_whatlike_${band}`,
+      zhCue: '你的新科学导师是个怎样的人？',
+      tokenTexts,
+      bugIndex: 0,
+      correctFix: 'What',
+      distractorFixes: ['Who', 'Which'],
+      chunkedSlashSentence: 'What is / your new science mentor / like?',
+      explanation: '句尾已有介词 like（像……一样），询问性格品质固定用 What is ... like?，不能用 How！',
+    };
+  },
+  'gram-pre-06': (band, rng) => {
+    const isMust = rng() < 0.55;
+    if (isMust) {
+      const tokenTexts = ['No,', 'you', 'mustn’t', 'return', 'the', 'atlas', 'today;', 'Friday', 'is', 'fine.'];
+      return {
+        ruleId: 'pre06_must_neednt_trap',
+        ruleLabel: 'Must 提问否定应答修复',
+        lexicalKey: `ss_pre06_must_${band}`,
+        zhCue: '不，你不必今天还图册，周五还就行。',
+        tokenTexts,
+        bugIndex: 2,
+        correctFix: 'needn’t',
+        distractorFixes: ['can’t', 'won’t'],
+        chunkedSlashSentence: 'No, you needn’t / return the atlas today; / Friday is fine.',
+        explanation: '“周五还就行”表示“今天不必还”，应用 needn’t（mustn’t 意思是“严禁”）。',
+      };
+    }
+    const tokenTexts = ['Don’t', 'afraid', 'of', 'reading', 'aloud', 'in', 'front', 'of', 'friends.'];
+    return {
+      ruleId: 'pre06_imperative_forms',
+      ruleLabel: '形容词祈使句补 be 手术',
+      lexicalKey: `ss_pre06_imp_${band}`,
+      zhCue: '别害怕在朋友面前大声朗读。',
+      tokenTexts,
+      bugIndex: 0,
+      correctFix: 'Don’t be',
+      distractorFixes: ['Not be', 'Aren’t'],
+      chunkedSlashSentence: 'Don’t be afraid / of reading aloud / in front of friends.',
+      explanation: 'afraid 为形容词，否定祈使句不能缺少系动词原形 be，应改为 Don’t be！',
+    };
+  },
+  'gram-pre-07': (band, rng) => {
+    const p = pickBandPerson(band, rng);
+    const pair = pick([
+      { key: 'lieing', lead: ['Look!', p.name, 'is'], bug: 'lieing', fix: 'lying', d1: 'lie', d2: 'lays', tail: ['quietly', 'on', 'the', 'sunny', 'bench.'], slash: `Look! / ${p.name} is lying / quietly on the sunny bench.`, zh: `看！${p.name} 正安静地躺在晒着太阳的长椅上。`, why: 'lie 变现在分词须把 ie 改为 y 加 -ing（lying）。' },
+      { key: 'swiming', lead: ['Listen!', p.name, 'is'], bug: 'swiming', fix: 'swimming', d1: 'swim', d2: 'swam', tail: ['across', 'the', 'indoor', 'pool.'], slash: `Listen! / ${p.name} is swimming / across the indoor pool.`, zh: `听！${p.name} 正在室内泳池游过水面。`, why: 'swim 属重读闭音节单辅音结尾，变 -ing 须双写 m（swimming）。' },
+      { key: 'tasting', lead: ['This', 'warm', 'jasmine', 'tea'], bug: 'is tasting', fix: 'tastes', d1: 'taste', d2: 'tasting', tail: ['wonderful', 'right', 'now.'], slash: 'This warm jasmine tea / tastes wonderful / right now.', zh: '这杯热茉莉茶此刻尝起来棒极了。', why: '感官系动词 taste（尝起来）表状态，即使有 right now 也不用进行时！' },
+    ] as const, rng);
+    return {
+      ruleId: pair.key === 'tasting' ? 'pre07_stative_verb_no_ing' : 'pre07_present_cont_signals',
+      ruleLabel: '现在进行时拼写与状态动词手术',
+      lexicalKey: `ss_pre07_${pair.key}_${p.name}_${band}`,
+      zhCue: pair.zh,
+      tokenTexts: [...pair.lead, pair.bug, ...pair.tail],
+      bugIndex: pair.lead.length,
+      correctFix: pair.fix,
+      distractorFixes: [pair.d1, pair.d2],
+      chunkedSlashSentence: pair.slash,
+      explanation: `${pair.why} 将「${pair.bug}」修复为「${pair.fix}」。`,
+    };
+  },
+  'gram-pre-08': (band, rng) => {
+    const p = pickBandPerson(band, rng);
+    const v = pick(VERB_SLOTS.filter((x) => ['buy', 'bring', 'fly', 'write', 'teach'].includes(x.key)), rng);
+    const useDid = rng() < 0.6;
+    if (useDid) {
+      const tokenTexts = [p.name, 'didn’t', v.past, ...v.obj.split(' '), 'yesterday.'];
+      return {
+        ruleId: 'pre08_did_base_revert',
+        ruleLabel: 'didn’t 后动词打回原形手术',
+        lexicalKey: `ss_pre08_did_${p.name}_${v.key}_${band}`,
+        zhCue: `${p.name} 昨天没有${v.zh}。`,
+        tokenTexts,
+        bugIndex: 2,
+        correctFix: v.base,
+        distractorFixes: [v.s3, v.ing],
+        chunkedSlashSentence: `${p.name} didn’t ${v.base} / ${v.obj} / yesterday.`,
+        explanation: `助动词 didn’t 已经承担过去时标记，后面实义动词必须由 ${v.past} 打回原形 ${v.base}！`,
+      };
+    }
+    const tokenTexts = [p.name, v.badPast, ...v.obj.split(' '), 'last', 'Saturday.'];
+    return {
+      ruleId: 'pre08_past_irregular_verbs',
+      ruleLabel: '不规则动词过去式手术',
+      lexicalKey: `ss_pre08_irr_${p.name}_${v.key}_${band}`,
+      zhCue: `${p.name} 上周六${v.zh}了。`,
+      tokenTexts,
+      bugIndex: 1,
+      correctFix: v.past,
+      distractorFixes: [v.base, v.s3],
+      chunkedSlashSentence: `${p.name} ${v.past} / ${v.obj} / last Saturday.`,
+      explanation: `last Saturday 标志一般过去时，${v.base} 的不规则过去式是 ${v.past}（不是 ${v.badPast}）！`,
+    };
+  },
+  'gram-pre-09': (band, rng) => {
+    const p = pickBandPerson(band, rng);
+    const mode = rng() < 0.5;
+    if (mode) {
+      const tokenTexts = ['That', 'cyclist', 'mustn’t', 'be', `${p.name};`, p.subj, 'went', 'to', 'Suzhou.'];
+      return {
+        ruleId: 'pre09_deduction_must_cant',
+        ruleLabel: '否定推测 can’t be 手术',
+        lexicalKey: `ss_pre09_cant_${p.name}_${band}`,
+        zhCue: `那个骑车的人绝不可能是 ${p.name}，因为人去苏州了。`,
+        tokenTexts,
+        bugIndex: 2,
+        correctFix: 'can’t',
+        distractorFixes: ['needn’t', 'shouldn’t'],
+        chunkedSlashSentence: `That cyclist / can’t be ${p.name}; / ${p.subj} went to Suzhou.`,
+        explanation: '有事实依据的否定推测（“绝不可能是”）唯一用 can’t，不能写成 mustn’t！',
+      };
+    }
+    const tokenTexts = ['Because', 'the', 'bus', 'left', 'early,', 'we', 'must', 'walk', 'home', 'yesterday.'];
+    return {
+      ruleId: 'pre09_had_to_vs_must',
+      ruleLabel: '过去“不得不” had to 手术',
+      lexicalKey: `ss_pre09_hadto_${band}`,
+      zhCue: '因为公交车提前发车了，昨天我们不得不走回家。',
+      tokenTexts,
+      bugIndex: 6,
+      correctFix: 'had to',
+      distractorFixes: ['have to', 'need'],
+      chunkedSlashSentence: 'Because the bus left early, / we had to walk home / yesterday.',
+      explanation: 'yesterday 表过去时间，must 没有过去式，必须改为 had to！',
+    };
+  },
+  'gram-pre-10': (band, rng) => {
+    const p = pickBandPerson(band, rng);
+    const mode = rng() < 0.55;
+    if (mode) {
+      const tokenTexts = ['Although', 'the', 'hill', 'was', 'steep,', 'but', p.name, 'reached', 'the', 'top.'];
+      return {
+        ruleId: 'pre10_conjunction_iron_law',
+        ruleLabel: 'Although 与 but 冲突切除手术',
+        lexicalKey: `ss_pre10_but_${p.name}_${band}`,
+        zhCue: `尽管山坡很陡，${p.name} 还是登上了山顶。`,
+        tokenTexts,
+        bugIndex: 5,
+        correctFix: '(删除 but)',
+        distractorFixes: ['so', 'and'],
+        chunkedSlashSentence: `Although the hill was steep, / ${p.name} reached the top.`,
+        explanation: '英语铁律：句首已有 Although，主句前绝不能再出现 but，直接删除 but 即可！',
+      };
+    }
+    const v = pick(VERB_SLOTS.slice(0, 5), rng);
+    const tokenTexts = [p.name, 'looks', 'forward', 'to', v.base, ...v.obj.split(' '), 'soon.'];
+    return {
+      ruleId: 'pre10_gerund_vs_infinitive',
+      ruleLabel: 'look forward to + V-ing 手术',
+      lexicalKey: `ss_pre10_lft_${p.name}_${v.key}_${band}`,
+      zhCue: `${p.name} 很期待不久后能一起${v.zh}。`,
+      tokenTexts,
+      bugIndex: 4,
+      correctFix: v.ing,
+      distractorFixes: [v.past, v.s3],
+      chunkedSlashSentence: `${p.name} looks forward to / ${v.ing} ${v.obj} / soon.`,
+      explanation: `look forward to 中的 to 是介词，后面动词必须由 ${v.base} 改为动名词 ${v.ing}！`,
+    };
+  },
+  'gram-pre-11': (band, rng) => {
+    const p = pickBandPerson(band, rng);
+    const useLink = rng() < 0.55;
+    if (useLink) {
+      const tokenTexts = ['The', 'fresh', 'jasmine', 'tea', 'smells', 'sweetly', 'in', 'the', 'room.'];
+      return {
+        ruleId: 'pre11_linking_adj_vs_verb_adv',
+        ruleLabel: '感官系动词表语形容词手术',
+        lexicalKey: `ss_pre11_smell_${band}`,
+        zhCue: '新鲜的茉莉花茶在屋里闻起来很香甜。',
+        tokenTexts,
+        bugIndex: 5,
+        correctFix: 'sweet',
+        distractorFixes: ['sweetness', 'more sweetly'],
+        chunkedSlashSentence: 'The fresh jasmine tea / smells sweet / in the room.',
+        explanation: 'smell（闻起来）是感官系动词，后接形容词 sweet 作表语，不能用副词 sweetly！',
+      };
+    }
+    const tokenTexts = ['All', 'four', 'scouts', 'finished,', 'and', 'neither', 'of', 'them', 'missed', 'a', 'clue.'];
+    return {
+      ruleId: 'pre11_both_neither_either_all_none',
+      ruleLabel: '三者全否定 none 替换 neither 手术',
+      lexicalKey: `ss_pre11_none_${p.name}_${band}`,
+      zhCue: '全部四名小队员都完成了，没有一人漏掉线索。',
+      tokenTexts,
+      bugIndex: 5,
+      correctFix: 'none',
+      distractorFixes: ['both', 'either'],
+      chunkedSlashSentence: 'All four scouts finished, / and none of them / missed a clue.',
+      explanation: '前文明确是四名队员（三者及以上），全否定必须由 neither 改为 none！',
+    };
+  },
+  'gram-pre-12': (band, rng) => {
+    const p = pickBandPerson(band, rng);
+    const mode = pick(['costed', 'spend_to', 'how_long_in'] as const, rng);
+    if (mode === 'costed') {
+      const tokenTexts = ['That', 'canvas', 'backpack', 'costed', p.obj, '95', 'yuan', 'yesterday.'];
+      return {
+        ruleId: 'pre12_four_spend_verbs',
+        ruleLabel: 'cost 不规则过去式手术',
+        lexicalKey: `ss_pre12_cost_${p.name}_${band}`,
+        zhCue: `那个帆布双肩包昨天花了 ${p.name} 九十五元。`,
+        tokenTexts,
+        bugIndex: 3,
+        correctFix: 'cost',
+        distractorFixes: ['spent', 'paid'],
+        chunkedSlashSentence: `That canvas backpack / cost ${p.obj} / 95 yuan yesterday.`,
+        explanation: '物作主语花钱用 cost，且 cost 原形与过去式同形，绝没有 costed！',
+      };
+    }
+    if (mode === 'spend_to') {
+      const tokenTexts = [p.name, 'spends', 'twenty', 'minutes', 'to read', 'aloud', 'every', 'night.'];
+      return {
+        ruleId: 'pre12_spend_verb_collocation',
+        ruleLabel: 'spend time doing 搭配手术',
+        lexicalKey: `ss_pre12_sp_${p.name}_${band}`,
+        zhCue: `${p.name} 每晚花二十分钟大声朗读。`,
+        tokenTexts,
+        bugIndex: 4,
+        correctFix: 'reading',
+        distractorFixes: ['read', 'reads'],
+        chunkedSlashSentence: `${p.name} spends / twenty minutes / reading aloud every night.`,
+        explanation: '固定句型 sb. spend time (in) doing sth.，应将 to read 改为动名词 reading！',
+      };
+    }
+    const tokenTexts = ['How long', 'will', 'the', 'new', 'badges', 'arrive?', '—', 'In', 'three', 'days.'];
+    return {
+      ruleId: 'pre12_how_far_long_often_soon',
+      ruleLabel: '将来时 In + 时间段 → How soon 手术',
+      lexicalKey: `ss_pre12_soon_${band}`,
+      zhCue: '新徽章多久以后会到？——三天后。',
+      tokenTexts,
+      bugIndex: 0,
+      correctFix: 'How soon',
+      distractorFixes: ['How far', 'How often'],
+      chunkedSlashSentence: 'How soon / will the new badges arrive? / In three days.',
+      explanation: '答句为将来时“In three days（三天以后）”，提问必须把 How long 改为 How soon！',
+    };
+  },
+  'g8a-u1': (band, rng) => {
+    const p = pickBandPerson(band, rng);
+    const useAdj = rng() < 0.55;
+    if (useAdj) {
+      const adj = pick(['special', 'interesting', 'unusual'] as const, rng);
+      const tokenTexts = ['Did', p.name, 'buy', `${adj} anything`, 'at', 'the', 'old', 'market?'];
+      return {
+        ruleId: 'u1_indefinite_adj_after',
+        ruleLabel: '复合不定代词定语后置手术',
+        lexicalKey: `ss_u1_adj_${p.name}_${adj}_${band}`,
+        zhCue: `${p.name} 在古集市买了什么特别的东西吗？`,
+        tokenTexts,
+        bugIndex: 3,
+        correctFix: `anything ${adj}`,
+        distractorFixes: [`${adj} something`, `something ${adj}`],
+        chunkedSlashSentence: `Did ${p.name} buy / anything ${adj} / at the old market?`,
+        explanation: `一般疑问句用 anything，且形容词 ${adj} 必须放在复合不定代词后面 → anything ${adj}！`,
+      };
+    }
+    const tokenTexts = [p.name, 'felt', 'exciting', 'when', 'the', 'solar', 'glider', 'lifted', 'off.'];
+    return {
+      ruleId: 'u1_ed_vs_ing_adjectives',
+      ruleLabel: '人感 -ed 替换 -ing 手术',
+      lexicalKey: `ss_u1_ed_${p.name}_${band}`,
+      zhCue: `太阳能滑翔机起飞时，${p.name} 感到十分兴奋。`,
+      tokenTexts,
+      bugIndex: 2,
+      correctFix: 'excited',
+      distractorFixes: ['excite', 'excitingly'],
+      chunkedSlashSentence: `${p.name} felt excited / when the solar glider / lifted off.`,
+      explanation: `主语是人 ${p.name}，表达人的内心感受必须由 exciting 改为 -ed 形容词 excited！`,
+    };
+  },
+  'g8a-u2': (band, rng) => {
+    const useKeep = rng() < 0.55;
+    if (useKeep) {
+      const tokenTexts = ['How', 'long', 'may', 'I', 'borrow', 'this', 'star', 'atlas', 'from', 'the', 'library?'];
+      return {
+        ruleId: 'u2_borrow_lend_keep',
+        ruleLabel: 'How long + keep 延续借阅手术',
+        lexicalKey: `ss_u2_keep_${band}`,
+        zhCue: '这本星图集我可以从图书馆借多久？',
+        tokenTexts,
+        bugIndex: 4,
+        correctFix: 'keep',
+        distractorFixes: ['lend', 'return'],
+        chunkedSlashSentence: 'How long / may I keep / this star atlas from the library?',
+        explanation: 'How long 提问持续时长，瞬间动词 borrow 不能搭配时长，必须修复为延续动词 keep！',
+      };
+    }
+    const tokenTexts = ['Could', 'I', 'use', 'your', 'ruler?', '—', 'Sure,', 'you', 'could.'];
+    return {
+      ruleId: 'u2_could_polite_request',
+      ruleLabel: 'Could 请求回应 can 手术',
+      lexicalKey: `ss_u2_can_${band}`,
+      zhCue: '我能用一下你的直尺吗？——当然可以。',
+      tokenTexts,
+      bugIndex: 8,
+      correctFix: 'can.',
+      distractorFixes: ['must.', 'did.'],
+      chunkedSlashSentence: 'Could I use your ruler? / Sure, you can.',
+      explanation: 'Could I ...? 表当下委婉请求，肯定许可回答必须用 can，不用 could！',
+    };
+  },
+  'g8a-u3': (band, rng) => {
+    const mode = pick(['very_comp', 'as_comp', 'of_two'] as const, rng);
+    if (mode === 'very_comp') {
+      const tokenTexts = ['This', 'curved', 'lamp', 'feels', 'very', 'softer', 'than', 'the', 'old', 'one.'];
+      return {
+        ruleId: 'u3_comparative_modifiers',
+        ruleLabel: '比较级程度副词 much 替换 very 手术',
+        lexicalKey: `ss_u3_very_${band}`,
+        zhCue: '这盏弧形台灯比旧的那盏柔和得多。',
+        tokenTexts,
+        bugIndex: 4,
+        correctFix: 'much',
+        distractorFixes: ['more', 'too'],
+        chunkedSlashSentence: 'This curved lamp / feels much softer / than the old one.',
+        explanation: 'very 只能修饰原级，不能修饰比较级 softer，须修复为 much / even / a lot！',
+      };
+    }
+    if (mode === 'as_comp') {
+      const tokenTexts = ['The', 'lakeside', 'path', 'is', 'not', 'as', 'steeper', 'as', 'the', 'north', 'ridge.'];
+      return {
+        ruleId: 'u3_as_positive_as',
+        ruleLabel: 'not as ... as 原级还原手术',
+        lexicalKey: `ss_u3_asas_${band}`,
+        zhCue: '湖边小路不如北侧山脊那样陡峭。',
+        tokenTexts,
+        bugIndex: 6,
+        correctFix: 'steep',
+        distractorFixes: ['steepest', 'more steep'],
+        chunkedSlashSentence: 'The lakeside path / is not as steep / as the north ridge.',
+        explanation: 'not as ... as 中间只能使用形容词原级，须将 steeper 还原为 steep！',
+      };
+    }
+    const tokenTexts = ['Of', 'the', 'two', 'stone', 'bridges,', 'the', 'east', 'one', 'is', 'the widest.'];
+    return {
+      ruleId: 'u3_the_comp_of_two',
+      ruleLabel: 'of the two → the + 比较级手术',
+      lexicalKey: `ss_u3_oftwo_${band}`,
+      zhCue: '两座石桥中，东边那座更宽敞。',
+      tokenTexts,
+      bugIndex: 9,
+      correctFix: 'the wider.',
+      distractorFixes: ['wider.', 'widest.'],
+      chunkedSlashSentence: 'Of the two stone bridges, / the east one / is the wider.',
+      explanation: '两者比较（Of the two）不能用最高级，应改为 the + 比较级 → the wider！',
+    };
+  },
+  'g8a-u4': (band, rng) => {
+    const mode = rng() < 0.55;
+    if (mode) {
+      const tokenTexts = ['The', 'Yangtze', 'is', 'one', 'of', 'the', 'longest', 'river', 'in', 'Asia.'];
+      return {
+        ruleId: 'u4_one_of_superlative_pl',
+        ruleLabel: 'one of + 最高级 + 复数名词手术',
+        lexicalKey: `ss_u4_pl_${band}`,
+        zhCue: '长江是亚洲最长的河流之一。',
+        tokenTexts,
+        bugIndex: 7,
+        correctFix: 'rivers',
+        distractorFixes: ['river’s', 'a river'],
+        chunkedSlashSentence: 'The Yangtze is / one of the longest rivers / in Asia.',
+        explanation: '固定结构 one of the + 最高级 + 可数名词复数，必须把单数 river 改为复数 rivers！',
+      };
+    }
+    const p = pickBandPerson(band, rng);
+    const tokenTexts = ['This', 'sunroom', 'is', p.possAdj, 'the best', 'place', 'for', 'quiet', 'reading.'];
+    return {
+      ruleId: 'u4_superlative_no_the_with_poss',
+      ruleLabel: '物主代词后最高级去 the 手术',
+      lexicalKey: `ss_u4_nothe_${p.name}_${band}`,
+      zhCue: `这间阳光房是 ${p.name} 安静阅读的最佳去处。`,
+      tokenTexts,
+      bugIndex: 4,
+      correctFix: 'best',
+      distractorFixes: ['better', 'good'],
+      chunkedSlashSentence: `This sunroom / is ${p.possAdj} best place / for quiet reading.`,
+      explanation: `最高级前已有物主代词 ${p.possAdj}，必须省去定冠词 the，修复为 best！`,
+    };
+  },
+  'g8a-u5': (band, rng) => {
+    const mode = rng() < 0.6;
+    if (mode) {
+      const tokenTexts = ['What a', 'helpful', 'advice', 'our', 'mentor', 'shared', 'with', 'us', 'today!'];
+      return {
+        ruleId: 'u5_what_vs_how_exclamation',
+        ruleLabel: '不可数感叹句去 a 手术',
+        lexicalKey: `ss_u5_whata_${band}`,
+        zhCue: '导师今天分享的建议多么有帮助啊！',
+        tokenTexts,
+        bugIndex: 0,
+        correctFix: 'What',
+        distractorFixes: ['How', 'What an'],
+        chunkedSlashSentence: 'What helpful advice / our mentor shared / with us today!',
+        explanation: '中心词 advice 为不可数名词，感叹句中绝不能加 a，应把 What a 修复为 What！',
+      };
+    }
+    const tokenTexts = ['This', 'velvet', 'backpack', 'is', 'too much', 'heavy', 'for', 'a', 'small', 'child.'];
+    return {
+      ruleId: 'u5_much_too_vs_too_much',
+      ruleLabel: 'much too + 形容词手术',
+      lexicalKey: `ss_u5_mtoo_${band}`,
+      zhCue: '这个天鹅绒背包对小孩子来说实在太重了。',
+      tokenTexts,
+      bugIndex: 4,
+      correctFix: 'much too',
+      distractorFixes: ['too many', 'many too'],
+      chunkedSlashSentence: 'This velvet backpack / is much too heavy / for a small child.',
+      explanation: 'heavy 是形容词，修饰形容词“实在太……”须由 too much 改为 much too！',
+    };
+  },
+  'g8a-u6': (band, rng) => {
+    const p = pickBandPerson(band, rng);
+    const mode = rng() < 0.55;
+    if (mode) {
+      const tokenTexts = ['There', 'is', 'going', 'to', 'have', 'an', 'astronomy', 'night', 'this', 'Friday.'];
+      return {
+        ruleId: 'u6_be_going_to_plan',
+        ruleLabel: 'There is going to be 手术',
+        lexicalKey: `ss_u6_have_${band}`,
+        zhCue: '本周五晚上将有一场观星之夜活动。',
+        tokenTexts,
+        bugIndex: 4,
+        correctFix: 'be',
+        distractorFixes: ['has', 'being'],
+        chunkedSlashSentence: 'There is going to be / an astronomy night / this Friday.',
+        explanation: 'There be 句型的 be going to 将来时必须保留 be，严禁用 have！',
+      };
+    }
+    const tokenTexts = ['Boys', 'and', 'girls,', 'please', 'help', 'yourself', 'to', 'the', 'warm', 'fruit', 'tea!'];
+    return {
+      ruleId: 'u6_reflexive_pronouns',
+      ruleLabel: '反身代词复数一致手术',
+      lexicalKey: `ss_u6_refl_${p.name}_${band}`,
+      zhCue: '同学们，请随便享用桌上的热水果茶吧！',
+      tokenTexts,
+      bugIndex: 5,
+      correctFix: 'yourselves',
+      distractorFixes: ['themselves', 'ourselves'],
+      chunkedSlashSentence: 'Boys and girls, / please help yourselves / to the warm fruit tea!',
+      explanation: '称呼对象是复数 Boys and girls（你们），反身代词须由单数 yourself 改为复数 yourselves！',
+    };
+  },
+  'g8a-u7': (band, rng) => {
+    const mode = rng() < 0.55;
+    if (mode) {
+      const tokenTexts = ['In', 'ten', 'years,', 'there', 'will', 'be', 'fewer', 'air', 'pollution', 'downtown.'];
+      return {
+        ruleId: 'u7_less_vs_fewer_redline',
+        ruleLabel: '不可数名词 less 替换 fewer 红线手术',
+        lexicalKey: `ss_u7_less_${band}`,
+        zhCue: '十年后，市中心的空气污染将会更少。',
+        tokenTexts,
+        bugIndex: 6,
+        correctFix: 'less',
+        distractorFixes: ['few', 'many'],
+        chunkedSlashSentence: 'In ten years, / there will be less air pollution / downtown.',
+        explanation: 'air pollution 为不可数名词，表达“更少”必须把 fewer 修复为 less！',
+      };
+    }
+    const tokenTexts = ['Our', 'rooftop', 'solar', 'project', 'will', 'be', 'ready', 'after', 'two', 'weeks.'];
+    return {
+      ruleId: 'u7_there_will_be_and_in',
+      ruleLabel: '将来时“多久以后”介词 in 手术',
+      lexicalKey: `ss_u7_in_${band}`,
+      zhCue: '我们的屋顶太阳能项目将在两周后完工。',
+      tokenTexts,
+      bugIndex: 7,
+      correctFix: 'in',
+      distractorFixes: ['for', 'since'],
+      chunkedSlashSentence: 'Our rooftop solar project / will be ready / in two weeks.',
+      explanation: '一般将来时表示从现在起“两周以后”，介词固定用 in + 时间段，不用 after！',
+    };
+  },
+  'g8a-u8': (band, rng) => {
+    const p = pickBandPerson(band, rng);
+    const mode = rng() < 0.6;
+    if (mode) {
+      const tokenTexts = ['If', 'it', 'will rain', 'tomorrow,', 'our', 'club', 'will', 'rehearse', 'indoors.'];
+      return {
+        ruleId: 'u8_if_main_future_sub_present',
+        ruleLabel: 'if 条件从句“主将从现”去 will 手术',
+        lexicalKey: `ss_u8_if_${band}`,
+        zhCue: '如果明天下雨，我们社团就在室内排练。',
+        tokenTexts,
+        bugIndex: 2,
+        correctFix: 'rains',
+        distractorFixes: ['rain', 'rained'],
+        chunkedSlashSentence: 'If it rains tomorrow, / our club / will rehearse indoors.',
+        explanation: 'if 引导的条件状语从句遵守“主将从现”，绝不加 will；主语 it 三单配 rains！',
+      };
+    }
+    const tokenTexts = ['It', 'is', 'truly', 'kind', 'for', p.name, 'to', 'share', 'neat', 'notes.'];
+    return {
+      ruleId: 'u8_it_is_adj_for_of_to_do',
+      ruleLabel: '品格形容词 It is + adj. + of sb. 手术',
+      lexicalKey: `ss_u8_of_${p.name}_${band}`,
+      zhCue: `${p.name} 分享工整笔记真是太热心了。`,
+      tokenTexts,
+      bugIndex: 4,
+      correctFix: 'of',
+      distractorFixes: ['to', 'with'],
+      chunkedSlashSentence: `It is truly kind / of ${p.name} / to share neat notes.`,
+      explanation: `kind 评价人的品格（${p.name} is kind），介词必须由 for 改为 of！`,
+    };
+  },
+};
+
+export function synthesizeSentenceSurgeryTask(
+  moduleId: string,
+  opts?: { excludeFingerprints?: Iterable<string>; gradeBand?: GradeBand; seed?: number }
+): ParametricSentenceSurgeryItem {
+  const resolvedMod = resolveModuleIdForUnit(moduleId) as ParametricModuleId;
+  const band = opts?.gradeBand ?? 'junior';
+  const factory = SENTENCE_SURGERY_FACTORIES[resolvedMod] || SENTENCE_SURGERY_FACTORIES['g8a-u1'];
+  const excludeFp = new Set<string>(opts?.excludeFingerprints || []);
+  const baseSeed =
+    typeof opts?.seed === 'number' && Number.isFinite(opts.seed)
+      ? hash32(`ss:${resolvedMod}:${band}:${Math.floor(opts.seed)}`) || 1
+      : nextSeed(`ss:${resolvedMod}:${band}`);
+  const rng = createRng(baseSeed);
+
+  let chosen: ParametricSentenceSurgeryItem | null = null;
+  for (let attempt = 0; attempt < 24; attempt += 1) {
+    const draft = factory(band, rng);
+    const fingerprint = `ss_${hash32(`${resolvedMod}|${draft.ruleId}|${draft.lexicalKey}`).toString(36)}`;
+    const tokens: SentenceSurgeryToken[] = draft.tokenTexts.map((text, index) => ({
+      index,
+      text,
+      isBug: index === draft.bugIndex,
+    }));
+    const { fixChoices, correctFixIndex } = shuffleThreeChoices(
+      draft.correctFix,
+      draft.distractorFixes,
+      rng
+    );
+    const repairedTokens = draft.tokenTexts
+      .map((t, idx) => (idx === draft.bugIndex ? (draft.correctFix.startsWith('(') ? '' : draft.correctFix) : t))
+      .filter((t) => t.length > 0);
+    const fixedSentence = joinChunksToSentence(repairedTokens);
+
+    const item: ParametricSentenceSurgeryItem = {
+      id: `pss-${resolvedMod}-${hash32(`${fingerprint}:${attempt}:${Math.floor(rng() * 1e9)}`).toString(36).slice(0, 6)}`,
+      moduleId: resolvedMod,
+      ruleId: draft.ruleId,
+      ruleLabel: draft.ruleLabel,
+      fingerprint,
+      zhCue: draft.zhCue,
+      tokens,
+      bugIndex: draft.bugIndex,
+      bugText: draft.tokenTexts[draft.bugIndex],
+      fixChoices,
+      correctFixIndex,
+      fixedSentence,
+      chunkedSlashSentence: draft.chunkedSlashSentence,
+      explanation: draft.explanation,
+    };
+    chosen = item;
+    if (!excludeFp.has(fingerprint)) {
+      return item;
+    }
+  }
+  return chosen!;
+}
+
+// ============================================================================
+// 4. UNIT GOLDEN PATTERN SENTENCES (ALL 9 UNITS: g7 + u1..u8, GRADE-BAND AWARE)
+// ============================================================================
+
+const UNIT_GOLDEN_SENTENCES: Record<string, GoldenPatternEntry[]> = {
+  g7: [
+    { en: 'Does your brother study science notes every evening?', zh: '你哥哥每天晚上都研读科学笔记吗？', ruleLabel: 'Does + 主语 + 动词原形', blocks: 'Does + 主语 + 动原' },
+    { en: 'There is a warm lamp and two notebooks on the desk.', zh: '书桌上有一盏暖光灯和两本笔记本。', ruleLabel: 'There be 就近原则', blocks: 'There is + 单数 + and + 复数' },
+    { en: 'Look! Someone is playing the flute in the music hall.', zh: '听！有人此刻正在音乐厅里吹长笛。', ruleLabel: '现在进行时 be + V-ing', blocks: 'Look! + 主语 + is + V-ing' },
+    { en: 'Did Clara buy a bright paper kite yesterday?', zh: '克拉拉昨天买了一只亮色纸风筝吗？', ruleLabel: '一般过去时 Did 还原', blocks: 'Did + 主语 + 动原 + yesterday' },
+    { en: 'Although the hill was steep, nobody gave up halfway.', zh: '尽管山坡很陡，没有人在半路放弃。', ruleLabel: 'Although 绝不连用 but', blocks: 'Although + 从句, 主句(无but)' },
+    { en: 'It usually takes fifteen minutes to walk to the library.', zh: '步行去图书馆通常需要十五分钟。', ruleLabel: 'It takes + 时间 + to do', blocks: 'It takes + 时间 + to do' },
+  ],
+  u1: [
+    { en: 'Did you find anything special at the museum?', zh: '你在博物馆发现什么特别的东西了吗？', ruleLabel: '不定代词 + 形容词后置', blocks: 'anything + 形容词' },
+    { en: 'Would you like something warm to drink?', zh: '你想喝点热饮吗？', ruleLabel: '委婉邀请问句用 something', blocks: 'Would you like + something + adj.' },
+    { en: 'Everything in the science lab looks clean and ready.', zh: '科学实验室里的一切都干净就绪。', ruleLabel: '不定代词作主语用单数', blocks: 'Everything + 三单谓语' },
+    { en: 'Everyone felt excited about the glowing fish film.', zh: '每个人都对那部发光鱼类纪录片感到兴奋。', ruleLabel: '人感 -ed / 物性 -ing', blocks: '人 + felt + -ed 形容词' },
+    { en: 'We stayed indoors and had nothing else to worry about.', zh: '我们待在室内，没有别的事需要担心。', ruleLabel: 'else 放不定代词后面', blocks: 'nothing + else + to do' },
+  ],
+  u2: [
+    { en: 'Could you please sort the books before lunch?', zh: '请你午饭前整理一下书本好吗？', ruleLabel: 'Could you please + 动原', blocks: 'Could you please + 动原' },
+    { en: 'Could I borrow your ruler? Sure, you can.', zh: '我能借一下你的直尺吗？当然可以。', ruleLabel: 'Could 请求用 can 回答', blocks: 'Could I...? → Sure, you can.' },
+    { en: 'How long may I keep this illustrated guide?', zh: '这本插画指南我可以借阅保留多久？', ruleLabel: 'How long 借阅必用 keep', blocks: 'How long + keep + 物品' },
+    { en: 'We did not leave until every sensor passed.', zh: '直到所有传感器都通过检查我们才离开。', ruleLabel: 'not ... until 直到……才', blocks: 'didn’t + 动原 + until' },
+    { en: 'Thank you for lending your raincoat to me.', zh: '谢谢你把雨衣借给我。', ruleLabel: 'lend sth. to sb. 借出', blocks: 'for + lending + 物 + to 人' },
+  ],
+  u3: [
+    { en: 'This curved lamp feels much softer than the old one.', zh: '这盏弧形台灯比旧的那盏柔和得多。', ruleLabel: 'much + 比较级 + than', blocks: 'much + 比较级 + than' },
+    { en: 'The more carefully you check, the fewer slips you make.', zh: '你核对得越仔细，出的差错就越少。', ruleLabel: 'The + 比较级, the + 比较级', blocks: 'The + 比较级, the + 比较级' },
+    { en: 'The lakeside trail is not as steep as the ridge.', zh: '湖边小路不如北侧山脊那样陡峭。', ruleLabel: 'not as + 原级 + as', blocks: 'not as + 原级 + as' },
+    { en: 'Of the two bridges, the east one is the wider.', zh: '两座石桥中，东边那座更宽敞。', ruleLabel: 'the + 比较级 + of the two', blocks: 'Of the two + the + 比较级' },
+    { en: 'The canal water is becoming clearer and clearer.', zh: '运河的河水正变得越来越清澈。', ruleLabel: '比较级 + and + 比较级', blocks: '比较级 + and + 比较级' },
+  ],
+  u4: [
+    { en: 'The Yangtze is one of the longest rivers in Asia.', zh: '长江是亚洲最长的河流之一。', ruleLabel: 'one of + the + 最高级 + 复数', blocks: 'one of the + 最高级 + 复数' },
+    { en: 'The Yellow River is the second longest river in China.', zh: '黄河是中国第二长河。', ruleLabel: 'the + 序数词 + 最高级', blocks: 'the + 序数词 + 最高级' },
+    { en: 'This sunroom is my best place to read calmly.', zh: '这间阳光房是我安静阅读的最佳去处。', ruleLabel: '物主代词后最高级去 the', blocks: 'my + 最高级(无the)' },
+    { en: 'We labeled every jar in order not to mix them.', zh: '我们给每个罐子贴上标签以免弄混。', ruleLabel: 'in order not to + 动原', blocks: 'in order not to + 动原' },
+    { en: 'Thanks for helping me sort the reading cards.', zh: '谢谢你帮我整理阅读卡片。', ruleLabel: 'Thanks for + V-ing', blocks: 'Thanks for + V-ing' },
+  ],
+  u5: [
+    { en: 'What helpful advice our mentor shared today!', zh: '导师今天分享的建议多么有帮助啊！', ruleLabel: 'What + adj. + 不可数名词', blocks: 'What + adj. + 不可数(无a)' },
+    { en: 'What an unforgettable walk we had by the canal!', zh: '我们在运河边度过了多么难忘的一次漫步啊！', ruleLabel: 'What an + 元音音素单数', blocks: 'What an + adj. + 单数' },
+    { en: 'How peacefully the snowy owls glide across the valley!', zh: '雪鸮滑过山谷的姿态多么宁静啊！', ruleLabel: 'How + 副词 + 主谓', blocks: 'How + adv. + 主谓' },
+    { en: 'We still have a few minutes before the hall opens.', zh: '离展厅开放我们还有几分钟余量。', ruleLabel: 'a few + 可数复数表肯定', blocks: 'a few + 可数复数' },
+    { en: 'This canvas pack is much too heavy for a child.', zh: '这个帆布包对小孩子来说实在太重了。', ruleLabel: 'much too + 形容词', blocks: 'much too + adj.' },
+  ],
+  u6: [
+    { en: 'There is going to be an astronomy night on Saturday.', zh: '周六将举办一场露天观星之夜。', ruleLabel: 'There is going to be', blocks: 'There is going to be(无have)' },
+    { en: 'Lucas promised not to be late for morning reading.', zh: '卢卡斯承诺早读不再迟到。', ruleLabel: 'promise + not to do', blocks: 'promise + not to + 动原' },
+    { en: 'Boys and girls, please help yourselves to the tea.', zh: '同学们，请随便享用桌上的热茶吧。', ruleLabel: '复数称呼配 yourselves', blocks: 'help + yourselves + to' },
+    { en: 'Grandma taught herself to edit short travel clips.', zh: '奶奶自学了剪辑旅行短视频。', ruleLabel: 'teach oneself 自学', blocks: '主语 + taught + 反身代词' },
+    { en: 'Ben assembled the wooden glider completely by himself.', zh: '本完全靠自己拼装好了木质滑翔机。', ruleLabel: 'by oneself 独自完成', blocks: 'by + 反身代词' },
+  ],
+  u7: [
+    { en: 'There will be more pocket parks in ten years.', zh: '十年后将会有更多精致的口袋公园。', ruleLabel: 'There will be + in 时段', blocks: 'There will be + in + 时间段' },
+    { en: 'There will be less air pollution with clean buses.', zh: '随着环保公交普及，空气污染会更少。', ruleLabel: 'less + 不可数名词', blocks: 'less + 不可数名词' },
+    { en: 'We will see fewer noisy trucks along the avenue.', zh: '我们将看到大道上吵闹的卡车更少。', ruleLabel: 'fewer + 可数复数', blocks: 'fewer + 可数复数' },
+    { en: 'Our solar project will be ready in two weeks.', zh: '我们的太阳能项目将在两周后就绪。', ruleLabel: '将来时 in + 一段时间', blocks: 'will be + in + 时间段' },
+    { en: 'Will there be more reading stations? Yes, there will.', zh: '会有更多阅读站吗？是的，会的。', ruleLabel: 'Will there be 肯定答法', blocks: 'Will there be? → Yes, there will.' },
+  ],
+  u8: [
+    { en: 'If it rains tomorrow, our club will rehearse indoors.', zh: '如果明天下雨，我们社团就在室内排练。', ruleLabel: 'if 条件句主将从现', blocks: 'If + 一般现在, 主句 will' },
+    { en: 'We will not reach the top unless we leave now.', zh: '除非现在出发，否则我们登不到山顶。', ruleLabel: 'unless = if ... not', blocks: '主句 will + unless + 一般现在' },
+    { en: 'It is truly kind of you to share neat notes.', zh: '你能分享工整的笔记真是太热心了。', ruleLabel: '品格用 It is adj. of sb.', blocks: 'It is + 品格adj. + of sb. + to do' },
+    { en: 'It is helpful for students to split long syllables.', zh: '拆分长词音节对同学们非常有帮助。', ruleLabel: '事情性质用 for sb.', blocks: 'It is + 性质adj. + for sb. + to do' },
+    { en: 'The ancient silk gallery is well worth visiting.', zh: '这座古老丝绸展厅非常值得一逛。', ruleLabel: 'be well worth doing', blocks: 'be worth + V-ing' },
+  ],
+};
+
+function resolveGoldenUnitKey(unitId: string): string {
+  const norm = (unitId || '').trim().toLowerCase();
+  if (norm in UNIT_GOLDEN_SENTENCES) return norm;
+  const uMatch = norm.match(/(?:g8a-)?(?:unit|u)[-_]?([1-8])/);
+  if (uMatch) return `u${uMatch[1]}`;
+  if (/^g7|^gram-pre-|^foundation/.test(norm)) return 'g7';
+  return 'u1';
+}
+
+/**
+ * Returns 5–6 audio-ready Golden Pattern Sentences for a unit (`g7`, `u1`..`u8`, or moduleId),
+ * smoothly adapted by grade band (`primary` / `junior` / `senior`) for Sandbox Hit Broadcasts
+ * and Sentence Notebook drills.
+ */
+export function getUnitGoldenSentences(
+  unitId: string,
+  gradeBand?: GradeBand
+): GoldenPatternEntry[] {
+  const key = resolveGoldenUnitKey(unitId);
+  const base = UNIT_GOLDEN_SENTENCES[key] || UNIT_GOLDEN_SENTENCES.u1;
+  if (gradeBand === 'primary') {
+    return base.slice(0, 4).map((entry) => ({
+      ...entry,
+      ruleLabel: `金句模版 · ${entry.ruleLabel}`,
+    }));
+  }
+  if (gradeBand === 'senior') {
+    return base.map((entry) => ({
+      ...entry,
+      ruleLabel: `高阶迁移 · ${entry.ruleLabel}`,
+    }));
+  }
+  return base.map((entry) => ({ ...entry }));
+}

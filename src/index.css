@@ -9829,6 +9829,600 @@ h1, h2, h3, h4 {
   }
 }
 
+/* v18c: Sandbox Vocab-Hit Floating Word Callout (#roam-hit-word-callout) & Toggle (#btn-roam-hit-speech) */
+@keyframes roamHitWordIn {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 6px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+}
+
+#roam-hit-word-callout {
+  position: absolute;
+  left: 50%;
+  top: 126px;
+  transform: translateX(-50%);
+  z-index: 28;
+  pointer-events: none;
+  max-width: min(460px, calc(100% - 28px));
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: baseline;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 6px 13px;
+  border-radius: 999px;
+  background: rgba(12, 17, 26, 0.92);
+  border: 1px solid rgba(226, 184, 107, 0.52);
+  border-left: 3px solid var(--v13-gold);
+  box-shadow: inset 0 1px 0 rgba(255, 245, 215, 0.14), 0 8px 22px rgba(0, 0, 0, 0.56);
+  color: var(--v13-ink);
+  font-size: 13px;
+  line-height: 1.35;
+  text-align: center;
+  contain: layout style;
+  animation: roamHitWordIn 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+#roam-hit-word-callout .hit-word-en {
+  font-family: var(--font-hud);
+  font-size: 15px;
+  font-weight: 900;
+  color: #F4F6FA;
+  letter-spacing: 0.02em;
+}
+
+#roam-hit-word-callout .hit-word-ipa {
+  font-family: var(--font-ipa);
+  font-size: 12px;
+  font-weight: 600;
+  color: #7DD3FC;
+}
+
+#roam-hit-word-callout .hit-word-zh {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #F0CF8E;
+}
+
+#btn-roam-hit-speech {
+  font-family: var(--font-hud);
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  touch-action: manipulation;
+}
+
+@media (max-width: 768px) {
+  #roam-hit-word-callout {
+    top: calc(162px + env(safe-area-inset-top));
+    max-width: calc(100% - 28px);
+    padding: 5px 11px;
+    gap: 5px;
+    font-size: 12px;
+  }
+
+  #roam-hit-word-callout .hit-word-en {
+    font-size: 14px;
+  }
+
+  #roam-hit-word-callout .hit-word-ipa,
+  #roam-hit-word-callout .hit-word-zh {
+    font-size: 11.5px;
+  }
+
+  :root[data-platform="wechat_mp"] #roam-hit-word-callout {
+    top: max(190px, calc(var(--wx-capsule-top) + var(--wx-capsule-height) + 154px));
+  }
+}
+
+@media (max-height: 520px) and (max-width: 960px) {
+  #roam-hit-word-callout {
+    top: 56px;
+    padding: 4px 10px;
+    font-size: 11.5px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #roam-hit-word-callout {
+    animation: none;
+  }
+}
+
+/* ==========================================================================
+   === v19: 4-Step Grammar & Sentence Production Workshop + Guided Block Writing ===
+   Visual Formula Bricks · Tap-to-Build Chunks · 2-Step Surgery · Golden Sentence Notebook
+   Flagship Matte Carbon (#090C11 / #10151E) + Brushed Champagne Gold (#E2B86B) · 0 mobile blur!
+   ========================================================================== */
+
+/* 0. Sandbox Golden Pattern Hit Callout Extensions */
+#roam-hit-word-callout .hit-word-rule-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(226, 184, 107, 0.16);
+  border: 1px solid rgba(226, 184, 107, 0.45);
+  color: #F0CF8E;
+  font-size: 10.5px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+#roam-hit-word-callout .hit-word-blocks {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px;
+  font-family: var(--font-hud);
+  font-size: 13px;
+  font-weight: 800;
+  color: #F4F6FA;
+}
+
+/* 1. Step 1 — True 3-Second Visual Formula Lego Bricks */
+.gram-brick-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.gram-brick {
+  display: inline-flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  padding: 8px 12px;
+  border-radius: 9px;
+  background: #131924;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-top: 2.5px solid rgba(255, 255, 255, 0.24);
+  box-shadow: var(--v13-specular);
+  color: var(--v13-ink);
+  font-size: 13.5px;
+  font-weight: 800;
+  line-height: 1.35;
+}
+
+.gram-brick--signal {
+  background: rgba(14, 42, 62, 0.65);
+  border-color: rgba(56, 189, 248, 0.34);
+  border-top-color: #38BDF8;
+  color: #BAE6FD;
+}
+
+.gram-brick--subject {
+  background: rgba(22, 29, 42, 0.92);
+  border-color: rgba(203, 213, 225, 0.26);
+  border-top-color: #CBD5E1;
+  color: #F4F6FA;
+}
+
+.gram-brick--verb {
+  background: rgba(226, 184, 107, 0.12);
+  border-color: rgba(226, 184, 107, 0.44);
+  border-top-color: #E2B86B;
+  color: #F0CF8E;
+}
+
+.gram-brick--object {
+  background: rgba(16, 56, 48, 0.56);
+  border-color: rgba(52, 211, 153, 0.34);
+  border-top-color: #34D399;
+  color: #A7F3D0;
+}
+
+.gram-brick--trap {
+  background: rgba(68, 22, 34, 0.58);
+  border: 1.5px dashed rgba(251, 113, 133, 0.56);
+  border-top: 2.5px solid #FB7185;
+  color: #FECDD3;
+}
+
+.gram-compare-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.gram-compare-bad,
+.gram-compare-good {
+  padding: 11px 13px;
+  border-radius: 10px;
+  background: var(--v13-inset);
+  border: 1px solid var(--v13-rim);
+  font-size: 13.5px;
+  line-height: 1.5;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.gram-compare-bad {
+  border-left: 3px solid #FB7185;
+  color: #FECDD3;
+}
+
+.gram-compare-good {
+  border-left: 3px solid #10B981;
+  color: #D1FAE5;
+}
+
+.gram-slash-read {
+  padding: 10px 13px;
+  border-radius: 9px;
+  background: rgba(56, 189, 248, 0.08);
+  border: 1px solid rgba(56, 189, 248, 0.28);
+  color: #E0F2FE;
+  font-family: var(--font-hud);
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  line-height: 1.55;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+/* 2. Step 2 — Dynamic Tap-to-Build Sentence Chunks (#gram-sentence-build-board) */
+#gram-sentence-build-board {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.sentence-build-tray {
+  min-height: 64px;
+  padding: 10px 12px;
+  border-radius: 11px;
+  background: var(--v13-inset);
+  border: 1.5px dashed rgba(226, 184, 107, 0.38);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+  box-sizing: border-box;
+}
+
+.sentence-chunk-pool {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 0;
+}
+
+.sentence-chunk-chip {
+  min-height: 40px;
+  padding: 7px 13px;
+  border-radius: 9px;
+  background: #161D2A;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  box-shadow: var(--v13-specular), 0 3px 10px rgba(0, 0, 0, 0.30);
+  color: var(--v13-ink);
+  font-size: 14.5px;
+  font-weight: 700;
+  line-height: 1.3;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform 0.08s ease, border-color 0.14s ease, background 0.14s ease, color 0.14s ease;
+}
+
+.sentence-chunk-chip:hover:not(:disabled) {
+  background: #1E2738;
+  border-color: var(--v13-gold-rim);
+}
+
+.sentence-chunk-chip:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+.sentence-chunk-chip--in-tray {
+  background: rgba(226, 184, 107, 0.13);
+  border-color: var(--v13-gold);
+  color: var(--v13-gold-hi);
+}
+
+.sentence-chunk-chip--misplaced {
+  background: rgba(251, 113, 133, 0.16) !important;
+  border-color: #FB7185 !important;
+  color: #FFE4E6 !important;
+}
+
+.sentence-chunk-chip--trap {
+  background: rgba(245, 158, 11, 0.14) !important;
+  border: 1.5px dashed #F59E0B !important;
+  color: #FDE68A !important;
+}
+
+/* 3. Step 3 — 2-Step Interactive Sentence Surgery (#gram-sentence-surgery-board) */
+#gram-sentence-surgery-board {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.surgery-token-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--v13-inset);
+  border: 1px solid var(--v13-rim-strong);
+  line-height: 1.6;
+}
+
+.surgery-token {
+  min-height: 38px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  color: var(--v13-ink);
+  font-size: 15.5px;
+  font-weight: 600;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease, transform 0.08s ease;
+}
+
+.surgery-token:hover:not(:disabled) {
+  background: rgba(56, 189, 248, 0.12);
+  border-color: rgba(56, 189, 248, 0.45);
+}
+
+.surgery-token:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+.surgery-token--selected {
+  background: rgba(56, 189, 248, 0.18) !important;
+  border-color: #38BDF8 !important;
+  color: #E0F2FE !important;
+}
+
+.surgery-token--bug {
+  background: rgba(251, 113, 133, 0.20) !important;
+  border-color: #FB7185 !important;
+  color: #FFE4E6 !important;
+  text-decoration: underline wavy #FB7185;
+  text-underline-offset: 3px;
+}
+
+.surgery-token--healed {
+  background: rgba(16, 185, 129, 0.18) !important;
+  border-color: #34D399 !important;
+  color: #A7F3D0 !important;
+  font-weight: 800;
+}
+
+.surgery-fix-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 11px 13px;
+  border-radius: 10px;
+  background: rgba(226, 184, 107, 0.07);
+  border: 1px solid var(--v13-gold-rim);
+}
+
+.surgery-fix-chip {
+  min-height: 42px;
+  padding: 7px 14px;
+  border-radius: 9px;
+  background: #161D2A;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: var(--v13-ink);
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: border-color 0.14s ease, background 0.14s ease, transform 0.08s ease;
+}
+
+.surgery-fix-chip:hover:not(:disabled) {
+  background: #1E2738;
+  border-color: var(--v13-gold);
+  color: var(--v13-gold-hi);
+}
+
+.surgery-fix-chip:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+/* 4. Guided 3-Paragraph Block Writing, Golden Sentence Notebook & Anti-Spam Evaluator */
+#writing-guided-builder {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.guided-writing-card {
+  padding: 13px 15px;
+  border-radius: 11px;
+  background: var(--v13-surface);
+  border: 1px solid var(--v13-rim);
+  border-left: 3px solid rgba(226, 184, 107, 0.48);
+  box-shadow: var(--v13-specular);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.guided-branch-chip {
+  min-height: 40px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: #161D2A;
+  border: 1px solid var(--v13-rim-strong);
+  color: var(--v13-ink-2);
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.45;
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: border-color 0.14s ease, background 0.14s ease, color 0.14s ease;
+}
+
+.guided-branch-chip:hover {
+  background: #1D2638;
+  color: var(--v13-ink);
+}
+
+.guided-branch-chip.active {
+  background: var(--v13-gold-soft);
+  border-color: var(--v13-gold);
+  color: var(--v13-ink);
+  font-weight: 700;
+}
+
+#writing-notebook-panel,
+#speaking-notebook-strip {
+  padding: 13px 15px;
+  border-radius: 12px;
+  background: var(--v13-surface);
+  border: 1px solid rgba(226, 184, 107, 0.28);
+  box-shadow: var(--v13-specular);
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.notebook-sentence-chip {
+  min-height: 40px;
+  padding: 8px 12px;
+  border-radius: 9px;
+  background: #161D2A;
+  border: 1px solid var(--v13-rim-strong);
+  color: var(--v13-ink);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.45;
+  text-align: left;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+
+.notebook-sentence-chip:hover {
+  background: #1E283B;
+  border-color: var(--v13-gold-rim);
+}
+
+.writing-spam-alert {
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgba(58, 36, 9, 0.94);
+  border: 1px solid rgba(245, 158, 11, 0.65);
+  border-left: 3.5px solid #F59E0B;
+  color: #FEF3C7;
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.writing-sentence-issue {
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: var(--v13-inset);
+  border: 1px solid rgba(251, 113, 133, 0.32);
+  border-left: 3px solid #FB7185;
+  color: var(--v13-ink);
+  font-size: 13px;
+  line-height: 1.5;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+/* 5. Parent Dashboard Dual Recognition vs Production Strip */
+.parent-gram-dual-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.parent-gram-dual-item {
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: #0C1018;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+@media (max-width: 768px) {
+  .gram-compare-grid,
+  .parent-gram-dual-grid {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+
+  .sentence-chunk-chip {
+    min-height: 44px;
+    padding: 8px 12px;
+    font-size: 14px;
+  }
+
+  .surgery-token-row {
+    padding: 12px 11px;
+    gap: 5px;
+  }
+
+  .surgery-token {
+    min-height: 42px;
+    padding: 6px 9px;
+    font-size: 14.5px;
+  }
+
+  .surgery-fix-chip {
+    min-height: 44px;
+    padding: 8px 12px;
+  }
+
+  .guided-writing-card,
+  #writing-notebook-panel,
+  #speaking-notebook-strip {
+    padding: 12px 12px;
+  }
+}
+
 /* ==========================================================================
    === STARLIGHT ATELIER (Girls' Universe) ===
    《星穹手账 · 梦想咖啡与时尚学院》 Scoped Twilight-Plum + Lavender-Rose + Champagne Gold Theme
@@ -11473,6 +12067,97 @@ h1, h2, h3, h4 {
 .grammar-lab-shell.is-starlight .mission-timer-bar.is-paused .mission-timer-clock,
 .grammar-lab-shell.is-starlight .mission-timer-bar.is-paused .mission-timer-value {
   color: #075985;
+}
+
+/* v19 Starlight Warm Champagne Ivory Silk Overrides for 4-Step Grammar & Sentence Workshop */
+.starlight-app .gram-brick,
+.grammar-lab-shell.is-starlight .gram-brick {
+  background: #FFFFFF;
+  border-color: rgba(186, 138, 152, 0.28);
+  color: #2B1E34;
+  box-shadow: 0 3px 10px rgba(74, 42, 66, 0.06);
+}
+
+.starlight-app .gram-brick--signal,
+.grammar-lab-shell.is-starlight .gram-brick--signal {
+  background: #F0F9FF;
+  border-color: rgba(14, 165, 233, 0.34);
+  color: #075985;
+}
+
+.starlight-app .gram-brick--verb,
+.grammar-lab-shell.is-starlight .gram-brick--verb {
+  background: #FFF9EB;
+  border-color: rgba(182, 130, 54, 0.42);
+  color: #7C4D12;
+}
+
+.starlight-app .gram-brick--object,
+.grammar-lab-shell.is-starlight .gram-brick--object {
+  background: #ECFDF5;
+  border-color: rgba(15, 157, 138, 0.36);
+  color: #065F46;
+}
+
+.starlight-app .gram-brick--trap,
+.grammar-lab-shell.is-starlight .gram-brick--trap {
+  background: #FFF1F2;
+  border-color: rgba(225, 29, 72, 0.44);
+  color: #9F1239;
+}
+
+.starlight-app .gram-compare-bad,
+.grammar-lab-shell.is-starlight .gram-compare-bad {
+  background: #FFF5F6;
+  border-color: rgba(225, 29, 72, 0.24);
+  color: #9F1239;
+}
+
+.starlight-app .gram-compare-good,
+.grammar-lab-shell.is-starlight .gram-compare-good {
+  background: #F0FDF8;
+  border-color: rgba(15, 157, 138, 0.26);
+  color: #065F46;
+}
+
+.starlight-app .gram-slash-read,
+.grammar-lab-shell.is-starlight .gram-slash-read {
+  background: #F3F8FF;
+  border-color: rgba(37, 99, 235, 0.24);
+  color: #1E3A8A;
+}
+
+.starlight-app .sentence-build-tray,
+.starlight-app .surgery-token-row,
+.grammar-lab-shell.is-starlight .sentence-build-tray,
+.grammar-lab-shell.is-starlight .surgery-token-row {
+  background: #FAF3EE;
+  border-color: rgba(198, 138, 154, 0.42);
+}
+
+.starlight-app .sentence-chunk-chip,
+.starlight-app .surgery-token,
+.starlight-app .surgery-fix-chip,
+.grammar-lab-shell.is-starlight .sentence-chunk-chip,
+.grammar-lab-shell.is-starlight .surgery-token,
+.grammar-lab-shell.is-starlight .surgery-fix-chip {
+  background: #FFFFFF;
+  border-color: rgba(186, 138, 152, 0.34);
+  color: #2B1E34;
+  box-shadow: 0 2px 8px rgba(74, 42, 66, 0.06);
+}
+
+.starlight-app .sentence-chunk-chip--in-tray,
+.grammar-lab-shell.is-starlight .sentence-chunk-chip--in-tray {
+  background: #FEF3F6;
+  border-color: #C86382;
+  color: #6B2A43;
+}
+
+.starlight-app .surgery-fix-bar,
+.grammar-lab-shell.is-starlight .surgery-fix-bar {
+  background: #FFF9F0;
+  border-color: rgba(182, 130, 54, 0.42);
 }
 
 /* ==========================================================================

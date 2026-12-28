@@ -13,7 +13,7 @@ import type {
   VocabWord,
   WrongBounty,
 } from '../types/game';
-import { classifyVocabTransferMastery } from './antiMemorizeEngine';
+import { classifyVocabTransferMastery, getTransferMasterySummary } from './antiMemorizeEngine';
 
 const STORAGE_PREFIX = 'delta_lexicon_save_v1_';
 const SESSION_KEY = 'delta_lexicon_active_account_v1';
@@ -822,9 +822,11 @@ export function estimateExamScore(state: PlayerState): {
   };
 }
 
-export function generateParentReportMarkdown(state: PlayerState): string {
+export function generateParentReportMarkdown(state: PlayerState, accountId?: string): string {
   const today = getTodayKey();
   const est = estimateExamScore(state);
+  const resolvedAcc = accountId || getActiveAccountId() || 'default';
+  const transferSummary = getTransferMasterySummary(resolvedAcc, state.vocabMastery);
   const rank = RANK_LADDER[state.rankIndex];
   const activeBounties = state.wrongBounties.filter((b) => !b.defeated);
   const totalMinutes = Math.round(
@@ -843,6 +845,7 @@ export function generateParentReportMarkdown(state: PlayerState): string {
     `- **累计真实专注时长**：${totalMinutes} 分钟`,
     `- **海淀初二上期末预估分（满分100）**：**${est.projected} / 100**（听力理解 ${est.dims.listening}%[25分] · 词汇 ${est.dims.vocab}% · 语法/短文填空 ${est.dims.grammar}% · 完形 ${est.dims.cloze}% · 阅读/匹配/阅读表达 ${est.dims.reading}% · 写作 ${est.dims.writing}%）`,
     `- **单词真掌握度（防背题迁移漏斗）**：仅初见 ${est.exposedCount} 词 / 跨题型验证 ${est.transferVerifiedCount} 词 / **跨日真掌握 ${est.trueMasteredCount} 词**（实拼过关 ${est.spelledCount}/${VOCAB_LIST.length} 词）`,
+    `- **语法识别 vs 产出实操**：四选一识别率 **${transferSummary.grammarRecognitionPct}%**（${transferSummary.grammarRecognitionAttempts} 次）｜拼句/病句手术实操率 **${transferSummary.grammarProductionPct}%**（${transferSummary.grammarProductionAttempts} 次）｜王牌句型本已收录 **${transferSummary.notebookSentenceCount}** 句`,
     '',
     '## 一、高危错题复盘清单（待家长抽查）',
     activeBounties.length === 0
