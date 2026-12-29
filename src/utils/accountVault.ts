@@ -57,6 +57,7 @@ const GLOBAL_NON_ACCOUNT_KEYS = new Set<string>([
   'delta_lexicon_active_account_v1',
   'apex_unit_mission_time_min_v1',
   'apex_global_streak_reminder_v1',
+  'apex_cloud_api_base_v1',
 ]);
 
 interface PersistedPasscodeRecord {
@@ -143,6 +144,7 @@ function getIndexedDBSafe(): IDBFactory | null {
 
 function isAllowedAppStorageKey(key: string): boolean {
   if (!key || GLOBAL_NON_ACCOUNT_KEYS.has(key)) return false;
+  if (key.startsWith('apex_cloud_session_v1_')) return false;
   return ALLOWED_NAMESPACE_PREFIXES.some((prefix) => key.startsWith(prefix));
 }
 
@@ -727,7 +729,7 @@ export async function restoreAccountFromIndexedDBIfMissing(accountId: string): P
 // 4. CHECKSUMMED JSON & `APEX-SYNC-v1:<base64>` EXPORT / IMPORT
 // ============================================================================
 
-function buildAccountSnapshotObject(accountId: string): AccountVaultSnapshot {
+export function buildAccountSnapshotObject(accountId: string): AccountVaultSnapshot {
   const safeId = normalizeAccountId(accountId) || 'default';
   const entries = listAllAccountStorageEntries(safeId);
   const checksum = computeCanonicalEntriesChecksum(safeId, entries);

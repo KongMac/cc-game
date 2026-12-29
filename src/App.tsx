@@ -170,6 +170,12 @@ import {
   restoreAccountFromIndexedDBIfMissing,
 } from './utils/accountVault';
 import {
+  cloudPullAndRestore,
+  cloudPushSnapshot,
+  getCloudApiBase,
+  loadCloudSession,
+} from './utils/cloudVaultSync';
+import {
   isGuestAutoEntryRequested,
   isWeChatMpFreeReviewMode,
   isWeChatMpLearningMode,
@@ -1018,26 +1024,36 @@ export function App() {
     setActiveTab('vocab');
   };
 
-  // Transparent Safari-ITP / LocalStorage disaster-recovery healing from IndexedDB on login/mount
+  // Transparent Safari-ITP / LocalStorage disaster-recovery healing from IndexedDB + Cloud ECS pull on login/mount
   useEffect(() => {
     if (!accountId) return;
     let cancelled = false;
+    const rehydrateFromLocal = () => {
+      setState(loadPlayerState(accountId));
+      setEco(loadEcosystemSave(accountId));
+      setCurriculum(loadCurriculumSettings(accountId));
+      setRegionProfile(loadRegionStudyProfile(accountId));
+      setCosmetics(loadCosmeticsSave(accountId));
+      setEnvPrefs(loadBattlefieldEnvPrefs(accountId));
+      setTournamentState(loadTournamentState(accountId));
+      setSubscriptionState(loadSubscriptionState(accountId));
+      setGachaState(ensureGuestMpGachaStarterKey(accountId));
+      setGemVaultTick((t) => t + 1);
+    };
     void (async () => {
       try {
         const restored = await restoreAccountFromIndexedDBIfMissing(accountId);
         if (cancelled) return;
         if (restored) {
-          setState(loadPlayerState(accountId));
-          setEco(loadEcosystemSave(accountId));
-          setCurriculum(loadCurriculumSettings(accountId));
-          setRegionProfile(loadRegionStudyProfile(accountId));
-          setCosmetics(loadCosmeticsSave(accountId));
-          setEnvPrefs(loadBattlefieldEnvPrefs(accountId));
-          setTournamentState(loadTournamentState(accountId));
-          setSubscriptionState(loadSubscriptionState(accountId));
-          setGachaState(ensureGuestMpGachaStarterKey(accountId));
-          setGemVaultTick((t) => t + 1);
+          rehydrateFromLocal();
           showToast('已从本地 IndexedDB 灾备库自动恢复账号进度！');
+        }
+        if (getCloudApiBase() && loadCloudSession(accountId)) {
+          const cloudPull = await cloudPullAndRestore(accountId, false);
+          if (!cancelled && cloudPull.ok && cloudPull.restored) {
+            rehydrateFromLocal();
+            showToast('已从阿里云端同步最新学习档案！');
+          }
         }
       } finally {
         if (!cancelled) {
@@ -1080,12 +1096,15 @@ export function App() {
     if (canPersistAccount && accountId) saveBattlefieldEnvPrefs(accountId, envPrefs);
   }, [accountId, canPersistAccount, envPrefs]);
 
-  // Debounced IndexedDB disaster-recovery mirror (1.5s settle window to prevent I/O thrash)
+  // Debounced IndexedDB disaster-recovery mirror + silent Aliyun ECS cloud push (1.5s settle window)
   useEffect(() => {
     if (!canPersistAccount || !accountId) return;
     void gemVaultTick;
     const tid = window.setTimeout(() => {
       void mirrorAccountToIndexedDB(accountId);
+      if (getCloudApiBase() && loadCloudSession(accountId)) {
+        void cloudPushSnapshot(accountId, false);
+      }
     }, 1500);
     return () => window.clearTimeout(tid);
   }, [

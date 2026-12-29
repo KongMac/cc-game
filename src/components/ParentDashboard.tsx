@@ -103,6 +103,15 @@ import {
   registerAccountPasscode,
 } from '../utils/accountVault';
 import {
+  checkCloudHealth,
+  cloudPullAndRestore,
+  cloudPushSnapshot,
+  formatSyncTimeLabel,
+  getCloudApiBase,
+  loadCloudSession,
+  setCloudApiBase,
+} from '../utils/cloudVaultSync';
+import {
   getAntiMemorizeStats,
   getListeningAnalyticsSummary,
   getTransferMasterySummary,
@@ -594,6 +603,73 @@ export function ParentDashboard({
   const [newPasscode, setNewPasscode] = useState('');
   const [confirmPasscode, setConfirmPasscode] = useState('');
   const [passcodeSaving, setPasscodeSaving] = useState(false);
+
+  // Aliyun ECS Cloud Sync panel state
+  const [cloudApiInput, setCloudApiInput] = useState<string>(() => getCloudApiBase());
+  const [cloudBusy, setCloudBusy] = useState(false);
+  const [cloudMsg, setCloudMsg] = useState('');
+  const [cloudErr, setCloudErr] = useState('');
+
+  const cloudSession = useMemo(() => {
+    void vaultRev;
+    return loadCloudSession(resolvedAccountId);
+  }, [resolvedAccountId, vaultRev]);
+
+  const handleTestAndSaveCloudApi = async () => {
+    setCloudBusy(true);
+    setCloudMsg('');
+    setCloudErr('');
+    const trimmed = cloudApiInput.trim();
+    if (!trimmed) {
+      setCloudApiBase('');
+      setCloudMsg('已清空云端地址，切换为纯本地离线模式');
+      setCloudBusy(false);
+      setVaultRev((r) => r + 1);
+      return;
+    }
+    const health = await checkCloudHealth(trimmed);
+    setCloudBusy(false);
+    if (!health.ok) {
+      setCloudErr(health.error || '无法连接到阿里云 ECS 服务器');
+      return;
+    }
+    const saved = setCloudApiBase(trimmed);
+    setCloudApiInput(saved);
+    setCloudMsg(`已绑定阿里云 ECS（${health.latencyMs}ms）：${saved}`);
+    setVaultRev((r) => r + 1);
+  };
+
+  const handleManualCloudPush = async () => {
+    setCloudBusy(true);
+    setCloudMsg('');
+    setCloudErr('');
+    const res = await cloudPushSnapshot(resolvedAccountId, true);
+    setCloudBusy(false);
+    if (!res.ok) {
+      setCloudErr(res.error || '尚未登录云端会话，请退出后用账号密码登录一次即可开启同步');
+      return;
+    }
+    setCloudMsg(`已同步到阿里云 ECS（版本 #${res.revision || 1}）`);
+    setVaultRev((r) => r + 1);
+  };
+
+  const handleManualCloudPull = async () => {
+    setCloudBusy(true);
+    setCloudMsg('');
+    setCloudErr('');
+    const res = await cloudPullAndRestore(resolvedAccountId, true);
+    setCloudBusy(false);
+    if (!res.ok) {
+      setCloudErr(res.error || '从云端拉取失败');
+      return;
+    }
+    if (!res.restored) {
+      setCloudMsg('云端暂无历史档案，可先点击「立即上传到云端」');
+      return;
+    }
+    setCloudMsg(`已从阿里云拉取并恢复 ${res.restoredKeys || 0} 项数据，刷新页面后立即生效`);
+    setVaultRev((r) => r + 1);
+  };
 
   const accountHasPasscode = useMemo(() => {
     void vaultRev;
@@ -2948,6 +3024,26 @@ export function ParentDashboard({
                 当前账号：{resolvedAccountId}
               </span>
               <span
+                id="parent-cloud-sync-status"
+                className="tag"
+                style={{
+                  fontSize: 11,
+                  background: getCloudApiBase()
+                    ? 'rgba(45, 212, 138, 0.14)'
+                    : 'rgba(148, 163, 184, 0.14)',
+                  border: getCloudApiBase()
+                    ? '1px solid rgba(45, 212, 138, 0.36)'
+                    : '1px solid rgba(148, 163, 184, 0.32)',
+                  color: getCloudApiBase() ? '#6EE7B7' : '#CBD5E1',
+                }}
+              >
+                {getCloudApiBase()
+                  ? cloudSession?.lastSyncedAt
+                    ? `阿里云已同步 · ${formatSyncTimeLabel(cloudSession.lastSyncedAt)}`
+                    : '阿里云已绑定'
+                  : '纯本地模式'}
+              </span>
+              <span
                 id="parent-vault-passcode-status"
                 className="tag"
                 style={{
@@ -2980,6 +3076,85 @@ export function ParentDashboard({
               全量打包词库、20 阶语法、100 分单元卷、听力热力图、王牌句型本、装备与星穹手账，支持 JSON 文件下载与跨设备同步码（APEX-SYNC-v1）一键迁移，防浏览器清缓存丢进度。
             </p>
           </div>
+        </div>
+
+        {/* Aliyun ECS Cloud Sync Configuration & Manual Sync Strip */}
+        <div
+          id="parent-cloud-ecs-panel"
+          style={{
+            padding: '12px 14px',
+            borderRadius: 10,
+            background: 'rgba(15, 23, 36, 0.72)',
+            border: '1px solid rgba(45, 212, 138, 0.24)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 10,
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+            <strong style={{ fontSize: 13, color: '#E2E8F0' }}>
+              阿里云 ECS 云端自动同步（跨设备实时存档 + 断网本地兜底）
+            </strong>
+            {cloudSession?.lastRevision ? (
+              <span style={{ fontSize: 11.5, fontFamily: 'var(--font-mono)', color: '#6EE7B7' }}>
+                云端版本 #{cloudSession.lastRevision}
+              </span>
+            ) : null}
+          </div>
+
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+            <input
+              id="input-parent-cloud-api"
+              type="url"
+              className="tactical-input"
+              style={{ flex: '1 1 240px', minWidth: 200 }}
+              placeholder="填入阿里云 ECS 域名，例如 https://api.yourdomain.com"
+              value={cloudApiInput}
+              onChange={(e) => {
+                setCloudApiInput(e.target.value);
+                setCloudErr('');
+                setCloudMsg('');
+              }}
+            />
+            <button
+              id="btn-parent-cloud-save"
+              type="button"
+              className="btn btn-primary btn-sm"
+              disabled={cloudBusy}
+              onClick={handleTestAndSaveCloudApi}
+            >
+              {cloudBusy ? '检测中...' : '测试并绑定'}
+            </button>
+            <button
+              id="btn-parent-cloud-push"
+              type="button"
+              className="btn btn-outline-gold btn-sm"
+              disabled={cloudBusy || !getCloudApiBase()}
+              onClick={handleManualCloudPush}
+            >
+              立即上传云端
+            </button>
+            <button
+              id="btn-parent-cloud-pull"
+              type="button"
+              className="btn btn-secondary btn-sm"
+              disabled={cloudBusy || !getCloudApiBase()}
+              onClick={handleManualCloudPull}
+            >
+              从云端拉取
+            </button>
+          </div>
+
+          {cloudErr && (
+            <div style={{ fontSize: 12, color: 'var(--accent-crimson)', fontWeight: 600 }}>
+              {cloudErr}
+            </div>
+          )}
+          {cloudMsg && (
+            <div style={{ fontSize: 12, color: '#2DD48A', fontWeight: 600 }}>
+              {cloudMsg}
+            </div>
+          )}
         </div>
 
         {/* 1-Click Export / Copy Sync Code / Mirror Action Row */}
