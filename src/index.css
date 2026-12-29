@@ -10853,6 +10853,386 @@ h1, h2, h3, h4 {
 }
 
 /* ==========================================================================
+   === v21: Hardcore Aerospace FPS Telemetry + 4-Slot Loadout Strip + Account Vault ===
+   Active Reload · Killfeed · Style Rank · Rangefinder · Quick-Charge · Balance Radar · Backup Vault
+   Flagship Matte Carbon (#090C11 / #10151E) + Brushed Champagne Gold (#E2B86B) · 0 mobile blur!
+   ========================================================================== */
+
+@keyframes killfeedSlideIn {
+  from {
+    opacity: 0;
+    transform: translateX(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes styleRankSssPulse {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.9;
+    transform: scale(1.04);
+  }
+}
+
+/* 1. Active Reload Sweet-Spot Bar (#roam-active-reload-bar) */
+#roam-active-reload-bar {
+  position: absolute;
+  left: 50%;
+  bottom: 132px;
+  transform: translateX(-50%);
+  z-index: 26;
+  width: min(260px, calc(100% - 48px));
+  height: 14px;
+  border-radius: 999px;
+  background: rgba(10, 15, 24, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.65), 0 8px 24px rgba(0, 0, 0, 0.62);
+  overflow: hidden;
+  pointer-events: none;
+  contain: layout style;
+}
+
+.active-reload-sweetspot {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: linear-gradient(90deg, rgba(226, 184, 107, 0.34), rgba(240, 207, 142, 0.88), rgba(226, 184, 107, 0.34));
+  border-left: 1.5px solid #F0CF8E;
+  border-right: 1.5px solid #F0CF8E;
+}
+
+.active-reload-cursor {
+  position: absolute;
+  top: -1px;
+  bottom: -1px;
+  width: 3px;
+  margin-left: -1.5px;
+  background: #FFFFFF;
+  box-shadow: 0 0 10px rgba(255, 255, 255, 0.95);
+  will-change: left, transform;
+}
+
+/* 2. Top-Right Tactical Killfeed (#roam-killfeed), Style Rating (#roam-style-rank) & Rangefinder */
+#roam-killfeed {
+  position: absolute;
+  top: 56px;
+  right: 12px;
+  z-index: 21;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  pointer-events: none;
+  max-width: min(272px, 52vw);
+  contain: layout style;
+}
+
+.killfeed-item {
+  max-width: 100%;
+  padding: 4px 10px;
+  border-radius: 6px;
+  background: rgba(10, 15, 24, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  border-right: 2.5px solid var(--v13-gold);
+  color: var(--v13-ink);
+  font-family: var(--font-hud);
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.44);
+  animation: killfeedSlideIn 0.18s ease-out;
+}
+
+#roam-style-rank {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 44px;
+  padding: 3px 9px;
+  border-radius: 7px;
+  background: rgba(14, 20, 30, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: #CBD5E1;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+  box-shadow: var(--v13-specular), 0 4px 14px rgba(0, 0, 0, 0.48);
+}
+
+#roam-style-rank.rank-s {
+  background: rgba(54, 38, 12, 0.92);
+  border-color: rgba(226, 184, 107, 0.72);
+  color: #F0CF8E;
+}
+
+#roam-style-rank.rank-ss {
+  background: rgba(68, 32, 12, 0.94);
+  border-color: rgba(251, 146, 60, 0.82);
+  color: #FDBA74;
+}
+
+#roam-style-rank.rank-sss {
+  background: linear-gradient(135deg, rgba(112, 18, 42, 0.96) 0%, rgba(76, 44, 12, 0.96) 100%);
+  border-color: #F0CF8E;
+  color: #FEF08A;
+  box-shadow: 0 0 18px rgba(244, 63, 94, 0.45), inset 0 1px 0 rgba(255, 251, 235, 0.35);
+  animation: styleRankSssPulse 1.5s ease-in-out infinite;
+}
+
+#roam-rangefinder {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
+  color: #7DD3FC;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.88);
+  pointer-events: none;
+  white-space: nowrap;
+  transform: translateY(-10px);
+}
+
+#btn-roam-slide,
+#btn-roam-reload {
+  min-height: 34px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(14, 20, 32, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  color: var(--v13-ink);
+  font-family: var(--font-hud);
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  cursor: pointer;
+  touch-action: manipulation;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+  transition: transform 0.08s ease, border-color 0.14s ease, background 0.14s ease;
+}
+
+#btn-roam-slide:active:not(:disabled),
+#btn-roam-reload:active:not(:disabled) {
+  transform: scale(0.94);
+  border-color: var(--v13-gold);
+}
+
+.roam-crosshair-reticle {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  z-index: 20;
+  transition: transform 0.08s ease;
+}
+
+.roam-crosshair-reticle.is-headshot-hit {
+  transform: translate(-50%, -50%) scale(1.16);
+  filter: drop-shadow(0 0 8px rgba(240, 207, 142, 0.92));
+}
+
+/* 3. Razor-Thin Lobby 4-Slot Tactical Loadout Strip (#lobby-loadout-strip — Preserves 75-80% 3D Vista!) */
+#lobby-loadout-strip {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  padding: 1px 0;
+}
+
+#lobby-loadout-strip::-webkit-scrollbar {
+  display: none;
+}
+
+.loadout-slot-chip {
+  flex: 1 1 0%;
+  min-width: 0;
+  min-height: 32px;
+  padding: 4px 8px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  color: #CBD4E1;
+  font-family: var(--font-hud);
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: border-color 0.14s ease, background 0.14s ease, color 0.14s ease;
+}
+
+.loadout-slot-chip:hover {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.22);
+  color: #F4F6FA;
+}
+
+.loadout-slot-chip--charged {
+  background: rgba(16, 185, 129, 0.11);
+  border-color: rgba(52, 211, 153, 0.42);
+  color: #D1FAE5;
+}
+
+.loadout-slot-chip--priority {
+  background: rgba(226, 184, 107, 0.14) !important;
+  border-color: var(--v13-gold) !important;
+  color: var(--v13-gold-hi) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 245, 215, 0.20);
+}
+
+.loadout-synergy-pill {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(226, 184, 107, 0.14);
+  border: 1px solid rgba(226, 184, 107, 0.46);
+  color: var(--v13-gold-hi);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* 4. Quick-Charge Micro-Drill Modal (#quick-charge-modal) & Login Backup Import Modal (#login-import-modal) */
+#quick-charge-modal,
+#login-import-modal {
+  position: relative;
+  width: min(640px, 100%);
+  max-height: min(90dvh, 780px);
+  overflow-y: auto;
+  overflow-x: clip;
+  box-sizing: border-box;
+  border-radius: 14px;
+  background: linear-gradient(180deg, #131924 0%, #0B0F17 100%);
+  border: 1px solid rgba(226, 184, 107, 0.30);
+  box-shadow: var(--v13-specular), 0 26px 64px rgba(0, 0, 0, 0.82);
+  color: var(--v13-ink);
+  contain: layout style;
+}
+
+/* 5. Parent Dashboard Executive Balance Radar & Account Backup Cards */
+#parent-balance-radar-card,
+#parent-account-backup-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.balance-bar-row {
+  display: grid;
+  grid-template-columns: minmax(76px, 110px) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 11px;
+  border-radius: 9px;
+  background: #0C1018;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  min-width: 0;
+}
+
+.balance-bar-row.is-overreliant {
+  border-color: rgba(245, 158, 11, 0.44);
+  border-left: 3px solid #F59E0B;
+}
+
+.parent-priority-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.vault-action-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+@media (max-width: 768px) {
+  #roam-active-reload-bar {
+    bottom: calc(146px + env(safe-area-inset-bottom));
+    width: min(220px, calc(100% - 40px));
+  }
+
+  #roam-killfeed {
+    top: calc(158px + env(safe-area-inset-top));
+    right: 8px;
+    max-width: 56vw;
+  }
+
+  .killfeed-item {
+    font-size: 10.5px;
+    padding: 3px 8px;
+  }
+
+  #btn-roam-slide,
+  #btn-roam-reload {
+    min-height: 38px;
+    padding: 5px 10px;
+    font-size: 11px;
+  }
+
+  .loadout-slot-chip {
+    flex: 0 0 auto;
+    min-height: 32px;
+    padding: 4px 8px;
+    font-size: 10.5px;
+  }
+
+  .parent-priority-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 7px;
+  }
+
+  .vault-action-row > button {
+    flex: 1 1 140px;
+    min-height: 42px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .killfeed-item,
+  #roam-style-rank.rank-sss {
+    animation: none;
+  }
+}
+
+/* ==========================================================================
    === STARLIGHT ATELIER (Girls' Universe) ===
    《星穹手账 · 梦想咖啡与时尚学院》 Scoped Twilight-Plum + Lavender-Rose + Champagne Gold Theme
    100% Scoped under .starlight-app / [data-universe="starlight"] — Zero Conflict w/ Tactical Universe!

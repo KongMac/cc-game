@@ -2326,6 +2326,9 @@ export function buildTacticalWeapon3D(
   const useMpDecoderGlb =
     String(archetypeInput).trim().toLowerCase() === 'mp_star_decoder' ||
     isWeChatMpLearningMode();
+  root.userData.__isMpStarDecoder = useMpDecoderGlb;
+  root.userData.__muzzleLocalPos = built.muzzlePoint.position.clone();
+  root.userData.__laserLocalPos = built.laserOrigin.position.clone();
   const glbPath = getWeaponGlbPath(archetype, useMpDecoderGlb);
   const isTouchMobile =
     typeof window !== 'undefined' &&
@@ -2407,6 +2410,8 @@ export function buildTacticalWeapon3D(
       syncPoint(built.muzzlePoint, instance.pivots.pivot_muzzle);
       syncPoint(built.ejectPoint, instance.pivots.pivot_eject);
       syncPoint(built.laserOrigin, instance.pivots.pivot_laser);
+      root.userData.__muzzleLocalPos = built.muzzlePoint.position.clone();
+      root.userData.__laserLocalPos = built.laserOrigin.position.clone();
 
       if (instance.pivots.pivot_optic) {
         instance.pivots.pivot_optic.getWorldPosition(tmpPos);
@@ -2437,6 +2442,14 @@ export function buildTacticalWeapon3D(
       }
 
       root.userData.__glbInstance = instance;
+
+      // Re-sync visible 3D loadout attachments onto exact GLB muzzle/laser/optic coordinates
+      const pendingLoadout = root.userData.__lastLoadoutLevels as
+        | Partial<Record<WeaponLoadoutSlotId, number>>
+        | undefined;
+      if (pendingLoadout) {
+        applyLoadoutAttachmentsToWeapon(root, pendingLoadout);
+      }
 
       // Apply pending skin palette if user equipped a skin/spray prior to GLB finish
       const pendingPalette = root.userData.__pendingGlbSkinPalette as
@@ -3585,4 +3598,407 @@ export function animateWeaponCosmetics3D(
     }
   }
 }
+
+export type WeaponLoadoutSlotId =
+  | 'barrel_grammar'
+  | 'radar_listening'
+  | 'optic_reading'
+  | 'core_writing';
+
+interface LoadoutAttachmentMaterials {
+  cncSteel: THREE.MeshStandardMaterial;
+  matteHousing: THREE.MeshStandardMaterial;
+  titaniumTrim: THREE.MeshStandardMaterial;
+  bronzeTrim: THREE.MeshStandardMaterial;
+  champagneGold: THREE.MeshStandardMaterial;
+  ledEmerald: THREE.MeshStandardMaterial;
+  ledAmber: THREE.MeshStandardMaterial;
+  ledGold: THREE.MeshStandardMaterial;
+  opticGlint: THREE.MeshStandardMaterial;
+}
+
+const LOADOUT_ATTACHMENTS_GROUP_NAME = '__loadoutAttachmentsGroup';
+let cachedLoadoutMats: LoadoutAttachmentMaterials | null = null;
+
+function getLoadoutAttachmentMaterials(): LoadoutAttachmentMaterials {
+  if (cachedLoadoutMats) return cachedLoadoutMats;
+
+  const isTouchMobile =
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(pointer: coarse)').matches;
+
+  const cncSteel = new THREE.MeshStandardMaterial({
+    color: 0xbac4d0,
+    metalness: 0.88,
+    roughness: 0.88,
+  });
+  applyPBRTextureSetToMaterial(cncSteel, 'gunmetal_brushed', 2, 2, 0.52, {
+    isMobile: isTouchMobile,
+    applyAlbedo: true,
+    metalness: 0.88,
+    roughness: 0.88,
+    envMapIntensity: 1.24,
+  });
+
+  const matteHousing = new THREE.MeshStandardMaterial({
+    color: 0x1b212a,
+    metalness: 0.12,
+    roughness: 0.78,
+  });
+
+  const titaniumTrim = new THREE.MeshStandardMaterial({
+    color: 0x8e9aa8,
+    metalness: 0.86,
+    roughness: 0.3,
+    envMapIntensity: 1.18,
+  });
+
+  const bronzeTrim = new THREE.MeshStandardMaterial({
+    color: 0xc29354,
+    metalness: 0.88,
+    roughness: 0.24,
+    envMapIntensity: 1.26,
+  });
+
+  const champagneGold = new THREE.MeshStandardMaterial({
+    color: 0xe2b86b,
+    metalness: 0.94,
+    roughness: 0.18,
+    emissive: 0x3b2a10,
+    emissiveIntensity: 0.18,
+    envMapIntensity: 1.38,
+  });
+
+  const ledEmerald = new THREE.MeshStandardMaterial({
+    color: 0x34d399,
+    emissive: 0x10b981,
+    emissiveIntensity: 1.65,
+    roughness: 0.2,
+    metalness: 0.1,
+    toneMapped: false,
+  });
+
+  const ledAmber = new THREE.MeshStandardMaterial({
+    color: 0xfbbf24,
+    emissive: 0xf59e0b,
+    emissiveIntensity: 1.75,
+    roughness: 0.2,
+    metalness: 0.1,
+    toneMapped: false,
+  });
+
+  const ledGold = new THREE.MeshStandardMaterial({
+    color: 0xfef08a,
+    emissive: 0xe2b86b,
+    emissiveIntensity: 2.05,
+    roughness: 0.16,
+    metalness: 0.15,
+    toneMapped: false,
+  });
+
+  const opticGlint = new THREE.MeshStandardMaterial({
+    color: 0x6ee7b7,
+    emissive: 0x10b981,
+    emissiveIntensity: 0.65,
+    metalness: 0.25,
+    roughness: 0.08,
+    transparent: true,
+    opacity: 0.56,
+  });
+
+  cachedLoadoutMats = {
+    cncSteel,
+    matteHousing,
+    titaniumTrim,
+    bronzeTrim,
+    champagneGold,
+    ledEmerald,
+    ledAmber,
+    ledGold,
+    opticGlint,
+  };
+
+  for (const m of Object.values(cachedLoadoutMats)) {
+    m.userData.__sharedResource = true;
+  }
+
+  return cachedLoadoutMats;
+}
+
+function tagLoadoutMesh(mesh: THREE.Mesh, role?: string): THREE.Mesh {
+  // __preserveGlow protects attachment PBR finishes from being overwritten by firearm skin swaps
+  mesh.userData.__preserveGlow = true;
+  mesh.userData.__loadoutAttachment = true;
+  if (role) mesh.userData.__loadoutRole = role;
+  return mesh;
+}
+
+function resolveAttachmentAnchors(weaponRoot: THREE.Object3D): {
+  muzzle: THREE.Vector3;
+  laser: THREE.Vector3;
+  optic: THREE.Vector3;
+  isCompact: boolean;
+} {
+  const cachedMuzzle = weaponRoot.userData.__muzzleLocalPos as THREE.Vector3 | undefined;
+  const cachedLaser = weaponRoot.userData.__laserLocalPos as THREE.Vector3 | undefined;
+  const cachedOptic = weaponRoot.userData.__glbOpticPos as THREE.Vector3 | undefined;
+
+  const muzzle = cachedMuzzle ? cachedMuzzle.clone() : new THREE.Vector3(0, 0.026, -0.56);
+  const laser = cachedLaser ? cachedLaser.clone() : new THREE.Vector3(0.036, 0.025, -0.26);
+  const optic = cachedOptic ? cachedOptic.clone() : new THREE.Vector3(0, 0.072, -0.045);
+
+  if (!cachedMuzzle || !cachedLaser || !cachedOptic) {
+    const tmp = new THREE.Vector3();
+    weaponRoot.updateMatrixWorld(true);
+    weaponRoot.traverse((node) => {
+      if (!cachedMuzzle && node.name === 'pivot_muzzle') {
+        node.getWorldPosition(tmp);
+        weaponRoot.worldToLocal(tmp);
+        muzzle.copy(tmp);
+      } else if (!cachedLaser && node.name === 'pivot_laser') {
+        node.getWorldPosition(tmp);
+        weaponRoot.worldToLocal(tmp);
+        laser.copy(tmp);
+      } else if (!cachedOptic && node.name === 'pivot_optic') {
+        node.getWorldPosition(tmp);
+        weaponRoot.worldToLocal(tmp);
+        optic.copy(tmp);
+      }
+    });
+  }
+
+  const isCompact = Math.abs(muzzle.z) < 0.34;
+  return { muzzle, laser, optic, isCompact };
+}
+
+function createLoadoutAttachmentsGroup(
+  mats: LoadoutAttachmentMaterials
+): THREE.Group {
+  const group = new THREE.Group();
+  group.name = LOADOUT_ATTACHMENTS_GROUP_NAME;
+
+  // 1. barrel_grammar: Heavy machined dual-chamber baffled muzzle compensator
+  const barrelSlot = new THREE.Group();
+  barrelSlot.name = 'slot_barrel_grammar';
+  const compBody = tagLoadoutMesh(
+    new THREE.Mesh(new RoundedBoxGeometry(0.029, 0.028, 0.068, 2, 0.004), mats.cncSteel)
+  );
+  compBody.position.set(0, 0, -0.018);
+  const compCollar = tagLoadoutMesh(
+    new THREE.Mesh(new THREE.CylinderGeometry(0.0175, 0.0175, 0.014, 14), mats.titaniumTrim),
+    'tierTrim'
+  );
+  compCollar.rotation.x = Math.PI / 2;
+  compCollar.position.set(0, 0, 0.018);
+  const portA = tagLoadoutMesh(
+    new THREE.Mesh(new THREE.BoxGeometry(0.031, 0.012, 0.013), mats.matteHousing)
+  );
+  portA.position.set(0, 0.002, -0.01);
+  const portB = tagLoadoutMesh(
+    new THREE.Mesh(new THREE.BoxGeometry(0.031, 0.012, 0.013), mats.matteHousing)
+  );
+  portB.position.set(0, 0.002, -0.032);
+  const muzzleCrown = tagLoadoutMesh(
+    new THREE.Mesh(new THREE.TorusGeometry(0.011, 0.0026, 8, 16), mats.titaniumTrim),
+    'tierTrim'
+  );
+  muzzleCrown.position.set(0, 0, -0.052);
+  barrelSlot.add(compBody, compCollar, portA, portB, muzzleCrown);
+  group.add(barrelSlot);
+
+  // 2. radar_listening: Side-rail AN/PEQ thermal radar laser box + status LED
+  const radarSlot = new THREE.Group();
+  radarSlot.name = 'slot_radar_listening';
+  const peqBox = tagLoadoutMesh(
+    new THREE.Mesh(new RoundedBoxGeometry(0.026, 0.024, 0.088, 2, 0.003), mats.matteHousing)
+  );
+  const peqClamp = tagLoadoutMesh(
+    new THREE.Mesh(new RoundedBoxGeometry(0.012, 0.018, 0.056, 2, 0.002), mats.cncSteel)
+  );
+  peqClamp.position.set(-0.013, 0, 0);
+  const emitterBezel = tagLoadoutMesh(
+    new THREE.Mesh(new THREE.CylinderGeometry(0.0065, 0.0065, 0.012, 12), mats.titaniumTrim),
+    'tierTrim'
+  );
+  emitterBezel.rotation.x = Math.PI / 2;
+  emitterBezel.position.set(0.004, 0.002, -0.045);
+  const radarLed = tagLoadoutMesh(
+    new THREE.Mesh(new THREE.BoxGeometry(0.006, 0.005, 0.016), mats.ledEmerald),
+    'tierLed'
+  );
+  radarLed.position.set(0.012, 0.008, 0.018);
+  const radarAntenna = tagLoadoutMesh(
+    new THREE.Mesh(new THREE.CylinderGeometry(0.0018, 0.0024, 0.036, 8), mats.champagneGold),
+    'lv3Only'
+  );
+  radarAntenna.position.set(0.006, 0.026, 0.026);
+  radarSlot.add(peqBox, peqClamp, emitterBezel, radarLed, radarAntenna);
+  group.add(radarSlot);
+
+  // 3. optic_reading: Precision optical sunshade ring + rangefinder turret + lens glint
+  const opticSlot = new THREE.Group();
+  opticSlot.name = 'slot_optic_reading';
+  const opticRing = tagLoadoutMesh(
+    new THREE.Mesh(new THREE.TorusGeometry(0.023, 0.0038, 10, 22), mats.titaniumTrim),
+    'tierTrim'
+  );
+  opticRing.position.set(0, 0, -0.032);
+  const opticGlintRing = tagLoadoutMesh(
+    new THREE.Mesh(new THREE.TorusGeometry(0.0195, 0.0016, 8, 22), mats.opticGlint),
+    'opticGlint'
+  );
+  opticGlintRing.position.set(0, 0, -0.033);
+  const turretCap = tagLoadoutMesh(
+    new THREE.Mesh(new THREE.CylinderGeometry(0.0085, 0.0095, 0.012, 12), mats.cncSteel)
+  );
+  turretCap.position.set(0, 0.026, -0.005);
+  const rangePip = tagLoadoutMesh(
+    new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.004, 0.01), mats.ledEmerald),
+    'tierLed'
+  );
+  rangePip.position.set(0.018, 0.016, -0.015);
+  opticSlot.add(opticRing, opticGlintRing, turretCap, rangePip);
+  group.add(opticSlot);
+
+  // 4. core_writing: Brushed champagne-gold Ace Core receiver plate + micro-bolts + conduit bar
+  const coreSlot = new THREE.Group();
+  coreSlot.name = 'slot_core_writing';
+  const acePlate = tagLoadoutMesh(
+    new THREE.Mesh(new RoundedBoxGeometry(0.006, 0.034, 0.116, 2, 0.0015), mats.champagneGold),
+    'tierTrim'
+  );
+  const aceBacker = tagLoadoutMesh(
+    new THREE.Mesh(new RoundedBoxGeometry(0.005, 0.04, 0.124, 2, 0.0015), mats.matteHousing)
+  );
+  aceBacker.position.set(0.002, 0, 0);
+  const aceConduit = tagLoadoutMesh(
+    new THREE.Mesh(new THREE.BoxGeometry(0.007, 0.0045, 0.088), mats.ledGold),
+    'lv3Only'
+  );
+  aceConduit.position.set(-0.0015, 0, 0);
+  const boltOffsets: [number, number][] = [
+    [-0.048, 0.011],
+    [0.048, 0.011],
+    [-0.048, -0.011],
+    [0.048, -0.011],
+  ];
+  for (const [bz, by] of boltOffsets) {
+    const rivet = tagLoadoutMesh(
+      new THREE.Mesh(new THREE.CylinderGeometry(0.0022, 0.0022, 0.004, 6), mats.cncSteel)
+    );
+    rivet.rotation.z = Math.PI / 2;
+    rivet.position.set(-0.0025, by, bz);
+    coreSlot.add(rivet);
+  }
+  coreSlot.add(aceBacker, acePlate, aceConduit);
+  group.add(coreSlot);
+
+  return group;
+}
+
+function updateSlotTierMaterials(
+  slotGroup: THREE.Object3D,
+  level: number,
+  mats: LoadoutAttachmentMaterials
+): void {
+  const safeLv = Math.max(0, Math.min(3, Math.floor(level || 0)));
+  slotGroup.visible = safeLv > 0;
+  if (safeLv <= 0) return;
+
+  const trimMat =
+    safeLv >= 3 ? mats.champagneGold : safeLv === 2 ? mats.bronzeTrim : mats.titaniumTrim;
+  const ledMat = safeLv >= 3 ? mats.ledGold : safeLv === 2 ? mats.ledAmber : mats.ledEmerald;
+
+  slotGroup.traverse((child) => {
+    if (!(child instanceof THREE.Mesh)) return;
+    const role = child.userData.__loadoutRole as string | undefined;
+    if (role === 'tierTrim') {
+      child.material = trimMat;
+    } else if (role === 'tierLed') {
+      child.material = ledMat;
+    } else if (role === 'lv3Only') {
+      child.visible = safeLv >= 3;
+    } else if (role === 'opticGlint') {
+      child.visible = safeLv >= 2;
+    }
+  });
+}
+
+/**
+ * Idempotently attaches, repositions, tier-styles, or hides visible 3D Tactical Loadout
+ * attachments on any built weapon root (`barrel_grammar` heavy compensator, `radar_listening`
+ * side AN/PEQ radar box, `optic_reading` precision optic glint ring, and `core_writing`
+ * brushed champagne-gold Ace Core receiver plate).
+ * Safely skipped/hidden in WeChat Mini-Program learning mode or on `mp_star_decoder`.
+ */
+export function applyLoadoutAttachmentsToWeapon(
+  weaponRoot: THREE.Object3D,
+  levels?: Partial<Record<WeaponLoadoutSlotId, number>>
+): void {
+  if (!weaponRoot) return;
+
+  weaponRoot.userData.__lastLoadoutLevels = levels ? { ...levels } : undefined;
+
+  let host = weaponRoot.getObjectByName(LOADOUT_ATTACHMENTS_GROUP_NAME) as THREE.Group | undefined;
+
+  // Never attach realistic firearm hardware onto WeChat MP sci-fi decoder
+  if (isWeChatMpLearningMode() || weaponRoot.userData.__isMpStarDecoder) {
+    if (host) host.visible = false;
+    return;
+  }
+
+  const barrelLv = Math.max(0, Math.min(3, Math.floor(levels?.barrel_grammar ?? 0)));
+  const radarLv = Math.max(0, Math.min(3, Math.floor(levels?.radar_listening ?? 0)));
+  const opticLv = Math.max(0, Math.min(3, Math.floor(levels?.optic_reading ?? 0)));
+  const coreLv = Math.max(0, Math.min(3, Math.floor(levels?.core_writing ?? 0)));
+
+  if (barrelLv === 0 && radarLv === 0 && opticLv === 0 && coreLv === 0) {
+    if (host) host.visible = false;
+    return;
+  }
+
+  const mats = getLoadoutAttachmentMaterials();
+  if (!host) {
+    host = createLoadoutAttachmentsGroup(mats);
+    weaponRoot.add(host);
+  }
+  host.visible = true;
+
+  const { muzzle, laser, optic, isCompact } = resolveAttachmentAnchors(weaponRoot);
+  const scaleMod = isCompact ? 0.78 : 1.0;
+
+  const barrelSlot = host.getObjectByName('slot_barrel_grammar');
+  if (barrelSlot) {
+    barrelSlot.position.copy(muzzle);
+    barrelSlot.scale.setScalar(scaleMod);
+    updateSlotTierMaterials(barrelSlot, barrelLv, mats);
+  }
+
+  const radarSlot = host.getObjectByName('slot_radar_listening');
+  if (radarSlot) {
+    radarSlot.position.set(
+      Math.max(0.032, Math.abs(laser.x) + 0.004),
+      laser.y,
+      isCompact ? Math.max(-0.14, laser.z) : Math.min(-0.18, laser.z)
+    );
+    radarSlot.scale.setScalar(scaleMod);
+    updateSlotTierMaterials(radarSlot, radarLv, mats);
+  }
+
+  const opticSlot = host.getObjectByName('slot_optic_reading');
+  if (opticSlot) {
+    opticSlot.position.set(optic.x, optic.y, optic.z);
+    opticSlot.scale.setScalar(isCompact ? 0.72 : 1.0);
+    updateSlotTierMaterials(opticSlot, opticLv, mats);
+  }
+
+  const coreSlot = host.getObjectByName('slot_core_writing');
+  if (coreSlot) {
+    coreSlot.position.set(isCompact ? -0.02 : -0.028, 0.024, isCompact ? -0.04 : -0.078);
+    coreSlot.scale.setScalar(scaleMod);
+    updateSlotTierMaterials(coreSlot, coreLv, mats);
+  }
+}
+
 

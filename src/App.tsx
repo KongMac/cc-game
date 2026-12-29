@@ -126,6 +126,7 @@ import {
   saveGachaState,
   type TacticalGachaState,
 } from './data/tacticalGachaCards';
+import { recordDailySkillActivity } from './data/tacticalLoadoutEngine';
 import {
   getWarehousePendingCount,
   grantWarehouseItems,
@@ -144,6 +145,10 @@ import type {
   WeaponSkinId,
   WrongBounty,
 } from './types/game';
+import {
+  mirrorAccountToIndexedDB,
+  restoreAccountFromIndexedDBIfMissing,
+} from './utils/accountVault';
 import {
   isGuestAutoEntryRequested,
   isWeChatMpFreeReviewMode,
@@ -554,9 +559,31 @@ export function App() {
     [accountId]
   );
 
+  const [vaultHydratedAccount, setVaultHydratedAccount] = useState<string | null>(() => {
+    if (!accountId || typeof window === 'undefined') return null;
+    try {
+      return window.localStorage.getItem(`delta_lexicon_save_v1_${accountId.toLowerCase()}`) !== null
+        ? accountId
+        : null;
+    } catch {
+      return accountId;
+    }
+  });
+
   const handleLogin = (acc: string, preferredUniverse?: GameUniverse) => {
     setActiveAccountId(acc);
     setAccountId(acc);
+    const hasPrimarySave = (() => {
+      try {
+        return (
+          typeof window !== 'undefined' &&
+          window.localStorage.getItem(`delta_lexicon_save_v1_${acc.toLowerCase()}`) !== null
+        );
+      } catch {
+        return true;
+      }
+    })();
+    setVaultHydratedAccount(hasPrimarySave ? acc : null);
     const nextUniverse = preferredUniverse || loadUniversePref(acc);
     setUniverse(nextUniverse);
     saveUniversePref(acc, nextUniverse);
@@ -592,36 +619,91 @@ export function App() {
   const handleLogout = () => {
     setActiveAccountId(null);
     setAccountId(null);
+    setVaultHydratedAccount(null);
     setActiveTab('vocab');
   };
+
+  // Transparent Safari-ITP / LocalStorage disaster-recovery healing from IndexedDB on login/mount
+  useEffect(() => {
+    if (!accountId) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const restored = await restoreAccountFromIndexedDBIfMissing(accountId);
+        if (cancelled) return;
+        if (restored) {
+          setState(loadPlayerState(accountId));
+          setEco(loadEcosystemSave(accountId));
+          setCurriculum(loadCurriculumSettings(accountId));
+          setRegionProfile(loadRegionStudyProfile(accountId));
+          setCosmetics(loadCosmeticsSave(accountId));
+          setEnvPrefs(loadBattlefieldEnvPrefs(accountId));
+          setTournamentState(loadTournamentState(accountId));
+          setSubscriptionState(loadSubscriptionState(accountId));
+          setGachaState(ensureGuestMpGachaStarterKey(accountId));
+          showToast('已从本地 IndexedDB 灾备库自动恢复账号进度！');
+        }
+      } finally {
+        if (!cancelled) {
+          setVaultHydratedAccount(accountId);
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [accountId, showToast]);
+
+  const canPersistAccount = Boolean(accountId && vaultHydratedAccount === accountId);
 
   // Sync sound setting & persist per-account state (only fires on real user actions or 12s batched activeSeconds flush)
   useEffect(() => {
     setGlobalSoundEnabled(state.soundEnabled);
-    if (accountId) {
+    if (canPersistAccount && accountId) {
       savePlayerState(accountId, state);
     }
-  }, [accountId, state]);
+  }, [accountId, canPersistAccount, state]);
 
   useEffect(() => {
-    if (accountId) saveEcosystemSave(accountId, eco);
-  }, [accountId, eco]);
+    if (canPersistAccount && accountId) saveEcosystemSave(accountId, eco);
+  }, [accountId, canPersistAccount, eco]);
 
   useEffect(() => {
-    if (accountId) saveCurriculumSettings(accountId, curriculum);
-  }, [accountId, curriculum]);
+    if (canPersistAccount && accountId) saveCurriculumSettings(accountId, curriculum);
+  }, [accountId, canPersistAccount, curriculum]);
 
   useEffect(() => {
-    if (accountId) saveRegionStudyProfile(accountId, regionProfile);
-  }, [accountId, regionProfile]);
+    if (canPersistAccount && accountId) saveRegionStudyProfile(accountId, regionProfile);
+  }, [accountId, canPersistAccount, regionProfile]);
 
   useEffect(() => {
-    if (accountId) saveCosmeticsSave(accountId, cosmetics);
-  }, [accountId, cosmetics]);
+    if (canPersistAccount && accountId) saveCosmeticsSave(accountId, cosmetics);
+  }, [accountId, canPersistAccount, cosmetics]);
 
   useEffect(() => {
-    if (accountId) saveBattlefieldEnvPrefs(accountId, envPrefs);
-  }, [accountId, envPrefs]);
+    if (canPersistAccount && accountId) saveBattlefieldEnvPrefs(accountId, envPrefs);
+  }, [accountId, canPersistAccount, envPrefs]);
+
+  // Debounced IndexedDB disaster-recovery mirror (1.5s settle window to prevent I/O thrash)
+  useEffect(() => {
+    if (!canPersistAccount || !accountId) return;
+    const tid = window.setTimeout(() => {
+      void mirrorAccountToIndexedDB(accountId);
+    }, 1500);
+    return () => window.clearTimeout(tid);
+  }, [
+    accountId,
+    canPersistAccount,
+    cosmetics,
+    curriculum,
+    eco,
+    envPrefs,
+    gachaState,
+    regionProfile,
+    state,
+    subscriptionState,
+    tournamentState,
+  ]);
 
   // Anti-AFK real active learning timer: counts in ref every 1s & batches setState every 12s
   // (plus immediate flush on tab hide/pagehide/unmount) — zero 1Hz full-tree re-renders!
@@ -815,6 +897,9 @@ export function App() {
     coinsBonus?: number;
   }) => {
     const today = getTodayKey();
+    if (accountId) {
+      recordDailySkillActivity(accountId, payload.dimension, 1);
+    }
     setState((prev) => {
       let next = recordDimensionHit(prev, payload.dimension, payload.correct);
       if (payload.vocabId && payload.vocabMode) {
@@ -929,6 +1014,10 @@ export function App() {
     if (isDuplicate) {
       showToast(`该篇战报已评定（${payload.score}/15）并归档，修改扩写后再提交可再获奖励！`);
       return;
+    }
+
+    if (accountId) {
+      recordDailySkillActivity(accountId, 'writing', 1);
     }
 
     const rewardCoins = payload.score * 350;

@@ -12,16 +12,28 @@ import {
   getActiveVocabForCurriculum,
   type CurriculumSettings,
 } from './k12Curriculum';
+import {
+  filterSignalCatcherDrills,
+  SIGNAL_CATCHER_DRILLS,
+  SIGNAL_CATCHER_TRAP_META,
+  type SignalCatcherDrill,
+} from './listeningSignalCatcher';
 import { READING_PASSAGES } from './reading';
 import { SECTOR_MAP } from './sectors';
 import { VOCAB_LIST } from './vocab';
 import {
+  resolveGradeBand,
   resolveModuleIdForUnit,
   synthesizeIsomorphicGrammarTwin,
   synthesizeParametricGrammarBatch,
   synthesizeParametricGrammarQuestion,
+  synthesizeSentenceBuildTask,
+  synthesizeSentenceSurgeryTask,
+  type GradeBand,
   type GrammarFormatMode,
   type ParametricGrammarItem,
+  type ParametricSentenceBuildItem,
+  type ParametricSentenceSurgeryItem,
 } from '../engine/parametricGrammarEngine';
 import type {
   PlayerState,
@@ -268,6 +280,12 @@ export type TaskKind =
   | 'reading'
   | 'listening';
 
+export type CrateInteractiveType =
+  | 'choice'
+  | 'sentence_build'
+  | 'sentence_surgery'
+  | 'signal_catcher';
+
 export interface UnifiedTacticalTask {
   id: string;
   kind: TaskKind;
@@ -298,6 +316,12 @@ export interface UnifiedTacticalTask {
   formatMode?: GrammarFormatMode;
   fingerprint?: string;
   isIsomorphicRetest?: boolean;
+  /** v21 All-Subject Zero-Typing Interactive Crate Fields (100% optional & backward-compatible) */
+  crateInteractiveType?: CrateInteractiveType;
+  sentenceBuild?: ParametricSentenceBuildItem;
+  sentenceSurgery?: ParametricSentenceSurgeryItem;
+  signalDrillId?: string;
+  signalDrill?: SignalCatcherDrill;
 }
 
 export interface CampaignStageDef {
@@ -1466,9 +1490,251 @@ function getListeningAndReadingTasksForSector(
 }
 
 /**
- * Generates strictly topic-focused crate tasks for a specific Campaign Stage (1-5).
- * v18: Rotates all 6 vocabulary transfer modalities, synthesizes unseen parametric grammar
- * (zero modulo wrap-around!), and balanced-shuffles every listening/cloze/reading option!
+ * Builds a zero-typing Tap-to-Build grammar crate task for Gold Shield-Breaker crates.
+ * Also populates safe fallback 4-choice options so legacy choice-only dialogs remain resilient.
+ */
+function makeSentenceBuildCrateTask(
+  sector: SectorId,
+  idx: number,
+  gradeBand: GradeBand,
+  seenFingerprints: Set<string>
+): UnifiedTacticalTask {
+  const accountId = getActiveAccountId() || 'default';
+  const moduleId = resolveModuleIdForUnit(sector);
+  const item = synthesizeSentenceBuildTask(moduleId, {
+    excludeFingerprints: seenFingerprints,
+    gradeBand,
+  });
+  seenFingerprints.add(item.fingerprint);
+  recordDynamicMutationServed(accountId, 1);
+
+  // Fallback choice options if rendered outside the interactive Tap-to-Build crate UI
+  const trapVariant = item.correctChunks
+    .map((c, i) => (i === Math.min(1, item.correctChunks.length - 1) ? item.trapChunk : c))
+    .join(' ');
+  const swappedVariant =
+    item.correctChunks.length >= 2
+      ? [item.correctChunks[1], item.correctChunks[0], ...item.correctChunks.slice(2)].join(' ')
+      : `${item.trapChunk} ${item.targetSentence}`;
+  const rawChoices = [
+    item.targetSentence,
+    trapVariant !== item.targetSentence ? trapVariant : `${item.trapChunk} ...`,
+    swappedVariant !== item.targetSentence ? swappedVariant : `${item.targetSentence} ${item.trapChunk}`,
+    `${item.correctChunks[0] || ''} ${item.trapChunk}`.trim(),
+  ];
+  const sh = shuffleOptionsBalanced(rawChoices, 0, `sb-crate:${item.ruleId}:${idx}`);
+
+  return {
+    id: `t-sb-${item.id}-${idx}`,
+    kind: 'grammar',
+    dimension: 'grammar',
+    codename: `破盾组句 · ${item.ruleLabel}`,
+    prompt: item.zhCue,
+    subPrompt: `点选词块拼出完整地道英文（避开 1 个陷阱块） · ${item.ruleLabel}`,
+    audioText: item.targetSentence,
+    options: sh.options,
+    answerIndex: sh.answerIndex,
+    hint: item.trapReason,
+    explanation: `${item.targetSentence} — ${item.explanation}`,
+    silentBeforeAnswer: true,
+    moduleId: item.moduleId,
+    ruleId: item.ruleId,
+    fingerprint: item.fingerprint,
+    crateInteractiveType: 'sentence_build',
+    sentenceBuild: item,
+  };
+}
+
+/**
+ * Builds a zero-typing 2-Step Sentence Surgery crate task for Gold Shield-Breaker crates
+ * (Step 1: tap buggy token -> Step 2: pick 1 of 3 surgical fixes).
+ */
+function makeSentenceSurgeryCrateTask(
+  sector: SectorId,
+  idx: number,
+  gradeBand: GradeBand,
+  seenFingerprints: Set<string>
+): UnifiedTacticalTask {
+  const accountId = getActiveAccountId() || 'default';
+  const moduleId = resolveModuleIdForUnit(sector);
+  const item = synthesizeSentenceSurgeryTask(moduleId, {
+    excludeFingerprints: seenFingerprints,
+    gradeBand,
+  });
+  seenFingerprints.add(item.fingerprint);
+  recordDynamicMutationServed(accountId, 1);
+
+  return {
+    id: `t-ss-${item.id}-${idx}`,
+    kind: 'grammar',
+    dimension: 'grammar',
+    codename: `破盾排雷 · ${item.ruleLabel}`,
+    prompt: item.tokens.map((t) => t.text).join(' '),
+    subPrompt: `第1步点出错词 → 第2步选正确修复（${item.zhCue}）`,
+    audioText: item.fixedSentence,
+    options: [...item.fixChoices],
+    answerIndex: item.correctFixIndex,
+    hint: item.zhCue,
+    explanation: `${item.fixedSentence} — ${item.explanation}`,
+    silentBeforeAnswer: true,
+    moduleId: item.moduleId,
+    ruleId: item.ruleId,
+    fingerprint: item.fingerprint,
+    crateInteractiveType: 'sentence_surgery',
+    sentenceSurgery: item,
+  };
+}
+
+/**
+ * Builds a real Studio Neural MP3 Listening Signal-Word Catcher crate task for Blue Ammo crates,
+ * matching the student's active grade band (primary / junior / senior) and avoiding repeats!
+ */
+function makeSignalCatcherCrateTask(
+  sector: SectorId,
+  idx: number,
+  gradeBand: GradeBand,
+  usedSignalIds: Set<string>
+): UnifiedTacticalTask {
+  const bandDrills = filterSignalCatcherDrills({ gradeBand });
+  const pool = bandDrills.length > 0 ? bandDrills : SIGNAL_CATCHER_DRILLS;
+
+  // Prefer drills matching the current unit that haven't been used yet in this raid
+  const unused = pool.filter((d) => !usedSignalIds.has(d.id));
+  const unitPreferred = unused.filter((d) => d.unitId.toUpperCase() === sector.toUpperCase());
+  const candidates =
+    unitPreferred.length > 0 ? unitPreferred : unused.length > 0 ? unused : pool;
+  const baseDrill = shuffle(candidates)[0] || SIGNAL_CATCHER_DRILLS[0];
+  usedSignalIds.add(baseDrill.id);
+
+  // Balanced-shuffle the 4 signal choices so option position never stays static
+  const sh = shuffleOptionsBalanced(
+    baseDrill.signalChoices,
+    baseDrill.correctIndex,
+    `sc-crate:${baseDrill.id}:${idx}`
+  );
+  const shuffledDrill: SignalCatcherDrill = {
+    ...baseDrill,
+    signalChoices: sh.options,
+    correctIndex: sh.answerIndex,
+  };
+
+  const dialogueTurns: DialogueTurn[] = baseDrill.dialogueTurns.map((t) => ({
+    speaker: t.speaker === 'F' ? 'F' : 'M',
+    text: t.text,
+  }));
+  const accentLabel = baseDrill.accent === 'UK' ? '英音原声' : '美音原声';
+  const tipZh = SIGNAL_CATCHER_TRAP_META[baseDrill.trapType]?.tipZh || baseDrill.trapExplainZh;
+
+  return {
+    id: `t-sc-${baseDrill.id}-${idx}`,
+    kind: 'listening',
+    dimension: 'listening',
+    codename: `声呐截获 · ${baseDrill.trapLabel}`,
+    prompt: baseDrill.blankSentenceEn,
+    subPrompt: `${baseDrill.title}（${accentLabel}）`,
+    passageExcerpt: baseDrill.blankSentenceZh,
+    dialogueTurns,
+    options: sh.options,
+    answerIndex: sh.answerIndex,
+    hint: tipZh,
+    explanation: baseDrill.trapExplainZh,
+    silentBeforeAnswer: false,
+    fingerprint: `sc:${baseDrill.id}:${sh.answerIndex}`,
+    crateInteractiveType: 'signal_catcher',
+    signalDrillId: baseDrill.id,
+    signalDrill: shuffledDrill,
+  };
+}
+
+/**
+ * Builds a high-value Red Airdrop / Mythic Vault micro-cloze or contextual sentence transfer task
+ * for 2x loot & key shard drops!
+ */
+function makeRedAirdropMicroClozeTask(
+  sector: SectorId,
+  pool: VocabWord[],
+  vocabAll: VocabWord[],
+  idx: number,
+  curriculum: CurriculumSettings | undefined,
+  usedClozeKeys: Set<string>
+): UnifiedTacticalTask {
+  const { isDefaultG8Pep } = resolveCurriculumPools(curriculum);
+  if (isDefaultG8Pep) {
+    const cp = CLOZE_PASSAGES.find((c) => c.sector === sector) || CLOZE_PASSAGES[0];
+    if (cp && cp.blanks.length > 0) {
+      const rawParts = cp.template.split(/(?<=[.!?])\s+/);
+      const freshBlanks = shuffle(cp.blanks).filter((b) => !usedClozeKeys.has(`${cp.id}:${b.index}`));
+      const bl = freshBlanks[0] || shuffle(cp.blanks)[0];
+      if (bl) {
+        usedClozeKeys.add(`${cp.id}:${bl.index}`);
+        const marker = `{{${bl.index}}}`;
+        const sIdx = rawParts.findIndex((s) => s.includes(marker));
+        const snippetArr =
+          sIdx >= 0
+            ? rawParts.slice(Math.max(0, sIdx - 1), Math.min(rawParts.length, sIdx + 2))
+            : rawParts.slice(0, 2);
+        const excerpt = snippetArr
+          .join(' ')
+          .replace(marker, '【 ____ 】')
+          .replace(/\{\{\d+\}\}/g, '___');
+        const sh = shuffleOptionsBalanced(bl.options, bl.answerIndex, `airdrop-cl:${cp.id}:${bl.index}`);
+        return {
+          id: `t-airdrop-cl-${cp.id}-${bl.index}-${idx}`,
+          kind: 'cloze',
+          dimension: 'cloze',
+          codename: '绝密空投 · 语境破译 (2×战利品)',
+          prompt: '破解绝密空投语境空缺，锁定双倍战利品与密钥碎片：',
+          passageExcerpt: excerpt,
+          options: sh.options,
+          answerIndex: sh.answerIndex,
+          hint: `关键线索：${bl.clueText}`,
+          explanation: bl.explanation,
+          silentBeforeAnswer: true,
+          fingerprint: `airdrop-cl:${cp.id}:${bl.index}:${sh.answerIndex}`,
+          crateInteractiveType: 'choice',
+        };
+      }
+    }
+  }
+
+  // Fallback for non-default K12 curricula: rich contextual sentence transfer cloze
+  const targetWord = shuffle(pool)[0] || vocabAll[0] || VOCAB_LIST[0];
+  const base = makeTransferVocabTask(targetWord, pool, idx, 'context_cloze', vocabAll);
+  return {
+    ...base,
+    kind: 'cloze',
+    dimension: 'cloze',
+    codename: '绝密空投 · 语境破译 (2×战利品)',
+    crateInteractiveType: 'choice',
+  };
+}
+
+/**
+ * Public on-demand factory for Wave 2 Sandbox / Trial UI to synthesize a single interactive
+ * zero-typing crate challenge (`sentence_build`, `sentence_surgery`, or `signal_catcher`).
+ */
+export function buildInteractiveCrateTask(
+  sector: SectorId,
+  interactiveType: 'sentence_build' | 'sentence_surgery' | 'signal_catcher',
+  curriculum?: CurriculumSettings,
+  excludeFingerprints?: Iterable<string>
+): UnifiedTacticalTask {
+  const gradeBand = resolveGradeBand(curriculum?.currentGrade ?? 8);
+  const seenFps = new Set<string>(excludeFingerprints || []);
+  if (interactiveType === 'sentence_build') {
+    return makeSentenceBuildCrateTask(sector, 0, gradeBand, seenFps);
+  }
+  if (interactiveType === 'sentence_surgery') {
+    return makeSentenceSurgeryCrateTask(sector, 0, gradeBand, seenFps);
+  }
+  return makeSignalCatcherCrateTask(sector, 0, gradeBand, seenFps);
+}
+
+/**
+ * Generates strictly supply-aligned, all-5-skill Sandbox crate tasks for Campaign Stages 1–5!
+ * v21: Every normal Sandbox raid naturally drills Vocab + Grammar Tap-to-Build / 2-Step Surgery
+ * (Gold Shield-Breaker crates) + Studio Neural MP3 Signal-Word Catcher (Blue Ammo crates) +
+ * Micro-Cloze / Sentence Transfer (Red Airdrop crates) with ZERO typing on mobile!
  */
 export function buildStageCrateTasks(
   sector: SectorId,
@@ -1480,86 +1746,209 @@ export function buildStageCrateTasks(
   const unitWords = vocabAll.filter((w) => w.sector === sector);
   const pool = unitWords.length >= 6 ? unitWords : vocabAll;
   const half = Math.ceil(pool.length / 2);
-  const groupA = customWords && customWords.length > 0 ? customWords : pool.slice(0, half);
-  const groupB = customWords && customWords.length > 0 ? customWords : pool.slice(half);
+  const hasCustomWords = Boolean(customWords && customWords.length > 0);
+  const groupA = hasCustomWords ? customWords! : pool.slice(0, half);
+  const groupB = hasCustomWords ? customWords! : pool.slice(half);
+  const gradeBand = resolveGradeBand(curriculum?.currentGrade ?? 8);
 
-  if (stage === 1) {
-    // Stage 1: Focused Core Words Group A across all 6 transfer modalities + 1 final spelling discrimination
-    const stage1Modalities: VocabModality[] = [
-      'en2zh',
-      'zh2en',
-      'audio_only',
-      'context_cloze',
-      'morph_form',
-      'usage_judge',
-      'audio_only',
-    ];
+  const seenFingerprints = new Set<string>();
+  const usedSignalIds = new Set<string>();
+  const usedClozeKeys = new Set<string>();
+
+  // Helper that alternates Gold Shield-Breaker crates between Tap-to-Build and 2-Step Surgery
+  let shieldCursor = 0;
+  const nextShieldBreakerTask = (idx: number): UnifiedTacticalTask => {
+    const useBuild = shieldCursor % 2 === 0;
+    shieldCursor += 1;
+    return useBuild
+      ? makeSentenceBuildCrateTask(sector, idx, gradeBand, seenFingerprints)
+      : makeSentenceSurgeryCrateTask(sector, idx, gradeBand, seenFingerprints);
+  };
+
+  // Preserve strict custom-word-picker drills when student explicitly selected specific words on Stage 1-2
+  if (hasCustomWords && (stage === 1 || stage === 2)) {
+    const customModalities: VocabModality[] =
+      stage === 1
+        ? ['en2zh', 'zh2en', 'audio_only', 'context_cloze', 'morph_form', 'usage_judge', 'audio_only']
+        : ['zh2en', 'audio_only', 'context_cloze', 'morph_form', 'usage_judge'];
     const picked = shuffle(groupA.length >= 8 ? groupA : pool).slice(0, 8);
     return picked.map((w, i) => {
-      if (i === 7) return makeSpellTask(w, i, pool);
-      return makeTransferVocabTask(w, pool, i, stage1Modalities[i % stage1Modalities.length], vocabAll);
+      if (i === 7 || (stage === 2 && (i === 2 || i === 5))) {
+        return { ...makeSpellTask(w, i, pool), crateInteractiveType: 'choice' };
+      }
+      return {
+        ...makeTransferVocabTask(w, pool, i, customModalities[i % customModalities.length], vocabAll),
+        crateInteractiveType: 'choice',
+      };
+    });
+  }
+
+  if (stage === 1) {
+    // Stage 1 (8 crates): ['ammo', 'medkit', 'shield_breaker', 'gear', 'ammo', 'shield_breaker', 'medkit', 'mythic_vault']
+    // Drills ALL 5 SKILLS: Vocab (4 crates across 6 modalities), Blue Signal-Catcher MP3 (1), Gold Build+Surgery (2), Red Micro-Cloze (1)!
+    const supplyTypes = assignCrateSupplyTypes(8, 1);
+    const vocabModalities: VocabModality[] = ['en2zh', 'zh2en', 'audio_only', 'morph_form', 'usage_judge'];
+    const picked = shuffle(groupA.length >= 8 ? groupA : pool).slice(0, 8);
+    let ammoSeen = 0;
+    let vocabCursor = 0;
+
+    return supplyTypes.map((supply, i) => {
+      const w = picked[i % picked.length] || pool[0];
+      if (supply === 'ammo') {
+        ammoSeen += 1;
+        if (ammoSeen >= 2) {
+          return makeSignalCatcherCrateTask(sector, i, gradeBand, usedSignalIds);
+        }
+        return {
+          ...makeTransferVocabTask(w, pool, i, vocabModalities[vocabCursor++ % vocabModalities.length], vocabAll),
+          crateInteractiveType: 'choice',
+        };
+      }
+      if (supply === 'shield_breaker') {
+        return nextShieldBreakerTask(i);
+      }
+      if (supply === 'mythic_vault') {
+        return makeRedAirdropMicroClozeTask(sector, pool, vocabAll, i, curriculum, usedClozeKeys);
+      }
+      return {
+        ...makeTransferVocabTask(w, pool, i, vocabModalities[vocabCursor++ % vocabModalities.length], vocabAll),
+        crateInteractiveType: 'choice',
+      };
     });
   }
 
   if (stage === 2) {
-    // Stage 2: Productive modalities (zh2en, blind audio, cloze, morph, usage) + 3 spelling choice vaults
-    const stage2Modalities: VocabModality[] = [
-      'zh2en',
-      'audio_only',
-      'context_cloze',
-      'morph_form',
-      'usage_judge',
-    ];
+    // Stage 2 (8 crates): ['ammo', 'medkit', 'shield_breaker', 'gear', 'shield_breaker', 'medkit', 'shield_breaker', 'mythic_vault']
+    // Productive Vocab + Spelling Choice (3), Blue Signal-Catcher MP3 (1), Gold Build/Surgery (3), Red Micro-Cloze (1)!
+    const supplyTypes = assignCrateSupplyTypes(8, 2);
+    const stage2Modalities: VocabModality[] = ['zh2en', 'audio_only', 'usage_judge'];
     const picked = shuffle(groupB.length >= 8 ? groupB : pool).slice(0, 8);
-    let modIdx = 0;
-    return picked.map((w, i) => {
-      if (i === 2 || i === 5 || i === 7) return makeSpellTask(w, i, pool);
-      const modality = stage2Modalities[modIdx++ % stage2Modalities.length];
-      return makeTransferVocabTask(w, pool, i, modality, vocabAll);
+    let vocabCursor = 0;
+
+    return supplyTypes.map((supply, i) => {
+      const w = picked[i % picked.length] || pool[0];
+      if (supply === 'ammo') {
+        return makeSignalCatcherCrateTask(sector, i, gradeBand, usedSignalIds);
+      }
+      if (supply === 'shield_breaker') {
+        return nextShieldBreakerTask(i);
+      }
+      if (supply === 'mythic_vault') {
+        return makeRedAirdropMicroClozeTask(sector, pool, vocabAll, i, curriculum, usedClozeKeys);
+      }
+      if (supply === 'gear') {
+        return { ...makeSpellTask(w, i, pool), crateInteractiveType: 'choice' };
+      }
+      return {
+        ...makeTransferVocabTask(w, pool, i, stage2Modalities[vocabCursor++ % stage2Modalities.length], vocabAll),
+        crateInteractiveType: 'choice',
+      };
     });
   }
 
   if (stage === 3) {
-    // Stage 3: 9 distinct parametric + passage grammar crates — ZERO modulo wrap-around!
-    return getGrammarTasksForSector(sector, curriculum, 9).slice(0, 9);
+    // Stage 3 (9 crates — Grammar Focus):
+    // 4 unique parametric/passage grammar choices + 3 Gold Build/Surgery + 1 Blue Signal-Catcher MP3 + 1 Red Micro-Cloze (ALL 9/9 UNIQUE!)
+    const supplyTypes = assignCrateSupplyTypes(9, 3);
+    const gTasks = getGrammarTasksForSector(sector, curriculum, 6);
+    let gCursor = 0;
+    let ammoSeen = 0;
+
+    return supplyTypes.map((supply, i) => {
+      if (supply === 'shield_breaker') {
+        return nextShieldBreakerTask(i);
+      }
+      if (supply === 'ammo') {
+        ammoSeen += 1;
+        if (ammoSeen >= 2) {
+          return makeSignalCatcherCrateTask(sector, i, gradeBand, usedSignalIds);
+        }
+      }
+      if (supply === 'mythic_vault') {
+        return makeRedAirdropMicroClozeTask(sector, pool, vocabAll, i, curriculum, usedClozeKeys);
+      }
+      const nextG = gTasks[gCursor++] || getGrammarTasksForSector(sector, curriculum, 1)[0];
+      return { ...nextG, crateInteractiveType: 'choice' };
+    });
   }
 
   if (stage === 4) {
-    // Stage 4: 9 distinct listening + cloze + reading crates (pad any shortfall with fresh blind-audio/cloze transfer tasks — ZERO modulo repeat!)
+    // Stage 4 (9 crates — Listening + Cloze + Reading Focus):
+    // 2 Blue Studio Neural MP3 Signal-Catchers + 3 Gold Build/Surgery + 3 Reading/Listening/Cloze + 1 Red Micro-Cloze!
+    const supplyTypes = assignCrateSupplyTypes(9, 4);
     const lrTasks = shuffle(getListeningAndReadingTasksForSector(sector, curriculum));
-    const out = lrTasks.slice(0, 9);
+    const readingFirst = [
+      ...lrTasks.filter((t) => t.kind === 'reading'),
+      ...lrTasks.filter((t) => t.kind !== 'reading'),
+    ];
+    let lrCursor = 0;
     const padWords = shuffle(pool);
-    let padIdx = 0;
-    while (out.length < 9 && padIdx < padWords.length) {
-      const w = padWords[padIdx++];
-      out.push(
-        makeTransferVocabTask(
-          w,
-          pool,
-          out.length,
-          out.length % 2 === 0 ? 'audio_only' : 'context_cloze',
-          vocabAll
-        )
-      );
-    }
-    return out;
+    let padCursor = 0;
+
+    return supplyTypes.map((supply, i) => {
+      if (supply === 'ammo') {
+        return makeSignalCatcherCrateTask(sector, i, gradeBand, usedSignalIds);
+      }
+      if (supply === 'shield_breaker') {
+        return nextShieldBreakerTask(i);
+      }
+      if (supply === 'mythic_vault') {
+        return makeRedAirdropMicroClozeTask(sector, pool, vocabAll, i, curriculum, usedClozeKeys);
+      }
+      const nextLr = readingFirst[lrCursor++];
+      if (nextLr) {
+        return { ...nextLr, crateInteractiveType: 'choice' };
+      }
+      const w = padWords[padCursor++ % padWords.length] || pool[0];
+      return {
+        ...makeTransferVocabTask(w, pool, i, 'context_cloze', vocabAll),
+        crateInteractiveType: 'choice',
+      };
+    });
   }
 
-  // Stage 5: SECTOR BOSS FINALE — Comprehensive Unit Mastery across 10 crates!
+  // Stage 5 (10 crates — SECTOR BOSS FINALE):
+  // ['ammo', 'medkit', 'shield_breaker', 'gear', 'shield_breaker', 'medkit', 'ammo', 'shield_breaker', 'shield_breaker', 'mythic_vault']
+  // Full 5-Skill Boss Gauntlet: Vocab (2) + Blue Signal-Catcher MP3 (1) + Gold Build/Surgery (4) + Parametric Grammar (1) + Micro-Reading (1) + Red Micro-Cloze (1)!
+  const supplyTypes = assignCrateSupplyTypes(10, 5);
   const pickedWords = shuffle(pool).slice(0, 4);
-  const gTasks = getGrammarTasksForSector(sector, curriculum, 4).slice(0, 3);
-  const lrTasks = shuffle(getListeningAndReadingTasksForSector(sector, curriculum)).slice(0, 3);
-  const bossMix: UnifiedTacticalTask[] = [
-    makeTransferVocabTask(pickedWords[0], pool, 0, 'audio_only', vocabAll),
-    makeTransferVocabTask(pickedWords[1], pool, 1, 'context_cloze', vocabAll),
-    ...gTasks.slice(0, 2),
-    ...lrTasks.slice(0, 2),
-    makeSpellTask(pickedWords[2], 6, pool),
-    gTasks[2] || makeTransferVocabTask(pickedWords[3], pool, 7, 'morph_form', vocabAll),
-    lrTasks[2] || makeTransferVocabTask(pickedWords[3], pool, 8, 'usage_judge', vocabAll),
-    makeSpellTask(pickedWords[3], 9, pool),
-  ];
-  return bossMix.slice(0, 10);
+  const gTasks = getGrammarTasksForSector(sector, curriculum, 2);
+  const lrTasks = shuffle(getListeningAndReadingTasksForSector(sector, curriculum));
+  const readingTask = lrTasks.find((t) => t.kind === 'reading') || lrTasks[0];
+  let ammoSeen = 0;
+  let medkitSeen = 0;
+
+  return supplyTypes.map((supply, i) => {
+    if (supply === 'ammo') {
+      ammoSeen += 1;
+      if (ammoSeen === 1) {
+        return {
+          ...makeTransferVocabTask(pickedWords[0] || pool[0], pool, i, 'audio_only', vocabAll),
+          crateInteractiveType: 'choice',
+        };
+      }
+      return makeSignalCatcherCrateTask(sector, i, gradeBand, usedSignalIds);
+    }
+    if (supply === 'shield_breaker') {
+      return nextShieldBreakerTask(i);
+    }
+    if (supply === 'mythic_vault') {
+      return makeRedAirdropMicroClozeTask(sector, pool, vocabAll, i, curriculum, usedClozeKeys);
+    }
+    if (supply === 'gear') {
+      return { ...(gTasks[0] || getGrammarTasksForSector(sector, curriculum, 1)[0]), crateInteractiveType: 'choice' };
+    }
+    medkitSeen += 1;
+    if (medkitSeen === 1) {
+      return {
+        ...makeTransferVocabTask(pickedWords[1] || pool[0], pool, i, 'morph_form', vocabAll),
+        crateInteractiveType: 'choice',
+      };
+    }
+    return readingTask
+      ? { ...readingTask, crateInteractiveType: 'choice' }
+      : { ...makeSpellTask(pickedWords[2] || pool[0], i, pool), crateInteractiveType: 'choice' };
+  });
 }
 
 /** Build 3-question Mandatory Pre-Stage Review drawn directly from the PREVIOUS stage's topic! */
@@ -1582,9 +1971,32 @@ function mutateMissedTaskForRematch(
   pool: VocabWord[],
   vocabAll: VocabWord[],
   idx: number,
-  seenFingerprints: Set<string>
+  seenFingerprints: Set<string>,
+  curriculum?: CurriculumSettings
 ): UnifiedTacticalTask {
   const accountId = getActiveAccountId() || 'default';
+  const gradeBand = resolveGradeBand(curriculum?.currentGrade ?? 8);
+
+  // 0. Missed interactive Sentence Build / Surgery / Signal Catcher -> fresh unseen variant
+  if (missed.crateInteractiveType === 'sentence_build') {
+    return {
+      ...makeSentenceSurgeryCrateTask(sector, idx, gradeBand, seenFingerprints),
+      isIsomorphicRetest: true,
+    };
+  }
+  if (missed.crateInteractiveType === 'sentence_surgery') {
+    return {
+      ...makeSentenceBuildCrateTask(sector, idx, gradeBand, seenFingerprints),
+      isIsomorphicRetest: true,
+    };
+  }
+  if (missed.crateInteractiveType === 'signal_catcher') {
+    const usedIds = new Set<string>(missed.signalDrillId ? [missed.signalDrillId] : []);
+    return {
+      ...makeSignalCatcherCrateTask(sector, idx, gradeBand, usedIds),
+      isIsomorphicRetest: true,
+    };
+  }
 
   // 1. Vocab task -> synthesize cross-modal isomorphic retest
   if (missed.vocabId) {
@@ -1626,6 +2038,7 @@ function mutateMissedTaskForRematch(
         blindAudio: retest.blindAudio,
         fingerprint: retest.fingerprint,
         isIsomorphicRetest: true,
+        crateInteractiveType: 'choice',
       };
     }
   }
@@ -1684,7 +2097,7 @@ export function buildRematchTasks(
   );
 
   const mutatedMissed = shuffle(missedOnes).map((m, idx) =>
-    mutateMissedTaskForRematch(m, sector, pool, vocabAll, idx, seenFingerprints)
+    mutateMissedTaskForRematch(m, sector, pool, vocabAll, idx, seenFingerprints, curriculum)
   );
   const freshPool = shuffle(buildStageCrateTasks(sector, stage, undefined, curriculum));
   const combined: UnifiedTacticalTask[] = [];

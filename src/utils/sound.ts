@@ -2711,6 +2711,241 @@ export const SFX = {
       });
     });
   },
+
+  /** Tactical sprint knee-slide friction whoosh (concrete/tarmac rush + low grounded thump) */
+  slideWhoosh(): void {
+    withAudioCtx((ctx) => {
+      // Grounded low impact thump as operator drops into slide
+      playShapedTone(ctx, {
+        type: 'sine',
+        startFreq: 118,
+        endFreq: 44,
+        duration: 0.14,
+        volume: 0.16,
+        attack: 0.005,
+      });
+      // Main tarmac/concrete abrasion whoosh
+      playSweptNoise(ctx, {
+        duration: 0.34,
+        filterType: 'bandpass',
+        startFreq: 860,
+        midFreq: 2450,
+        endFreq: 460,
+        midRatio: 0.34,
+        q: 1.45,
+        volume: 0.145,
+        attack: 0.018,
+        swell: true,
+      });
+      // Crisp air-rush / gear cloth layer
+      playSweptNoise(ctx, {
+        duration: 0.26,
+        filterType: 'highpass',
+        startFreq: 2600,
+        endFreq: 1100,
+        q: 0.85,
+        volume: 0.062,
+        attack: 0.012,
+        delay: 0.02,
+      });
+    });
+  },
+
+  /** Active Reload sweet-spot lock-in: crisp twin bolt-latch clicks + harmonic overdrive chime */
+  activeReloadSuccess(): void {
+    withAudioCtx((ctx) => {
+      // Crisp mechanical latch snap #1 (mag seated)
+      playSweptNoise(ctx, {
+        duration: 0.036,
+        filterType: 'bandpass',
+        startFreq: 3100,
+        endFreq: 1400,
+        q: 2.6,
+        volume: 0.135,
+        attack: 0.002,
+      });
+      playShapedTone(ctx, {
+        type: 'triangle',
+        startFreq: 240,
+        endFreq: 115,
+        duration: 0.055,
+        volume: 0.11,
+        attack: 0.003,
+      });
+      // Mechanical bolt lock #2 (chambered)
+      playSweptNoise(ctx, {
+        duration: 0.044,
+        filterType: 'bandpass',
+        startFreq: 4200,
+        endFreq: 1900,
+        q: 3.0,
+        volume: 0.15,
+        attack: 0.002,
+        delay: 0.058,
+      });
+      // Crisp uplifting harmonic ready-lock chime (A5 -> E6)
+      playShapedTone(ctx, {
+        type: 'sine',
+        startFreq: 880,
+        duration: 0.19,
+        volume: 0.105,
+        attack: 0.006,
+        delay: 0.072,
+      });
+      playShapedTone(ctx, {
+        type: 'triangle',
+        startFreq: 1318.51,
+        duration: 0.32,
+        volume: 0.11,
+        attack: 0.006,
+        delay: 0.135,
+        detune: 3,
+      });
+      playShapedTone(ctx, {
+        type: 'sine',
+        startFreq: 1760,
+        duration: 0.24,
+        volume: 0.05,
+        attack: 0.005,
+        delay: 0.145,
+      });
+    });
+  },
+
+  /** Precision critical hit / headshot confirmation (MP-safe crystal harmonic ping in learning mode) */
+  headshot(): void {
+    withAudioCtx((ctx) => {
+      const mpSafe = isWeChatMpLearningMode();
+      if (mpSafe) {
+        // Pure non-violent crystal resonance double-chime for WeChat Mini-Program learning mode
+        playShapedTone(ctx, {
+          type: 'sine',
+          startFreq: 1174.66,
+          duration: 0.18,
+          volume: 0.12,
+          attack: 0.004,
+        });
+        playShapedTone(ctx, {
+          type: 'sine',
+          startFreq: 1760,
+          duration: 0.28,
+          volume: 0.115,
+          attack: 0.004,
+          delay: 0.045,
+          detune: 4,
+        });
+        playShapedTone(ctx, {
+          type: 'triangle',
+          startFreq: 2349.32,
+          duration: 0.22,
+          volume: 0.055,
+          attack: 0.004,
+          delay: 0.055,
+        });
+        return;
+      }
+
+      // Iconic Delta Force crisp metallic helmet-dink + tight precision punch
+      playShapedTone(ctx, {
+        type: 'sine',
+        startFreq: 195,
+        endFreq: 68,
+        duration: 0.075,
+        volume: 0.17,
+        attack: 0.002,
+      });
+      playSweptNoise(ctx, {
+        duration: 0.045,
+        filterType: 'bandpass',
+        startFreq: 4800,
+        endFreq: 2200,
+        q: 3.4,
+        volume: 0.14,
+        attack: 0.002,
+      });
+      playShapedTone(ctx, {
+        type: 'sine',
+        startFreq: 2349.32,
+        duration: 0.22,
+        volume: 0.13,
+        attack: 0.003,
+        delay: 0.012,
+      });
+      playShapedTone(ctx, {
+        type: 'triangle',
+        startFreq: 3520,
+        duration: 0.16,
+        volume: 0.078,
+        attack: 0.003,
+        delay: 0.016,
+        detune: -6,
+      });
+      playShapedTone(ctx, {
+        type: 'sine',
+        startFreq: 4186.01,
+        duration: 0.12,
+        volume: 0.042,
+        attack: 0.003,
+        delay: 0.022,
+      });
+    });
+  },
+
+  /** Gunsmith modular rail attachment slide + torque-lever ratchet lock + gold confirmation tick */
+  attachmentInstall(): void {
+    withAudioCtx((ctx) => {
+      // Precision Picatinny rail slide zip
+      playSweptNoise(ctx, {
+        duration: 0.092,
+        filterType: 'bandpass',
+        startFreq: 1750,
+        midFreq: 3550,
+        endFreq: 2100,
+        midRatio: 0.6,
+        q: 2.8,
+        volume: 0.115,
+        attack: 0.006,
+      });
+      // Authoritative machined locking detent clack
+      playShapedTone(ctx, {
+        type: 'triangle',
+        startFreq: 235,
+        endFreq: 96,
+        duration: 0.07,
+        volume: 0.15,
+        attack: 0.003,
+        delay: 0.088,
+      });
+      playSweptNoise(ctx, {
+        duration: 0.034,
+        filterType: 'bandpass',
+        startFreq: 3600,
+        endFreq: 1650,
+        q: 3.2,
+        volume: 0.13,
+        attack: 0.002,
+        delay: 0.092,
+      });
+      // Refined brushed-gold calibration confirmation chime (E5 -> B5)
+      playShapedTone(ctx, {
+        type: 'sine',
+        startFreq: 659.25,
+        duration: 0.18,
+        volume: 0.088,
+        attack: 0.006,
+        delay: 0.12,
+      });
+      playShapedTone(ctx, {
+        type: 'sine',
+        startFreq: 987.77,
+        duration: 0.28,
+        volume: 0.092,
+        attack: 0.006,
+        delay: 0.175,
+        detune: 3,
+      });
+    });
+  },
 };
 
 export interface DialogueTurn {

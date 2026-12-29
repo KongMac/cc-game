@@ -18,6 +18,7 @@ import { ParentRewardVault } from './ParentRewardVault';
 import {
   IconBook,
   IconCheck,
+  IconCrosshair,
   IconFlame,
   IconHeadphones,
   IconLock,
@@ -70,6 +71,15 @@ import {
   type TacticalEcosystemSave,
 } from '../data/tacticalEcosystem';
 import {
+  LOADOUT_SLOT_META,
+  LOADOUT_SLOT_ORDER,
+  computeFiveDimBalance,
+  getDailySynergyStatus,
+  loadTacticalLoadout,
+  setParentPrioritySlot,
+  type LoadoutSlotId,
+} from '../data/tacticalLoadoutEngine';
+import {
   UNIT_MISSION_TIME_LIMIT_OPTIONS,
   getUnitMissionOverview,
   loadUnitMissionTimeLimitMin,
@@ -77,6 +87,15 @@ import {
   type UnitMissionSectionKey,
 } from '../data/unitFullMissionEngine';
 import type { AiSettings, PlayerState, SectorId, SkillDimension } from '../types/game';
+import {
+  exportAccountSnapshotJson,
+  exportAccountSyncCode,
+  hasAccountPasscode,
+  importAccountSnapshot,
+  listAllAccountStorageEntries,
+  mirrorAccountToIndexedDB,
+  registerAccountPasscode,
+} from '../utils/accountVault';
 import {
   getAntiMemorizeStats,
   getListeningAnalyticsSummary,
@@ -118,8 +137,10 @@ const DIM_LABELS: Record<SkillDimension, string> = {
 
 const PARENT_SECTION_ANCHORS: { id: string; label: string }[] = [
   { id: 'parent-overview-panel', label: '学情总览' },
+  { id: 'parent-balance-radar-card', label: '防偏科雷达' },
   { id: 'parent-transfer-mastery-card', label: '防背题真掌握' },
   { id: 'parent-listening-heatmap-card', label: '听力热力图' },
+  { id: 'parent-account-backup-card', label: '存档与密码' },
   { id: 'parent-grammar-sprint-card', label: '20 阶语法全通' },
   { id: 'parent-unit-100-card', label: '100 分单元卷' },
   { id: 'parent-ls-antimem-card', label: '听说与防背库' },
@@ -344,6 +365,169 @@ export function ParentDashboard({
     () => getListeningAnalyticsSummary(resolvedAccountId),
     [resolvedAccountId]
   );
+
+  // v21 Five-Dimension Balance Radar & Parent Priority Loadout Slot state
+  const [loadoutRev, setLoadoutRev] = useState(0);
+  const [priorityToast, setPriorityToast] = useState('');
+  const fiveDimBalance = useMemo(() => {
+    void loadoutRev;
+    return computeFiveDimBalance(resolvedAccountId, state);
+  }, [resolvedAccountId, state, loadoutRev]);
+  const synergyStatus = useMemo(() => {
+    void loadoutRev;
+    return getDailySynergyStatus(resolvedAccountId);
+  }, [resolvedAccountId, loadoutRev]);
+  const loadoutData = useMemo(() => {
+    void loadoutRev;
+    return loadTacticalLoadout(resolvedAccountId);
+  }, [resolvedAccountId, loadoutRev]);
+
+  const handleTogglePrioritySlot = (slotId: LoadoutSlotId) => {
+    const nextSlot = synergyStatus.prioritySlot === slotId ? null : slotId;
+    setParentPrioritySlot(resolvedAccountId, nextSlot);
+    setLoadoutRev((r) => r + 1);
+    const meta = LOADOUT_SLOT_META[slotId];
+    setPriorityToast(
+      nextSlot
+        ? `已下发今晚双倍充能指令：「${meta.name}」（孩子大厅该配件将点亮 2× 双倍标记）`
+        : `已取消「${meta.name}」双倍定向指令`
+    );
+    window.setTimeout(() => setPriorityToast(''), 3200);
+  };
+
+  // v21 Account Passcode & Full Disaster-Recovery Vault state
+  const [vaultRev, setVaultRev] = useState(0);
+  const [vaultStatusMsg, setVaultStatusMsg] = useState('');
+  const [vaultErrorMsg, setVaultErrorMsg] = useState('');
+  const [syncCodePreview, setSyncCodePreview] = useState('');
+  const [vaultImportText, setVaultImportText] = useState('');
+  const [vaultRestoreAccount, setVaultRestoreAccount] = useState('');
+  const [newPasscode, setNewPasscode] = useState('');
+  const [confirmPasscode, setConfirmPasscode] = useState('');
+  const [passcodeSaving, setPasscodeSaving] = useState(false);
+
+  const accountHasPasscode = useMemo(() => {
+    void vaultRev;
+    return hasAccountPasscode(resolvedAccountId);
+  }, [resolvedAccountId, vaultRev]);
+
+  const vaultKeyCount = useMemo(() => {
+    void vaultRev;
+    return Object.keys(listAllAccountStorageEntries(resolvedAccountId)).length;
+  }, [resolvedAccountId, vaultRev]);
+
+  const handleExportVaultJson = () => {
+    setVaultErrorMsg('');
+    try {
+      const jsonStr = exportAccountSnapshotJson(resolvedAccountId);
+      const blob = new Blob([jsonStr], { type: 'application/json;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `apex-backup-${resolvedAccountId}-${getTodayKey()}.json`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      void mirrorAccountToIndexedDB(resolvedAccountId);
+      setVaultStatusMsg(
+        `已导出全量存档 JSON（含 ${vaultKeyCount} 项学习/装备/句型记录）并已同步至 IndexedDB 容灾库`
+      );
+    } catch {
+      setVaultErrorMsg('导出存档失败，请检查浏览器下载权限后重试。');
+    }
+  };
+
+  const handleCopySyncCode = async () => {
+    setVaultErrorMsg('');
+    try {
+      const code = exportAccountSyncCode(resolvedAccountId);
+      setSyncCodePreview(code);
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        await navigator.clipboard.writeText(code);
+        setVaultStatusMsg(
+          `跨设备同步码已复制（${code.length} 字符，带 SHA-256 防篡改校验）！可在新设备登录页一键粘贴恢复。`
+        );
+      } else {
+        setVaultStatusMsg('已生成跨设备同步码，请在下方文本框内全选复制。');
+      }
+      void mirrorAccountToIndexedDB(resolvedAccountId);
+    } catch {
+      setVaultErrorMsg('生成同步码失败，请重试。');
+    }
+  };
+
+  const handleManualMirrorVault = async () => {
+    setVaultErrorMsg('');
+    const ok = await mirrorAccountToIndexedDB(resolvedAccountId);
+    if (ok) {
+      setVaultStatusMsg(`已完成 IndexedDB 本地双写保险备份（${vaultKeyCount} 项完整记录）。`);
+    } else {
+      setVaultErrorMsg('当前浏览器环境暂不支持 IndexedDB，建议使用 JSON 文件或同步码手动备份。');
+    }
+  };
+
+  const handleImportVaultRestore = async (rawOverride?: string) => {
+    setVaultErrorMsg('');
+    setVaultStatusMsg('');
+    const raw = (rawOverride ?? vaultImportText).trim();
+    if (!raw) {
+      setVaultErrorMsg('请先粘贴 APEX-SYNC-v1 同步码或上传备份 JSON 文件。');
+      return;
+    }
+    const res = importAccountSnapshot(raw);
+    if (!res.ok || !res.accountId) {
+      setVaultErrorMsg(res.error || '备份校验失败，请确认内容完整未被截断。');
+      return;
+    }
+    await mirrorAccountToIndexedDB(res.accountId);
+    setVaultRestoreAccount(res.accountId);
+    setVaultImportText('');
+    setVaultRev((v) => v + 1);
+    setVaultStatusMsg(
+      `已通过 SHA-256 校验并恢复账号「${res.accountId}」（共 ${res.restoredKeys ?? 0} 项全量记录）！点击右侧立即刷新即可加载最新进度。`
+    );
+  };
+
+  const handleUploadVaultFile = (file: File | null) => {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const content = typeof reader.result === 'string' ? reader.result : '';
+      setVaultImportText(content);
+      void handleImportVaultRestore(content);
+    };
+    reader.readAsText(file);
+  };
+
+  const handleSaveAccountPasscode = async () => {
+    setVaultErrorMsg('');
+    setVaultStatusMsg('');
+    const clean = newPasscode.trim();
+    if (clean.length < 4 || clean.length > 16) {
+      setVaultErrorMsg('登录安全密码需为 4–16 位字母、数字或字符。');
+      return;
+    }
+    if (clean !== confirmPasscode.trim()) {
+      setVaultErrorMsg('两次输入的密码不一致，请核对后重试。');
+      return;
+    }
+    setPasscodeSaving(true);
+    try {
+      await registerAccountPasscode(resolvedAccountId, clean);
+      await mirrorAccountToIndexedDB(resolvedAccountId);
+      setNewPasscode('');
+      setConfirmPasscode('');
+      setVaultRev((v) => v + 1);
+      setVaultStatusMsg(
+        `账号「${resolvedAccountId}」已启用本地加盐 SHA-256 安全密码，并已写入 IndexedDB 容灾镜像！`
+      );
+    } catch {
+      setVaultErrorMsg('设置安全密码失败，请稍后重试。');
+    } finally {
+      setPasscodeSaving(false);
+    }
+  };
 
   const handleUpdateEco = (next: TacticalEcosystemSave) => {
     saveEcosystemSave(resolvedAccountId, next);
@@ -1486,6 +1670,554 @@ export function ParentDashboard({
                   ? `当前最优先补强项为「${listeningAnalytics.weakestType.label}」（${listeningAnalytics.weakestType.accuracyPct}%）。建议考前每周用 1.15× 提速模式精听 2 套 ${gradeLabel} 期中/期末对应单元，并在复盘时点击错误句开启 A-B 单句循环！`
                   : `当前各维度表现均衡，建议逐步开启 1.15× 提速挑战巩固期中/期末考场反应速度！`}
         </div>
+      </section>
+
+      {/* Flagship v21: Five-Dimension Anti-Bias Learning Balance Radar & Tonight Double-Charge Priority Command */}
+      <section
+        id="parent-balance-radar-card"
+        className="panel"
+        style={{
+          background: '#10151E',
+          border: '1px solid rgba(255, 255, 255, 0.08)',
+          padding: '20px 22px',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 16,
+        }}
+      >
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'flex-start',
+            justifyContent: 'space-between',
+            gap: 12,
+            flexWrap: 'wrap',
+          }}
+        >
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <IconCrosshair size={17} color="#E2B86B" />
+              <h3 style={{ fontSize: 16.5, color: '#F4F6FA' }}>
+                五维学习均衡防偏科雷达 &amp; 今晚双倍配件指令
+              </h3>
+              <span
+                className="tag"
+                style={{
+                  fontSize: 11,
+                  fontFamily: 'var(--font-mono)',
+                  background:
+                    synergyStatus.synergyMultiplier >= 2
+                      ? 'rgba(45, 212, 138, 0.14)'
+                      : synergyStatus.synergyMultiplier >= 1.5
+                        ? 'rgba(226, 184, 107, 0.14)'
+                        : 'rgba(148, 163, 184, 0.12)',
+                  border:
+                    synergyStatus.synergyMultiplier >= 2
+                      ? '1px solid rgba(45, 212, 138, 0.38)'
+                      : synergyStatus.synergyMultiplier >= 1.5
+                        ? '1px solid rgba(226, 184, 107, 0.36)'
+                        : '1px solid rgba(148, 163, 184, 0.28)',
+                  color:
+                    synergyStatus.synergyMultiplier >= 2
+                      ? '#2DD48A'
+                      : synergyStatus.synergyMultiplier >= 1.5
+                        ? '#F0CF8E'
+                        : '#CBD5E1',
+                }}
+              >
+                今日全维协同 {synergyStatus.synergyMultiplier.toFixed(1)}×（已激活 {synergyStatus.activeDimensions.length}/5 维）
+              </span>
+              {fiveDimBalance.vocabOverReliance && (
+                <span
+                  id="parent-vocab-overreliance-badge"
+                  className="tag"
+                  style={{
+                    fontSize: 11,
+                    background: 'rgba(251, 113, 133, 0.14)',
+                    border: '1px solid rgba(251, 113, 133, 0.44)',
+                    color: '#FDA4AF',
+                    fontWeight: 700,
+                  }}
+                >
+                  偏科预警：词汇占比 ≥ 55%
+                </span>
+              )}
+            </div>
+            <p style={{ margin: 0, fontSize: 12.5, color: '#9AA6B8' }}>
+              实时监测词汇、语法、听力、完阅、写作五维学习占比，防止孩子只刷单词不练语法/听力/写作；下方可一键下发「今晚双倍充能配件」，孩子在大厅点亮该配件将获得 2× 充能增速！
+            </p>
+          </div>
+        </div>
+
+        {/* 5 Horizontal Balance Percentage Bars */}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
+          {fiveDimBalance.shares.map((row) => {
+            const isVocabWarn = row.id === 'vocab' && fiveDimBalance.vocabOverReliance;
+            const fillCol = isVocabWarn
+              ? '#FB7185'
+              : row.id === 'vocab'
+                ? '#94A3B8'
+                : row.id === 'grammar'
+                  ? '#E2B86B'
+                  : row.id === 'listening'
+                    ? '#38BDF8'
+                    : row.id === 'reading'
+                      ? '#2DD48A'
+                      : '#C084FC';
+            return (
+              <div
+                key={row.id}
+                className="balance-bar-row"
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: '64px minmax(0, 1fr) 98px',
+                  alignItems: 'center',
+                  gap: 10,
+                }}
+              >
+                <span style={{ fontSize: 12.5, fontWeight: 700, color: '#E2E8F0' }}>{row.label}</span>
+                <div
+                  style={{
+                    height: 8,
+                    borderRadius: 999,
+                    background: '#080B10',
+                    border: '1px solid rgba(255, 255, 255, 0.06)',
+                    overflow: 'hidden',
+                  }}
+                >
+                  <div
+                    style={{
+                      width: `${Math.max(row.count > 0 ? 4 : 0, row.pct)}%`,
+                      height: '100%',
+                      borderRadius: 999,
+                      background: fillCol,
+                      transition: 'width 0.3s ease',
+                    }}
+                  />
+                </div>
+                <span
+                  style={{
+                    fontFamily: 'var(--font-mono)',
+                    fontSize: 12,
+                    fontVariantNumeric: 'tabular-nums',
+                    color: isVocabWarn ? '#FDA4AF' : '#CBD5E1',
+                    textAlign: 'right',
+                  }}
+                >
+                  {row.pct}% · {row.count}次
+                </span>
+              </div>
+            );
+          })}
+        </div>
+
+        {/* 4 One-Click Tonight Double-Charge Priority Slot Toggles */}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6 }}>
+            <span style={{ fontSize: 12.5, fontWeight: 700, color: '#E2E8F0' }}>
+              一键指定「今晚双倍充能配件」（点击切换开启/取消）
+            </span>
+            <span style={{ fontSize: 11.5, color: '#9AA6B8' }}>
+              系统推荐优先补强：{LOADOUT_SLOT_META[fiveDimBalance.recommendedSlot].name}
+            </span>
+          </div>
+
+          <div
+            className="parent-priority-grid"
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))',
+              gap: 10,
+            }}
+          >
+            {LOADOUT_SLOT_ORDER.map((slotId) => {
+              const meta = LOADOUT_SLOT_META[slotId];
+              const slotState = loadoutData.slots[slotId];
+              const isPinned = synergyStatus.prioritySlot === slotId;
+              const isRecommended = fiveDimBalance.recommendedSlot === slotId;
+              const shortTitle =
+                slotId === 'barrel_grammar'
+                  ? '语法枪管'
+                  : slotId === 'radar_listening'
+                    ? '听力雷达'
+                    : slotId === 'optic_reading'
+                      ? '完阅瞄具'
+                      : '写作核心';
+              return (
+                <button
+                  key={slotId}
+                  id={`btn-parent-priority-${slotId}`}
+                  type="button"
+                  onClick={() => handleTogglePrioritySlot(slotId)}
+                  style={{
+                    padding: '12px 13px',
+                    borderRadius: 10,
+                    background: isPinned ? 'rgba(226, 184, 107, 0.14)' : '#0C1018',
+                    border: isPinned
+                      ? '1.5px solid #E2B86B'
+                      : '1px solid rgba(255, 255, 255, 0.08)',
+                    textAlign: 'left',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 5,
+                    cursor: 'pointer',
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+                    <strong style={{ fontSize: 13.5, color: isPinned ? '#F0CF8E' : '#F4F6FA' }}>
+                      {shortTitle}
+                    </strong>
+                    <span
+                      style={{
+                        fontFamily: 'var(--font-mono)',
+                        fontSize: 11,
+                        fontWeight: 700,
+                        color: isPinned ? '#E2B86B' : '#94A3B8',
+                      }}
+                    >
+                      Lv.{slotState.level}
+                    </span>
+                  </div>
+                  <div style={{ fontSize: 11.5, color: '#9AA6B8' }}>{meta.skillLabel}</div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                    {isPinned ? (
+                      <span
+                        className="tag"
+                        style={{
+                          fontSize: 10.5,
+                          background: 'rgba(226, 184, 107, 0.2)',
+                          border: '1px solid rgba(226, 184, 107, 0.5)',
+                          color: '#F0CF8E',
+                          fontWeight: 700,
+                        }}
+                      >
+                        2× 今晚双倍已下发
+                      </span>
+                    ) : (
+                      <span style={{ fontSize: 11, color: '#647287' }}>点击设为今晚双倍</span>
+                    )}
+                    {isRecommended && !isPinned && (
+                      <span
+                        className="tag"
+                        style={{
+                          fontSize: 10,
+                          background: 'rgba(56, 189, 248, 0.14)',
+                          border: '1px solid rgba(56, 189, 248, 0.36)',
+                          color: '#7DD3FC',
+                        }}
+                      >
+                        系统推荐
+                      </span>
+                    )}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+
+          {priorityToast && (
+            <div style={{ fontSize: 12.2, color: '#2DD48A', fontWeight: 600 }}>{priorityToast}</div>
+          )}
+        </div>
+      </section>
+
+      {/* Flagship v21: Account Passcode Security & Full Disaster-Recovery Archive Vault */}
+      <section
+        id="parent-account-backup-card"
+        className="panel"
+        style={{
+          background: '#10151E',
+          border: '1px solid rgba(255, 255, 255, 0.08)',
+          padding: '20px 22px',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 16,
+        }}
+      >
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'flex-start',
+            justifyContent: 'space-between',
+            gap: 12,
+            flexWrap: 'wrap',
+          }}
+        >
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <IconShield size={17} color="#2DD48A" />
+              <h3 style={{ fontSize: 16.5, color: '#F4F6FA' }}>
+                账号安全密码与全量存档容灾备份
+              </h3>
+              <span
+                className="tag"
+                style={{
+                  fontSize: 11,
+                  fontFamily: 'var(--font-mono)',
+                  background: 'rgba(255, 255, 255, 0.05)',
+                  border: '1px solid rgba(255, 255, 255, 0.12)',
+                  color: '#E2E8F0',
+                }}
+              >
+                当前账号：{resolvedAccountId}
+              </span>
+              <span
+                id="parent-vault-passcode-status"
+                className="tag"
+                style={{
+                  fontSize: 11,
+                  background: accountHasPasscode
+                    ? 'rgba(45, 212, 138, 0.14)'
+                    : 'rgba(245, 158, 11, 0.14)',
+                  border: accountHasPasscode
+                    ? '1px solid rgba(45, 212, 138, 0.36)'
+                    : '1px solid rgba(245, 158, 11, 0.38)',
+                  color: accountHasPasscode ? '#2DD48A' : '#FDE68A',
+                }}
+              >
+                {accountHasPasscode ? '已启用 SHA-256 加密密码' : '旧号未设密（建议补充安全密码）'}
+              </span>
+              <span
+                className="tag"
+                style={{
+                  fontSize: 11,
+                  fontFamily: 'var(--font-mono)',
+                  background: 'rgba(56, 189, 248, 0.12)',
+                  border: '1px solid rgba(56, 189, 248, 0.32)',
+                  color: '#7DD3FC',
+                }}
+              >
+                IndexedDB 容灾双写 · {vaultKeyCount} 项记录
+              </span>
+            </div>
+            <p style={{ margin: 0, fontSize: 12.5, color: '#9AA6B8' }}>
+              全量打包词库、20 阶语法、100 分单元卷、听力热力图、王牌句型本、装备与星穹手账，支持 JSON 文件下载与跨设备同步码（APEX-SYNC-v1）一键迁移，防浏览器清缓存丢进度。
+            </p>
+          </div>
+        </div>
+
+        {/* 1-Click Export / Copy Sync Code / Mirror Action Row */}
+        <div
+          className="vault-action-row"
+          style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}
+        >
+          <button
+            id="btn-export-backup-json"
+            type="button"
+            className="btn btn-primary btn-sm"
+            style={{ minHeight: 40, padding: '6px 16px' }}
+            onClick={handleExportVaultJson}
+          >
+            一键导出全量存档 (.json)
+          </button>
+          <button
+            id="btn-copy-sync-code"
+            type="button"
+            className="btn btn-secondary btn-sm"
+            style={{ minHeight: 40, padding: '6px 16px' }}
+            onClick={() => void handleCopySyncCode()}
+          >
+            复制跨设备同步码 (APEX-SYNC-v1)
+          </button>
+          <button
+            id="btn-mirror-indexeddb"
+            type="button"
+            className="btn btn-secondary btn-sm"
+            style={{ minHeight: 40, padding: '6px 14px' }}
+            onClick={() => void handleManualMirrorVault()}
+          >
+            立即写入 IndexedDB 保险箱
+          </button>
+        </div>
+
+        {syncCodePreview && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+            <span style={{ fontSize: 11.5, color: '#9AA6B8' }}>
+              跨设备同步码（可发送给微信/备忘录，在新设备登录页一键粘贴恢复）：
+            </span>
+            <textarea
+              readOnly
+              value={syncCodePreview}
+              rows={2}
+              onFocus={(e) => e.currentTarget.select()}
+              style={{
+                width: '100%',
+                boxSizing: 'border-box',
+                padding: '8px 10px',
+                borderRadius: 8,
+                background: '#080B10',
+                border: '1px solid rgba(226, 184, 107, 0.34)',
+                color: '#F0CF8E',
+                fontFamily: 'var(--font-mono)',
+                fontSize: 11.5,
+                resize: 'none',
+              }}
+            />
+          </div>
+        )}
+
+        {/* Two-Column Vault Sub-Grid: Import Restore + Set/Update Passcode */}
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(270px, 1fr))',
+            gap: 12,
+          }}
+        >
+          {/* Left: Import JSON or Sync Code Restore */}
+          <div
+            className="panel-inset"
+            style={{
+              padding: '13px 14px',
+              background: '#0C1018',
+              border: '1px solid rgba(255, 255, 255, 0.07)',
+              borderRadius: 10,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 8,
+            }}
+          >
+            <strong style={{ fontSize: 13, color: '#F4F6FA' }}>
+              从同步码或 JSON 文件恢复全量存档
+            </strong>
+            <textarea
+              id="vault-import-textarea"
+              value={vaultImportText}
+              onChange={(e) => setVaultImportText(e.target.value)}
+              rows={2}
+              placeholder="粘贴 APEX-SYNC-v1:... 同步码或完整备份 JSON"
+              style={{
+                width: '100%',
+                boxSizing: 'border-box',
+                padding: '8px 10px',
+                borderRadius: 8,
+                background: '#080B10',
+                border: '1px solid rgba(255, 255, 255, 0.1)',
+                color: '#E2E8F0',
+                fontFamily: 'var(--font-mono)',
+                fontSize: 12,
+                resize: 'vertical',
+              }}
+            />
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <button
+                id="btn-import-backup"
+                type="button"
+                className="btn btn-primary btn-sm"
+                style={{ minHeight: 38, padding: '5px 14px' }}
+                onClick={() => void handleImportVaultRestore()}
+              >
+                校验并恢复存档
+              </button>
+              <label
+                htmlFor="vault-import-file-input"
+                className="btn btn-secondary btn-sm"
+                style={{
+                  minHeight: 38,
+                  padding: '5px 12px',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  cursor: 'pointer',
+                }}
+              >
+                选择 .json 文件
+              </label>
+              <input
+                id="vault-import-file-input"
+                type="file"
+                accept=".json,application/json,text/plain"
+                style={{ display: 'none' }}
+                onChange={(e) => handleUploadVaultFile(e.target.files?.[0] ?? null)}
+              />
+              {vaultRestoreAccount && (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  style={{ minHeight: 38, padding: '5px 12px', color: '#2DD48A' }}
+                  onClick={() => window.location.reload()}
+                >
+                  立即刷新生效
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Right: Set or Update Account Passcode */}
+          <div
+            className="panel-inset"
+            style={{
+              padding: '13px 14px',
+              background: '#0C1018',
+              border: '1px solid rgba(255, 255, 255, 0.07)',
+              borderRadius: 10,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 8,
+            }}
+          >
+            <strong style={{ fontSize: 13, color: '#F4F6FA' }}>
+              {accountHasPasscode ? '修改当前账号登录安全密码' : '为当前账号设置登录安全密码'}
+            </strong>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8 }}>
+              <input
+                id="vault-new-passcode"
+                type="password"
+                value={newPasscode}
+                onChange={(e) => setNewPasscode(e.target.value)}
+                placeholder="新密码（4–16位）"
+                maxLength={16}
+                style={{
+                  minHeight: 38,
+                  padding: '6px 10px',
+                  borderRadius: 8,
+                  background: '#080B10',
+                  border: '1px solid rgba(255, 255, 255, 0.1)',
+                  color: '#F4F6FA',
+                  fontSize: 12.5,
+                }}
+              />
+              <input
+                id="vault-confirm-passcode"
+                type="password"
+                value={confirmPasscode}
+                onChange={(e) => setConfirmPasscode(e.target.value)}
+                placeholder="再次确认新密码"
+                maxLength={16}
+                style={{
+                  minHeight: 38,
+                  padding: '6px 10px',
+                  borderRadius: 8,
+                  background: '#080B10',
+                  border: '1px solid rgba(255, 255, 255, 0.1)',
+                  color: '#F4F6FA',
+                  fontSize: 12.5,
+                }}
+              />
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+              <span style={{ fontSize: 11.2, color: '#647287' }}>
+                仅保存加盐 SHA-256 摘要，零明文存储
+              </span>
+              <button
+                id="btn-update-account-passcode"
+                type="button"
+                className="btn btn-secondary btn-sm"
+                style={{ minHeight: 38, padding: '5px 14px' }}
+                disabled={passcodeSaving}
+                onClick={() => void handleSaveAccountPasscode()}
+              >
+                {passcodeSaving ? '加密保存中...' : accountHasPasscode ? '更新安全密码' : '启用安全密码'}
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {vaultStatusMsg && (
+          <div style={{ fontSize: 12.4, color: '#2DD48A', fontWeight: 600 }}>{vaultStatusMsg}</div>
+        )}
+        {vaultErrorMsg && (
+          <div style={{ fontSize: 12.4, color: '#FDA4AF', fontWeight: 600 }}>{vaultErrorMsg}</div>
+        )}
       </section>
 
       {/* Flagship v13: 20-Stage Pre-8A & 8A Grammar Sprint Mastery Matrix (Apple Screen Time / Linear style) */}

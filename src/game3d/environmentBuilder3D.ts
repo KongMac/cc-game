@@ -11,7 +11,7 @@ import {
   applyPanoramicSkyEnvironment,
   applyPBRTextureSetToMaterial,
   configureDirectionalShadow,
-  createContactShadowDisc,
+  createContactShadowDecal,
   freezeStaticHierarchy,
   getGroundPBRPreset,
   type AtmosphericEnvResult,
@@ -781,12 +781,83 @@ function generateSoftParticleTexture(size: number): THREE.CanvasTexture {
   return finalizeTexture(canvas, 1, 1);
 }
 
+/** Organic irregular wet rain-puddle alpha mask (1 shared 128x128 CanvasTexture, zero hard circles!). */
+function generatePuddleMaskTexture(size = 128): THREE.CanvasTexture {
+  const { canvas, ctx } = makeCanvas(size, size);
+  if (!ctx) return finalizeTexture(canvas, 1, 1);
+
+  ctx.clearRect(0, 0, size, size);
+  // Compose 4 overlapping organic radial lobes for realistic pooled tarmac rainwater edges
+  const lobes: Array<[number, number, number, number, number]> = [
+    [0.48, 0.5, 0.42, 0.34, 0.96],
+    [0.64, 0.44, 0.28, 0.24, 0.85],
+    [0.34, 0.58, 0.26, 0.22, 0.82],
+    [0.54, 0.64, 0.24, 0.18, 0.72],
+  ];
+  for (const [cx, cy, rx, ry, alpha] of lobes) {
+    ctx.save();
+    ctx.translate(cx * size, cy * size);
+    ctx.scale(rx / ry, 1);
+    const r = ry * size;
+    const g = ctx.createRadialGradient(0, 0, r * 0.18, 0, 0, r);
+    g.addColorStop(0, `rgba(255, 255, 255, ${alpha})`);
+    g.addColorStop(0.58, `rgba(255, 255, 255, ${(alpha * 0.72).toFixed(2)})`);
+    g.addColorStop(0.84, `rgba(255, 255, 255, ${(alpha * 0.2).toFixed(2)})`);
+    g.addColorStop(1, 'rgba(255, 255, 255, 0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  const tex = finalizeTexture(canvas, 1, 1);
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  return tex;
+}
+
+/** Soft depth-fading volumetric floodlight god-ray gradient (bright lamp head -> feathered zero at ground). */
+function generateVolumetricShaftTexture(w = 64, h = 128): THREE.CanvasTexture {
+  const { canvas, ctx } = makeCanvas(w, h);
+  if (!ctx) return finalizeTexture(canvas, 1, 1);
+
+  ctx.clearRect(0, 0, w, h);
+  // Vertical atmospheric falloff (top UV=1 at lamp head -> bottom UV=0 dissolves smoothly to 0)
+  const vGrad = ctx.createLinearGradient(0, 0, 0, h);
+  vGrad.addColorStop(0.0, 'rgba(255, 255, 255, 0.0)');
+  vGrad.addColorStop(0.08, 'rgba(255, 255, 255, 0.88)');
+  vGrad.addColorStop(0.32, 'rgba(255, 255, 255, 0.44)');
+  vGrad.addColorStop(0.68, 'rgba(255, 255, 255, 0.14)');
+  vGrad.addColorStop(1.0, 'rgba(255, 255, 255, 0.0)');
+  ctx.fillStyle = vGrad;
+  ctx.fillRect(0, 0, w, h);
+
+  // Subtle vertical streak softness so cylindrical cone walls look like misty air scatter
+  ctx.globalCompositeOperation = 'destination-in';
+  const hGrad = ctx.createLinearGradient(0, 0, w, 0);
+  hGrad.addColorStop(0.0, 'rgba(255, 255, 255, 0.35)');
+  hGrad.addColorStop(0.25, 'rgba(255, 255, 255, 0.95)');
+  hGrad.addColorStop(0.5, 'rgba(255, 255, 255, 0.72)');
+  hGrad.addColorStop(0.75, 'rgba(255, 255, 255, 0.95)');
+  hGrad.addColorStop(1.0, 'rgba(255, 255, 255, 0.35)');
+  ctx.fillStyle = hGrad;
+  ctx.fillRect(0, 0, w, h);
+  ctx.globalCompositeOperation = 'source-over';
+
+  const tex = finalizeTexture(canvas, 1, 1);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  return tex;
+}
+
 // ==================== ANIMATION REGISTRATION TYPES ====================
 
 interface EnvAnimHooks {
   rotators: Array<{ obj: THREE.Object3D; speedY: number }>;
   blinkers: Array<{ mat: THREE.MeshBasicMaterial; phase: number; speed: number; minOp: number; maxOp: number }>;
   pulses: Array<{ obj: THREE.Object3D; baseScale: number; amp: number; speed: number; phase: number }>;
+  swayers: Array<{ obj: THREE.Object3D; baseRotZ: number; amp: number; speed: number; phase: number }>;
   waterMat?: THREE.MeshStandardMaterial;
   auroraRing?: THREE.Mesh;
 }
@@ -822,6 +893,204 @@ function createInstancedBoxes(
   return mesh;
 }
 
+// ==================== CINEMATIC WET PUDDLES & VOLUMETRIC FLOODLIGHT SHAFTS ====================
+
+function buildWetPuddleReflections(
+  root: THREE.Group,
+  mapSpec: DeltaMapSpec,
+  weather: DeltaWeatherSpec,
+  arenaMode: 'range' | 'roam',
+  isMobile: boolean,
+  textures: EnvTextureRegistry
+): void {
+  const isRain = weather.id === 'storm_rain';
+  // Keep dry desert sand puddle-free unless raining; concrete/asphalt aprons always carry realistic damp patches!
+  if (!isRain && mapSpec.id === 'brakkesh') return;
+
+  const puddleMask = textures.acquire('puddle:mask:128', () => generatePuddleMaskTexture(128));
+  const puddleGeo = new THREE.PlaneGeometry(1, 1);
+  puddleGeo.rotateX(-Math.PI / 2);
+
+  const puddleMat = new THREE.MeshStandardMaterial({
+    color: isRain ? 0x161f28 : 0x1e262f,
+    alphaMap: puddleMask,
+    roughness: isRain ? 0.04 : 0.05,
+    metalness: 0.28,
+    envMapIntensity: isRain ? 1.85 : 1.65,
+    transparent: true,
+    opacity: isRain ? 0.86 : 0.62,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -2,
+  });
+
+  // Curated irregular organic rain-puddle placements across concrete tarmac aprons (clear of UI clutter)
+  const layout: Array<[number, number, number, number, number]> =
+    arenaMode === 'roam'
+      ? [
+          [-3.8, 12.2, 5.4, 3.6, 0.35],
+          [5.2, 8.6, 4.8, 3.1, -0.52],
+          [-11.2, 1.4, 6.2, 3.8, 0.88],
+          [10.8, -1.8, 5.2, 3.4, -0.24],
+          [-2.6, -12.8, 6.4, 4.1, 0.18],
+          [4.4, -18.4, 5.0, 3.2, -0.74],
+          [-14.6, -13.2, 4.6, 3.0, 1.12],
+          [13.4, 11.4, 4.9, 3.3, 0.44],
+          [-0.8, 2.2, 4.2, 2.8, -0.95],
+          [9.2, -14.6, 5.6, 3.4, 0.62],
+        ]
+      : [
+          [-4.2, -4.4, 4.8, 3.1, 0.32],
+          [3.6, -6.8, 5.2, 3.4, -0.48],
+          [-9.2, -13.2, 5.6, 3.6, 0.74],
+          [8.4, -12.6, 4.8, 3.0, -0.28],
+          [-1.8, -15.4, 5.8, 3.5, 0.16],
+          [4.8, -21.2, 6.2, 3.8, -0.66],
+          [-7.6, -22.6, 5.4, 3.3, 0.92],
+          [0.6, -25.2, 6.8, 3.9, -0.15],
+          [-5.2, -8.8, 4.0, 2.7, 1.18],
+          [6.6, -17.4, 4.6, 2.9, -0.82],
+        ];
+
+  const maxPuddles = isMobile ? 6 : 10;
+  const puddleGroup = new THREE.Group();
+  puddleGroup.name = 'cinema_wet_puddles';
+  for (let i = 0; i < Math.min(maxPuddles, layout.length); i++) {
+    const [x, z, w, d, yaw] = layout[i];
+    const patch = new THREE.Mesh(puddleGeo, puddleMat);
+    patch.position.set(x, 0.014, z);
+    patch.rotation.y = yaw;
+    patch.scale.set(w, 1, d);
+    patch.receiveShadow = !isMobile;
+    patch.renderOrder = -1;
+    puddleGroup.add(patch);
+  }
+  freezeStaticHierarchy(puddleGroup, { castShadow: false, receiveShadow: !isMobile });
+  root.add(puddleGroup);
+}
+
+function buildVolumetricFloodlightShafts(
+  root: THREE.Group,
+  mapSpec: DeltaMapSpec,
+  weather: DeltaWeatherSpec,
+  arenaMode: 'range' | 'roam',
+  isMobile: boolean,
+  textures: EnvTextureRegistry,
+  anims: EnvAnimHooks
+): void {
+  const isNightOrStorm = weather.id === 'storm_rain' || weather.id === 'blizzard_night';
+  const isDusk = weather.id === 'golden_dusk';
+  const shaftTex = textures.acquire('volumetric:shaft:64x128', () => generateVolumetricShaftTexture(64, 128));
+
+  const beamHex = isNightOrStorm ? 0xd2e2f5 : isDusk ? 0xffc785 : 0xffe4bc;
+  const baseOpacity = isNightOrStorm ? 0.145 : isDusk ? 0.105 : 0.075;
+
+  const damShaftMat = new THREE.MeshBasicMaterial({
+    color: beamHex,
+    map: shaftTex,
+    transparent: true,
+    opacity: baseOpacity,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    fog: true,
+  });
+
+  const towerShaftMat = new THREE.MeshBasicMaterial({
+    color: isNightOrStorm ? 0xe0ecfa : 0xffdfb0,
+    map: shaftTex,
+    transparent: true,
+    opacity: baseOpacity * 1.12,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    fog: true,
+  });
+
+  const shaftsGroup = new THREE.Group();
+  shaftsGroup.name = 'cinema_volumetric_floodlights';
+
+  const isRoam = arenaMode === 'roam';
+  const maxTotalCones = isMobile ? 4 : 8;
+  let spawned = 0;
+
+  // 1. Zero Dam Crest Floodlight God-Ray Shafts (up to 4 desktop / 2 mobile)
+  if (mapSpec.landmarkType === 'dam') {
+    const damZ = isRoam ? -43 : -58;
+    const damScaleY = isRoam ? 1.32 : 1.06;
+    const damScaleX = isRoam ? 1.48 : 1.18;
+    const lampY = 17.4 * damScaleY;
+    const lampZ = damZ + 2.3 * (isRoam ? 1.32 : 1.12);
+    const crestXs = isMobile ? [-8.0, 8.0] : [-16.0, -8.0, 0.0, 8.0];
+    const shaftLen = isRoam ? 24.5 : 20.5;
+    const damConeGeo = new THREE.CylinderGeometry(0.45, 4.4, shaftLen, 14, 1, true);
+    damConeGeo.translate(0, -shaftLen * 0.5, 0);
+
+    for (let i = 0; i < crestXs.length && spawned < maxTotalCones; i++) {
+      const cone = new THREE.Mesh(damConeGeo, damShaftMat);
+      cone.position.set(crestXs[i] * damScaleX, lampY, lampZ);
+      cone.rotation.x = 0.42;
+      cone.rotation.z = crestXs[i] < 0 ? 0.08 : crestXs[i] > 0 ? -0.08 : 0;
+      cone.renderOrder = 4;
+      cone.updateMatrix();
+      cone.matrixAutoUpdate = false;
+      shaftsGroup.add(cone);
+      spawned++;
+    }
+  }
+
+  // 2. Flanking Watchtower Searchlight Cones (2 on mobile / up to 4 on desktop; gentle sway!)
+  const towerPositions: Array<[number, number, number]> =
+    mapSpec.landmarkType === 'dam'
+      ? isRoam
+        ? [
+            [-31.5, -30.5, -0.35],
+            [31.5, -30.5, 0.35],
+          ]
+        : [
+            [-26.5, -39.5, -0.32],
+            [26.5, -39.5, 0.32],
+          ]
+      : isRoam
+        ? [
+            [-25.0, -24.0, -0.34],
+            [25.0, -24.0, 0.34],
+          ]
+        : [
+            [-22.0, -32.0, -0.32],
+            [22.0, -32.0, 0.32],
+          ];
+
+  const towerY = isRoam ? 10.2 : 9.2;
+  const towerLen = isRoam ? 17.5 : 16.0;
+  const towerConeGeo = new THREE.CylinderGeometry(0.32, 3.2, towerLen, 12, 1, true);
+  towerConeGeo.translate(0, -towerLen * 0.5, 0);
+
+  for (let i = 0; i < towerPositions.length && spawned < maxTotalCones; i++) {
+    const [tx, tz, tiltZ] = towerPositions[i];
+    const pivot = new THREE.Group();
+    pivot.position.set(tx, towerY, tz + 1.8);
+    pivot.rotation.x = 0.52;
+    pivot.rotation.z = tiltZ;
+
+    const beam = new THREE.Mesh(towerConeGeo, towerShaftMat);
+    beam.renderOrder = 4;
+    pivot.add(beam);
+    shaftsGroup.add(pivot);
+    anims.swayers.push({
+      obj: pivot,
+      baseRotZ: tiltZ,
+      amp: 0.14,
+      speed: 0.38 + i * 0.09,
+      phase: i * 1.9,
+    });
+    spawned++;
+  }
+
+  root.add(shaftsGroup);
+}
+
 // ==================== 5 BESPOKE MAP LANDMARK BUILDERS ====================
 
 interface LandmarkBuildContext {
@@ -849,6 +1118,9 @@ function mountWatchtowerGlb(
   towerAnchor.position.set(x, 0, z);
   towerAnchor.rotation.y = yawRad;
   towerAnchor.name = `watchtower_${Math.round(x)}_${Math.round(z)}`;
+
+  // Baked soft contact-shadow AO decal grounding the concrete watchtower base (Desktop + Mobile!)
+  towerAnchor.add(createContactShadowDecal(7.4 * scaleScalar, 7.4 * scaleScalar, 0.78));
 
   // Minimal dark concrete silhouette fallback while GLB streams (<40ms)
   const fallback = new THREE.Group();
@@ -1899,9 +2171,8 @@ function addShippingContainer(
 
   containerRoot.add(fallbackGroup);
 
-  if (kit.isMobile) {
-    containerRoot.add(createContactShadowDisc(w * 0.55, d * 0.55, 0.52));
-  }
+  // Baked soft contact-shadow AO decal grounding the ISO container (Desktop + Mobile, 0 shadow-map cost)
+  containerRoot.add(createContactShadowDecal(w * 1.18, d * 1.18, 0.74));
 
   // Hot-swap to Blender ISO corrugated 20ft shipping container (6.00m W x 2.60m H x 2.44m D)
   const rotatedLongAxis = d > w;
@@ -1979,9 +2250,8 @@ function addMilitaryHumvee(
   fallback.add(hull);
   group.add(fallback);
 
-  if (kit.isMobile) {
-    group.add(createContactShadowDisc(1.45, 2.55, 0.54));
-  }
+  // Baked soft contact-shadow AO decal grounding the armored 4x4 Humvee (Desktop + Mobile!)
+  group.add(createContactShadowDecal(2.95, 5.45, 0.82));
 
   const desertTint = kit.mapSpec.id === 'brakkesh' || kit.mapSpec.id === 'layali_grove';
   const swap = mountGlbAsync(
@@ -2038,9 +2308,8 @@ function addHescoBunker(
   fallback.add(wall);
   group.add(fallback);
 
-  if (kit.isMobile) {
-    group.add(createContactShadowDisc(1.95 * scaleX, 0.85, 0.5));
-  }
+  // Baked soft contact-shadow AO decal grounding the Hesco bastion earthwork (Desktop + Mobile!)
+  group.add(createContactShadowDecal(4.25 * scaleX, 1.85, 0.78));
 
   const swap = mountGlbAsync(
     group,
@@ -2141,9 +2410,8 @@ function addJerseyBarrier(
 
   group.add(fallbackGroup);
 
-  if (kit.isMobile) {
-    group.add(createContactShadowDisc(w * 0.54, d * 0.56, 0.48));
-  }
+  // Baked soft contact-shadow AO decal grounding the concrete Jersey barrier (Desktop + Mobile!)
+  group.add(createContactShadowDecal(w * 1.14, d * 1.28, 0.72));
 
   // Hot-swap to Blender tapered concrete Jersey barrier + sculpted burlap sandbags (2.40m W x 1.15m H x 0.78m D)
   const targetH = withSandbags ? h + 0.22 : h;
@@ -2293,9 +2561,8 @@ function addSandbagCrateCluster(
   topCrate.receiveShadow = !kit.isMobile;
   group.add(topCrate);
 
-  if (kit.isMobile) {
-    group.add(createContactShadowDisc(1.5, 1.0, 0.48));
-  }
+  // Baked soft contact-shadow AO decal grounding the supply crate & sandbag cluster
+  group.add(createContactShadowDecal(3.2, 2.2, 0.72));
 
   // Optional Tactical Radar Relay Pylon
   if (withRadarPylon) {
@@ -2671,6 +2938,7 @@ export function buildBattlefieldEnvironment3D(
     rotators: [],
     blinkers: [],
     pulses: [],
+    swayers: [],
   };
   const glbSwaps: GlbSwapHandle[] = [];
   const glbAbortController = new AbortController();
@@ -3212,7 +3480,11 @@ export function buildBattlefieldEnvironment3D(
 
   flushCoverInstancedBatches(coverKit);
 
-  // ---------- 7. ZERO-GC DYNAMIC WEATHER PARTICLES & LIGHTNING ----------
+  // ---------- 7B. NEXT-GEN CINEMA: WET RAIN-PUDDLE REFLECTIONS & VOLUMETRIC FLOODLIGHTS ----------
+  buildWetPuddleReflections(root, mapSpec, weather, arenaMode, isMobile, textures);
+  buildVolumetricFloodlightShafts(root, mapSpec, weather, arenaMode, isMobile, textures, anims);
+
+  // ---------- 8. ZERO-GC DYNAMIC WEATHER PARTICLES & LIGHTNING ----------
   const weatherEngine = createWeatherEngine(
     root,
     weather,
@@ -3226,7 +3498,7 @@ export function buildBattlefieldEnvironment3D(
 
   scene.add(root);
 
-  // ---------- 8. ZERO-GC FRAME UPDATE LOOP ----------
+  // ---------- 9. ZERO-GC FRAME UPDATE LOOP ----------
   const update = (rawDt: number, timeSec: number): void => {
     const dt = Math.min(Math.max(rawDt, 0), 0.05);
 
@@ -3247,6 +3519,11 @@ export function buildBattlefieldEnvironment3D(
       const item = anims.pulses[i];
       const s = item.baseScale + Math.sin(timeSec * item.speed + item.phase) * item.amp;
       item.obj.scale.set(s, s, 1);
+    }
+
+    for (let i = 0; i < anims.swayers.length; i++) {
+      const item = anims.swayers[i];
+      item.obj.rotation.z = item.baseRotZ + Math.sin(timeSec * item.speed + item.phase) * item.amp;
     }
 
     if (anims.waterMat) {

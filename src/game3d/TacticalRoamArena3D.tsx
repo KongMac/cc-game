@@ -50,9 +50,14 @@ import {
   TACTICAL_GADGETS,
   type TacticalGadgetId,
 } from '../data/tacticalEcosystem';
+import {
+  getLoadoutCombatBonuses,
+  type LoadoutCombatBonuses,
+} from '../data/tacticalLoadoutEngine';
 import type { SkillDimension, VocabWord, WeaponSkinId, WrongBounty } from '../types/game';
 import {
   cleanSpokenZhMeaning,
+  playListeningTrack,
   SFX,
   speakDialogue,
   speakEnglish,
@@ -92,6 +97,7 @@ import {
 } from '../utils/mpCompliance';
 import {
   animateWeaponCosmetics3D,
+  applyLoadoutAttachmentsToWeapon,
   applyWeaponCosmetics3D,
   buildTacticalWeapon3D,
   disposeBuiltWeapon3D,
@@ -344,6 +350,8 @@ export interface RoamArenaResult {
 }
 
 interface TacticalRoamArena3DProps {
+  /** Active operator account id for loading 4-slot Tactical Loadout bonuses & 3D attachments */
+  accountId?: string;
   weapon: TacticalWeaponSpec;
   skinId: WeaponSkinId;
   deltaSkinId?: string;
@@ -386,7 +394,7 @@ const ROAM_GADGET_KEYS: Record<TacticalGadgetId, { key: string; code: string; sh
   frag_grenade: { key: 'G', code: 'KeyG', shortLabel: '手雷' },
   smoke_grenade: { key: 'V', code: 'KeyV', shortLabel: '烟雾' },
   recon_arrow: { key: 'X', code: 'KeyX', shortLabel: '扫描' },
-  combat_stim: { key: 'C', code: 'KeyC', shortLabel: '医疗' },
+  combat_stim: { key: 'H', code: 'KeyH', shortLabel: '医疗' },
   emp_c4: { key: 'B', code: 'KeyB', shortLabel: '电磁C4' },
 };
 
@@ -652,6 +660,7 @@ function makeTiles(word: string) {
 }
 
 export function TacticalRoamArena3D({
+  accountId = 'guest',
   weapon,
   skinId,
   deltaSkinId,
@@ -686,7 +695,11 @@ export function TacticalRoamArena3D({
   const skinSpec = useMemo<DeltaSkinSpec>(() => getDeltaSkinSpec(deltaSkinId || skinId), [deltaSkinId, skinId]);
   const stageTheme = useMemo(() => STAGE_WAR_MACHINE_THEMES[stageDef.stage], [stageDef.stage]);
   const diffTuning = useMemo(() => getDifficultyTuning(combatDifficulty), [combatDifficulty]);
-  const maxArmor = 100 + armorBonus;
+  const loadoutBonuses = useMemo<LoadoutCombatBonuses>(
+    () => getLoadoutCombatBonuses(accountId),
+    [accountId]
+  );
+  const maxArmor = 100 + armorBonus + loadoutBonuses.bonusArmor;
 
   // Build 8-10 tactical supply crates strictly from this stage's focused knowledge tasks!
   const initialCrates = useMemo<CrateData[]>(() => {
@@ -873,6 +886,8 @@ export function TacticalRoamArena3D({
   const [activeCrateIdx, setActiveCrateIdx] = useState<number | null>(null);
   const [quizFeedback, setQuizFeedback] = useState<RoamQuizFeedback | null>(null);
   const [crateHadWrong, setCrateHadWrong] = useState(false);
+  const [crateBuildSelectedIds, setCrateBuildSelectedIds] = useState<string[]>([]);
+  const [crateSurgeryPickedIdx, setCrateSurgeryPickedIdx] = useState<number | null>(null);
   const [spellInput, setSpellInput] = useState('');
   const [hintLevel, setHintLevel] = useState(0);
   const [showTilePad, setShowTilePad] = useState(false);
@@ -880,6 +895,21 @@ export function TacticalRoamArena3D({
   const [repairAttempt, setRepairAttempt] = useState<string | null>(null);
   const [repairText, setRepairText] = useState('');
   const [repairError, setRepairError] = useState('');
+
+  // v21 Hardcore FPS Tactical Tech State (Slide, Active Reload, Overcharge, Killfeed, Style Rank)
+  const [overchargeRounds, setOverchargeRounds] = useState(0);
+  const [slideCooldownSec, setSlideCooldownSec] = useState(0);
+  const [activeReloadState, setActiveReloadState] = useState<null | {
+    startAt: number;
+    durationMs: number;
+    sweetStart: number;
+    sweetEnd: number;
+    missed: boolean;
+  }>(null);
+  const [killfeed, setKillfeed] = useState<
+    Array<{ id: number; text: string; tone: 'gold' | 'cyan' | 'crit' }>
+  >([]);
+  const [styleScore, setStyleScore] = useState(0);
 
   // Scoring trackers
   const [totalChecks, setTotalChecks] = useState(0);
@@ -901,6 +931,25 @@ export function TacticalRoamArena3D({
   const pausedRef = useRef(false);
   const adsRef = useRef(false);
   const autoFireAssistRef = useRef(autoFireAssist);
+  const loadoutBonusesRef = useRef<LoadoutCombatBonuses>(loadoutBonuses);
+  const overchargeRoundsRef = useRef(0);
+  const activeReloadRef = useRef<null | {
+    startAt: number;
+    durationMs: number;
+    sweetStart: number;
+    sweetEnd: number;
+    missed: boolean;
+  }>(null);
+  const activeReloadCursorRef = useRef<HTMLDivElement | null>(null);
+  const crosshairElRef = useRef<HTMLDivElement | null>(null);
+  const rangefinderTextRef = useRef<HTMLSpanElement | null>(null);
+  const slideTimerRef = useRef(0);
+  const slideDodgeTimerRef = useRef(0);
+  const slideCooldownEndRef = useRef(0);
+  const slideDirRef = useRef<{ x: number; z: number }>({ x: 0, z: -1 });
+  const slideRollSignRef = useRef(1);
+  const killfeedSeqRef = useRef(0);
+  const triggerSlide3DFnRef = useRef<(() => void) | null>(null);
   const hitReadActiveRef = useRef(isVocabHitReadActive);
   const hitReadEnabledRef = useRef(hitReadEnabled);
   const speechRateRef = useRef(speechRate);
@@ -1242,6 +1291,11 @@ export function TacticalRoamArena3D({
   }, [autoFireAssist]);
 
   useEffect(() => {
+    loadoutBonusesRef.current = loadoutBonuses;
+    maxArmorRef.current = maxArmor;
+  }, [loadoutBonuses, maxArmor]);
+
+  useEffect(() => {
     hitReadActiveRef.current = isVocabHitReadActive;
     hitReadEnabledRef.current = hitReadEnabled;
     speechRateRef.current = speechRate;
@@ -1249,11 +1303,45 @@ export function TacticalRoamArena3D({
     triggerHitWordSpeechRef.current = triggerHitWordSpeech;
   }, [isVocabHitReadActive, hitReadEnabled, speechRate, hitVocabDeck, triggerHitWordSpeech]);
 
+  const pushKillfeed = useCallback((text: string, tone: 'gold' | 'cyan' | 'crit' = 'cyan') => {
+    const clean = sanitizeTacticalCopyForMp(text);
+    const id = ++killfeedSeqRef.current;
+    setKillfeed((prev) => [...prev.slice(-2), { id, text: clean, tone }]);
+    window.setTimeout(() => {
+      setKillfeed((prev) => prev.filter((item) => item.id !== id));
+    }, 3500);
+  }, []);
+
+  const addStylePoints = useCallback((pts: number) => {
+    if (pts <= 0) return;
+    setStyleScore((prev) => Math.min(340, prev + pts));
+  }, []);
+
+  // Gentle style score decay & slide cooldown ticker (lightweight 250ms tick only while active)
+  useEffect(() => {
+    if (styleScore <= 0 && slideCooldownSec <= 0) return;
+    const id = window.setInterval(() => {
+      if (pausedRef.current || finishedRef.current) return;
+      setStyleScore((prev) => (prev > 0 ? Math.max(0, prev - 3) : 0));
+      const cdMs = slideCooldownEndRef.current - performance.now();
+      setSlideCooldownSec(cdMs > 0 ? Math.ceil(cdMs / 100) / 10 : 0);
+    }, 250);
+    return () => window.clearInterval(id);
+  }, [styleScore, slideCooldownSec]);
+
+  const triggerTacticalSlide = useCallback(() => {
+    if (pausedRef.current || finishedRef.current) return;
+    const nowMs = performance.now();
+    if (nowMs < slideCooldownEndRef.current || slideTimerRef.current > 0) return;
+    triggerSlide3DFnRef.current?.();
+  }, []);
+
   useEffect(() => {
     const isPaused = activeCrateIdx !== null || pauseMenuOpen;
     pausedRef.current = isPaused;
     if (isPaused) {
       stopAutoFire();
+      activeReloadRef.current = null;
       hitWordSpeakingRef.current = false;
       if (pauseMenuOpen) {
         stopSpeech();
@@ -1328,6 +1416,58 @@ export function TacticalRoamArena3D({
     dmgPopupTimerRef.current = window.setTimeout(() => setDmgPopup(null), 580);
   }, []);
 
+  const triggerActiveReload = useCallback(() => {
+    if (pausedRef.current || finishedRef.current) return;
+    const nowMs = performance.now();
+    const cur = activeReloadRef.current;
+
+    // Step 2: Second press during active reload sweep — check champagne-gold Sweet Spot!
+    if (cur) {
+      if (cur.missed) return;
+      const progress = Math.min(1, Math.max(0, (nowMs - cur.startAt) / cur.durationMs));
+      if (progress >= cur.sweetStart && progress <= cur.sweetEnd) {
+        activeReloadRef.current = null;
+        setActiveReloadState(null);
+        SFX.activeReloadSuccess();
+        const refill = Math.max(8, Math.round(ammoCfg.max * 0.45));
+        addAmmo(refill);
+        overchargeRoundsRef.current = 12;
+        setOverchargeRounds(12);
+        addStylePoints(42);
+        pushKillfeed(
+          mpLearning ? '完美星能充能 · 超频脉冲 +35%' : '完美主动换弹 · 超频穿甲弹 +35%',
+          'gold'
+        );
+        flashDmgPopup(mpLearning ? '超频充能 +35%!' : '完美换弹 · 超频穿甲 +35%!', 'crit');
+      } else {
+        const missedState = { ...cur, missed: true };
+        activeReloadRef.current = missedState;
+        setActiveReloadState(missedState);
+        SFX.ricochet();
+      }
+      return;
+    }
+
+    // Step 1: Start Active Reload sweep whenever magazine is below max (widened by Grammar Barrel!)
+    if (ammoRef.current >= ammoCfg.max && overchargeRoundsRef.current >= 10) {
+      return;
+    }
+    stopAutoFire();
+    SFX.reloadWeapon();
+    const boost = loadoutBonusesRef.current.activeReloadWindowBoost || 0;
+    const baseHalf = 0.095 * (1 + boost);
+    const center = 0.56;
+    const nextState = {
+      startAt: nowMs,
+      durationMs: 1350,
+      sweetStart: Math.max(0.28, center - baseHalf),
+      sweetEnd: Math.min(0.84, center + baseHalf),
+      missed: false,
+    };
+    activeReloadRef.current = nextState;
+    setActiveReloadState(nextState);
+  }, [addAmmo, addStylePoints, ammoCfg.max, flashDmgPopup, mpLearning, pushKillfeed, stopAutoFire]);
+
   const triggerGadget = useCallback(
     (id: TacticalGadgetId) => {
       if (pausedRef.current || finishedRef.current) return;
@@ -1356,8 +1496,12 @@ export function TacticalRoamArena3D({
       } else {
         setLocalGadgetStock((prev) => ({ ...prev, [id]: Math.max(0, (prev[id] || 0) - 1) }));
       }
-      // Short tactile cooldown (4-6s) so rapid mis-taps don't waste 2 charges in a row
-      const shortCd = id === 'frag_grenade' ? 3 : id === 'emp_c4' ? 5 : 4;
+      // Short tactile cooldown (Listening Radar loadout reduces recon_arrow cooldown!)
+      const rawCd = id === 'frag_grenade' ? 3 : id === 'emp_c4' ? 5 : 4;
+      const shortCd =
+        id === 'recon_arrow'
+          ? Math.max(2, Math.round(rawCd * (loadoutBonusesRef.current.scanCooldownMult || 1)))
+          : rawCd;
       setGadgetCooldowns((prev) => {
         const next = { ...prev, [id]: shortCd };
         gadgetCooldownsRef.current = next;
@@ -1442,10 +1586,14 @@ export function TacticalRoamArena3D({
       clearQuizCloseTimer();
       SFX.click();
       stopAutoFire();
+      activeReloadRef.current = null;
+      setActiveReloadState(null);
       resetHitWordSpeech(true);
       setActiveCrateIdx(idx);
       setQuizFeedback(null);
       setCrateHadWrong(false);
+      setCrateBuildSelectedIds([]);
+      setCrateSurgeryPickedIdx(null);
       setSpellInput('');
       setHintLevel(0);
       setRepairAttempt(null);
@@ -1457,7 +1605,17 @@ export function TacticalRoamArena3D({
         (window.innerWidth <= 900 || window.matchMedia?.('(pointer: coarse)').matches);
 
       const task = crate.task;
-      if (task.kind === 'spell' && task.spellTarget) {
+      if (task.crateInteractiveType === 'signal_catcher' && task.signalDrill) {
+        setShowTilePad(false);
+        playListeningTrack(task.signalDrill.id, task.signalDrill.dialogueTurns, {
+          rate: speechRate,
+        });
+      } else if (
+        task.crateInteractiveType === 'sentence_build' ||
+        task.crateInteractiveType === 'sentence_surgery'
+      ) {
+        setShowTilePad(false);
+      } else if (task.kind === 'spell' && task.spellTarget) {
         setTiles(makeTiles(task.spellTarget));
         setShowTilePad(isTouchMobile);
         if (!isTouchMobile) {
@@ -1567,6 +1725,7 @@ export function TacticalRoamArena3D({
 
   const handleOptionAnswer = (optIdx: number) => {
     if (activeCrateIdx === null || !activeCrate || quizFeedback) return;
+    stopSpeech();
     const task = activeCrate.task;
     const ok = optIdx === task.answerIndex;
     const correctText = task.options?.[task.answerIndex ?? 0] || task.spellTarget || '';
@@ -1590,6 +1749,7 @@ export function TacticalRoamArena3D({
         explanation: task.explanation,
         msg: `解码成功！${task.explanation}`,
       });
+      addStylePoints(32);
       unlockActiveCrate(activeCrateIdx, activeCrate, wasFirstTry);
       clearQuizCloseTimer();
       quizCloseTimerRef.current = window.setTimeout(() => {
@@ -1599,7 +1759,7 @@ export function TacticalRoamArena3D({
       SFX.ricochet();
       setCrateHadWrong(true);
       setMissedTaskIds((prev) => (prev.includes(task.id) ? prev : [...prev, task.id]));
-      if (task.audioText) {
+      if (task.audioText && task.crateInteractiveType !== 'signal_catcher') {
         speakEnglish(task.audioText, Math.min(0.75, speechRate));
       }
       onRecordAnswer({
@@ -1627,6 +1787,121 @@ export function TacticalRoamArena3D({
         hint: extraHint,
         explanation: task.explanation,
         msg: `弹道偏差 · 战术校准 · 正确答案：${correctText}`,
+      });
+    }
+  };
+
+  const handleSentenceBuildSubmit = () => {
+    if (activeCrateIdx === null || !activeCrate || quizFeedback) return;
+    const sb = activeCrate.task.sentenceBuild;
+    if (!sb) return;
+    const selectedTexts = crateBuildSelectedIds
+      .map((id) => sb.shuffledPool.find((c) => c.id === id)?.text || '')
+      .filter(Boolean);
+    const hasTrap = crateBuildSelectedIds.some(
+      (id) => sb.shuffledPool.find((c) => c.id === id)?.isTrap
+    );
+    const ok =
+      !hasTrap &&
+      selectedTexts.length === sb.correctChunks.length &&
+      selectedTexts.every((t, i) => t === sb.correctChunks[i]);
+    setTotalChecks((c) => c + 1);
+
+    if (ok) {
+      const wasFirstTry = !crateHadWrong;
+      if (wasFirstTry) setFirstTryHits((h) => h + 1);
+      speakEnglish(sb.targetSentence, speechRate);
+      setQuizFeedback({
+        ok: true,
+        correctText: sb.targetSentence,
+        explanation: sb.explanation,
+        msg: `拼句破盾成功！${sb.explanation}`,
+      });
+      addStylePoints(48);
+      pushKillfeed(`词块拼句解码 · ${sb.ruleLabel}`, 'gold');
+      unlockActiveCrate(activeCrateIdx, activeCrate, wasFirstTry);
+      clearQuizCloseTimer();
+      quizCloseTimerRef.current = window.setTimeout(() => {
+        closeCrateModal();
+      }, 1050);
+    } else {
+      SFX.ricochet();
+      setCrateHadWrong(true);
+      setMissedTaskIds((prev) =>
+        prev.includes(activeCrate.task.id) ? prev : [...prev, activeCrate.task.id]
+      );
+      onRecordAnswer({
+        dimension: 'grammar',
+        correct: false,
+        wrongBounty: {
+          sourceType: 'grammar',
+          sector: stageDef.sector,
+          prompt: `词块拼句：${sb.zhCue}`,
+          correctAnswer: sb.targetSentence,
+          userAnswer: selectedTexts.join(' '),
+          ruleOrTip: `${sb.trapReason} · ${sb.explanation}`,
+          rewardCoins: 2000,
+        },
+      });
+      setCrateBuildSelectedIds([]);
+      setQuizFeedback({
+        ok: false,
+        correctText: sb.targetSentence,
+        hint: hasTrap ? `小心陷阱词块「${sb.trapChunk}」：${sb.trapReason}` : sb.trapReason,
+        explanation: sb.explanation,
+        msg: `语序偏差 · 正确整句：${sb.targetSentence}`,
+      });
+    }
+  };
+
+  const handleSentenceSurgeryFix = (fixIdx: number) => {
+    if (activeCrateIdx === null || !activeCrate || quizFeedback) return;
+    const ss = activeCrate.task.sentenceSurgery;
+    if (!ss || crateSurgeryPickedIdx !== ss.bugIndex) return;
+    const ok = fixIdx === ss.correctFixIndex;
+    setTotalChecks((c) => c + 1);
+
+    if (ok) {
+      const wasFirstTry = !crateHadWrong;
+      if (wasFirstTry) setFirstTryHits((h) => h + 1);
+      speakEnglish(ss.fixedSentence, speechRate);
+      setQuizFeedback({
+        ok: true,
+        correctText: ss.fixedSentence,
+        explanation: ss.explanation,
+        msg: `病句手术成功！${ss.explanation}`,
+      });
+      addStylePoints(48);
+      pushKillfeed(`病句排雷解码 · ${ss.ruleLabel}`, 'gold');
+      unlockActiveCrate(activeCrateIdx, activeCrate, wasFirstTry);
+      clearQuizCloseTimer();
+      quizCloseTimerRef.current = window.setTimeout(() => {
+        closeCrateModal();
+      }, 1050);
+    } else {
+      SFX.ricochet();
+      setCrateHadWrong(true);
+      setMissedTaskIds((prev) =>
+        prev.includes(activeCrate.task.id) ? prev : [...prev, activeCrate.task.id]
+      );
+      onRecordAnswer({
+        dimension: 'grammar',
+        correct: false,
+        wrongBounty: {
+          sourceType: 'grammar',
+          sector: stageDef.sector,
+          prompt: `病句排雷：${ss.tokens.map((tk) => tk.text).join(' ')}`,
+          correctAnswer: ss.fixedSentence,
+          userAnswer: ss.fixChoices[fixIdx] || '',
+          ruleOrTip: ss.explanation,
+          rewardCoins: 2000,
+        },
+      });
+      setQuizFeedback({
+        ok: false,
+        correctText: `${ss.bugText} → ${ss.fixChoices[ss.correctFixIndex]}`,
+        explanation: ss.explanation,
+        msg: `修复偏差 · 应将「${ss.bugText}」改为「${ss.fixChoices[ss.correctFixIndex]}」`,
       });
     }
   };
@@ -1912,9 +2187,75 @@ export function TacticalRoamArena3D({
         charmId: charmRef.current,
         sprayId: sprayRef.current,
       });
+      applyLoadoutAttachmentsToWeapon(builtWeapon.root, loadoutBonusesRef.current.levels);
     }
     builtWeaponRef.current = builtWeapon;
     weaponRig.add(builtWeapon.root);
+
+    // Additive Star Muzzle Flash Mesh mounted right on barrel muzzle (65ms dynamic flash!)
+    const muzzleStarGroup = new THREE.Group();
+    muzzleStarGroup.visible = false;
+    const muzzleFlashMat = new THREE.MeshBasicMaterial({
+      color: mpMode ? 0x38bdf8 : 0xffdf8e,
+      transparent: true,
+      opacity: 0.92,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      toneMapped: false,
+    });
+    const muzzleFlashPlaneGeo = new THREE.PlaneGeometry(0.24, 0.065);
+    for (let mf = 0; mf < 3; mf++) {
+      const plane = new THREE.Mesh(muzzleFlashPlaneGeo, muzzleFlashMat);
+      plane.rotation.z = (mf * Math.PI) / 3;
+      muzzleStarGroup.add(plane);
+    }
+    builtWeapon.muzzlePoint.add(muzzleStarGroup);
+
+    // Pre-allocated Spinning Brass Shell Casing Pool (zero per-shot GC, mobile-capped, omitted in MP!)
+    interface BrassShell {
+      mesh: THREE.Mesh;
+      life: number;
+      vx: number;
+      vy: number;
+      vz: number;
+      rx: number;
+      ry: number;
+    }
+    const shellPool: BrassShell[] = [];
+    const shellGeo = new THREE.CylinderGeometry(0.006, 0.006, 0.026, 6);
+    const shellMat = new THREE.MeshStandardMaterial({
+      color: 0xe6b94c,
+      metalness: 0.92,
+      roughness: 0.22,
+    });
+    const shellCount = mpMode ? 0 : isTouch ? 6 : 14;
+    for (let s = 0; s < shellCount; s++) {
+      const sm = new THREE.Mesh(shellGeo, shellMat);
+      sm.visible = false;
+      scene.add(sm);
+      shellPool.push({ mesh: sm, life: 0, vx: 0, vy: 0, vz: 0, rx: 0, ry: 0 });
+    }
+    let shellCursor = 0;
+    const tmpEjectPos = new THREE.Vector3();
+    const spawnShellCasing = (yaw: number) => {
+      if (shellPool.length === 0 || !weaponRig.visible) return;
+      const sh = shellPool[shellCursor];
+      shellCursor = (shellCursor + 1) % shellPool.length;
+      builtWeapon.ejectPoint.getWorldPosition(tmpEjectPos);
+      sh.mesh.position.copy(tmpEjectPos);
+      sh.mesh.rotation.set(Math.random() * 3, Math.random() * 3, Math.random() * 3);
+      sh.mesh.visible = true;
+      sh.life = 0.85;
+      const rightX = Math.cos(yaw);
+      const rightZ = -Math.sin(yaw);
+      const ejectSpd = 1.85 + Math.random() * 0.75;
+      sh.vx = rightX * ejectSpd + (Math.random() - 0.5) * 0.45;
+      sh.vy = 1.45 + Math.random() * 0.55;
+      sh.vz = rightZ * ejectSpd + (Math.random() - 0.5) * 0.45;
+      sh.rx = 16 + Math.random() * 14;
+      sh.ry = 12 + Math.random() * 12;
+    };
 
     // Solid cover AABBs from environmentBuilder3D (+0.55m player collision radius!)
     const PLAYER_COVER_PAD = 0.55;
@@ -2700,6 +3041,9 @@ export function TacticalRoamArena3D({
     let recoilPitch = 0;
     let boltSlide = 0;
     let flashLife = 0;
+    let crosshairSpread = 0;
+    let leanLerp = 0;
+    let slideDrop = 0;
     let hitmarkerTimer = 0;
     let damageTimer = 0;
     let adsLerp = 0;
@@ -2707,6 +3051,36 @@ export function TacticalRoamArena3D({
     let lastNearbyIdx = -1;
     let lastAtPad = false;
     let lastLockKey = '';
+
+    triggerSlide3DFnRef.current = () => {
+      if (pausedRef.current || finishedRef.current) return;
+      const nowMs = performance.now();
+      if (nowMs < slideCooldownEndRef.current || slideTimerRef.current > 0) return;
+      const ks = keysRef.current;
+      let fwd = 0;
+      let str = 0;
+      if (ks.KeyW || ks.ArrowUp) fwd += 1;
+      if (ks.KeyS || ks.ArrowDown) fwd -= 1;
+      if (ks.KeyD) str += 1;
+      if (ks.KeyA) str -= 1;
+      fwd += -joyVecRef.current.y;
+      str += joyVecRef.current.x;
+      if (Math.hypot(fwd, str) < 0.12) fwd = 1; // default crisp forward tactical slide
+      const sinY = Math.sin(player.yaw);
+      const cosY = Math.cos(player.yaw);
+      const dx = -sinY * fwd + cosY * str;
+      const dz = -cosY * fwd - sinY * str;
+      const len = Math.hypot(dx, dz) || 1;
+      slideDirRef.current = { x: dx / len, z: dz / len };
+      slideRollSignRef.current = str < -0.1 ? -1 : 1;
+      slideTimerRef.current = 0.62;
+      slideDodgeTimerRef.current = 0.55;
+      slideCooldownEndRef.current = nowMs + 2600;
+      setSlideCooldownSec(2.6);
+      SFX.slideWhoosh();
+      addStylePoints(18);
+      pushKillfeed('战术滑铲规避 · 闪避率 +65%', 'cyan');
+    };
 
     // Shared kill settlement for gunfire, Frag Grenade & EMP C4
     const handleEnemyDefeated = (enemy: Enemy3D, isCritKill: boolean, viaGadgetLabel?: string) => {
@@ -2744,6 +3118,19 @@ export function TacticalRoamArena3D({
       setKills((k) => k + 1);
       if (isCritKill) setHeadshots((hs) => hs + 1);
       setBagCoins((c) => c + reward);
+      addStylePoints(enemy.isBoss ? 90 : isCritKill ? 45 : enemy.isElite ? 35 : 24);
+      pushKillfeed(
+        viaGadgetLabel
+          ? `${viaGadgetLabel} 摧毁 · ${enemy.name}`
+          : isCritKill
+            ? mpMode
+              ? `精准共振净化 · ${enemy.name}`
+              : `爆头击杀 · ${enemy.name}`
+            : mpMode
+              ? `星能净化 · ${enemy.name}`
+              : `击杀 · ${enemy.name}`,
+        enemy.isBoss ? 'gold' : isCritKill ? 'crit' : 'cyan'
+      );
 
       if (enemy.unitKind === 'aircraft') {
         setAircraftAliveCount(enemies.filter((e) => e.unitKind === 'aircraft' && e.alive).length);
@@ -3074,10 +3461,13 @@ export function TacticalRoamArena3D({
       if (id === 'recon_arrow') {
         activeFX.push(createReconPulseFX(scene, new THREE.Vector3(player.x, 1.4, player.z), 30));
         SFX.reconPulse();
-        reconSecRef.current = 12;
-        setReconSec(12);
+        const reconDuration = Math.round(
+          12 + (loadoutBonusesRef.current.scanDurationBonusSec || 0)
+        );
+        reconSecRef.current = reconDuration;
+        setReconSec(reconDuration);
         showToast(
-          '猎鹰侦察扫描脉冲 (12s)!',
+          `猎鹰侦察扫描脉冲 (${reconDuration}s)!`,
           '全图雷达高亮宝箱与敌军 · 击中弱点核心/爆头暴击伤害 +35%！',
           'cyan',
           2400
@@ -3123,9 +3513,14 @@ export function TacticalRoamArena3D({
           bossEnemy.stunTimer = Math.max(bossEnemy.stunTimer, 5.5);
           syncBossHud();
         }
+        if (brokeShield) {
+          addStylePoints(60);
+          pushKillfeed('EMP 破盾成功 · BOSS 护盾震碎', 'gold');
+        }
 
         let stunnedCount = 0;
-        const empDmg = Math.round(240 * powerMul);
+        const empLoadoutMul = 1 + (loadoutBonusesRef.current.empChargeBonus || 0);
+        const empDmg = Math.round(240 * powerMul * empLoadoutMul);
         for (const en of enemies) {
           if (!en.alive) continue;
           const dist = Math.hypot(en.x - empPos.x, en.z - empPos.z);
@@ -3186,9 +3581,15 @@ export function TacticalRoamArena3D({
       const nextAmmo = Math.max(0, ammoRef.current - 1);
       ammoRef.current = nextAmmo;
       setAmmo(nextAmmo);
+      const usedOvercharge = overchargeRoundsRef.current > 0;
+      if (usedOvercharge) {
+        const nextOc = Math.max(0, overchargeRoundsRef.current - 1);
+        overchargeRoundsRef.current = nextOc;
+        setOverchargeRounds(nextOc);
+      }
       if (nextAmmo === 0 && !cratesRef.current.every((c) => c.opened)) {
         lastDryFireToastRef.current = nowMs;
-        showToast('最后一发已打空！', '跟随金色指引箭头，靠近地面 AR 光环补给箱按 E/F 补弹！', 'danger', 2200);
+        showToast('最后一发已打空！', '按 R 触发主动换弹，或靠近地面 AR 光环补给箱按 F 补弹！', 'danger', 2200);
       }
 
       const wp = weaponRef.current;
@@ -3199,8 +3600,12 @@ export function TacticalRoamArena3D({
       recoilZ = Math.min(0.24, recoilZ + 0.075 * (wp.recoilKick || 1));
       recoilPitch = Math.min(0.16, recoilPitch + 0.045 * (wp.recoilKick || 1));
       boltSlide = 1.0;
-      flashLife = 0.07;
-      muzzleFlashLight.intensity = isDragonShotgun ? 22 : 16;
+      flashLife = 0.065;
+      crosshairSpread = Math.min(22, crosshairSpread + (adsRef.current ? 3.2 : 6.8));
+      muzzleFlashLight.intensity = isDragonShotgun ? 24 : 18;
+      muzzleStarGroup.visible = weaponRig.visible;
+      muzzleStarGroup.rotation.z = Math.random() * Math.PI * 2;
+      spawnShellCasing(player.yaw);
 
       let ndcX = 0;
       let ndcY = 0;
@@ -3304,22 +3709,30 @@ export function TacticalRoamArena3D({
                         : wpVariant === 'mp5' || wpVariant === 'wp-mp5'
                           ? 42
                           : 46;
-        const powerMul = 1 + (dmgBonusRef.current + stageDmgBoostRef.current) / 100;
-        const overdriveMul = ammoBoostRef.current > 0 ? 1.55 : 1;
-        // Tank & Aircraft weak-point cores take 2.2x crit; enemy archetypes honor weakpointBonus; Recon adds +35%!
+        const loadoutDmgPct = loadoutBonusesRef.current.damagePct || 0;
+        const powerMul = 1 + (dmgBonusRef.current + stageDmgBoostRef.current + loadoutDmgPct) / 100;
+        const overdriveMul = (ammoBoostRef.current > 0 ? 1.55 : 1) * (usedOvercharge ? 1.35 : 1);
+        const manualPrecisionMul = !autoFireAssistRef.current ? 1.15 : 1;
+        // 2.2x base headshot/weak-point multiplier, boosted up to 2.5x via Reading Optic loadout!
         const isVehicle = enemy.unitKind === 'tank' || enemy.unitKind === 'aircraft';
+        const opticHeadshotMul = Math.min(
+          2.5,
+          2.2 + Math.max(0, ((loadoutBonusesRef.current.headshotMult || 1.2) - 1.2) * 0.46)
+        );
         const baseCritMul = isHead
-          ? isVehicle
-            ? 2.2
-            : Math.max(
-                enemy.weakpointBonus || 1.85,
-                wp.archetype === 'awm' || wp.archetype === 'railgun' || isK437Blade ? 1.95 : 1.85
-              )
+          ? Math.max(opticHeadshotMul, enemy.weakpointBonus || 2.2)
           : 1;
         const reconCritMul = isHead && reconSecRef.current > 0 ? 1.35 : 1;
 
-        let finalDmg = Math.round(baseGunDmg * powerMul * overdriveMul * baseCritMul * reconCritMul);
-        let dmgTone: 'normal' | 'crit' | 'shield' = isHead ? 'crit' : 'normal';
+        let finalDmg = Math.round(
+          baseGunDmg *
+            powerMul *
+            overdriveMul *
+            baseCritMul *
+            reconCritMul *
+            (isHead ? manualPrecisionMul : 1)
+        );
+        let dmgTone: 'normal' | 'crit' | 'shield' = isHead || usedOvercharge ? 'crit' : 'normal';
         let popupLabel = isHead
           ? isVehicle
             ? mpMode
@@ -3327,16 +3740,20 @@ export function TacticalRoamArena3D({
               : `弱点暴击 -${finalDmg}!`
             : mpMode
               ? `精准共振 -${finalDmg}!`
-              : `爆头 -${finalDmg}!`
-          : isDragonShotgun
+              : `爆头 ${opticHeadshotMul.toFixed(1)}× -${finalDmg}!`
+          : usedOvercharge
             ? mpMode
-              ? `扇阵脉冲 -${finalDmg}`
-              : `龙息齐射 -${finalDmg}`
-            : `-${finalDmg}`;
+              ? `超频脉冲 -${finalDmg}`
+              : `超频穿甲 -${finalDmg}`
+            : isDragonShotgun
+              ? mpMode
+                ? `扇阵脉冲 -${finalDmg}`
+                : `龙息齐射 -${finalDmg}`
+              : `-${finalDmg}`;
         let shieldBlocked = false;
 
         if (isShieldHit) {
-          const penRatio = isK437Blade || isDragonShotgun ? 0.35 : 0.14;
+          const penRatio = usedOvercharge ? 0.45 : isK437Blade || isDragonShotgun ? 0.35 : 0.14;
           finalDmg = Math.max(3, Math.round(finalDmg * penRatio));
           dmgTone = 'shield';
           shieldBlocked = true;
@@ -3344,12 +3761,12 @@ export function TacticalRoamArena3D({
             ? `护盾偏转 -${finalDmg}（瞄核心或星能球破盾!）`
             : `防爆盾弹开 -${finalDmg}（瞄头部/侧翼或手雷破盾!）`;
         } else if (enemy.isBoss && enemy.shieldLayers > 0) {
-          // Hard Boss Shield Gating scaled by parent combatDifficulty (K437 Blade +20% bonus shield pen!)
-          const baseChip = diffTuning.bossShieldChipRatio;
+          // Hard Boss Shield Gating scaled by parent combatDifficulty (Overcharge +12% pen!)
+          const baseChip = diffTuning.bossShieldChipRatio + (usedOvercharge ? 0.12 : 0);
           const shieldChipRatio = isK437Blade
-            ? Math.min(0.6, baseChip * 1.2)
+            ? Math.min(0.65, baseChip * 1.2)
             : isDragonShotgun
-              ? Math.min(0.55, baseChip * 1.1)
+              ? Math.min(0.6, baseChip * 1.1)
               : baseChip;
           finalDmg = Math.max(4, Math.round(finalDmg * shieldChipRatio));
           dmgTone = 'shield';
@@ -3373,8 +3790,15 @@ export function TacticalRoamArena3D({
         setHitmarker(shieldBlocked ? 'hit' : isHead || dmgTone === 'crit' ? 'headshot' : 'hit');
         hitmarkerTimer = 0.28;
         flashDmgPopup(popupLabel, dmgTone);
-        if (shieldBlocked) SFX.ricochet();
-        else SFX.hit(isHead || dmgTone === 'crit' ? 5 : 2);
+        if (shieldBlocked) {
+          SFX.ricochet();
+        } else if (isHead) {
+          SFX.headshot();
+          addStylePoints(35);
+        } else {
+          SFX.hit(dmgTone === 'crit' ? 5 : 2);
+          if (usedOvercharge) addStylePoints(10);
+        }
         triggerHitWordSpeechRef.current(enemy.hp <= 0);
         if (enemy.isBoss) syncBossHud();
 
@@ -3610,38 +4034,55 @@ export function TacticalRoamArena3D({
         for (const k of Object.keys(keysRef.current)) keysRef.current[k] = false;
       }
 
-      // Player Movement (Keyboard WASD + Shift Sprint + Q/ArrowLeft/ArrowRight Turn + Mobile Virtual Joystick)
+      // Player Movement (Keyboard WASD + Shift Sprint + Tactical Slide + Q/E Peek-Lean + Mobile Joystick)
+      let isMovingNow = false;
       if (!pausedRef.current && !finishedRef.current) {
         const ks = keysRef.current;
         const turnSpeed = 2.05;
-        if (ks.KeyQ || ks.ArrowLeft) player.yaw += turnSpeed * dt;
+        if (ks.ArrowLeft) player.yaw += turnSpeed * dt;
         if (ks.ArrowRight) player.yaw -= turnSpeed * dt;
 
-        let forward = 0;
-        let strafe = 0;
-        if (ks.KeyW || ks.ArrowUp) forward += 1;
-        if (ks.KeyS || ks.ArrowDown) forward -= 1;
-        if (ks.KeyD) strafe += 1;
-        if (ks.KeyA) strafe -= 1;
+        if (slideDodgeTimerRef.current > 0) {
+          slideDodgeTimerRef.current = Math.max(0, slideDodgeTimerRef.current - dt);
+        }
 
-        forward += -joyVecRef.current.y;
-        strafe += joyVecRef.current.x;
+        if (slideTimerRef.current > 0) {
+          slideTimerRef.current = Math.max(0, slideTimerRef.current - dt);
+          const slideEase = 0.55 + (slideTimerRef.current / 0.62) * 1.4;
+          const slideSpeed = 12.8 * slideEase;
+          const svx = slideDirRef.current.x * slideSpeed * dt;
+          const svz = slideDirRef.current.z * slideSpeed * dt;
+          if (!collidesWithObstacle(player.x + svx, player.z)) player.x += svx;
+          if (!collidesWithObstacle(player.x, player.z + svz)) player.z += svz;
+          isMovingNow = true;
+        } else {
+          let forward = 0;
+          let strafe = 0;
+          if (ks.KeyW || ks.ArrowUp) forward += 1;
+          if (ks.KeyS || ks.ArrowDown) forward -= 1;
+          if (ks.KeyD) strafe += 1;
+          if (ks.KeyA) strafe -= 1;
 
-        const mag = Math.hypot(forward, strafe);
-        if (mag > 0.06) {
-          const norm = mag > 1 ? 1 / mag : 1;
-          const isSprinting = Boolean(ks.ShiftLeft || ks.ShiftRight) && !adsRef.current;
-          const stimMul = stimSecRef.current > 0 ? 1.3 : 1;
-          const sprintMul = isSprinting ? 1.28 : 1;
-          const speed = (adsRef.current ? 4.6 : 7.8) * stimMul * sprintMul * norm;
-          const sinY = Math.sin(player.yaw);
-          const cosY = Math.cos(player.yaw);
-          const vx = (-sinY * forward + cosY * strafe) * speed * dt;
-          const vz = (-cosY * forward - sinY * strafe) * speed * dt;
+          forward += -joyVecRef.current.y;
+          strafe += joyVecRef.current.x;
 
-          if (!collidesWithObstacle(player.x + vx, player.z)) player.x += vx;
-          if (!collidesWithObstacle(player.x, player.z + vz)) player.z += vz;
-          walkBob += dt * (stimSecRef.current > 0 || isSprinting ? 14 : 11);
+          const mag = Math.hypot(forward, strafe);
+          if (mag > 0.06) {
+            isMovingNow = true;
+            const norm = mag > 1 ? 1 / mag : 1;
+            const isSprinting = Boolean(ks.ShiftLeft || ks.ShiftRight) && !adsRef.current;
+            const stimMul = stimSecRef.current > 0 ? 1.3 : 1;
+            const sprintMul = isSprinting ? 1.28 : 1;
+            const speed = (adsRef.current ? 4.6 : 7.8) * stimMul * sprintMul * norm;
+            const sinY = Math.sin(player.yaw);
+            const cosY = Math.cos(player.yaw);
+            const vx = (-sinY * forward + cosY * strafe) * speed * dt;
+            const vz = (-cosY * forward - sinY * strafe) * speed * dt;
+
+            if (!collidesWithObstacle(player.x + vx, player.z)) player.x += vx;
+            if (!collidesWithObstacle(player.x, player.z + vz)) player.z += vz;
+            walkBob += dt * (stimSecRef.current > 0 || isSprinting ? 14 : 11);
+          }
         }
       }
 
@@ -3672,13 +4113,40 @@ export function TacticalRoamArena3D({
       // Tick AAA-Mobile Battlefield Environment & Dynamic Weather (rain/snow/sandstorm/aurora/radar — 0 GC!)
       envHandle.update(dt, t);
 
-      // Camera & Clean Transparent ADS Zoom (hides 3D gun metal in ADS so aiming is 100% crystal clear!)
-      camera.position.set(player.x, 1.65 + Math.sin(walkBob) * 0.032, player.z);
+      // Tactical Peek-Lean (Q Left / E Right: +/-0.42m lateral, +/-8.5 deg roll) & Slide Drop (Y -0.44m, +/-3.8 deg roll)
+      const wantLean =
+        !pausedRef.current && !finishedRef.current
+          ? (keysRef.current.KeyE ? 1 : 0) - (keysRef.current.KeyQ ? 1 : 0)
+          : 0;
+      leanLerp += (wantLean - leanLerp) * Math.min(1, dt * 13);
+      const wantSlideDrop = slideTimerRef.current > 0 ? 0.44 : 0;
+      slideDrop += (wantSlideDrop - slideDrop) * Math.min(1, dt * 14);
+      const slideRoll = (slideDrop / 0.44) * 0.066 * slideRollSignRef.current; // +/-3.8 deg
+
+      let camX = player.x;
+      let camZ = player.z;
+      if (Math.abs(leanLerp) > 0.01) {
+        const rightX = Math.cos(player.yaw);
+        const rightZ = -Math.sin(player.yaw);
+        const lx = player.x + rightX * leanLerp * 0.42;
+        const lz = player.z + rightZ * leanLerp * 0.42;
+        if (!collidesWithObstacle(lx, lz)) {
+          camX = lx;
+          camZ = lz;
+        }
+      }
+
+      camera.position.set(
+        camX,
+        1.65 - slideDrop + Math.sin(walkBob) * (slideTimerRef.current > 0 ? 0.008 : 0.032),
+        camZ
+      );
       camera.rotation.order = 'YXZ';
       camera.rotation.y = player.yaw;
       camera.rotation.x = player.pitch + recoilPitch * 0.35;
+      camera.rotation.z = -leanLerp * 0.148 + slideRoll; // +/-8.5 deg lean + +/-3.8 deg slide roll
 
-      const wantFov = adsRef.current ? 28 : 62;
+      const wantFov = adsRef.current ? 28 : slideTimerRef.current > 0 ? 68 : 62;
       if (Math.abs(wantFov - camera.fov) > 0.05) {
         camera.fov += (wantFov - camera.fov) * Math.min(1, dt * 13);
         camera.updateProjectionMatrix();
@@ -3691,6 +4159,37 @@ export function TacticalRoamArena3D({
       recoilPitch *= Math.exp(-12 * dt);
       boltSlide = Math.max(0, boltSlide - dt * 8);
 
+      // Dynamic Ballistic Crosshair Spread (expands on fire/move, contracts smoothly in ADS!)
+      const targetSpread = adsRef.current
+        ? 0
+        : slideTimerRef.current > 0
+          ? 7.5
+          : isMovingNow
+            ? 4.2
+            : 0;
+      crosshairSpread += (targetSpread - crosshairSpread) * Math.min(1, dt * 10);
+      if (crosshairElRef.current) {
+        crosshairElRef.current.style.setProperty(
+          '--reticle-spread',
+          `${Math.max(0, Math.min(22, crosshairSpread)).toFixed(1)}px`
+        );
+      }
+
+      // 60FPS Active Reload Bar Cursor Sweep
+      const curReload = activeReloadRef.current;
+      if (curReload) {
+        const prog = (performance.now() - curReload.startAt) / curReload.durationMs;
+        if (activeReloadCursorRef.current) {
+          activeReloadCursorRef.current.style.left = `${Math.min(100, Math.max(0, prog * 100)).toFixed(1)}%`;
+        }
+        if (prog >= 1) {
+          activeReloadRef.current = null;
+          setActiveReloadState(null);
+          addAmmo(Math.max(6, Math.round(ammoCfg.max * 0.3)));
+          SFX.craft();
+        }
+      }
+
       tmpHipPos.set(
         isNarrow ? builtWeapon.hipOffset.x * 0.56 : builtWeapon.hipOffset.x * 0.88,
         builtWeapon.hipOffset.y + 0.015,
@@ -3702,15 +4201,40 @@ export function TacticalRoamArena3D({
         tmpWpPos.y + Math.abs(Math.sin(walkBob)) * 0.01 * (1 - adsLerp),
         tmpWpPos.z + recoilZ
       );
-      weaponRig.rotation.set(recoilPitch, isNarrow ? 0.06 : 0.03, 0);
+      weaponRig.rotation.set(recoilPitch, isNarrow ? 0.06 : 0.03, -leanLerp * 0.06);
       builtWeapon.boltGroup.position.z = boltSlide * 0.075;
       animateWeaponCosmetics3D(builtWeapon, t, false);
 
+      // Update pooled spinning brass shell casings (0 per-frame allocations)
+      for (let s = 0; s < shellPool.length; s++) {
+        const sh = shellPool[s];
+        if (sh.life <= 0) continue;
+        sh.life -= dt;
+        if (sh.life <= 0) {
+          sh.mesh.visible = false;
+          continue;
+        }
+        sh.vy -= 13.5 * dt;
+        sh.mesh.position.x += sh.vx * dt;
+        sh.mesh.position.y += sh.vy * dt;
+        sh.mesh.position.z += sh.vz * dt;
+        if (sh.mesh.position.y < 0.02) {
+          sh.mesh.position.y = 0.02;
+          sh.vy = Math.abs(sh.vy) * 0.32;
+          sh.vx *= 0.65;
+          sh.vz *= 0.65;
+        }
+        sh.mesh.rotation.x += sh.rx * dt;
+        sh.mesh.rotation.y += sh.ry * dt;
+      }
+
       if (flashLife > 0) {
         flashLife = Math.max(0, flashLife - dt);
-        muzzleFlashLight.intensity = Math.max(0, muzzleFlashLight.intensity - dt * 240);
+        muzzleFlashLight.intensity = Math.max(0, muzzleFlashLight.intensity - dt * 280);
+        muzzleStarGroup.visible = weaponRig.visible && flashLife > 0.004;
       } else {
         muzzleFlashLight.intensity = 0;
+        muzzleStarGroup.visible = false;
       }
       if (hitmarkerTimer > 0) {
         hitmarkerTimer = Math.max(0, hitmarkerTimer - dt);
@@ -3721,10 +4245,21 @@ export function TacticalRoamArena3D({
         if (damageTimer === 0) setDamageFlash(false);
       }
 
-      // Live Center Reticle Target Lock HUD (throttled ~12Hz for zero jank!) + Mobile Auto-Fire Assist
+      // Live Center Reticle Target Lock HUD + Real-Time Laser Rangefinder (~12Hz, 0 per-frame React spam!)
       if (!pausedRef.current && now - lastLockSync > 85) {
         lastLockSync = now;
         const aimed = findAimedTarget(0, 0);
+        if (rangefinderTextRef.current) {
+          if (aimed) {
+            const distM = camera.position.distanceTo(aimed.point);
+            rangefinderTextRef.current.textContent = `${distM.toFixed(1)}m`;
+          } else {
+            // Estimate clean ground/horizon laser distance along sightline
+            const pitchDown = -Math.sin(camera.rotation.x);
+            const groundDist = pitchDown > 0.04 ? Math.min(95, 1.65 / pitchDown) : 64.0;
+            rangefinderTextRef.current.textContent = `${groundDist.toFixed(1)}m`;
+          }
+        }
         const nextKey = aimed
           ? `${aimed.enemy.id}:${aimed.isHead ? 1 : 0}:${Math.round((aimed.enemy.hp / aimed.enemy.maxHp) * 100)}:${aimed.enemy.shieldLayers}:${aimed.enemy.stunTimer > 0 ? 1 : 0}`
           : 'none';
@@ -4008,7 +4543,9 @@ export function TacticalRoamArena3D({
                   );
                   SFX.aircraftPass();
 
-                  const hitChance = en.aircraftVariant === 'jet_drone' ? 0.58 : 0.62;
+                  const hitChance =
+                    (en.aircraftVariant === 'jet_drone' ? 0.58 : 0.62) *
+                    (slideDodgeTimerRef.current > 0 ? 0.35 : 1);
                   if (Math.random() < hitChance) {
                     SFX.damage();
                     setDamageFlash(true);
@@ -4067,7 +4604,7 @@ export function TacticalRoamArena3D({
                   spawnTracer(tmpEnemyMuzzle, tmpEnemyTo, 0xf59e0b, true);
                   SFX.tankCannon();
 
-                  if (Math.random() < 0.72) {
+                  if (Math.random() < 0.72 * (slideDodgeTimerRef.current > 0 ? 0.35 : 1)) {
                     SFX.damage();
                     setDamageFlash(true);
                     damageTimer = 0.32;
@@ -4187,7 +4724,7 @@ export function TacticalRoamArena3D({
                         : en.isElite
                           ? 0.64
                           : 0.56;
-                  if (Math.random() < hitChance) {
+                  if (Math.random() < hitChance * (slideDodgeTimerRef.current > 0 ? 0.35 : 1)) {
                     SFX.damage();
                     setDamageFlash(true);
                     damageTimer = 0.28;
@@ -4447,6 +4984,14 @@ export function TacticalRoamArena3D({
       sparkMatCache.clear();
       sparkGeo.dispose();
       tracerUnitGeo.dispose();
+      triggerSlide3DFnRef.current = null;
+      for (const sh of shellPool) scene.remove(sh.mesh);
+      shellPool.length = 0;
+      shellGeo.dispose();
+      shellMat.dispose();
+      builtWeapon.muzzlePoint.remove(muzzleStarGroup);
+      muzzleFlashPlaneGeo.dispose();
+      muzzleFlashMat.dispose();
       for (const en of enemies) {
         scene.remove(en.root);
         en.rigHandle?.dispose();
@@ -4516,14 +5061,17 @@ export function TacticalRoamArena3D({
     weatherId,
     diffTuning,
     ammoCfg.fireIntervalMs,
+    ammoCfg.max,
     addAmmo,
+    addStylePoints,
     flashDmgPopup,
+    pushKillfeed,
     showToast,
     startContinuousFire,
     stopAutoFire,
   ]);
 
-  // Desktop Keyboard Controls (WASD + Shift sprint, E/F interact, hold Space burst, 1-5 or G/V/X/C/B gadgets, Esc pause)
+  // Desktop Keyboard Controls (WASD + Shift sprint, Q/E peek-lean, C/Ctrl slide, R active reload, F crate/extract, hold Space burst, 1-5 or G/V/X/H/B gadgets, Esc pause)
   useEffect(() => {
     const onDown = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
@@ -4558,7 +5106,11 @@ export function TacticalRoamArena3D({
           return;
         }
         const opts = activeCrate.task.options;
-        if (opts && !quizFeedback && ['1', '2', '3', '4'].includes(e.key)) {
+        const isPureChoice =
+          activeCrate.task.crateInteractiveType !== 'sentence_build' &&
+          activeCrate.task.crateInteractiveType !== 'sentence_surgery' &&
+          activeCrate.task.kind !== 'spell';
+        if (isPureChoice && opts && !quizFeedback && ['1', '2', '3', '4'].includes(e.key)) {
           const idx = Number(e.key) - 1;
           if (idx < opts.length) handleOptionAnswer(idx);
         }
@@ -4568,13 +5120,19 @@ export function TacticalRoamArena3D({
       if (e.code === 'Space') {
         e.preventDefault();
         if (!e.repeat) startContinuousFire();
-      } else if (e.code === 'KeyE' || e.code === 'KeyF') {
+      } else if (e.code === 'KeyF') {
         e.preventDefault();
         if (nearbyCrateIdx >= 0) {
           openCrateModal(nearbyCrateIdx);
         } else if (atExtractPad && canExtract) {
           triggerExtraction(true, false);
         }
+      } else if (e.code === 'KeyR') {
+        e.preventDefault();
+        if (!e.repeat) triggerActiveReload();
+      } else if (e.code === 'KeyC' || e.code === 'ControlLeft' || e.code === 'ControlRight') {
+        e.preventDefault();
+        if (!e.repeat) triggerTacticalSlide();
       } else if (e.code === 'KeyG' || e.code === 'Digit1') {
         e.preventDefault();
         triggerGadget('frag_grenade');
@@ -4584,7 +5142,7 @@ export function TacticalRoamArena3D({
       } else if (e.code === 'KeyX' || e.code === 'Digit3') {
         e.preventDefault();
         triggerGadget('recon_arrow');
-      } else if (e.code === 'KeyC' || e.code === 'Digit4') {
+      } else if (e.code === 'KeyH' || e.code === 'Digit4') {
         e.preventDefault();
         triggerGadget('combat_stim');
       } else if (e.code === 'KeyB' || e.code === 'Digit5') {
@@ -4750,10 +5308,11 @@ export function TacticalRoamArena3D({
           </div>
         )}
 
-        {/* RAZOR-SHARP DYNAMIC TACTICAL CROSSHAIR + LIVE TARGET LOCK HUD */}
+        {/* RAZOR-SHARP DYNAMIC BALLISTIC CROSSHAIR + LASER RANGEFINDER + ACTIVE RELOAD BAR */}
         {!isOverlayPaused && (
           <div
-            className={`roam3d-crosshair ${aimLock.locked ? 'target-locked' : ''} ${aimLock.isHead ? 'head-locked' : ''} ${hitmarker !== 'none' ? `hm-${hitmarker}` : ''}`}
+            ref={crosshairElRef}
+            className={`roam3d-crosshair roam-crosshair-reticle ${aimLock.locked ? 'target-locked' : ''} ${aimLock.isHead ? 'head-locked' : ''} ${hitmarker !== 'none' ? `hm-${hitmarker}` : ''} ${hitmarker === 'headshot' ? 'is-headshot-hit' : ''}`}
             aria-hidden="true"
           >
             <span className="r-ring" />
@@ -4763,6 +5322,10 @@ export function TacticalRoamArena3D({
             <span className="r-right" />
             <span className="r-dot" />
             {hitmarker !== 'none' && <span className="r-hitmarker">✕</span>}
+
+            <div id="roam-rangefinder">
+              <span ref={rangefinderTextRef}>24.0m</span>
+            </div>
 
             {dmgPopup && (
               <div className={`roam3d-dmg-float ${dmgPopup.tone}`}>{dmgPopup.text}</div>
@@ -4780,7 +5343,72 @@ export function TacticalRoamArena3D({
             )}
           </div>
         )}
+
+        {/* ACTIVE RELOAD TIMING BAR (R ON PC / RELOAD BUTTON ON MOBILE — WIDENED BY GRAMMAR BARREL) */}
+        {!isOverlayPaused && activeReloadState && (
+          <div id="roam-active-reload-bar" role="status" aria-label="主动换弹校准条">
+            <div className="active-reload-label">
+              {activeReloadState.missed
+                ? '普通换弹中...'
+                : isTouchDevice
+                  ? '金色区间再点换弹 → 超频 +35%'
+                  : '金色区间再按 [R] → 超频穿甲 +35%'}
+            </div>
+            <div className="active-reload-track">
+              <div
+                className="active-reload-sweetspot"
+                style={{
+                  left: `${(activeReloadState.sweetStart * 100).toFixed(1)}%`,
+                  width: `${((activeReloadState.sweetEnd - activeReloadState.sweetStart) * 100).toFixed(1)}%`,
+                }}
+              />
+              <div
+                ref={activeReloadCursorRef}
+                className="active-reload-cursor"
+                style={{ left: '0%' }}
+              />
+            </div>
+          </div>
+        )}
       </div>
+
+      {/* COMPACT TOP-RIGHT TACTICAL KILLFEED & LIVE COMBAT STYLE RATING (B / A / S / SS / SSS) */}
+      {!isOverlayPaused && (killfeed.length > 0 || styleScore >= 20) && (
+        <div id="roam-killfeed" aria-live="polite">
+          {styleScore >= 20 && (
+            <div
+              id="roam-style-rank"
+              className={
+                styleScore >= 240
+                  ? 'rank-sss'
+                  : styleScore >= 165
+                    ? 'rank-ss'
+                    : styleScore >= 100
+                      ? 'rank-s'
+                      : ''
+              }
+            >
+              <span className="style-rank-grade">
+                {styleScore >= 240
+                  ? 'SSS'
+                  : styleScore >= 165
+                    ? 'SS'
+                    : styleScore >= 100
+                      ? 'S'
+                      : styleScore >= 55
+                        ? 'A'
+                        : 'B'}
+              </span>
+              <span className="style-rank-label">战术评级</span>
+            </div>
+          )}
+          {killfeed.map((kf) => (
+            <div key={kf.id} className={`killfeed-item tone-${kf.tone}`}>
+              {kf.text}
+            </div>
+          ))}
+        </div>
+      )}
 
       {/* MINIMALIST TOP HUD: COMPACT MINIMAP + SINGLE VITAL ROW + PAUSE/EXTRACT */}
       <div className="roam3d-top-hud">
@@ -4804,8 +5432,13 @@ export function TacticalRoamArena3D({
                 <Package size={12} /> {openedCount}/{minCratesRequired}
               </span>
             </div>
-            {(ammoBoostSec > 0 || stageDmgBoostPct > 0 || smokeSec > 0 || reconSec > 0 || stimSec > 0 || aircraftAliveCount > 0) && (
+            {(overchargeRounds > 0 || ammoBoostSec > 0 || stageDmgBoostPct > 0 || smokeSec > 0 || reconSec > 0 || stimSec > 0 || aircraftAliveCount > 0) && (
               <div className="roam3d-stat-row">
+                {overchargeRounds > 0 && (
+                  <span className="range3d-pill hot">
+                    <Zap size={11} /> {mpLearning ? '超频脉冲' : '超频穿甲'} ×{overchargeRounds}
+                  </span>
+                )}
                 {ammoBoostSec > 0 && (
                   <span className="range3d-pill emerald">
                     <Flame size={11} /> +55% {ammoBoostSec}s
@@ -5032,7 +5665,7 @@ export function TacticalRoamArena3D({
           >
             <Lock size={16} />
             <span>
-              {!isTouchDevice && <span className="roam3d-kbd-prefix">[E / F] </span>}
+              {!isTouchDevice && <span className="roam3d-kbd-prefix">[F] </span>}
               打开{sanitizeTacticalCopyForMp(CRATE_SUPPLY_META[nearbyCrate.supplyType].name)} ·{' '}
               {sanitizeTacticalCopyForMp(CRATE_SUPPLY_META[nearbyCrate.supplyType].effectTag)}
             </span>
@@ -5050,7 +5683,7 @@ export function TacticalRoamArena3D({
           >
             <PlaneTakeoff size={16} />
             <span>
-              {!isTouchDevice && <span className="roam3d-kbd-prefix">[E / F] </span>}
+              {!isTouchDevice && <span className="roam3d-kbd-prefix">[F] </span>}
               {mpLearning
                 ? `启动跃迁光门撤离（+${bagCoins.toLocaleString()}币 + 500 实地奖）`
                 : `呼叫直升机安全撤离（+${bagCoins.toLocaleString()}币 + 500 实地奖）`}
@@ -5186,7 +5819,7 @@ export function TacticalRoamArena3D({
                 <button
                   id="btn-roam-autofire"
                   type="button"
-                  className={`btn btn-sm ${autoFireAssist ? 'btn-emerald' : 'btn-secondary'}`}
+                  className={`btn btn-sm ${autoFireAssist ? 'btn-secondary' : 'btn-emerald'}`}
                   style={{
                     minHeight: 32,
                     padding: '3px 9px',
@@ -5200,7 +5833,34 @@ export function TacticalRoamArena3D({
                     setAutoFireAssist((v) => !v);
                   }}
                 >
-                  自动开火:{autoFireAssist ? '开' : '关'}
+                  {autoFireAssist ? '辅助自动' : '精准手动 +15%'}
+                </button>
+              </div>
+              <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                <button
+                  id="btn-roam-slide"
+                  type="button"
+                  className={`btn btn-sm ${slideCooldownSec > 0 ? 'btn-secondary' : 'btn-primary'}`}
+                  disabled={slideCooldownSec > 0}
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    triggerTacticalSlide();
+                  }}
+                  aria-label="战术滑铲规避"
+                >
+                  {slideCooldownSec > 0 ? `滑铲 ${slideCooldownSec.toFixed(1)}s` : '滑铲'}
+                </button>
+                <button
+                  id="btn-roam-reload"
+                  type="button"
+                  className={`btn btn-sm ${activeReloadState ? 'btn-primary' : 'btn-secondary'}`}
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    triggerActiveReload();
+                  }}
+                  aria-label="主动换弹校准"
+                >
+                  {activeReloadState ? '点金区超频' : '换弹'}
                 </button>
               </div>
               <div style={{ display: 'flex', alignItems: 'flex-end', gap: 10 }}>
@@ -5244,8 +5904,8 @@ export function TacticalRoamArena3D({
       {!isOverlayPaused && !isTouchDevice && (
         <div className="roam3d-desktop-hint">
           {pointerLocked
-            ? 'WASD 移动 · Shift 疾跑 · 鼠标 360° 瞄准 · 左键连发 · 右键开镜 · E/F 开箱 · Esc 暂停/解锁'
-            : 'WASD 移动 · Shift 疾跑 · 左键按住连发 · 右键拖动转视角（或点右上「FPS 锁屏」）· E/F 开箱 · Esc 暂停'}
+            ? 'WASD 移动 · Q/E 探身 · C 滑铲 · R 主动换弹 · 左键连发 · 右键开镜 · F 开箱 · Esc 暂停'
+            : 'WASD 移动 · Q/E 探身 · C 滑铲 · R 主动换弹 · 左键连发 · 右拖/FPS锁屏转视角 · F 开箱 · Esc 暂停'}
         </div>
       )}
 
@@ -5356,15 +6016,15 @@ export function TacticalRoamArena3D({
             <div style={{ fontSize: 12.5, color: '#cbd5e1', lineHeight: 1.65 }}>
               {isTouchDevice ? (
                 <>
-                  <div>• <strong>左摇杆</strong>移动，<strong>右屏滑动</strong>转视角瞄准</div>
-                  <div>• <strong>自动开火</strong>开启时准星锁敌自动射击，也可按住右下开火键连发</div>
-                  <div>• 跟随画面中的<strong>彩色指引箭头</strong>找 AR 光环补给箱破盾补弹</div>
+                  <div>• <strong>左摇杆</strong>移动，<strong>右屏滑动</strong>转视角瞄准，点<strong>滑铲</strong>规避敌火 (-65%)</div>
+                  <div>• 切至<strong>精准手动</strong>可享 <strong>+15% 暴击</strong>，点<strong>换弹</strong>命中金区触发 <strong>超频穿甲 +35%</strong></div>
+                  <div>• 跟随<strong>彩色指引箭头</strong>找 AR 光环补给箱（听音抓词 / 词块拼句 / 病句手术破盾）</div>
                 </>
               ) : (
                 <>
-                  <div>• <strong>WASD</strong> 移动 / <strong>Shift</strong> 疾跑 / <strong>E 或 F</strong> 开启附近补给箱</div>
-                  <div>• <strong>左键按住</strong>连发射击，<strong>右键拖动</strong>转视角（或点「FPS 锁屏」360°瞄准）</div>
-                  <div>• 跟随<strong>彩色指引箭头</strong>找补给箱破盾补弹，数字键 <strong>1–5</strong> 用已持有道具</div>
+                  <div>• <strong>WASD</strong> 移动 / <strong>Q·E</strong> 左右探身 / <strong>C·Ctrl</strong> 战术滑铲 / <strong>R</strong> 主动换弹超频</div>
+                  <div>• <strong>左键按住</strong>精准手动连发 (+15% 暴击) / <strong>右键</strong>开镜或拖动转视角 / <strong>F</strong> 开箱</div>
+                  <div>• 跟随<strong>彩色指引箭头</strong>开 AR 补给箱破盾补弹，数字键 <strong>1–5</strong> 用已持有道具</div>
                 </>
               )}
             </div>
@@ -5436,11 +6096,204 @@ export function TacticalRoamArena3D({
               <div className="roam3d-intel-excerpt">{activeCrate.task.passageExcerpt}</div>
             )}
 
-            {/* TASK PROMPT BODY (RESPECTING STRICT ANTI-SPOILER AUDIO RULE!) */}
-            {activeCrate.task.kind !== 'spell' ? (
+            {/* ALL-SUBJECT ZERO-TYPING INTERACTIVE CRATE BODY */}
+            {activeCrate.task.crateInteractiveType === 'sentence_build' && activeCrate.task.sentenceBuild ? (
+              (() => {
+                const sb = activeCrate.task.sentenceBuild;
+                return (
+                  <div id="roam-crate-sentence-build" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                    <div className="roam3d-quiz-prompt" style={{ textAlign: 'center' }}>
+                      <span className="tag tag-amber">词块拼句破盾 · 丢弃 1 枚陷阱词块</span>
+                      <strong style={{ fontSize: 16, color: '#f8fafc', marginTop: 4 }}>{sb.zhCue}</strong>
+                    </div>
+
+                    <div className="sentence-build-tray">
+                      {crateBuildSelectedIds.length === 0 ? (
+                        <span style={{ fontSize: 12.5, color: '#94a3b8' }}>
+                          轻点下方英文词块按语序拼出整句（已含 1 枚干扰陷阱块，请避开）
+                        </span>
+                      ) : (
+                        crateBuildSelectedIds.map((cid) => {
+                          const item = sb.shuffledPool.find((p) => p.id === cid);
+                          if (!item) return null;
+                          return (
+                            <button
+                              key={cid}
+                              type="button"
+                              className="sentence-chunk-chip is-selected"
+                              disabled={Boolean(quizFeedback)}
+                              onClick={() => {
+                                SFX.click();
+                                setCrateBuildSelectedIds((prev) => prev.filter((x) => x !== cid));
+                              }}
+                            >
+                              {item.text}
+                            </button>
+                          );
+                        })
+                      )}
+                    </div>
+
+                    <div className="sentence-build-pool">
+                      {sb.shuffledPool.map((chunk) => {
+                        const used = crateBuildSelectedIds.includes(chunk.id);
+                        return (
+                          <button
+                            key={chunk.id}
+                            type="button"
+                            className={`sentence-chunk-chip ${used ? 'is-used' : ''}`}
+                            disabled={used || Boolean(quizFeedback)}
+                            onClick={() => {
+                              SFX.click();
+                              setCrateBuildSelectedIds((prev) =>
+                                prev.includes(chunk.id) ? prev : [...prev, chunk.id]
+                              );
+                            }}
+                          >
+                            {chunk.text}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {quizFeedback && (
+                      <div className={`range3d-killfeed ${quizFeedback.ok ? 'ok' : 'miss'}`} style={{ flexDirection: 'column', alignItems: 'stretch', gap: 6, padding: '9px 12px', textAlign: 'left' }}>
+                        <strong style={{ fontSize: 13.5 }}>{quizFeedback.msg}</strong>
+                        {quizFeedback.hint && <span style={{ fontSize: 12, color: '#fde68a' }}>{quizFeedback.hint}</span>}
+                        {!quizFeedback.ok && (
+                          <button type="button" className="btn btn-primary btn-sm" onClick={() => setQuizFeedback(null)}>
+                            重新拼句
+                          </button>
+                        )}
+                      </div>
+                    )}
+
+                    {!quizFeedback && (
+                      <div style={{ display: 'flex', gap: 8 }}>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          onClick={() => {
+                            SFX.click();
+                            setCrateBuildSelectedIds([]);
+                          }}
+                        >
+                          清空重排
+                        </button>
+                        <button
+                          id="btn-crate-build-submit"
+                          type="button"
+                          className="btn btn-primary"
+                          style={{ flex: 1 }}
+                          disabled={crateBuildSelectedIds.length === 0}
+                          onClick={handleSentenceBuildSubmit}
+                        >
+                          确认拼句解锁 ({crateBuildSelectedIds.length}/{sb.correctChunks.length})
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()
+            ) : activeCrate.task.crateInteractiveType === 'sentence_surgery' && activeCrate.task.sentenceSurgery ? (
+              (() => {
+                const ss = activeCrate.task.sentenceSurgery;
+                const bugLocked = crateSurgeryPickedIdx === ss.bugIndex;
+                return (
+                  <div id="roam-crate-sentence-surgery" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                    <div className="roam3d-quiz-prompt" style={{ textAlign: 'center' }}>
+                      <span className="tag tag-amber">
+                        {bugLocked ? '第 2 步：选择唯一正确手术修正块' : '第 1 步：点击句中唯一的语法病灶词'}
+                      </span>
+                      <span style={{ fontSize: 12.5, color: '#cbd5e1', marginTop: 3 }}>{ss.zhCue}</span>
+                    </div>
+
+                    <div className="surgery-sentence-line">
+                      {ss.tokens.map((tk) => {
+                        const isPickedBug = bugLocked && tk.index === ss.bugIndex;
+                        const isWrongTap = crateSurgeryPickedIdx === tk.index && !tk.isBug;
+                        return (
+                          <button
+                            key={tk.index}
+                            type="button"
+                            className={`surgery-token ${isPickedBug ? 'is-bug-locked' : ''} ${isWrongTap ? 'is-wrong-tap' : ''}`}
+                            disabled={Boolean(quizFeedback)}
+                            onClick={() => {
+                              if (tk.isBug) {
+                                SFX.craft();
+                                setCrateSurgeryPickedIdx(tk.index);
+                              } else {
+                                SFX.ricochet();
+                                setCrateSurgeryPickedIdx(tk.index);
+                              }
+                            }}
+                          >
+                            {tk.text}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {bugLocked && !quizFeedback && (
+                      <div className="surgery-fix-bar">
+                        <span style={{ fontSize: 12, color: '#fde68a', fontWeight: 700 }}>
+                          将「{ss.bugText}」修正为：
+                        </span>
+                        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 6 }}>
+                          {ss.fixChoices.map((choice, fIdx) => (
+                            <button
+                              key={choice}
+                              type="button"
+                              className="btn btn-primary btn-sm"
+                              style={{ flex: '1 1 88px' }}
+                              onClick={() => handleSentenceSurgeryFix(fIdx)}
+                            >
+                              {choice}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {quizFeedback && (
+                      <div className={`range3d-killfeed ${quizFeedback.ok ? 'ok' : 'miss'}`} style={{ flexDirection: 'column', alignItems: 'stretch', gap: 6, padding: '9px 12px', textAlign: 'left' }}>
+                        <strong style={{ fontSize: 13.5 }}>{quizFeedback.msg}</strong>
+                        <span style={{ fontSize: 12, color: '#e2e8f0' }}>{quizFeedback.explanation}</span>
+                        {!quizFeedback.ok && (
+                          <button type="button" className="btn btn-primary btn-sm" onClick={() => setQuizFeedback(null)}>
+                            再选一次
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()
+            ) : activeCrate.task.kind !== 'spell' ? (
               <>
                 <div className="roam3d-quiz-prompt">
-                  {activeCrate.task.kind === 'vocab_audio' ? (
+                  {activeCrate.task.crateInteractiveType === 'signal_catcher' && activeCrate.task.signalDrill ? (
+                    <div id="roam-crate-signal-catcher" style={{ width: '100%', textAlign: 'center', display: 'flex', flexDirection: 'column', gap: 8, alignItems: 'center' }}>
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        onClick={() => {
+                          const d = activeCrate.task.signalDrill;
+                          if (d) {
+                            playListeningTrack(d.id, d.dialogueTurns, { rate: speechRate });
+                          }
+                        }}
+                      >
+                        <Radio size={14} /> 重播真人神经语音 · 听声抓信号词
+                      </button>
+                      <div className="signal-blank-sentence" style={{ width: '100%', margin: 0 }}>
+                        {activeCrate.task.signalDrill.blankSentenceEn}
+                      </div>
+                      <span style={{ fontSize: 12, color: '#94a3b8' }}>
+                        {activeCrate.task.signalDrill.blankSentenceZh}
+                      </span>
+                    </div>
+                  ) : activeCrate.task.kind === 'vocab_audio' ? (
                     <>
                       <div className="wb-syllable-word" style={{ justifyContent: 'center' }}>
                         {activeCrate.task.prompt}

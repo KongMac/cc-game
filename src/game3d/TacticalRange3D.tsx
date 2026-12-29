@@ -42,10 +42,12 @@ import {
 } from '../utils/mpCompliance';
 import {
   animateWeaponCosmetics3D,
+  applyLoadoutAttachmentsToWeapon,
   applyWeaponCosmetics3D,
   buildTacticalWeapon3D,
   disposeBuiltWeapon3D,
   type BuiltWeapon3D,
+  type WeaponLoadoutSlotId,
 } from './weapons3d';
 import {
   applyPBRTextureSetToMaterial,
@@ -331,6 +333,7 @@ interface TacticalRange3DProps {
   deltaSkinId?: string;
   charmId?: WeaponCharmId;
   sprayId?: WeaponSprayId;
+  loadoutLevels?: Partial<Record<WeaponLoadoutSlotId, number>>;
   mapId?: DeltaMapId;
   weatherId?: DeltaWeatherId;
   mode: Range3DMode;
@@ -758,6 +761,7 @@ export function TacticalRange3D({
   deltaSkinId,
   charmId = 'none',
   sprayId = 'none',
+  loadoutLevels,
   mapId = 'zero_dam',
   weatherId = 'clear_day',
   mode,
@@ -802,6 +806,7 @@ export function TacticalRange3D({
     deltaSkinId,
     charmId,
     sprayId,
+    loadoutLevels,
     mapId,
     weatherId,
     mode,
@@ -831,6 +836,7 @@ export function TacticalRange3D({
       deltaSkinId,
       charmId,
       sprayId,
+      loadoutLevels,
       mapId,
       weatherId,
       mode,
@@ -866,6 +872,7 @@ export function TacticalRange3D({
       nextCharm?: WeaponCharmId,
       nextSpray?: WeaponSprayId
     ) => void;
+    applyLoadout: (levels?: Partial<Record<WeaponLoadoutSlotId, number>>) => void;
     setEnvironment: (nextMapId: DeltaMapId, nextWeatherId: DeltaWeatherId) => void;
     resetArmorCore: () => void;
     fireAtCurrentAim: () => void;
@@ -1523,6 +1530,7 @@ export function TacticalRange3D({
         charmId: stateRef.current.charmId,
         sprayId: stateRef.current.sprayId,
       });
+      applyLoadoutAttachmentsToWeapon(builtWeapon.root, stateRef.current.loadoutLevels);
     }
     weaponRig.add(builtWeapon.root);
 
@@ -1764,6 +1772,12 @@ export function TacticalRange3D({
         charmId: nextCharm,
         sprayId: nextSpray,
       });
+      applyLoadoutAttachmentsToWeapon(builtWeapon.root, stateRef.current.loadoutLevels);
+    };
+
+    const applyLoadout = (levels?: Partial<Record<WeaponLoadoutSlotId, number>>) => {
+      if (mpMode) return;
+      applyLoadoutAttachmentsToWeapon(builtWeapon.root, levels);
     };
 
     const swapWeapon = (
@@ -2322,6 +2336,7 @@ export function TacticalRange3D({
       triggerShot,
       swapWeapon,
       applyCosmetics,
+      applyLoadout,
       setEnvironment,
       resetArmorCore,
       fireAtCurrentAim,
@@ -3323,6 +3338,19 @@ export function TacticalRange3D({
   useEffect(() => {
     engineRef.current?.applyCosmetics(skinId, deltaSkinId, charmId, sprayId);
   }, [skinId, deltaSkinId, charmId, sprayId]);
+
+  const loadoutBarrelLv = loadoutLevels?.barrel_grammar ?? 0;
+  const loadoutRadarLv = loadoutLevels?.radar_listening ?? 0;
+  const loadoutOpticLv = loadoutLevels?.optic_reading ?? 0;
+  const loadoutCoreLv = loadoutLevels?.core_writing ?? 0;
+  useEffect(() => {
+    engineRef.current?.applyLoadout({
+      barrel_grammar: loadoutBarrelLv,
+      radar_listening: loadoutRadarLv,
+      optic_reading: loadoutOpticLv,
+      core_writing: loadoutCoreLv,
+    });
+  }, [loadoutBarrelLv, loadoutRadarLv, loadoutOpticLv, loadoutCoreLv]);
 
   useEffect(() => {
     engineRef.current?.setEnvironment(mapId, weatherId);

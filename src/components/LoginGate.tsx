@@ -1,15 +1,19 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
+  CheckCircle2,
   Clock,
   Flame,
   GraduationCap,
   KeyRound,
   Lock,
   MapPin,
+  ShieldCheck,
   Target,
+  Upload,
   User,
   UserPlus,
+  X,
 } from 'lucide-react';
 import {
   applyParentCurriculumSetting,
@@ -25,6 +29,13 @@ import {
   saveRegionStudyProfile,
   type StudyMode,
 } from '../data/regionCurriculumMap';
+import {
+  hasAccountPasscode,
+  importAccountSnapshot,
+  mirrorAccountToIndexedDB,
+  registerAccountPasscode,
+  verifyAccountPasscode,
+} from '../utils/accountVault';
 import {
   isWeChatMpFreeReviewMode,
   isWeChatMpLearningMode,
@@ -180,9 +191,12 @@ export function LoginGate({
   const [username, setUsername] = useState('test');
   const [passcode, setPasscode] = useState('123456');
   const [loginError, setLoginError] = useState('');
+  const [authBusy, setAuthBusy] = useState(false);
 
-  // New Operator Registration state (Parent 3-Step Region + Grade/Semester + Study Mode)
+  // New Operator Registration state (Parent 3-Step Region + Grade/Semester + Study Mode + Local SHA-256 Passcode)
   const [regAccountId, setRegAccountId] = useState('');
+  const [regPasscode, setRegPasscode] = useState('');
+  const [regPasscodeConfirm, setRegPasscodeConfirm] = useState('');
   const [province, setProvince] = useState(defaults.province);
   const [cityId, setCityId] = useState(defaults.cityId);
   const [districtId, setDistrictId] = useState(defaults.districtId);
@@ -191,9 +205,17 @@ export function LoginGate({
   const [studyMode, setStudyMode] = useState<StudyMode>(mpLearning ? 'daily' : 'sprint');
   const [sprintDaysLeft, setSprintDaysLeft] = useState<number>(30);
   const [sprintGoalLabel, setSprintGoalLabel] = useState(
-    mpLearning ? '高效词汇强化计划' : '期末考试 + 国际高中突击'
+    mpLearning ? '高效词汇强化计划' : '期中/期末 + 国际高中突击'
   );
   const [regError, setRegError] = useState('');
+
+  // Cross-Device Backup / Sync Code Restore Modal state
+  const [showImportModal, setShowImportModal] = useState(false);
+  const [importRaw, setImportRaw] = useState('');
+  const [importError, setImportError] = useState('');
+  const [importSuccess, setImportSuccess] = useState('');
+  const loginPasscodeRef = useRef<HTMLInputElement | null>(null);
+  const importFileRef = useRef<HTMLInputElement | null>(null);
 
   const savedAccounts = useMemo(() => discoverSavedLocalAccounts(), []);
 
@@ -245,8 +267,9 @@ export function LoginGate({
     }
   };
 
-  const handleLoginSubmit = (e: React.FormEvent) => {
+  const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (authBusy) return;
     const cleanUser = username.trim().toLowerCase();
     const cleanPass = passcode.trim();
     if (!cleanUser) {
@@ -255,19 +278,48 @@ export function LoginGate({
     }
 
     const preset = PRESET_ACCOUNTS.find((a) => a.username === cleanUser);
-    if (preset && cleanPass !== preset.passcode) {
-      setLoginError(`通行码不正确（提示：${preset.username} 初始通行码为 ${preset.passcode}）`);
-      SFX.damage();
+    if (preset) {
+      if (cleanPass !== preset.passcode) {
+        setLoginError(`通行码不正确（提示：${preset.username} 初始通行码为 ${preset.passcode}）`);
+        SFX.damage();
+        return;
+      }
+      SFX.extractSuccess();
+      onLogin(cleanUser, selectedUniverse);
       return;
+    }
+
+    if (hasAccountPasscode(cleanUser)) {
+      if (!cleanPass) {
+        setLoginError('该账号已启用本地 SHA-256 安全密码，请输入通行码验证登录');
+        SFX.damage();
+        loginPasscodeRef.current?.focus();
+        return;
+      }
+      setAuthBusy(true);
+      try {
+        const verified = await verifyAccountPasscode(cleanUser, cleanPass);
+        if (!verified.ok) {
+          setLoginError('安全密码不正确，请核对后重试（或通过下方备份恢复）');
+          SFX.damage();
+          return;
+        }
+      } finally {
+        setAuthBusy(false);
+      }
     }
 
     SFX.extractSuccess();
     onLogin(cleanUser, selectedUniverse);
   };
 
-  const handleRegisterSubmit = (e: React.FormEvent) => {
+  const handleRegisterSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (authBusy) return;
     const cleanAcc = regAccountId.trim().toLowerCase();
+    const cleanPass = regPasscode.trim();
+    const cleanConfirm = regPasscodeConfirm.trim();
+
     if (!cleanAcc) {
       setRegError('请输入新账号 / 昵称（例如 aaa 或 xiaoming）');
       SFX.damage();
@@ -278,45 +330,117 @@ export function LoginGate({
       SFX.damage();
       return;
     }
+    if (PRESET_ACCOUNTS.some((a) => a.username === cleanAcc)) {
+      setRegError(`「${cleanAcc}」为系统体验账号，请换一个专属代号注册`);
+      SFX.damage();
+      return;
+    }
+    if (cleanPass.length < 4 || cleanPass.length > 16) {
+      setRegError('请设置 4–16 位专属安全密码（字母或数字均可）');
+      SFX.damage();
+      return;
+    }
+    if (cleanPass !== cleanConfirm) {
+      setRegError('两次输入的安全密码不一致，请核对后再提交');
+      SFX.damage();
+      return;
+    }
 
     setRegError('');
+    setAuthBusy(true);
+    try {
+      const currentSettings = loadCurriculumSettings(cleanAcc);
+      applyParentCurriculumSetting(cleanAcc, currentSettings, {
+        edition: matchedCurriculum.edition,
+        grade,
+        semester,
+      });
 
-    const currentSettings = loadCurriculumSettings(cleanAcc);
-    applyParentCurriculumSetting(cleanAcc, currentSettings, {
-      edition: matchedCurriculum.edition,
-      grade,
-      semester,
-    });
+      const finalCity = selectedCity || CHINA_CITY_REGIONS[0];
+      const finalDistrict = selectedDistrict || finalCity.districts[0];
 
-    const finalCity = selectedCity || CHINA_CITY_REGIONS[0];
-    const finalDistrict = selectedDistrict || finalCity.districts[0];
+      saveRegionStudyProfile(cleanAcc, {
+        province: finalCity.province,
+        cityId: finalCity.id,
+        districtId: finalDistrict.id,
+        cityName: finalCity.name,
+        districtName: finalDistrict.name,
+        studyMode,
+        sprintDaysLeft: studyMode === 'sprint' ? Math.max(7, Math.min(180, sprintDaysLeft)) : 30,
+        sprintGoalLabel:
+          sprintGoalLabel.trim() ||
+          (mpLearning
+            ? studyMode === 'sprint'
+              ? '高效词汇强化计划'
+              : '日常情景词汇记忆'
+            : studyMode === 'sprint'
+              ? '期中/期末 + 国际高中突击'
+              : '日常校内同步全科提升'),
+      });
 
-    saveRegionStudyProfile(cleanAcc, {
-      province: finalCity.province,
-      cityId: finalCity.id,
-      districtId: finalDistrict.id,
-      cityName: finalCity.name,
-      districtName: finalDistrict.name,
-      studyMode,
-      sprintDaysLeft: studyMode === 'sprint' ? Math.max(7, Math.min(180, sprintDaysLeft)) : 30,
-      sprintGoalLabel:
-        sprintGoalLabel.trim() ||
-        (mpLearning
-          ? studyMode === 'sprint'
-            ? '高效词汇强化计划'
-            : '日常情景词汇记忆'
-          : studyMode === 'sprint'
-            ? '期末考试 + 国际高中突击'
-            : '日常校内同步全科提升'),
-    });
-
-    SFX.extractSuccess();
-    onLogin(cleanAcc, selectedUniverse);
+      await registerAccountPasscode(cleanAcc, cleanPass);
+      void mirrorAccountToIndexedDB(cleanAcc);
+      SFX.extractSuccess();
+      onLogin(cleanAcc, selectedUniverse);
+    } catch {
+      setRegError('本地加密写入失败，请检查浏览器存储权限后重试');
+      SFX.damage();
+    } finally {
+      setAuthBusy(false);
+    }
   };
 
   const quickEnter = (acc: string) => {
+    const isPreset = PRESET_ACCOUNTS.some((a) => a.username === acc);
+    if (!isPreset && hasAccountPasscode(acc)) {
+      SFX.click();
+      setUsername(acc);
+      setPasscode('');
+      setLoginError(`已选中加密账号 ${acc}，请输入安全密码后点击登录`);
+      loginPasscodeRef.current?.focus();
+      return;
+    }
     SFX.extractSuccess();
     onLogin(acc, selectedUniverse);
+  };
+
+  const handleImportFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const text = typeof reader.result === 'string' ? reader.result : '';
+      setImportRaw(text);
+      setImportError('');
+      setImportSuccess('');
+    };
+    reader.onerror = () => {
+      setImportError('读取备份文件失败，请确认选择了正确的 .json 备份文件');
+    };
+    reader.readAsText(file);
+    e.target.value = '';
+  };
+
+  const handleImportBackupSubmit = () => {
+    const cleanInput = importRaw.trim();
+    if (!cleanInput) {
+      setImportError('请粘贴 APEX-SYNC-v1:... 同步码，或选择本地 .json 备份文件');
+      SFX.damage();
+      return;
+    }
+    const res = importAccountSnapshot(cleanInput);
+    if (!res.ok || !res.accountId) {
+      setImportError(res.error || '备份校验未通过，请确认同步码或 JSON 文件完整未被截断');
+      SFX.damage();
+      return;
+    }
+    void mirrorAccountToIndexedDB(res.accountId);
+    setImportError('');
+    setImportSuccess(`已恢复账号 ${res.accountId}（共 ${res.restoredKeys ?? 0} 项数据），正在进入...`);
+    SFX.extractSuccess();
+    const restoredAcc = res.accountId;
+    setShowImportModal(false);
+    onLogin(restoredAcc, selectedUniverse);
   };
 
   const handleGuestTrialClick = () => {
@@ -602,13 +726,14 @@ export function LoginGate({
                         marginBottom: 5,
                       }}
                     >
-                      <KeyRound size={13} /> 通行码（自定义新号可留空）
+                      <KeyRound size={13} /> 通行码（设密账号必填 · 旧号可留空）
                     </label>
                     <input
+                      ref={loginPasscodeRef}
                       id="login-passcode"
                       type="password"
                       className="tactical-input"
-                      placeholder="预设号输入通行码，自定义账号可直接登录"
+                      placeholder="输入账号通行码（未设密旧号可直接登录）"
                       value={passcode}
                       onChange={(e) => {
                         setPasscode(e.target.value);
@@ -624,9 +749,31 @@ export function LoginGate({
                     </div>
                   )}
 
-                  <button id="btn-login-submit" type="submit" className="btn btn-primary btn-lg" style={{ marginTop: 4 }}>
+                  <button
+                    id="btn-login-submit"
+                    type="submit"
+                    className="btn btn-primary btn-lg"
+                    disabled={authBusy}
+                    style={{ marginTop: 4 }}
+                  >
                     <IconCrosshair size={16} />
-                    <span>{mpLearning ? '进入词汇记忆工具' : '接入作战终端'}</span>
+                    <span>{authBusy ? '正在校验本地加密...' : mpLearning ? '进入词汇记忆工具' : '接入作战终端'}</span>
+                  </button>
+
+                  <button
+                    id="btn-login-import-backup"
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    style={{ justifyContent: 'center', minHeight: 38 }}
+                    onClick={() => {
+                      SFX.click();
+                      setImportError('');
+                      setImportSuccess('');
+                      setShowImportModal(true);
+                    }}
+                  >
+                    <Upload size={14} color="#E2B86B" />
+                    <span>导入备份 / 同步码恢复账号</span>
                   </button>
                 </form>
 
@@ -637,20 +784,26 @@ export function LoginGate({
                       {mpLearning ? '本机已保存档案：' : '本机已保存干员档案：'}
                     </div>
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                      {savedAccounts.map((acc) => (
-                        <button
-                          key={acc.accountId}
-                          id={`btn-saved-${acc.accountId}`}
-                          type="button"
-                          className="login-demo-chip"
-                          onClick={() => quickEnter(acc.accountId)}
-                        >
-                          <strong style={{ fontFamily: 'var(--font-mono)', fontSize: 12.5, color: '#F4F6FA' }}>
-                            {acc.accountId}
-                          </strong>
-                          <span style={{ fontSize: 11, color: '#9AA6B8' }}>{acc.gradeLabel}</span>
-                        </button>
-                      ))}
+                      {savedAccounts.map((acc) => {
+                        const locked = hasAccountPasscode(acc.accountId);
+                        return (
+                          <button
+                            key={acc.accountId}
+                            id={`btn-saved-${acc.accountId}`}
+                            type="button"
+                            className="login-demo-chip"
+                            onClick={() => quickEnter(acc.accountId)}
+                          >
+                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                              {locked && <Lock size={11} color="#E2B86B" />}
+                              <strong style={{ fontFamily: 'var(--font-mono)', fontSize: 12.5, color: '#F4F6FA' }}>
+                                {acc.accountId}
+                              </strong>
+                            </span>
+                            <span style={{ fontSize: 11, color: '#9AA6B8' }}>{acc.gradeLabel}</span>
+                          </button>
+                        );
+                      })}
                     </div>
                   </div>
                 )}
@@ -721,6 +874,92 @@ export function LoginGate({
                 maxLength={24}
                 autoComplete="off"
               />
+            </div>
+
+            {/* Salted SHA-256 Local Passcode + Confirm */}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(165px, 1fr))',
+                  gap: 9,
+                }}
+              >
+                <div>
+                  <label
+                    htmlFor="register-passcode"
+                    style={{
+                      fontSize: 12,
+                      color: 'var(--text-secondary)',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 5,
+                      marginBottom: 5,
+                    }}
+                  >
+                    <KeyRound size={13} color="#E2B86B" /> 设置安全密码 * (4–16位)
+                  </label>
+                  <input
+                    id="register-passcode"
+                    type="password"
+                    className="tactical-input"
+                    placeholder="4–16 位字母或数字"
+                    value={regPasscode}
+                    onChange={(e) => {
+                      setRegPasscode(e.target.value);
+                      setRegError('');
+                    }}
+                    minLength={4}
+                    maxLength={16}
+                    autoComplete="new-password"
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="register-passcode-confirm"
+                    style={{
+                      fontSize: 12,
+                      color: 'var(--text-secondary)',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 5,
+                      marginBottom: 5,
+                    }}
+                  >
+                    <Lock size={13} color="#2DD48A" /> 确认安全密码 *
+                  </label>
+                  <input
+                    id="register-passcode-confirm"
+                    type="password"
+                    className="tactical-input"
+                    placeholder="再次输入确认"
+                    value={regPasscodeConfirm}
+                    onChange={(e) => {
+                      setRegPasscodeConfirm(e.target.value);
+                      setRegError('');
+                    }}
+                    minLength={4}
+                    maxLength={16}
+                    autoComplete="new-password"
+                  />
+                </div>
+              </div>
+              <div
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 6,
+                  padding: '5px 10px',
+                  borderRadius: 7,
+                  background: 'rgba(45, 212, 138, 0.08)',
+                  border: '1px solid rgba(45, 212, 138, 0.25)',
+                  fontSize: 11.5,
+                  color: '#6EE7B7',
+                }}
+              >
+                <ShieldCheck size={13} style={{ flexShrink: 0 }} />
+                <span>SHA-256 本地加密 · IndexedDB 双写防丢 · 支持跨设备同步码备份</span>
+              </div>
             </div>
 
             {/* 3-Step Cascading Selector: Province -> City -> District */}
@@ -1137,14 +1376,146 @@ export function LoginGate({
               </div>
             )}
 
-            <button id="btn-register-submit" type="submit" className="btn btn-primary btn-lg">
-              <UserPlus size={17} /> {mpLearning ? '完成配置并开启情景词汇工具' : '完成配置并开启专属作战终端'}
+            <button
+              id="btn-register-submit"
+              type="submit"
+              className="btn btn-primary btn-lg"
+              disabled={authBusy}
+            >
+              <UserPlus size={17} />{' '}
+              {authBusy
+                ? '正在写入本地加密档案...'
+                : mpLearning
+                  ? '完成配置并开启情景词汇工具'
+                  : '完成配置并开启专属作战终端'}
             </button>
           </form>
             )}
           </div>
         </div>
       </div>
+
+      {/* Cross-Device Backup / Sync Code Restore Modal (#login-import-modal, 0 backdrop-filter!) */}
+      {showImportModal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="login-import-modal-title"
+          onClick={() => setShowImportModal(false)}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 160,
+            background: 'rgba(6, 9, 14, 0.84)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 14,
+          }}
+        >
+          <div
+            id="login-import-modal"
+            className="panel"
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: 'min(500px, 100%)',
+              padding: 18,
+              background: '#111620',
+              border: '1px solid rgba(226, 184, 107, 0.34)',
+              boxShadow: '0 22px 54px rgba(0, 0, 0, 0.72)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 12,
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                <ShieldCheck size={17} color="#E2B86B" />
+                <h3 id="login-import-modal-title" style={{ margin: 0, fontSize: 16, color: '#F4F6FA' }}>
+                  导入备份 / 同步码恢复账号
+                </h3>
+              </div>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                style={{ minHeight: 32, padding: '4px 8px' }}
+                aria-label="关闭导入窗口"
+                onClick={() => setShowImportModal(false)}
+              >
+                <X size={15} />
+              </button>
+            </div>
+
+            <div style={{ fontSize: 12.5, color: '#9AA6B8', lineHeight: 1.55 }}>
+              支持从其他设备「系统终端 → 账号安全密码与全量存档容灾备份」导出的{' '}
+              <code style={{ color: '#F0CF8E' }}>APEX-SYNC-v1:...</code> 同步码或{' '}
+              <code style={{ color: '#F0CF8E' }}>.json</code> 全量备份文件，校验通过后自动登录恢复全部进度与装备。
+            </div>
+
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+              <input
+                ref={importFileRef}
+                id="input-login-import-file"
+                type="file"
+                accept=".json,application/json,text/plain"
+                style={{ display: 'none' }}
+                onChange={handleImportFileChange}
+              />
+              <button
+                id="btn-login-pick-json"
+                type="button"
+                className="btn btn-outline-gold btn-sm"
+                onClick={() => importFileRef.current?.click()}
+              >
+                <Upload size={14} /> 选择本地 .json 备份文件
+              </button>
+              <span style={{ fontSize: 11.5, color: '#647287' }}>或在下方直接粘贴同步码</span>
+            </div>
+
+            <textarea
+              id="input-login-import-text"
+              className="tactical-textarea"
+              style={{ minHeight: 112, fontFamily: 'var(--font-mono)', fontSize: 12 }}
+              placeholder="在此粘贴 APEX-SYNC-v1:... 同步码，或完整的 JSON 备份内容..."
+              value={importRaw}
+              onChange={(e) => {
+                setImportRaw(e.target.value);
+                setImportError('');
+                setImportSuccess('');
+              }}
+            />
+
+            {importError && (
+              <div style={{ fontSize: 12.5, color: 'var(--accent-crimson)', fontWeight: 700 }}>
+                {importError}
+              </div>
+            )}
+            {importSuccess && (
+              <div style={{ fontSize: 12.5, color: '#2DD48A', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                <CheckCircle2 size={14} /> {importSuccess}
+              </div>
+            )}
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => setShowImportModal(false)}
+              >
+                取消
+              </button>
+              <button
+                id="btn-login-import-confirm"
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={handleImportBackupSubmit}
+              >
+                <CheckCircle2 size={14} /> 校验并恢复登录
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

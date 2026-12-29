@@ -154,6 +154,15 @@ import {
   type TransferVocabQuestion,
 } from '../utils/antiMemorizeEngine';
 import {
+  LOADOUT_SLOT_META,
+  LOADOUT_SLOT_ORDER,
+  claimAllDimAceKey,
+  getDailySynergyStatus,
+  getLoadoutCombatBonuses,
+  loadTacticalLoadout,
+  type LoadoutSlotId,
+} from '../data/tacticalLoadoutEngine';
+import {
   getMpSafeBlasterInfo,
   isWeChatMpLearningMode,
   sanitizeTacticalCopyForMp,
@@ -161,6 +170,7 @@ import {
 import { SFX, speakEnglish } from '../utils/sound';
 import { getTodayKey } from '../utils/storage';
 import { splitSyllables } from '../utils/syllables';
+import { QuickChargeModal } from './QuickChargeModal';
 import {
   IconBolt,
   IconBow,
@@ -641,6 +651,8 @@ export function WordBreakthrough({
   const [showWordPicker, setShowWordPicker] = useState(false);
   const [opsDrawerTab, setOpsDrawerTab] = useState<OpsDrawerTab | null>(null);
   const [showModeStageSheet, setShowModeStageSheet] = useState(false);
+  const [quickChargeSlot, setQuickChargeSlot] = useState<LoadoutSlotId | null>(null);
+  const [loadoutTick, setLoadoutTick] = useState(0);
   const [previewWeaponId, setPreviewWeaponId] = useState<string>(state.equippedGear.weapon);
   const [adsActive, setAdsActive] = useState(false);
   const [lobbyHits, setLobbyHits] = useState(0);
@@ -2480,6 +2492,10 @@ export function WordBreakthrough({
     const onKey = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
       if (e.key === 'Escape') {
+        if (quickChargeSlot) {
+          setQuickChargeSlot(null);
+          return;
+        }
         if (opsDrawerTab) {
           setOpsDrawerTab(null);
           return;
@@ -2501,7 +2517,8 @@ export function WordBreakthrough({
         showGachaModal ||
         Boolean(gadgetDockTab) ||
         Boolean(opsDrawerTab) ||
-        showModeStageSheet
+        showModeStageSheet ||
+        Boolean(quickChargeSlot)
       ) {
         return;
       }
@@ -2845,6 +2862,24 @@ export function WordBreakthrough({
     [isRoamGrammarStage, activeRoamStageDef.stage, selectedWordsList.length, activeRoamTasks]
   );
 
+  // Live v21 Cross-Skill 4-Slot Tactical Loadout & Daily Synergy state
+  const activeGradeBand = useMemo(
+    () => resolveGradeBand(curriculum.currentGrade),
+    [curriculum.currentGrade]
+  );
+  const loadoutRefreshKey = `${accountId}:${loadoutTick}:${state.missionHistory.length}:${state.dimensionStats.grammar.total}:${state.dimensionStats.listening.total}:${state.dimensionStats.reading.total}:${state.dimensionStats.writing.total}`;
+  const loadoutSnapshot = useMemo(() => {
+    void loadoutRefreshKey;
+    return {
+      data: loadTacticalLoadout(accountId),
+      bonuses: getLoadoutCombatBonuses(accountId),
+      synergy: getDailySynergyStatus(accountId),
+    };
+  }, [accountId, loadoutRefreshKey]);
+  const loadoutData = loadoutSnapshot.data;
+  const loadoutBonuses = loadoutSnapshot.bonuses;
+  const dailySynergy = loadoutSnapshot.synergy;
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
       {phase === 'roam_arena' ? (
@@ -2856,6 +2891,7 @@ export function WordBreakthrough({
           }
         >
           <TacticalRoamArena3D
+            accountId={accountId}
             weapon={equippedWeapon}
             skinId={state.equippedSkin || 'default'}
             deltaSkinId={cosmetics.equippedSkin}
@@ -2907,6 +2943,7 @@ export function WordBreakthrough({
             deltaSkinId={activeDisplayDeltaSkinId}
             charmId={activeDisplayCharmId}
             sprayId={activeDisplaySprayId}
+            loadoutLevels={loadoutBonuses.levels}
             mapId={envPrefs.mapId}
             weatherId={envPrefs.weatherId}
             mode={range3DMode}
@@ -3176,9 +3213,107 @@ export function WordBreakthrough({
             </div>
           </div>
 
-          {/* SLEEK 2-ROW, 4-CONTROL FLAGSHIP LOBBY LAUNCH BAR (~98px · >=70% UNOBSTRUCTED 3D VISTA) */}
+          {/* SLEEK FLAGSHIP LOBBY LAUNCH BAR + RAZOR-THIN 4-SLOT LOADOUT STRIP */}
           {phase === 'map' && !showArsenal && (
             <div className="range3d-lobby-dock lobby-dock-v18">
+              {/* Razor-Thin 4-Slot Tactical Loadout Strip (1-Tap 90s Quick-Charge + Live Daily Synergy) */}
+              <div id="lobby-loadout-strip" role="group" aria-label="四槽战术配件与全维协同">
+                {LOADOUT_SLOT_ORDER.map((slotId) => {
+                  const slot = loadoutData.slots[slotId];
+                  const meta = LOADOUT_SLOT_META[slotId];
+                  const isPriority = dailySynergy.prioritySlot === slotId;
+                  const isCharged = slot.level > 0 || slot.chargedToday;
+                  const shortLabelMap: Record<LoadoutSlotId, { std: string; mp: string }> = {
+                    barrel_grammar: { std: '枪管·语法', mp: '导轨·语法' },
+                    radar_listening: { std: '雷达·听力', mp: '信标·听力' },
+                    optic_reading: { std: '瞄具·密文', mp: '目镜·密文' },
+                    core_writing: { std: '核心·电报', mp: '晶片·电报' },
+                  };
+                  const labelText = mpLearning
+                    ? shortLabelMap[slotId].mp
+                    : shortLabelMap[slotId].std;
+                  return (
+                    <button
+                      key={slotId}
+                      id={`btn-loadout-slot-${slotId}`}
+                      type="button"
+                      className={`loadout-slot-chip${isCharged ? ' loadout-slot-chip--charged' : ''}${
+                        isPriority ? ' loadout-slot-chip--priority' : ''
+                      }`}
+                      onClick={() => {
+                        SFX.click();
+                        setOpsDrawerTab(null);
+                        setShowModeStageSheet(false);
+                        setQuickChargeSlot(slotId);
+                      }}
+                      title={`${mpLearning ? meta.mpName : meta.name} Lv.${slot.level} · ${slot.bonusSummary}（点击 90 秒零打字快速充能）`}
+                    >
+                      <span>{labelText}</span>
+                      <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 800, opacity: 0.92 }}>
+                        Lv.{slot.level}
+                      </span>
+                      {isPriority && (
+                        <span
+                          style={{
+                            padding: '0 4px',
+                            borderRadius: 4,
+                            background: '#E2B86B',
+                            color: '#0D1117',
+                            fontSize: 9.5,
+                            fontWeight: 900,
+                            lineHeight: 1.3,
+                          }}
+                        >
+                          2×双倍
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+                <button
+                  id="btn-loadout-synergy"
+                  type="button"
+                  className="loadout-synergy-pill"
+                  onClick={() => {
+                    SFX.click();
+                    if (dailySynergy.allDimAceKeyReady) {
+                      const claimed = claimAllDimAceKey(accountId);
+                      if (claimed) {
+                        SFX.attachmentInstall();
+                        onUpdateGachaState({ ...gachaState, keys: gachaState.keys + 1 });
+                        setLoadoutTick((n) => n + 1);
+                        showCallout(
+                          '全维协同王牌奖励!',
+                          '今日完成 4 维学习协同 · 免费领取星穹密匙 ×1！',
+                          'gold',
+                          2600
+                        );
+                        return;
+                      }
+                    }
+                    const nextToCharge =
+                      dailySynergy.prioritySlot ||
+                      LOADOUT_SLOT_ORDER.find((id) => !loadoutData.slots[id].chargedToday) ||
+                      'barrel_grammar';
+                    setQuickChargeSlot(nextToCharge);
+                  }}
+                  title={
+                    dailySynergy.allDimAceKeyReady
+                      ? '今日 4 维学习已齐活！点击领取 1 把王牌星穹密匙'
+                      : `今日已激活 ${dailySynergy.activeDimensions.length} 维学习 · 全维协同倍率 ${dailySynergy.synergyMultiplier.toFixed(1)}×（点击快速充能下一维度）`
+                  }
+                >
+                  <Sparkles size={11} />
+                  <span>
+                    {dailySynergy.allDimAceKeyReady
+                      ? '领全维密匙'
+                      : dailySynergy.synergyMultiplier > 1
+                        ? `${dailySynergy.synergyMultiplier.toFixed(1)}× 全维协同`
+                        : `全维 ${dailySynergy.activeDimensions.length}/4`}
+                  </span>
+                </button>
+              </div>
+
               {/* Row 1: Mode & Stage Selector + Unit Select + Word Picker */}
               <div className="lobby-v18-row1">
                 <button
@@ -6466,6 +6601,41 @@ export function WordBreakthrough({
             </div>
           </div>
         </div>
+      )}
+
+      {/* ==================== v21 90-SECOND ZERO-TYPING QUICK-CHARGE LOADOUT MODAL ==================== */}
+      {quickChargeSlot && (
+        <QuickChargeModal
+          accountId={accountId}
+          slotId={quickChargeSlot}
+          unitId={sector}
+          gradeBand={activeGradeBand}
+          speechRate={state.speechRate}
+          onClose={() => setQuickChargeSlot(null)}
+          onChargeComplete={(chargedSlotId, launchSandboxAfter) => {
+            setQuickChargeSlot(null);
+            setLoadoutTick((n) => n + 1);
+            const meta = LOADOUT_SLOT_META[chargedSlotId];
+            showCallout(
+              mpLearning ? `${meta.mpName}已装配!` : `${meta.name}已装配上枪!`,
+              `${meta.skillLabel}充能完成 · 实时战力与 3D 外观已生效`,
+              'gold',
+              2400
+            );
+            if (launchSandboxAfter) {
+              if (gameMode === 'roam') {
+                launchCampaignStage(
+                  activeStage,
+                  selectedWordsList.length > 0 ? selectedWordsList : undefined
+                );
+              } else if (selectedIds.length > 0) {
+                launchSelectedWords(selectedIds.length > 5);
+              } else {
+                launchRandomFive(true);
+              }
+            }
+          }}
+        />
       )}
     </div>
   );

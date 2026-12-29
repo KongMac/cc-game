@@ -363,30 +363,30 @@ const SKY_PRESET_TABLE: Record<PhotorealLightingPresetId, CalibratedSkyPreset> =
     envIntensity: 0.64,
   },
   clear_day: {
-    elevationDeg: 38,
-    azimuthDeg: 38,
-    zenithHex: 0x2b4b73,
-    midSkyHex: 0x567ba0,
+    elevationDeg: 32,
+    azimuthDeg: 36,
+    zenithHex: 0x28466c,
+    midSkyHex: 0x527599,
     horizonHex: 0x8a96a0,
-    groundHex: 0x383e44,
-    sunDiscHex: 0xffdcb0,
+    groundHex: 0x2e343a,
+    sunDiscHex: 0xffd9a8,
     sunHaloPower: 18,
-    sunHaloStrength: 0.3,
+    sunHaloStrength: 0.32,
     sunDiscStrength: 0.36,
     cloudStrength: 0.34,
     exposure: 0.94,
-    sunColor: 0xffdfb8,
-    sunIntensity: 1.9,
-    hemiSkyColor: 0x8ca6c2,
-    hemiGroundColor: 0x3b4148,
-    hemiIntensity: 0.6,
+    sunColor: 0xffd9a8,
+    sunIntensity: 2.15,
+    hemiSkyColor: 0x7e99b5,
+    hemiGroundColor: 0x2e343c,
+    hemiIntensity: 0.54,
     fogColor: 0x8a96a0,
     fogDensity: 0.0044,
-    keyCardHex: 0xffdfb8,
-    keyCardBoost: 1.34,
-    rimCardHex: 0x86a3bf,
-    rimCardBoost: 1.16,
-    envIntensity: 0.64,
+    keyCardHex: 0xffd7a4,
+    keyCardBoost: 1.42,
+    rimCardHex: 0xc4b092,
+    rimCardBoost: 1.2,
+    envIntensity: 0.66,
   },
   golden_dusk: {
     elevationDeg: 13,
@@ -394,77 +394,77 @@ const SKY_PRESET_TABLE: Record<PhotorealLightingPresetId, CalibratedSkyPreset> =
     zenithHex: 0x1c2842,
     midSkyHex: 0x6b4b56,
     horizonHex: 0xc28658,
-    groundHex: 0x35292a,
-    sunDiscHex: 0xffbc75,
+    groundHex: 0x2c2224,
+    sunDiscHex: 0xffb366,
     sunHaloPower: 12,
-    sunHaloStrength: 0.38,
-    sunDiscStrength: 0.42,
+    sunHaloStrength: 0.4,
+    sunDiscStrength: 0.44,
     cloudStrength: 0.36,
     exposure: 0.95,
-    sunColor: 0xffb36b,
-    sunIntensity: 1.95,
-    hemiSkyColor: 0xdba57b,
-    hemiGroundColor: 0x35292e,
-    hemiIntensity: 0.58,
+    sunColor: 0xffac5c,
+    sunIntensity: 2.22,
+    hemiSkyColor: 0xd8a074,
+    hemiGroundColor: 0x2d2228,
+    hemiIntensity: 0.52,
     fogColor: 0x7c5c4b,
     fogDensity: 0.0054,
-    keyCardHex: 0xffbd7c,
-    keyCardBoost: 1.38,
-    rimCardHex: 0x6784b8,
-    rimCardBoost: 1.2,
-    envIntensity: 0.64,
+    keyCardHex: 0xffb874,
+    keyCardBoost: 1.44,
+    rimCardHex: 0x738ebf,
+    rimCardBoost: 1.24,
+    envIntensity: 0.66,
   },
   storm_rain: {
-    elevationDeg: 32,
+    elevationDeg: 30,
     azimuthDeg: 130,
-    zenithHex: 0x131d28,
-    midSkyHex: 0x243242,
-    horizonHex: 0x455668,
-    groundHex: 0x192028,
+    zenithHex: 0x121b26,
+    midSkyHex: 0x212f3f,
+    horizonHex: 0x425365,
+    groundHex: 0x161c24,
     sunDiscHex: 0x90a6bd,
     sunHaloPower: 10,
-    sunHaloStrength: 0.14,
-    sunDiscStrength: 0.08,
-    cloudStrength: 0.5,
-    exposure: 0.92,
-    sunColor: 0xaec2d6,
-    sunIntensity: 1.25,
-    hemiSkyColor: 0x5c7085,
-    hemiGroundColor: 0x1e262f,
-    hemiIntensity: 0.64,
+    sunHaloStrength: 0.16,
+    sunDiscStrength: 0.1,
+    cloudStrength: 0.52,
+    exposure: 0.93,
+    sunColor: 0xb6cadc,
+    sunIntensity: 1.38,
+    hemiSkyColor: 0x566b80,
+    hemiGroundColor: 0x1a212a,
+    hemiIntensity: 0.56,
     fogColor: 0x253240,
-    fogDensity: 0.0072,
-    keyCardHex: 0xa2b8ce,
-    keyCardBoost: 1.28,
-    rimCardHex: 0x6885a3,
-    rimCardBoost: 1.18,
-    envIntensity: 0.64,
+    fogDensity: 0.007,
+    keyCardHex: 0xaac0d6,
+    keyCardBoost: 1.34,
+    rimCardHex: 0x8ea2b6,
+    rimCardBoost: 1.22,
+    envIntensity: 0.66,
   },
   sandstorm: {
-    elevationDeg: 24,
+    elevationDeg: 22,
     azimuthDeg: 58,
     zenithHex: 0x6a5337,
     midSkyHex: 0x987a52,
     horizonHex: 0xc5b293,
-    groundHex: 0x4f3e29,
-    sunDiscHex: 0xffd496,
+    groundHex: 0x453624,
+    sunDiscHex: 0xffd08c,
     sunHaloPower: 9,
-    sunHaloStrength: 0.28,
-    sunDiscStrength: 0.22,
+    sunHaloStrength: 0.3,
+    sunDiscStrength: 0.24,
     cloudStrength: 0.28,
     exposure: 0.93,
-    sunColor: 0xffd18f,
-    sunIntensity: 1.65,
+    sunColor: 0xffcd85,
+    sunIntensity: 1.85,
     hemiSkyColor: 0xd3ad79,
-    hemiGroundColor: 0x4f3d29,
-    hemiIntensity: 0.62,
+    hemiGroundColor: 0x463624,
+    hemiIntensity: 0.56,
     fogColor: 0xb39a74,
-    fogDensity: 0.0082,
-    keyCardHex: 0xfad49b,
-    keyCardBoost: 1.3,
-    rimCardHex: 0xd2ad78,
-    rimCardBoost: 1.14,
-    envIntensity: 0.62,
+    fogDensity: 0.008,
+    keyCardHex: 0xfad296,
+    keyCardBoost: 1.36,
+    rimCardHex: 0xd8b27c,
+    rimCardBoost: 1.18,
+    envIntensity: 0.64,
   },
   blizzard_night: {
     elevationDeg: 18,
@@ -472,25 +472,25 @@ const SKY_PRESET_TABLE: Record<PhotorealLightingPresetId, CalibratedSkyPreset> =
     zenithHex: 0x0a1320,
     midSkyHex: 0x142438,
     horizonHex: 0x243b54,
-    groundHex: 0x101926,
+    groundHex: 0x0d1520,
     sunDiscHex: 0x8fb0d0,
     sunHaloPower: 16,
-    sunHaloStrength: 0.2,
-    sunDiscStrength: 0.2,
+    sunHaloStrength: 0.22,
+    sunDiscStrength: 0.22,
     cloudStrength: 0.24,
     exposure: 0.94,
-    sunColor: 0x92b8da,
-    sunIntensity: 1.3,
-    hemiSkyColor: 0x4d789e,
-    hemiGroundColor: 0x15202e,
-    hemiIntensity: 0.62,
+    sunColor: 0x98bee0,
+    sunIntensity: 1.44,
+    hemiSkyColor: 0x4a7398,
+    hemiGroundColor: 0x121c28,
+    hemiIntensity: 0.56,
     fogColor: 0x1a2330,
-    fogDensity: 0.0068,
-    keyCardHex: 0x9bc0de,
-    keyCardBoost: 1.34,
-    rimCardHex: 0x628ea8,
-    rimCardBoost: 1.22,
-    envIntensity: 0.64,
+    fogDensity: 0.0066,
+    keyCardHex: 0xa2c6e4,
+    keyCardBoost: 1.38,
+    rimCardHex: 0x749cb8,
+    rimCardBoost: 1.24,
+    envIntensity: 0.66,
   },
   starlight_cafe: {
     elevationDeg: 28,
@@ -1383,6 +1383,7 @@ export function getGroundPBRPreset(
 // ============================================================================
 
 let sharedContactShadowTex: THREE.CanvasTexture | null = null;
+let sharedContactAoDecalTex: THREE.CanvasTexture | null = null;
 let sharedContactShadowGeo: THREE.PlaneGeometry | null = null;
 
 function getContactShadowTexture(): THREE.CanvasTexture | null {
@@ -1402,6 +1403,37 @@ function getContactShadowTexture(): THREE.CanvasTexture | null {
   const tex = new THREE.CanvasTexture(canvas);
   tex.userData.__sharedResource = true;
   sharedContactShadowTex = tex;
+  return tex;
+}
+
+function getContactAoDecalTexture(): THREE.CanvasTexture | null {
+  if (sharedContactAoDecalTex) return sharedContactAoDecalTex;
+  if (typeof document === 'undefined') return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  // Double-falloff soft baked ambient occlusion (deep under-chassis umbra -> smooth feathered penumbra)
+  const outer = ctx.createRadialGradient(64, 64, 14, 64, 64, 62);
+  outer.addColorStop(0, 'rgba(4, 7, 12, 0.72)');
+  outer.addColorStop(0.45, 'rgba(5, 8, 14, 0.44)');
+  outer.addColorStop(0.76, 'rgba(6, 10, 16, 0.14)');
+  outer.addColorStop(1, 'rgba(6, 10, 16, 0)');
+  ctx.fillStyle = outer;
+  ctx.fillRect(0, 0, 128, 128);
+
+  const inner = ctx.createRadialGradient(64, 64, 2, 64, 64, 38);
+  inner.addColorStop(0, 'rgba(2, 4, 8, 0.46)');
+  inner.addColorStop(0.65, 'rgba(3, 6, 10, 0.20)');
+  inner.addColorStop(1, 'rgba(3, 6, 10, 0)');
+  ctx.fillStyle = inner;
+  ctx.fillRect(0, 0, 128, 128);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.userData.__sharedResource = true;
+  sharedContactAoDecalTex = tex;
   return tex;
 }
 
@@ -1435,4 +1467,57 @@ export function createContactShadowDisc(
   disc.renderOrder = -1;
   disc.name = 'contact_shadow_disc';
   return disc;
+}
+
+export interface ContactShadowDecalOptions {
+  /** Height offset above ground plane (default 0.012m) */
+  yOffset?: number;
+  /** Optional local X/Z offset (default 0, 0) */
+  offsetX?: number;
+  offsetZ?: number;
+  /** Freeze static matrix for 0 per-frame CPU overhead (default true) */
+  freezeStatic?: boolean;
+}
+
+/**
+ * Creates a baked double-falloff soft Contact-Shadow Ambient Occlusion decal
+ * backed by a single shared CanvasTexture (0 shadow-map cost, works on Desktop & Mobile).
+ * Sized in full world meters (`width` x `depth`, NOT radius!).
+ */
+export function createContactShadowDecal(
+  width: number,
+  depth = width,
+  opacity = 0.74,
+  options?: ContactShadowDecalOptions
+): THREE.Mesh {
+  if (!sharedContactShadowGeo) {
+    sharedContactShadowGeo = new THREE.PlaneGeometry(2, 2);
+    sharedContactShadowGeo.rotateX(-Math.PI / 2);
+    sharedContactShadowGeo.userData.__sharedResource = true;
+  }
+  const tex = getContactAoDecalTexture();
+  const mat = new THREE.MeshBasicMaterial({
+    color: 0x04070c,
+    map: tex ?? undefined,
+    transparent: true,
+    opacity: tex ? opacity : opacity * 0.3,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -2,
+  });
+  const decal = new THREE.Mesh(sharedContactShadowGeo, mat);
+  decal.scale.set(Math.max(0.2, width * 0.5), 1, Math.max(0.2, depth * 0.5));
+  decal.position.set(
+    options?.offsetX ?? 0,
+    options?.yOffset ?? 0.012,
+    options?.offsetZ ?? 0
+  );
+  decal.renderOrder = -1;
+  decal.name = 'contact_shadow_ao_decal';
+  if (options?.freezeStatic !== false) {
+    decal.updateMatrix();
+    decal.matrixAutoUpdate = false;
+  }
+  return decal;
 }
