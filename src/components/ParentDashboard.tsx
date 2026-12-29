@@ -79,13 +79,14 @@ import {
   setParentPrioritySlot,
   type LoadoutSlotId,
 } from '../data/tacticalLoadoutEngine';
+import { GEM_ORDER, GEM_SPECS, getGemSummary } from '../data/gemRewardEngine';
+import { getTechUnlockSummary } from '../data/tacticalTechUnlockEngine';
 import {
   UNIT_MISSION_TIME_LIMIT_OPTIONS,
-  getUnitMissionOverview,
+  getUnitMissionDraftStatus,
   loadUnitMissionTimeLimitMin,
   saveUnitMissionTimeLimitMin,
-  type UnitMissionSectionKey,
-} from '../data/unitFullMissionEngine';
+} from '../data/unitMissionConfig';
 import type { AiSettings, PlayerState, SectorId, SkillDimension } from '../types/game';
 import {
   exportAccountSnapshotJson,
@@ -108,6 +109,174 @@ import {
   getActiveAccountId,
   getTodayKey,
 } from '../utils/storage';
+
+type UnitMissionSectionKey =
+  | 'listening'
+  | 'grammar'
+  | 'cloze'
+  | 'reading'
+  | 'syntax'
+  | 'writing';
+
+interface UnitMissionAttemptRecordLite {
+  paperId: string;
+  sectorId: SectorId;
+  score: number;
+  passed: boolean;
+  passThreshold: number;
+  sectionScores: Record<UnitMissionSectionKey, { earned: number; max: number }>;
+  wrongCount: number;
+  elapsedSec: number;
+  timeLimitSec?: number;
+  timedOut?: boolean;
+  completedAt: number;
+}
+
+interface UnitMissionOverviewLite {
+  clearedUnits: number;
+  totalUnits: number;
+  bySector: Record<
+    SectorId,
+    {
+      bestScore: number;
+      attempts: number;
+      passed: boolean;
+      hasDraft: boolean;
+      latest?: UnitMissionAttemptRecordLite;
+    }
+  >;
+}
+
+const UNIT_MISSION_ALL_SECTORS: readonly SectorId[] = [
+  'G7',
+  'U1',
+  'U2',
+  'U3',
+  'U4',
+  'U5',
+  'U6',
+  'U7',
+  'U8',
+];
+
+const UNIT_MISSION_SECTION_SHORT: Array<{ key: UnitMissionSectionKey; short: string }> = [
+  { key: 'listening', short: '听' },
+  { key: 'grammar', short: '语' },
+  { key: 'cloze', short: '完' },
+  { key: 'reading', short: '阅' },
+  { key: 'syntax', short: '构' },
+  { key: 'writing', short: '写' },
+];
+
+function readUnitMissionOverviewLite(
+  accountId: string,
+  passThreshold = 90
+): UnitMissionOverviewLite {
+  const safeId = (accountId || 'default').trim().toLowerCase() || 'default';
+  const safeThreshold = Math.max(60, Math.min(100, Math.round(passThreshold || 90)));
+  const recordsMap = {} as Record<SectorId, UnitMissionAttemptRecordLite[]>;
+  for (const sec of UNIT_MISSION_ALL_SECTORS) {
+    recordsMap[sec] = [];
+  }
+
+  let loadedFromStorage = false;
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const raw = localStorage.getItem(`apex_unit_mission_records_v1_${safeId}`);
+      if (raw) {
+        const parsed = JSON.parse(raw) as Partial<
+          Record<SectorId, UnitMissionAttemptRecordLite[]>
+        > | null;
+        if (parsed && typeof parsed === 'object') {
+          loadedFromStorage = true;
+          for (const sec of UNIT_MISSION_ALL_SECTORS) {
+            const list = parsed[sec];
+            if (Array.isArray(list)) {
+              recordsMap[sec] = list.filter(
+                (rec): rec is UnitMissionAttemptRecordLite =>
+                  Boolean(rec && typeof rec.score === 'number' && rec.sectionScores)
+              );
+            }
+          }
+        }
+      }
+    }
+  } catch {
+    // Ignore malformed localStorage
+  }
+
+  // Exact demo seed parity for 'test' account when not yet persisted
+  if (!loadedFromStorage && safeId === 'test') {
+    const now = Date.now();
+    recordsMap.G7 = [
+      {
+        paperId: 'um-g7-v1-demo',
+        sectorId: 'G7',
+        score: 92,
+        passed: true,
+        passThreshold: 90,
+        sectionScores: {
+          listening: { earned: 18, max: 18 },
+          grammar: { earned: 18, max: 20 },
+          cloze: { earned: 14, max: 16 },
+          reading: { earned: 21, max: 24 },
+          syntax: { earned: 12, max: 12 },
+          writing: { earned: 9, max: 10 },
+        },
+        wrongCount: 3,
+        elapsedSec: 1860,
+        timeLimitSec: 3600,
+        timedOut: false,
+        completedAt: now - 36 * 3600 * 1000,
+      },
+    ];
+    recordsMap.U1 = [
+      {
+        paperId: 'um-u1-v1-demo',
+        sectorId: 'U1',
+        score: 84,
+        passed: false,
+        passThreshold: 90,
+        sectionScores: {
+          listening: { earned: 15, max: 18 },
+          grammar: { earned: 16, max: 20 },
+          cloze: { earned: 14, max: 16 },
+          reading: { earned: 21, max: 24 },
+          syntax: { earned: 9, max: 12 },
+          writing: { earned: 9, max: 10 },
+        },
+        wrongCount: 6,
+        elapsedSec: 2140,
+        timeLimitSec: 3600,
+        timedOut: false,
+        completedAt: now - 12 * 3600 * 1000,
+      },
+    ];
+  }
+
+  const bySector = {} as UnitMissionOverviewLite['bySector'];
+  let clearedUnits = 0;
+  for (const sec of UNIT_MISSION_ALL_SECTORS) {
+    const history = recordsMap[sec] || [];
+    const bestScore = history.reduce((max, r) => Math.max(max, r.score), 0);
+    const passed = bestScore >= safeThreshold;
+    if (passed) clearedUnits += 1;
+    const draft = getUnitMissionDraftStatus(safeId, sec);
+    bySector[sec] = {
+      bestScore,
+      attempts: history.length,
+      passed,
+      hasDraft: Boolean(draft?.hasDraft),
+      latest: history[0],
+    };
+  }
+
+  return {
+    clearedUnits,
+    totalUnits: UNIT_MISSION_ALL_SECTORS.length,
+    bySector,
+  };
+}
 
 interface ParentDashboardProps {
   state: PlayerState;
@@ -137,6 +306,7 @@ const DIM_LABELS: Record<SkillDimension, string> = {
 
 const PARENT_SECTION_ANCHORS: { id: string; label: string }[] = [
   { id: 'parent-overview-panel', label: '学情总览' },
+  { id: 'parent-unit-exam-tracker-card', label: '期末与功能解锁' },
   { id: 'parent-balance-radar-card', label: '防偏科雷达' },
   { id: 'parent-transfer-mastery-card', label: '防背题真掌握' },
   { id: 'parent-listening-heatmap-card', label: '听力热力图' },
@@ -264,7 +434,7 @@ export function ParentDashboard({
   const [examConfigToast, setExamConfigToast] = useState('');
   const [sprintToggleToast, setSprintToggleToast] = useState('');
   const [unitMissionTimeMin, setUnitMissionTimeMin] = useState<number>(() =>
-    loadUnitMissionTimeLimitMin()
+    loadUnitMissionTimeLimitMin(resolvedAccountId)
   );
   const [unitTimeToast, setUnitTimeToast] = useState('');
 
@@ -309,7 +479,7 @@ export function ParentDashboard({
   };
 
   const handleSelectUnitTimeLimit = (minutes: number) => {
-    saveUnitMissionTimeLimitMin(minutes);
+    saveUnitMissionTimeLimitMin(resolvedAccountId, minutes);
     setUnitMissionTimeMin(minutes);
     setUnitTimeToast(`整单元 100 分作战限时已设为 ${minutes} 分钟（到时自动交卷）`);
     window.setTimeout(() => setUnitTimeToast(''), 2600);
@@ -335,11 +505,19 @@ export function ParentDashboard({
   );
   const unitMissionOverview = useMemo(
     () =>
-      getUnitMissionOverview(
+      readUnitMissionOverviewLite(
         resolvedAccountId,
         activeTournamentState.examConfig.passScoreThreshold
       ),
     [resolvedAccountId, activeTournamentState.examConfig.passScoreThreshold]
+  );
+  const techUnlockSummary = useMemo(
+    () => getTechUnlockSummary(resolvedAccountId),
+    [resolvedAccountId]
+  );
+  const gemSummary = useMemo(
+    () => getGemSummary(resolvedAccountId),
+    [resolvedAccountId]
   );
   const lsSummary = useMemo(
     () =>
@@ -1669,6 +1847,352 @@ export function ParentDashboard({
                 : listeningAnalytics.weakestType
                   ? `当前最优先补强项为「${listeningAnalytics.weakestType.label}」（${listeningAnalytics.weakestType.accuracyPct}%）。建议考前每周用 1.15× 提速模式精听 2 套 ${gradeLabel} 期中/期末对应单元，并在复盘时点击错误句开启 A-B 单句循环！`
                   : `当前各维度表现均衡，建议逐步开启 1.15× 提速挑战巩固期中/期末考场反应速度！`}
+        </div>
+      </section>
+
+      {/* Flagship v22: Unit Final-Exam Full-Flow Completion & Progressive Tactical Feature Unlock Tracker */}
+      <section
+        id="parent-unit-exam-tracker-card"
+        className="panel"
+        style={{
+          background: '#10151E',
+          border: '1px solid rgba(255, 255, 255, 0.08)',
+          padding: '20px 22px',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 16,
+        }}
+      >
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'flex-start',
+            justifyContent: 'space-between',
+            gap: 12,
+            flexWrap: 'wrap',
+          }}
+        >
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <IconTrophy size={17} color="#E2B86B" />
+              <h3 style={{ fontSize: 16.5, color: '#F4F6FA' }}>
+                各单元期末全流程任务达成 &amp; 战术功能学习解锁
+              </h3>
+              <span
+                className="tag"
+                style={{
+                  fontSize: 11,
+                  fontFamily: 'var(--font-mono)',
+                  background: 'rgba(226, 184, 107, 0.14)',
+                  border: '1px solid rgba(226, 184, 107, 0.36)',
+                  color: '#F0CF8E',
+                }}
+              >
+                {gradeLabel} · 单元全流程通关 {unitMissionOverview.clearedUnits} / {unitMissionOverview.totalUnits}
+              </span>
+              <span
+                id="parent-tech-unlock-count-pill"
+                className="tag"
+                style={{
+                  fontSize: 11,
+                  fontFamily: 'var(--font-mono)',
+                  background: 'rgba(45, 212, 138, 0.12)',
+                  border: '1px solid rgba(45, 212, 138, 0.34)',
+                  color: '#2DD48A',
+                }}
+              >
+                学习驱动功能解锁 {techUnlockSummary.unlockedCount} / {techUnlockSummary.totalCount} ({techUnlockSummary.unlockedPct}%)
+              </span>
+            </div>
+            <p style={{ margin: 0, fontSize: 12.5, color: '#9AA6B8' }}>
+              追踪 U1–U8 各单元按学校期中/期末 6 幕流程（听力→语法→完形→阅读→构装→写作，100 分）的实测达标率，以及孩子通过跨技能学习任务逐项解锁的 6 项核心互动能力。
+            </p>
+          </div>
+        </div>
+
+        {/* U1-U8 Unit Final-Exam 6-Stage Pass Matrix */}
+        <div
+          id="parent-unit-exam-grid"
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))',
+            gap: 9,
+          }}
+        >
+          {(['U1', 'U2', 'U3', 'U4', 'U5', 'U6', 'U7', 'U8'] as SectorId[]).map((secId) => {
+            const info = unitMissionOverview.bySector[secId];
+            const latestScores = info?.latest?.sectionScores;
+            return (
+              <div
+                key={`tracker-${secId}`}
+                className="panel-inset"
+                style={{
+                  padding: '10px 11px',
+                  background: '#0C1018',
+                  border: info?.passed
+                    ? '1px solid rgba(45, 212, 138, 0.34)'
+                    : info?.hasDraft
+                      ? '1px solid rgba(226, 184, 107, 0.36)'
+                      : '1px solid rgba(255, 255, 255, 0.07)',
+                  borderRadius: 10,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 6,
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+                  <strong style={{ fontFamily: 'var(--font-mono)', fontSize: 13, color: '#F4F6FA' }}>
+                    {secId}
+                  </strong>
+                  <span
+                    style={{
+                      fontFamily: 'var(--font-mono)',
+                      fontSize: 12.5,
+                      fontWeight: 800,
+                      color: info?.passed
+                        ? '#2DD48A'
+                        : info?.attempts
+                          ? '#F0CF8E'
+                          : '#647287',
+                    }}
+                  >
+                    {info?.attempts ? `${info.bestScore}/100` : info?.hasDraft ? '作答中' : '未挑战'}
+                  </span>
+                </div>
+
+                {/* 6-Stage Micro Status Chips (听 / 语 / 完 / 阅 / 构 / 写) */}
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, minmax(0, 1fr))', gap: 3 }}>
+                  {UNIT_MISSION_SECTION_SHORT.map((s) => {
+                    const secData = latestScores?.[s.key];
+                    const ratio =
+                      secData && secData.max > 0 ? secData.earned / secData.max : null;
+                    const bg =
+                      ratio === null
+                        ? 'rgba(255, 255, 255, 0.04)'
+                        : ratio >= 0.8
+                          ? 'rgba(45, 212, 138, 0.2)'
+                          : ratio >= 0.6
+                            ? 'rgba(226, 184, 107, 0.2)'
+                            : 'rgba(251, 113, 133, 0.22)';
+                    const fg =
+                      ratio === null
+                        ? '#647287'
+                        : ratio >= 0.8
+                          ? '#2DD48A'
+                          : ratio >= 0.6
+                            ? '#F0CF8E'
+                            : '#FDA4AF';
+                    return (
+                      <span
+                        key={`${secId}-${s.key}`}
+                        title={
+                          secData
+                            ? `${s.short}：${secData.earned}/${secData.max} 分`
+                            : `${s.short}：待作答`
+                        }
+                        style={{
+                          textAlign: 'center',
+                          fontSize: 10.5,
+                          fontWeight: 700,
+                          padding: '2px 0',
+                          borderRadius: 4,
+                          background: bg,
+                          color: fg,
+                        }}
+                      >
+                        {s.short}
+                      </span>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        {/* 6 Progressive Learning-Gated Tactical Feature Unlocks */}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6 }}>
+            <span style={{ fontSize: 12.5, fontWeight: 700, color: '#E2E8F0' }}>
+              游戏战术功能学习解锁进度（每完成 1 项新学习维度解锁 1 项高阶操作）
+            </span>
+            <span style={{ fontSize: 11.5, fontFamily: 'var(--font-mono)', color: '#9AA6B8' }}>
+              {techUnlockSummary.unlockedCount} / {techUnlockSummary.totalCount} 已解锁
+            </span>
+          </div>
+
+          <div
+            id="parent-tech-unlock-grid"
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+              gap: 9,
+            }}
+          >
+            {techUnlockSummary.items.map((tech) => (
+              <div
+                key={tech.id}
+                className="panel-inset"
+                style={{
+                  padding: '10px 12px',
+                  background: '#0C1018',
+                  border: tech.unlocked
+                    ? '1px solid rgba(45, 212, 138, 0.32)'
+                    : '1px solid rgba(255, 255, 255, 0.07)',
+                  borderRadius: 10,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 4,
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+                  <strong style={{ fontSize: 12.8, color: tech.unlocked ? '#F4F6FA' : '#9AA6B8' }}>
+                    {tech.name}
+                  </strong>
+                  <span
+                    className="tag"
+                    style={{
+                      fontSize: 10.5,
+                      padding: '1px 6px',
+                      background: tech.unlocked
+                        ? 'rgba(45, 212, 138, 0.14)'
+                        : 'rgba(148, 163, 184, 0.1)',
+                      border: tech.unlocked
+                        ? '1px solid rgba(45, 212, 138, 0.36)'
+                        : '1px solid rgba(148, 163, 184, 0.2)',
+                      color: tech.unlocked ? '#2DD48A' : '#94A3B8',
+                      flexShrink: 0,
+                    }}
+                  >
+                    {tech.unlocked ? '已解锁' : '待学习解锁'}
+                  </span>
+                </div>
+                <div style={{ fontSize: 11.4, color: '#9AA6B8' }}>
+                  对应学习：{tech.skillLabel} · {tech.unlockCondition}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* v22c Apple Pro Precision-Engineering Titanium Gem Distribution (Strictly Non-Vocab Drop!) */}
+        <div
+          id="parent-gem-vault-strip"
+          style={{
+            paddingTop: 12,
+            borderTop: '1px solid rgba(255, 255, 255, 0.07)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 10,
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <span style={{ fontSize: 12.8, fontWeight: 700, color: '#F4F6FA' }}>
+                精工钛金宝石获取分布 · 严格零单词掉落
+              </span>
+              <span
+                className="tag"
+                style={{
+                  fontSize: 10.8,
+                  fontFamily: 'var(--font-mono)',
+                  background: 'rgba(56, 189, 248, 0.12)',
+                  border: '1px solid rgba(56, 189, 248, 0.34)',
+                  color: '#7DD3FC',
+                }}
+              >
+                当前持有 {gemSummary.totalCount} 颗 · 累计获取 {gemSummary.totalEarned} 颗
+              </span>
+              <span
+                id="parent-gem-redeemed-pill"
+                className="tag"
+                style={{
+                  fontSize: 10.8,
+                  fontFamily: 'var(--font-mono)',
+                  background: 'rgba(226, 184, 107, 0.12)',
+                  border: '1px solid rgba(226, 184, 107, 0.34)',
+                  color: '#F0CF8E',
+                }}
+              >
+                已兑换顶级装备 {gemSummary.totalRedeemedCount} 次
+              </span>
+            </div>
+            <span style={{ fontSize: 11.2, color: '#9AA6B8' }}>
+              仅语法 / 听力 / 阅读 / 写作 / 单元六幕总攻掉落
+            </span>
+          </div>
+
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(152px, 1fr))',
+              gap: 8,
+            }}
+          >
+            {GEM_ORDER.map((gemId) => {
+              const spec = GEM_SPECS[gemId];
+              const count = gemSummary.balances[gemId] || 0;
+              return (
+                <div
+                  key={`parent-gem-${gemId}`}
+                  className="panel-inset"
+                  style={{
+                    padding: '9px 10px',
+                    background: '#0C1018',
+                    border: `1px solid ${count > 0 ? `${spec.accentHex}55` : 'rgba(255, 255, 255, 0.07)'}`,
+                    borderRadius: 10,
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 9,
+                  }}
+                >
+                  <img
+                    src={spec.image}
+                    alt={spec.name}
+                    loading="lazy"
+                    width={34}
+                    height={34}
+                    style={{
+                      width: 34,
+                      height: 34,
+                      borderRadius: 8,
+                      objectFit: 'cover',
+                      flexShrink: 0,
+                      border: `1px solid ${spec.accentHex}44`,
+                      background: '#080B10',
+                    }}
+                  />
+                  <div style={{ minWidth: 0, flex: 1 }}>
+                    <div
+                      style={{
+                        fontSize: 12,
+                        fontWeight: 700,
+                        color: '#F4F6FA',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      {spec.name}
+                    </div>
+                    <div style={{ fontSize: 10.5, color: '#9AA6B8' }}>{spec.sourceLabel}</div>
+                  </div>
+                  <span
+                    style={{
+                      fontFamily: 'var(--font-mono)',
+                      fontSize: 16,
+                      fontWeight: 800,
+                      fontVariantNumeric: 'tabular-nums',
+                      color: count > 0 ? spec.accentHex : '#647287',
+                      flexShrink: 0,
+                    }}
+                  >
+                    {count}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
         </div>
       </section>
 

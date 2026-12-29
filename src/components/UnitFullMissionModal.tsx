@@ -13,13 +13,13 @@ import {
 } from 'lucide-react';
 import { getListeningAudioEntry } from '../data/listeningAudioManifest';
 import { SECTORS } from '../data/sectors';
+import { loadUnitMissionTimeLimitMin } from '../data/unitMissionConfig';
 import {
   clearUnitMissionDraft,
   generateUnitFullMission,
   getUnitMissionOverview,
   gradeUnitFullMission,
   loadUnitMissionDraft,
-  loadUnitMissionTimeLimitMin,
   saveUnitMissionDraft,
   type UnitFullMissionPaper,
   type UnitMissionDraft,
@@ -297,9 +297,9 @@ function UnitFullMissionModalInner({
     const raw =
       typeof timeLimitMinutes === 'number' && Number.isFinite(timeLimitMinutes)
         ? timeLimitMinutes
-        : loadUnitMissionTimeLimitMin();
+        : loadUnitMissionTimeLimitMin(accountId);
     return Math.max(5, Math.min(120, Math.round(raw)));
-  }, [timeLimitMinutes]);
+  }, [accountId, timeLimitMinutes]);
   const resolvedTimeLimitSec = resolvedTimeLimitMin * 60;
 
   const [viewportWidth, setViewportWidth] = useState<number>(() =>
@@ -1221,6 +1221,80 @@ function UnitFullMissionModalInner({
                   </div>
                 </div>
 
+                {/* 6-Stage Progression Flow Strip (1.Listening -> 2.Grammar -> 3.Cloze -> 4.Reading -> 5.Syntax -> 6.Writing) */}
+                <div
+                  id="unit-mission-exam-stepper-lobby"
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    flexWrap: 'wrap',
+                    padding: '9px 11px',
+                    borderRadius: '9px',
+                    background: '#090D14',
+                    border: '1px solid rgba(226, 184, 107, 0.24)',
+                  }}
+                >
+                  {PHASE_BRIEFING_ROWS.map((row, idx) => (
+                    <div
+                      key={`flow-${row.key}`}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '5px',
+                        fontSize: '11.5px',
+                        fontWeight: 700,
+                        color: idx === 0 ? '#E2B86B' : '#CBD5E1',
+                      }}
+                    >
+                      <span
+                        style={{
+                          padding: '2px 7px',
+                          borderRadius: '6px',
+                          background: idx === 0 ? 'rgba(226, 184, 107, 0.14)' : 'rgba(255, 255, 255, 0.04)',
+                          border:
+                            idx === 0
+                              ? '1px solid rgba(226, 184, 107, 0.42)'
+                              : '1px solid rgba(255, 255, 255, 0.07)',
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        {idx + 1}.{mpLearning ? row.mpLabel : row.label}({row.points}分{idx === 0 ? '·限2遍' : ''})
+                      </span>
+                      {idx < PHASE_BRIEFING_ROWS.length - 1 && (
+                        <span style={{ color: '#475569', fontSize: '11px' }}>→</span>
+                      )}
+                    </div>
+                  ))}
+                </div>
+
+                {/* High-Value Clear Reward Preview Banner */}
+                <div
+                  id="unit-mission-reward-preview"
+                  style={{
+                    padding: '10px 13px',
+                    borderRadius: '9px',
+                    background: 'rgba(226, 184, 107, 0.1)',
+                    border: '1px solid rgba(226, 184, 107, 0.34)',
+                    borderLeft: '3px solid #E2B86B',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    flexWrap: 'wrap',
+                    gap: '8px',
+                  }}
+                >
+                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: '7px', fontSize: '12.5px', fontWeight: 800, color: '#F0CF8E' }}>
+                    <IconTrophy size={15} color="#E2B86B" />
+                    <span>
+                      达标 {passThresholdPct} 分必得：+500 {mpLearning ? '星辉积分' : '星币'} · 星穹密匙 ×2 · 单元收复王牌勋章 · 解锁下一战区
+                    </span>
+                  </div>
+                  <span style={{ fontSize: '11px', color: '#CBD5E1', fontFamily: 'var(--font-mono)' }}>
+                    按序自第 1 幕声呐截听开打
+                  </span>
+                </div>
+
                 {/* 6-Phase Structure Chips */}
                 <div
                   style={{
@@ -1259,7 +1333,7 @@ function UnitFullMissionModalInner({
                               whiteSpace: 'nowrap',
                             }}
                           >
-                            P{idx + 1} · {mpLearning ? row.mpLabel : row.label}
+                            第 {idx + 1} 幕 · {mpLearning ? row.mpLabel : row.label}
                           </div>
                           <div style={{ fontSize: '10.5px', color: '#64748B' }}>
                             {row.detail} · 约 {row.recommendedMinutes}m
@@ -1275,7 +1349,7 @@ function UnitFullMissionModalInner({
                           flexShrink: 0,
                         }}
                       >
-                        {row.points}
+                        {row.points}分
                       </span>
                     </div>
                   ))}
@@ -1609,11 +1683,12 @@ function UnitFullMissionModalInner({
               </div>
             </div>
 
-            {/* 6-Phase Horizontal Underline Tabs */}
+            {/* 6-Stage Final-Flow Progression Stepper (#unit-mission-exam-stepper) */}
             <div
+              id="unit-mission-exam-stepper"
               className="v13-underline-tabs"
               role="tablist"
-              aria-label="6 阶段战役切换"
+              aria-label="6 阶段战役进度条"
               style={{
                 padding: isCompactPhone ? '0 10px' : '0 18px',
                 background: '#0C1018',
@@ -1621,6 +1696,7 @@ function UnitFullMissionModalInner({
                 overflowX: 'auto',
                 flexShrink: 0,
                 display: 'flex',
+                alignItems: 'center',
                 gap: '4px',
               }}
             >
@@ -1628,46 +1704,69 @@ function UnitFullMissionModalInner({
                 const secDone = sec.items.filter((it) => typeof answers[it.id] === 'number').length;
                 const allDone = secDone === sec.items.length && sec.items.length > 0;
                 const active = sIdx === currentSectionIdx;
+                const briefMeta = PHASE_BRIEFING_ROWS.find((r) => r.key === sec.key);
+                const shortLabel = briefMeta
+                  ? mpLearning
+                    ? briefMeta.mpLabel
+                    : briefMeta.label
+                  : safeText(sec.titleChild);
+                const pts = briefMeta?.points ?? sec.maxScore;
                 return (
-                  <button
-                    key={sec.key}
-                    id={`btn-mission-phase-${sec.key}`}
-                    type="button"
-                    role="tab"
-                    aria-selected={active}
-                    className={`v13-underline-tab ${active ? 'active' : ''}`}
-                    onClick={() => handleSwitchSection(sIdx)}
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '5px',
-                      whiteSpace: 'nowrap',
-                      flexShrink: 0,
-                      padding: isCompactPhone ? '10px 9px' : '11px 12px',
-                      fontSize: isCompactPhone ? '12px' : '12.5px',
-                      fontWeight: active ? 800 : 600,
-                      color: active ? '#F4F6FA' : '#94A3B8',
-                      borderBottom: active ? '2px solid #E2B86B' : '2px solid transparent',
-                      background: 'transparent',
-                      borderTop: 'none',
-                      borderLeft: 'none',
-                      borderRight: 'none',
-                      cursor: 'pointer',
-                    }}
-                  >
-                    {renderSectionIcon(sec.key, 13, active ? '#E2B86B' : allDone ? '#34D399' : '#64748B')}
-                    <span>{safeText(sec.titleChild)}</span>
-                    <span
+                  <div key={sec.key} style={{ display: 'inline-flex', alignItems: 'center', flexShrink: 0 }}>
+                    <button
+                      id={`btn-mission-phase-${sec.key}`}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      className={`v13-underline-tab ${active ? 'active' : ''}`}
+                      onClick={() => handleSwitchSection(sIdx)}
                       style={{
-                        fontFamily: 'var(--font-mono)',
-                        fontVariantNumeric: 'tabular-nums',
-                        fontSize: '11px',
-                        color: allDone ? '#34D399' : active ? '#E2B86B' : '#64748B',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '5px',
+                        whiteSpace: 'nowrap',
+                        flexShrink: 0,
+                        padding: isCompactPhone ? '10px 8px' : '11px 11px',
+                        fontSize: isCompactPhone ? '11.8px' : '12.5px',
+                        fontWeight: active ? 800 : 600,
+                        color: active ? '#F4F6FA' : allDone ? '#A7F3D0' : '#94A3B8',
+                        borderBottom: active
+                          ? '2px solid #E2B86B'
+                          : allDone
+                            ? '2px solid rgba(52, 211, 153, 0.45)'
+                            : '2px solid transparent',
+                        background: 'transparent',
+                        borderTop: 'none',
+                        borderLeft: 'none',
+                        borderRight: 'none',
+                        cursor: 'pointer',
                       }}
                     >
-                      {secDone}/{sec.items.length}
-                    </span>
-                  </button>
+                      {allDone ? (
+                        <IconCheck size={13} color="#34D399" />
+                      ) : (
+                        renderSectionIcon(sec.key, 13, active ? '#E2B86B' : '#64748B')
+                      )}
+                      <span>
+                        {sIdx + 1}.{shortLabel}
+                      </span>
+                      <span
+                        style={{
+                          fontFamily: 'var(--font-mono)',
+                          fontVariantNumeric: 'tabular-nums',
+                          fontSize: '10.8px',
+                          color: allDone ? '#34D399' : active ? '#E2B86B' : '#64748B',
+                        }}
+                      >
+                        ({pts}分{sIdx === 0 ? '·限2遍' : ''}) {secDone}/{sec.items.length}
+                      </span>
+                    </button>
+                    {sIdx < paper.sections.length - 1 && (
+                      <span aria-hidden="true" style={{ color: '#334155', fontSize: '11px', padding: '0 2px' }}>
+                        →
+                      </span>
+                    )}
+                  </div>
                 );
               })}
             </div>
@@ -2107,6 +2206,73 @@ function UnitFullMissionModalInner({
                   </div>
                 );
               })}
+
+              {/* Crisp Section-Clear Auto-Advance Banner when ALL questions in current stage are answered */}
+              {activeSection.items.length > 0 &&
+                activeSection.items.every((it) => typeof answers[it.id] === 'number') && (() => {
+                  const hasNext = currentSectionIdx + 1 < paper.sections.length;
+                  const nextSec = hasNext ? paper.sections[currentSectionIdx + 1] : null;
+                  const nextMeta = nextSec
+                    ? PHASE_BRIEFING_ROWS.find((r) => r.key === nextSec.key)
+                    : null;
+                  const nextTitle = nextMeta
+                    ? mpLearning
+                      ? nextMeta.mpLabel
+                      : nextMeta.label
+                    : nextSec
+                      ? safeText(nextSec.titleChild)
+                      : '';
+                  return (
+                    <div
+                      id="unit-mission-section-clear-banner"
+                      style={{
+                        padding: '13px 16px',
+                        borderRadius: '11px',
+                        background: 'rgba(45, 212, 138, 0.11)',
+                        border: '1px solid rgba(45, 212, 138, 0.42)',
+                        borderLeft: '4px solid #2DD48A',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        flexWrap: 'wrap',
+                        gap: '10px',
+                      }}
+                    >
+                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', fontSize: '13.5px', fontWeight: 800, color: '#A7F3D0' }}>
+                        <IconCheck size={16} color="#2DD48A" />
+                        <span>
+                          {hasNext
+                            ? `第 ${currentSectionIdx + 1} 幕已全部完成（${activeSection.items.length}/${activeSection.items.length}）！点击立即推进第 ${currentSectionIdx + 2} 幕：${nextTitle}`
+                            : `本幕已完成！全部 6 幕进度 ${answeredCount}/${totalQuestionCount}，可立即提交结算！`}
+                        </span>
+                      </div>
+                      {hasNext ? (
+                        <button
+                          id="btn-mission-auto-next-phase"
+                          type="button"
+                          className="btn btn-primary btn-sm"
+                          style={{ minHeight: '40px', padding: '6px 16px', fontWeight: 800 }}
+                          onClick={() => handleSwitchSection(currentSectionIdx + 1)}
+                        >
+                          立即进入第 {currentSectionIdx + 2} 幕 →
+                        </button>
+                      ) : (
+                        <button
+                          id="btn-mission-auto-submit-ready"
+                          type="button"
+                          className="btn btn-primary btn-sm"
+                          style={{ minHeight: '40px', padding: '6px 16px', fontWeight: 800 }}
+                          onClick={() => {
+                            SFX.click();
+                            setConfirmSubmitOpen(true);
+                          }}
+                        >
+                          提交全部战果结算 →
+                        </button>
+                      )}
+                    </div>
+                  );
+                })()}
             </div>
 
             {/* Bottom Sticky Action Footer */}

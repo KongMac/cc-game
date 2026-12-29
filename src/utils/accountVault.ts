@@ -38,6 +38,8 @@ export const KNOWN_ACCOUNT_STORAGE_PREFIXES: readonly string[] = [
   'apex_global_billing_v1_',
   'apex_global_progress_v1_',
   'apex_loadout_v1_',
+  'apex_tech_unlocks_v22_',
+  'apex_gem_vault_v22_',
   ACCOUNT_AUTH_STORAGE_PREFIX,
   'starlight_atelier_v1_',
   'global_',

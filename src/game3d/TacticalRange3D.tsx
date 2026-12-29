@@ -352,6 +352,13 @@ interface TacticalRange3DProps {
   onToggleAds?: (ads: boolean) => void;
   onShootTargetIndex?: (idx: number, isHeadshot: boolean) => void;
   onFreeFireHit?: (isHeadshot: boolean) => void;
+  /** Optional home lobby magazine count; <= 0 triggers dry-fire click & onDryFire without knocking targets */
+  lobbyAmmo?: number;
+  onDryFire?: () => void;
+  /** Optional 0..3 lane index highlighted as revealed correct answer during lobby range drills */
+  lobbyRevealLane?: number | null;
+  /** Invoked once right after the first WebGL frame renders */
+  onFirstFrameReady?: () => void;
 }
 
 interface Particle3D {
@@ -779,6 +786,10 @@ export function TacticalRange3D({
   onToggleAds,
   onShootTargetIndex,
   onFreeFireHit,
+  lobbyAmmo,
+  onDryFire,
+  lobbyRevealLane = null,
+  onFirstFrameReady,
 }: TacticalRange3DProps) {
   const mpLearning = isWeChatMpLearningMode();
   const hostRef = useRef<HTMLDivElement | null>(null);
@@ -796,6 +807,7 @@ export function TacticalRange3D({
     (window.matchMedia?.('(pointer: coarse)').matches || window.innerWidth <= 900)
   );
   const isTouchUIRef = useRef(isTouchUI);
+  const [firstFrameReady, setFirstFrameReady] = useState(false);
   const [hoverInfo, setHoverInfo] = useState<{ lane: number; head: boolean }>({ lane: -1, head: false });
   const [hitmarker, setHitmarker] = useState<'none' | 'hit' | 'headshot' | 'miss'>('none');
   const [damageFlash, setDamageFlash] = useState(false);
@@ -823,6 +835,10 @@ export function TacticalRange3D({
     onToggleAds,
     onShootTargetIndex,
     onFreeFireHit,
+    lobbyAmmo,
+    onDryFire,
+    lobbyRevealLane,
+    onFirstFrameReady,
   });
 
   useEffect(() => {
@@ -853,6 +869,10 @@ export function TacticalRange3D({
       onToggleAds,
       onShootTargetIndex,
       onFreeFireHit,
+      lobbyAmmo,
+      onDryFire,
+      lobbyRevealLane,
+      onFirstFrameReady,
     };
   });
 
@@ -1604,6 +1624,7 @@ export function TacticalRange3D({
     let flashLife = 0;
     let hitmarkerTimer = 0;
     let damageTimer = 0;
+    let firstFrameSent = false;
 
     let pointerNdcX = 0;
     let pointerNdcY = 0;
@@ -1998,6 +2019,18 @@ export function TacticalRange3D({
       if (ev.loadMag) {
         magAnimT = 1.0;
         boltSlide = 1.0;
+        recoilPitch = 0.075;
+        recoilRoll = -0.14;
+        recoilZ = 0.035;
+        if (weaponRig.visible) {
+          builtWeapon.root.getWorldPosition(tmpMuzzleWorld);
+          muzzleFlashLight.color.setHex(ev.overdrive ? 0xf5c85c : 0xe2b86b);
+          muzzleFlashLight.intensity = ev.overdrive ? 12 : 8.5;
+          muzzleFlashLight.position.copy(tmpMuzzleWorld).add(new THREE.Vector3(0, 0.14, 0.12));
+          if (ev.overdrive) {
+            spawnSparks(tmpMuzzleWorld, 0xf5c85c, 10, 4.2);
+          }
+        }
         return;
       }
 
@@ -2287,6 +2320,16 @@ export function TacticalRange3D({
       }
       if (curMode !== 'lobby') return;
 
+      // Dry-fire magazine gate in Home 3D Range lobby mode
+      if (stateRef.current.lobbyAmmo !== undefined && stateRef.current.lobbyAmmo <= 0) {
+        SFX.ammoEmpty();
+        recoilZ = Math.min(0.038, recoilZ + 0.02);
+        recoilPitch = Math.min(0.03, recoilPitch + 0.015);
+        recoilRoll = (Math.random() - 0.5) * 0.018;
+        stateRef.current.onDryFire?.();
+        return;
+      }
+
       SFX.weaponFire(stateRef.current.weapon.archetype);
       if (target.idx >= 0) {
         SFX.hit(target.isHead ? 5 : 2);
@@ -2296,6 +2339,7 @@ export function TacticalRange3D({
           hit: true,
           headshot: target.isHead,
         });
+        stateRef.current.onShootTargetIndex?.(target.idx, target.isHead);
         stateRef.current.onFreeFireHit?.(target.isHead);
       } else {
         raycaster.setFromCamera(new THREE.Vector2(ndcX, ndcY), camera);
@@ -2749,10 +2793,11 @@ export function TacticalRange3D({
             tmpBasePos.y + breathY + pointerNdcY * 0.014 * (1 - adsLerp),
             tmpBasePos.z + recoilZ
           );
+          const magCantRoll = magAnimT > 0.001 ? -Math.sin(magAnimT * Math.PI) * 0.2 : 0;
           weaponRig.rotation.set(
             recoilPitch + pointerNdcY * 0.11 * (1 - adsLerp * 0.7),
             -pointerNdcX * 0.2 * (1 - adsLerp * 0.7) + (isNarrow ? 0.06 : 0.04),
-            recoilRoll - pointerNdcX * 0.05 * (1 - adsLerp)
+            recoilRoll + magCantRoll - pointerNdcX * 0.05 * (1 - adsLerp)
           );
         }
 
@@ -2990,15 +3035,16 @@ export function TacticalRange3D({
             dr.bodyGroup.rotation.z = Math.sin(t * 1.8 + i) * 0.08;
           }
 
+          const hasCustomLabel = Boolean(labelObj?.word?.trim());
+          const isRevealed = curMode === 'lobby' && st.lobbyRevealLane === i;
           const status: 'normal' | 'hit' | 'miss' | 'emp' | 'lobby' = labelObj?.empDisabled
             ? 'emp'
-            : labelObj?.destroyed
+            : isRevealed || labelObj?.destroyed
               ? 'hit'
-              : curMode === 'lobby'
+              : curMode === 'lobby' && !hasCustomLabel
                 ? 'lobby'
                 : 'normal';
-          const wordText =
-            curMode === 'lobby' ? `${prefix} 0${i + 1}` : labelObj?.word || `${prefix} ${i + 1}`;
+          const wordText = labelObj?.word?.trim() || `${prefix} 0${i + 1}`;
           const key = `${wordText}|${i}|${hoveredTargetIdx === i ? 1 : 0}|${hoveredIsHead ? 1 : 0}|${status}|${prefix}`;
           if (dr.lastKey !== key) {
             dr.lastKey = key;
@@ -3090,18 +3136,19 @@ export function TacticalRange3D({
           if (rig.hitFlash > 0) rig.hitFlash = Math.max(0, rig.hitFlash - rawDt);
           if (rig.hitFlash < 0) rig.hitFlash = Math.min(0, rig.hitFlash + rawDt);
 
+          const hasCustomLabel = Boolean(labelObj?.word?.trim());
+          const isRevealed = curMode === 'lobby' && st.lobbyRevealLane === i;
           const status: 'normal' | 'hit' | 'miss' | 'lobby' | 'emp' = labelObj?.empDisabled
             ? 'emp'
-            : rig.hitFlash > 0.05 || labelObj?.destroyed
+            : rig.hitFlash > 0.05 || isRevealed || labelObj?.destroyed
               ? 'hit'
               : rig.hitFlash < -0.05
                 ? 'miss'
-                : curMode === 'lobby'
+                : curMode === 'lobby' && !hasCustomLabel
                   ? 'lobby'
                   : 'normal';
 
-          const displayWord =
-            curMode === 'lobby' ? `TARGET 0${i + 1}` : labelObj?.word || `TARGET ${i + 1}`;
+          const displayWord = labelObj?.word?.trim() || `TARGET 0${i + 1}`;
           paintTargetPlate(
             rig,
             displayWord,
@@ -3212,6 +3259,11 @@ export function TacticalRange3D({
       }
 
       composer.render();
+      if (!firstFrameSent) {
+        firstFrameSent = true;
+        setFirstFrameReady(true);
+        stateRef.current.onFirstFrameReady?.();
+      }
     };
 
     const onVisibilityChange = () => {
@@ -3400,8 +3452,15 @@ export function TacticalRange3D({
       window.clearInterval(fireHoldTimerRef.current);
       fireHoldTimerRef.current = null;
     }
-    if (mode === 'lobby') {
+    if (mode === 'lobby' && (lobbyAmmo === undefined || lobbyAmmo > 0) && targetLabels.length === 0) {
       fireHoldTimerRef.current = window.setInterval(() => {
+        if (stateRef.current.lobbyAmmo !== undefined && stateRef.current.lobbyAmmo <= 0) {
+          if (fireHoldTimerRef.current !== null) {
+            window.clearInterval(fireHoldTimerRef.current);
+            fireHoldTimerRef.current = null;
+          }
+          return;
+        }
         engineRef.current?.fireAtCurrentAim();
       }, 210);
     }
@@ -3414,6 +3473,58 @@ export function TacticalRange3D({
       }`}
     >
       <div ref={hostRef} className="range3d-webgl-mount" />
+
+      {/* Instant Anti-Blank Tactical Boot Veil (fades cleanly to 0 right after WebGL frame 1) */}
+      <div
+        className={`range3d-boot-veil${firstFrameReady ? ' is-ready' : ''}`}
+        aria-hidden="true"
+        style={{
+          position: 'absolute',
+          inset: 0,
+          zIndex: 8,
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          justifyContent: 'center',
+          gap: 10,
+          background: 'radial-gradient(circle at 50% 42%, #171f2b 0%, #0c1118 100%)',
+          opacity: firstFrameReady ? 0 : 1,
+          pointerEvents: 'none',
+          transition: 'opacity 260ms ease-out',
+        }}
+      >
+        <div
+          style={{
+            width: 44,
+            height: 44,
+            borderRadius: '50%',
+            border: '1.5px solid rgba(226, 184, 107, 0.56)',
+            boxShadow: '0 0 0 6px rgba(226, 184, 107, 0.08)',
+            display: 'grid',
+            placeItems: 'center',
+          }}
+        >
+          <div
+            style={{
+              width: 8,
+              height: 8,
+              borderRadius: '50%',
+              background: '#e2b86b',
+            }}
+          />
+        </div>
+        <span
+          style={{
+            fontSize: 11,
+            fontWeight: 700,
+            letterSpacing: '0.16em',
+            color: 'rgba(226, 184, 107, 0.86)',
+            textTransform: 'uppercase',
+          }}
+        >
+          {mpLearning ? 'CALIBRATING OPTIC RANGE' : 'INITIALIZING 3D RANGE'}
+        </span>
+      </div>
 
       {/* Bullet-Time Slow-Mo Cyan Vignette */}
       {slowMoActive && <div className="range3d-slowmo-rim" aria-hidden="true" />}

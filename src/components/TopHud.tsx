@@ -17,6 +17,7 @@ import {
   IconCardDeck,
   IconCrate,
   IconCrosshair,
+  IconDiamond,
   IconGlobe,
   IconHeadphones,
   IconKey,
@@ -40,6 +41,8 @@ interface TopHudProps {
   warehousePendingCount?: number;
   onOpenGacha?: () => void;
   gachaKeysCount?: number;
+  gemCount?: number;
+  onOpenGemVault?: () => void;
   onSwitchToStarlight?: () => void;
   onSwitchToGlobal?: () => void;
 }
@@ -79,6 +82,8 @@ export function TopHud({
   warehousePendingCount = 0,
   onOpenGacha,
   gachaKeysCount = 0,
+  gemCount = 0,
+  onOpenGemVault,
   onSwitchToStarlight,
   onSwitchToGlobal,
 }: TopHudProps) {
@@ -359,6 +364,40 @@ export function TopHud({
                 </svg>
               </span>
             </button>
+
+            {onOpenGemVault && (
+              <button
+                id="btn-top-gem-vault"
+                type="button"
+                className="hud-stat-chip hud-gem-chip"
+                onClick={() => {
+                  setMoreMenuOpen(false);
+                  onOpenGemVault();
+                }}
+                title={
+                  mpLearning
+                    ? `精工钛金棱镜宝石库（共 ${gemCount} 颗 · 语法/听力/阅读/写作专属掉落）`
+                    : `精工钛金棱镜宝石库（共 ${gemCount} 颗 · 仅非单词项目掉落，可兑换顶级装备）`
+                }
+                aria-label={`打开精工宝石库，当前 ${gemCount} 颗`}
+                style={
+                  singleRowMpMobile
+                    ? {
+                        padding: '3px 6px',
+                        minHeight: 30,
+                        gap: 3,
+                        fontSize: 11,
+                        flexShrink: 0,
+                      }
+                    : undefined
+                }
+              >
+                <IconDiamond size={12} color="#7DD3FC" />
+                <span style={{ fontFamily: 'var(--font-mono)', fontVariantNumeric: 'tabular-nums' }}>
+                  {gemCount}
+                </span>
+              </button>
+            )}
 
             <div
               className="hud-stat-chip hud-coin-chip"

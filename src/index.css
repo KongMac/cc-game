@@ -11233,6 +11233,631 @@ h1, h2, h3, h4 {
 }
 
 /* ==========================================================================
+   === v22: Home 3D Live Learning Range + Brass Ammo Reload + Tech Unlock + Unit Exam Funnel ===
+   Zero-Blank Boot Veil · Brass Cartridge Pips · Centered Modals · 6-Act Stepper · 9-Unit Tracker
+   Flagship Matte Carbon (#111620 / #0B0F17) + Brushed Champagne Gold (#E2B86B) · 0 mobile blur!
+   ========================================================================== */
+
+@keyframes v22EmptyMagPulse {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.84;
+    transform: scale(1.03);
+  }
+}
+
+/* 1. Zero-Blank 3D Stage Boot Veil (.range3d-boot-veil — instant fade after Frame 1, 0 backdrop-filter) */
+.range3d-boot-veil {
+  position: absolute;
+  inset: 0;
+  z-index: 8;
+  background: #090C11;
+  pointer-events: none;
+  opacity: 1;
+  transition: opacity 0.24s ease;
+}
+
+.range3d-boot-veil.is-ready {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* 2. Floating Home 3D Range Live Drill Ribbon (#lobby-range-drill-bar) */
+#lobby-range-drill-bar {
+  position: absolute;
+  left: 50%;
+  top: 50px;
+  transform: translateX(-50%);
+  z-index: 16;
+  max-width: min(860px, calc(100% - 20px));
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: nowrap;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 10px;
+  background: rgba(11, 15, 23, 0.90);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-left: 3px solid var(--v13-gold);
+  box-shadow: var(--v13-specular), 0 8px 22px rgba(0, 0, 0, 0.50);
+  color: var(--v13-ink);
+  font-size: 12px;
+  contain: layout style;
+}
+
+#btn-range-ammo-reload {
+  min-height: 32px;
+  padding: 4px 9px;
+  border-radius: 8px;
+  background: rgba(22, 29, 42, 0.94);
+  border: 1px solid rgba(226, 184, 107, 0.38);
+  color: var(--v13-ink);
+  font-family: var(--font-hud);
+  font-size: 11.5px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: border-color 0.14s ease, background 0.14s ease, transform 0.08s ease;
+}
+
+#btn-range-ammo-reload:hover {
+  background: #1D2638;
+  border-color: var(--v13-gold);
+}
+
+#btn-range-ammo-reload:active {
+  transform: scale(0.96);
+}
+
+#btn-range-ammo-reload.is-empty {
+  background: rgba(68, 42, 10, 0.95);
+  border-color: #FBBF24;
+  color: #FEF3C7;
+  animation: v22EmptyMagPulse 1.2s ease-in-out infinite;
+}
+
+#btn-range-ammo-reload.is-overcharged {
+  background: rgba(226, 184, 107, 0.18);
+  border-color: #F0CF8E;
+  color: #FEF08A;
+  box-shadow: 0 0 14px rgba(226, 184, 107, 0.36);
+}
+
+.ammo-pip {
+  display: inline-block;
+  width: 5px;
+  height: 12px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  transition: background 0.14s ease, border-color 0.14s ease, transform 0.14s ease;
+}
+
+.ammo-pip.loaded,
+.ammo-pip--loaded {
+  background: linear-gradient(180deg, #F0CF8E 0%, #CFA04E 100%);
+  border-color: #F0CF8E;
+}
+
+.ammo-pip.overcharged,
+.ammo-pip--overcharged {
+  background: linear-gradient(180deg, #FEF08A 0%, #E2B86B 100%);
+  border-color: #FEF08A;
+  box-shadow: 0 0 6px rgba(254, 240, 138, 0.65);
+}
+
+#btn-open-tech-tree {
+  min-height: 32px;
+  padding: 4px 9px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: #CBD4E1;
+  font-family: var(--font-hud);
+  font-size: 11.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: border-color 0.14s ease, background 0.14s ease, color 0.14s ease;
+}
+
+#btn-open-tech-tree:hover {
+  background: rgba(255, 255, 255, 0.10);
+  border-color: var(--v13-gold-rim);
+  color: var(--v13-ink);
+}
+
+/* 3. Razor-Compact Lobby Unit Final-Exam Funnel Strip (#lobby-unit-mission-banner — Preserves exact stageGap=4px!) */
+#lobby-unit-mission-banner {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  background: linear-gradient(90deg, rgba(226, 184, 107, 0.11) 0%, rgba(16, 21, 30, 0.92) 72%);
+  border: 1px solid rgba(226, 184, 107, 0.34);
+  color: var(--v13-ink);
+  font-size: 11.5px;
+}
+
+#btn-launch-unit-mission {
+  flex-shrink: 0;
+  min-height: 32px;
+  padding: 4px 11px;
+  border-radius: 7px;
+  background: linear-gradient(180deg, #F0CF8E 0%, #CFA04E 100%);
+  border: 1px solid rgba(255, 248, 225, 0.48);
+  color: #090C11;
+  font-family: var(--font-hud);
+  font-size: 11.5px;
+  font-weight: 900;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  touch-action: manipulation;
+  box-shadow: inset 0 1px 0 rgba(255, 251, 235, 0.45), 0 3px 12px rgba(226, 184, 107, 0.28);
+  transition: transform 0.08s ease, filter 0.14s ease;
+}
+
+#btn-launch-unit-mission:hover {
+  filter: brightness(1.06);
+}
+
+#btn-launch-unit-mission:active {
+  transform: scale(0.96);
+}
+
+/* 4. Centered Dialog Cards Inside .ops-prep-backdrop (#ammo-reload-modal & #tech-unlock-modal — NO position:fixed!) */
+#ammo-reload-modal,
+#tech-unlock-modal {
+  position: relative;
+  width: min(580px, 100%);
+  max-height: min(90dvh, 760px);
+  overflow-y: auto;
+  overflow-x: clip;
+  box-sizing: border-box;
+  border-radius: 14px;
+  background: linear-gradient(180deg, #131924 0%, #0B0F17 100%);
+  border: 1px solid rgba(226, 184, 107, 0.32);
+  box-shadow: var(--v13-specular), 0 26px 64px rgba(0, 0, 0, 0.82);
+  color: var(--v13-ink);
+  contain: layout style;
+}
+
+#tech-unlock-modal {
+  width: min(680px, 100%);
+  max-height: min(90dvh, 780px);
+}
+
+#ammo-reload-rail {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--v13-inset);
+  border: 1px solid var(--v13-rim);
+}
+
+.tech-unlock-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+/* 5. Unit Full Mission 6-Act Stepper, Gold Reward Preview & Section-Clear Transition Banner */
+#unit-mission-exam-stepper,
+#unit-mission-exam-stepper-lobby {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: 2px 0;
+}
+
+#unit-mission-exam-stepper::-webkit-scrollbar,
+#unit-mission-exam-stepper-lobby::-webkit-scrollbar {
+  display: none;
+}
+
+#unit-mission-reward-preview {
+  padding: 10px 13px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, rgba(226, 184, 107, 0.12) 0%, rgba(16, 21, 30, 0.94) 100%);
+  border: 1px solid rgba(226, 184, 107, 0.40);
+  box-shadow: var(--v13-specular);
+  color: var(--v13-ink);
+  box-sizing: border-box;
+  max-width: 100%;
+}
+
+#unit-mission-section-clear-banner {
+  padding: 12px 15px;
+  border-radius: 11px;
+  background: rgba(16, 48, 38, 0.94);
+  border: 1px solid rgba(52, 211, 153, 0.52);
+  border-left: 3.5px solid #34D399;
+  color: #D1FAE5;
+  box-sizing: border-box;
+  max-width: 100%;
+}
+
+/* 6. Parent Dashboard 9-Unit Final-Exam Tracker & 6-Tech Unlock Grids */
+#parent-unit-exam-tracker-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+#parent-unit-exam-grid,
+#parent-tech-unlock-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 9px;
+}
+
+@media (max-width: 960px) {
+  #parent-unit-exam-grid,
+  #parent-tech-unlock-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 768px) {
+  #lobby-range-drill-bar {
+    top: 44px;
+    left: 7px;
+    right: 7px;
+    transform: none;
+    width: auto;
+    max-width: calc(100% - 14px);
+    padding: 4px 7px;
+    gap: 5px;
+    overflow-x: auto;
+    scrollbar-width: none;
+    justify-content: flex-start;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  #lobby-range-drill-bar::-webkit-scrollbar {
+    display: none;
+  }
+
+  #btn-range-ammo-reload,
+  #btn-open-tech-tree {
+    min-height: 34px;
+    padding: 4px 8px;
+    font-size: 11px;
+  }
+
+  #lobby-unit-mission-banner {
+    padding: 4px 7px;
+    gap: 6px;
+    font-size: 11px;
+  }
+
+  #btn-launch-unit-mission {
+    min-height: 32px;
+    padding: 4px 9px;
+    font-size: 11px;
+  }
+
+  .tech-unlock-grid,
+  #parent-unit-exam-grid,
+  #parent-tech-unlock-grid {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #btn-range-ammo-reload.is-empty {
+    animation: none;
+  }
+  .range3d-boot-veil {
+    transition: none;
+  }
+}
+
+/* ==========================================================================
+   === v22c: Apple Pro / Precision-Engineering Blueprint 3D Frosted-Glass & Titanium Gem Vault ===
+   Deep Obsidian CAD Blueprint (#111827) · CNC Brushed Titanium Hairlines · 0 Mobile Blur
+   Preserves exact 1-row 390px MP TopHud (hudRows=1), stageGap=4px, and ovX=false!
+   ========================================================================== */
+
+/* 1. Ultra-Compact Titanium-Cyan TopHud & Lobby Gem Vault Pills */
+#btn-top-gem-vault {
+  min-height: 34px;
+  padding: 3px 9px;
+  border-radius: 8px;
+  background: linear-gradient(180deg, rgba(20, 30, 46, 0.96) 0%, rgba(12, 18, 30, 0.98) 100%);
+  border: 1px solid rgba(56, 189, 248, 0.36);
+  color: #BAE6FD;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  cursor: pointer;
+  touch-action: manipulation;
+  box-shadow: inset 0 1px 0 rgba(224, 242, 254, 0.16);
+  transition: border-color 0.14s ease, background 0.14s ease, color 0.14s ease;
+}
+
+#btn-top-gem-vault:hover {
+  border-color: rgba(125, 211, 252, 0.72);
+  color: #F0F9FF;
+  background: rgba(24, 38, 58, 0.98);
+}
+
+#btn-lobby-open-gem-vault {
+  min-height: 32px;
+  padding: 4px 9px;
+  border-radius: 8px;
+  background: linear-gradient(180deg, rgba(16, 36, 54, 0.92) 0%, rgba(11, 22, 36, 0.96) 100%);
+  border: 1px solid rgba(56, 189, 248, 0.44);
+  color: #BAE6FD;
+  font-family: var(--font-hud);
+  font-size: 11.5px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  touch-action: manipulation;
+  box-shadow: inset 0 1px 0 rgba(224, 242, 254, 0.14);
+  transition: border-color 0.14s ease, background 0.14s ease, color 0.14s ease;
+}
+
+#btn-lobby-open-gem-vault:hover {
+  border-color: #7DD3FC;
+  color: #F0F9FF;
+}
+
+/* 2. Centered Apple Pro / CAD Blueprint Gem Vault Modal (#gem-vault-modal — inside .ops-prep-backdrop, 0 blur!) */
+#gem-vault-modal {
+  position: relative;
+  width: min(820px, 100%);
+  max-height: min(92dvh, 840px);
+  overflow-y: auto;
+  overflow-x: clip;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 18px 20px;
+  border-radius: 16px;
+  background:
+    linear-gradient(rgba(148, 175, 212, 0.035) 1px, transparent 1px) 0 0 / 24px 24px,
+    linear-gradient(90deg, rgba(148, 175, 212, 0.035) 1px, transparent 1px) 0 0 / 24px 24px,
+    radial-gradient(ellipse 68% 36% at 50% 0%, rgba(56, 189, 248, 0.10), transparent 62%),
+    linear-gradient(180deg, #131B29 0%, #0A0F18 100%);
+  border: 1px solid rgba(186, 210, 238, 0.22);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 28px 72px rgba(0, 0, 0, 0.84);
+  color: var(--v13-ink);
+  contain: layout style;
+}
+
+#gem-vault-modal::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 24px;
+  right: 24px;
+  height: 1.5px;
+  background: linear-gradient(90deg, transparent, rgba(125, 211, 252, 0.65) 28%, rgba(226, 184, 107, 0.72) 50%, rgba(125, 211, 252, 0.65) 72%, transparent);
+  pointer-events: none;
+}
+
+/* 3. Hero CNC Brushed-Titanium Prism Matrix Showcase (#gem-vault-hero) */
+#gem-vault-hero {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 16px;
+  padding: 14px 16px;
+  border-radius: 13px;
+  background:
+    linear-gradient(#7DD3FC, #7DD3FC) top left / 10px 1.5px no-repeat,
+    linear-gradient(#7DD3FC, #7DD3FC) top left / 1.5px 10px no-repeat,
+    linear-gradient(#E2B86B, #E2B86B) bottom right / 10px 1.5px no-repeat,
+    linear-gradient(#E2B86B, #E2B86B) bottom right / 1.5px 10px no-repeat,
+    linear-gradient(172deg, rgba(19, 28, 44, 0.94) 0%, rgba(11, 16, 26, 0.98) 100%);
+  border: 1px solid rgba(186, 210, 238, 0.18);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10);
+  box-sizing: border-box;
+  max-width: 100%;
+}
+
+/* 4. 5-Gem 3D Frosted-Glass & Brushed-Titanium Specimen Grid (#gem-specimen-grid) */
+#gem-specimen-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.gem-specimen-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 10px 11px;
+  border-radius: 12px;
+  background: linear-gradient(176deg, rgba(20, 29, 44, 0.94) 0%, rgba(11, 16, 25, 0.98) 100%);
+  border: 1px solid rgba(186, 210, 238, 0.16);
+  border-top: 2px solid var(--gem-accent, #7DD3FC);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.09);
+  min-width: 0;
+  transition: border-color 0.14s ease, transform 0.12s ease;
+}
+
+.gem-specimen-card:hover {
+  border-color: var(--gem-accent, rgba(125, 211, 252, 0.52));
+  transform: translateY(-1px);
+}
+
+.gem-specimen-card img {
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  object-fit: contain;
+  border-radius: 9px;
+  background: radial-gradient(circle at 50% 48%, rgba(255, 255, 255, 0.06), rgba(9, 13, 21, 0.94) 72%);
+  display: block;
+}
+
+/* 5. 7-Item Top-Tier Equipment Exchange Bay (#gem-exchange-grid) */
+#gem-exchange-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.gem-exchange-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 13px 14px;
+  border-radius: 12px;
+  background: linear-gradient(174deg, rgba(18, 26, 40, 0.94) 0%, rgba(11, 16, 24, 0.98) 100%);
+  border: 1px solid rgba(186, 210, 238, 0.14);
+  border-left: 3px solid var(--gem-accent, #E2B86B);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  min-width: 0;
+}
+
+/* 6. Parent Dashboard Precision Titanium Gem Strip (#parent-gem-vault-strip) */
+#parent-gem-vault-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 13px 15px;
+  border-radius: 12px;
+  background: #0C1018;
+  border: 1px solid rgba(186, 210, 238, 0.14);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.parent-gem-pills-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+}
+
+@media (max-width: 860px) {
+  #gem-specimen-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .parent-gem-pills-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 768px) {
+  #btn-top-gem-vault {
+    min-height: 36px;
+    padding: 3px 6px;
+    font-size: 11px;
+    gap: 3px;
+  }
+
+  :root[data-platform="wechat_mp"] #btn-top-gem-vault {
+    padding: 3px 5px;
+    font-size: 10.5px;
+    gap: 3px;
+  }
+
+  :root[data-platform="wechat_mp"] .hud-status-group,
+  .top-hud.is-wechat-mp .hud-status-group {
+    gap: 3px;
+  }
+
+  #btn-lobby-open-gem-vault {
+    min-height: 34px;
+    padding: 4px 8px;
+    font-size: 11px;
+  }
+
+  #gem-vault-modal {
+    padding: 14px 12px;
+    gap: 11px;
+  }
+
+  #gem-vault-hero {
+    grid-template-columns: 1fr;
+    gap: 11px;
+    padding: 12px;
+  }
+
+  #gem-exchange-grid {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+}
+
+@media (max-width: 560px) {
+  #gem-specimen-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  #gem-specimen-grid > :last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+
+  .parent-gem-pills-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 7px;
+  }
+}
+
+/* ==========================================================================
    === STARLIGHT ATELIER (Girls' Universe) ===
    《星穹手账 · 梦想咖啡与时尚学院》 Scoped Twilight-Plum + Lavender-Rose + Champagne Gold Theme
    100% Scoped under .starlight-app / [data-universe="starlight"] — Zero Conflict w/ Tactical Universe!

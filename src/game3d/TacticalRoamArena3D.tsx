@@ -54,7 +54,11 @@ import {
   getLoadoutCombatBonuses,
   type LoadoutCombatBonuses,
 } from '../data/tacticalLoadoutEngine';
-import type { SkillDimension, VocabWord, WeaponSkinId, WrongBounty } from '../types/game';
+import {
+  loadTechUnlocks,
+  TACTICAL_TECH_SPECS,
+} from '../data/tacticalTechUnlockEngine';
+import type { SectorId, SkillDimension, VocabWord, WeaponSkinId, WrongBounty } from '../types/game';
 import {
   cleanSpokenZhMeaning,
   playListeningTrack,
@@ -387,6 +391,7 @@ interface TacticalRoamArena3DProps {
     coinsBonus?: number;
   }) => void;
   onCompleteRoam: (result: RoamArenaResult) => void;
+  onLaunchUnitMission?: (sectorId: SectorId) => void;
   onAbort: () => void;
 }
 
@@ -681,12 +686,14 @@ export function TacticalRoamArena3D({
   onConsumeGadget,
   onRecordAnswer,
   onCompleteRoam,
+  onLaunchUnitMission,
   onAbort,
 }: TacticalRoamArena3DProps) {
   const mpLearning = isWeChatMpLearningMode();
   const hostRef = useRef<HTMLDivElement | null>(null);
   const minimapRef = useRef<HTMLCanvasElement | null>(null);
   const joyKnobRef = useRef<HTMLDivElement | null>(null);
+  const [firstFrameReady, setFirstFrameReady] = useState(false);
 
   const weaponSpec = useMemo(
     () => TACTICAL_WEAPONS.find((w) => w.id === weapon.id) || weapon,
@@ -699,6 +706,10 @@ export function TacticalRoamArena3D({
     () => getLoadoutCombatBonuses(accountId),
     [accountId]
   );
+  const techUnlocks = useMemo(() => loadTechUnlocks(accountId), [accountId]);
+  const canSlideLean = techUnlocks.unlocks.tactical_slide_lean.unlocked;
+  const canOpticRangefinder = techUnlocks.unlocks.optic_rangefinder.unlocked;
+  const hasGoldenApReload = techUnlocks.unlocks.tactical_reload_ap.unlocked;
   const maxArmor = 100 + armorBonus + loadoutBonuses.bonusArmor;
 
   // Build 8-10 tactical supply crates strictly from this stage's focused knowledge tasks!
@@ -932,6 +943,12 @@ export function TacticalRoamArena3D({
   const adsRef = useRef(false);
   const autoFireAssistRef = useRef(autoFireAssist);
   const loadoutBonusesRef = useRef<LoadoutCombatBonuses>(loadoutBonuses);
+  const techGatesRef = useRef({
+    canSlideLean,
+    canOpticRangefinder,
+    hasGoldenApReload,
+  });
+  const lastTechLockToastRef = useRef(0);
   const overchargeRoundsRef = useRef(0);
   const activeReloadRef = useRef<null | {
     startAt: number;
@@ -1293,7 +1310,12 @@ export function TacticalRoamArena3D({
   useEffect(() => {
     loadoutBonusesRef.current = loadoutBonuses;
     maxArmorRef.current = maxArmor;
-  }, [loadoutBonuses, maxArmor]);
+    techGatesRef.current = {
+      canSlideLean,
+      canOpticRangefinder,
+      hasGoldenApReload,
+    };
+  }, [loadoutBonuses, maxArmor, canSlideLean, canOpticRangefinder, hasGoldenApReload]);
 
   useEffect(() => {
     hitReadActiveRef.current = isVocabHitReadActive;
@@ -1328,13 +1350,6 @@ export function TacticalRoamArena3D({
     }, 250);
     return () => window.clearInterval(id);
   }, [styleScore, slideCooldownSec]);
-
-  const triggerTacticalSlide = useCallback(() => {
-    if (pausedRef.current || finishedRef.current) return;
-    const nowMs = performance.now();
-    if (nowMs < slideCooldownEndRef.current || slideTimerRef.current > 0) return;
-    triggerSlide3DFnRef.current?.();
-  }, []);
 
   useEffect(() => {
     const isPaused = activeCrateIdx !== null || pauseMenuOpen;
@@ -1433,12 +1448,28 @@ export function TacticalRoamArena3D({
         addAmmo(refill);
         overchargeRoundsRef.current = 12;
         setOverchargeRounds(12);
-        addStylePoints(42);
+        const hasGoldenAp = techGatesRef.current.hasGoldenApReload;
+        addStylePoints(hasGoldenAp ? 52 : 42);
         pushKillfeed(
-          mpLearning ? '完美星能充能 · 超频脉冲 +35%' : '完美主动换弹 · 超频穿甲弹 +35%',
+          mpLearning
+            ? hasGoldenAp
+              ? '完美星能充能 · 超频金晶 +60%'
+              : '完美星能充能 · 超频脉冲 +35%'
+            : hasGoldenAp
+              ? '完美主动换弹 · 穿甲金弹 +60%'
+              : '完美主动换弹 · 超频穿甲弹 +35%',
           'gold'
         );
-        flashDmgPopup(mpLearning ? '超频充能 +35%!' : '完美换弹 · 超频穿甲 +35%!', 'crit');
+        flashDmgPopup(
+          mpLearning
+            ? hasGoldenAp
+              ? '超频金晶 +60%!'
+              : '超频充能 +35%!'
+            : hasGoldenAp
+              ? '穿甲金弹 +60%!'
+              : '完美换弹 · 超频穿甲 +35%!',
+          'crit'
+        );
       } else {
         const missedState = { ...cur, missed: true };
         activeReloadRef.current = missedState;
@@ -1467,6 +1498,24 @@ export function TacticalRoamArena3D({
     activeReloadRef.current = nextState;
     setActiveReloadState(nextState);
   }, [addAmmo, addStylePoints, ammoCfg.max, flashDmgPopup, mpLearning, pushKillfeed, stopAutoFire]);
+
+  const triggerTacticalSlide = useCallback(() => {
+    if (pausedRef.current || finishedRef.current) return;
+    if (!techGatesRef.current.canSlideLean) {
+      SFX.ammoEmpty();
+      const spec = TACTICAL_TECH_SPECS.tactical_slide_lean;
+      showToast(
+        `「${mpLearning ? spec.mpName : spec.name}」待解锁`,
+        '完成 1 次语法构装任务即可永久装备！',
+        'gold',
+        2400
+      );
+      return;
+    }
+    const nowMs = performance.now();
+    if (nowMs < slideCooldownEndRef.current || slideTimerRef.current > 0) return;
+    triggerSlide3DFnRef.current?.();
+  }, [mpLearning, showToast]);
 
   const triggerGadget = useCallback(
     (id: TacticalGadgetId) => {
@@ -1578,6 +1627,20 @@ export function TacticalRoamArena3D({
   useEffect(() => {
     medevacTriggerRef.current = () => triggerExtraction(false, true);
   }, [triggerExtraction]);
+
+  const launchUnitFullMission = useCallback(() => {
+    SFX.click();
+    stopAutoFire();
+    resetHitWordSpeech(true);
+    if (onLaunchUnitMission) {
+      onLaunchUnitMission(stageDef.sector);
+    } else {
+      window.dispatchEvent(
+        new CustomEvent('apex-open-unit-mission', { detail: { sectorId: stageDef.sector } })
+      );
+    }
+    onAbort();
+  }, [onAbort, onLaunchUnitMission, resetHitWordSpeech, stageDef.sector, stopAutoFire]);
 
   const openCrateModal = useCallback(
     (idx: number) => {
@@ -3711,8 +3774,14 @@ export function TacticalRoamArena3D({
                           : 46;
         const loadoutDmgPct = loadoutBonusesRef.current.damagePct || 0;
         const powerMul = 1 + (dmgBonusRef.current + stageDmgBoostRef.current + loadoutDmgPct) / 100;
-        const overdriveMul = (ammoBoostRef.current > 0 ? 1.55 : 1) * (usedOvercharge ? 1.35 : 1);
-        const manualPrecisionMul = !autoFireAssistRef.current ? 1.15 : 1;
+        const overchargeMul = usedOvercharge
+          ? techGatesRef.current.hasGoldenApReload
+            ? 1.6
+            : 1.35
+          : 1;
+        const overdriveMul = (ammoBoostRef.current > 0 ? 1.55 : 1) * overchargeMul;
+        const manualPrecisionMul =
+          !autoFireAssistRef.current && techGatesRef.current.canOpticRangefinder ? 1.15 : 1;
         // 2.2x base headshot/weak-point multiplier, boosted up to 2.5x via Reading Optic loadout!
         const isVehicle = enemy.unitKind === 'tank' || enemy.unitKind === 'aircraft';
         const opticHeadshotMul = Math.min(
@@ -4000,6 +4069,7 @@ export function TacticalRoamArena3D({
     // ==================== MAIN 60FPS GAMEPLAY LOOP ====================
     let rafId = 0;
     let disposed = false;
+    let signaledFirstFrame = false;
     let lastNow = performance.now();
     let lastAttrSync = 0;
     let lastLockSync = 0;
@@ -4114,10 +4184,23 @@ export function TacticalRoamArena3D({
       envHandle.update(dt, t);
 
       // Tactical Peek-Lean (Q Left / E Right: +/-0.42m lateral, +/-8.5 deg roll) & Slide Drop (Y -0.44m, +/-3.8 deg roll)
-      const wantLean =
+      const rawLeanInput =
         !pausedRef.current && !finishedRef.current
           ? (keysRef.current.KeyE ? 1 : 0) - (keysRef.current.KeyQ ? 1 : 0)
           : 0;
+      if (rawLeanInput !== 0 && !techGatesRef.current.canSlideLean) {
+        if (now - lastTechLockToastRef.current > 2400) {
+          lastTechLockToastRef.current = now;
+          SFX.ammoEmpty();
+          showToast(
+            '「战术滑铲 / 侧身探头」待解锁',
+            '完成 1 次语法构装任务即可永久装备！',
+            'gold',
+            2400
+          );
+        }
+      }
+      const wantLean = techGatesRef.current.canSlideLean ? rawLeanInput : 0;
       leanLerp += (wantLean - leanLerp) * Math.min(1, dt * 13);
       const wantSlideDrop = slideTimerRef.current > 0 ? 0.44 : 0;
       slideDrop += (wantSlideDrop - slideDrop) * Math.min(1, dt * 14);
@@ -4250,7 +4333,9 @@ export function TacticalRoamArena3D({
         lastLockSync = now;
         const aimed = findAimedTarget(0, 0);
         if (rangefinderTextRef.current) {
-          if (aimed) {
+          if (!techGatesRef.current.canOpticRangefinder) {
+            rangefinderTextRef.current.textContent = 'LOCK';
+          } else if (aimed) {
             const distM = camera.position.distanceTo(aimed.point);
             rangefinderTextRef.current.textContent = `${distM.toFixed(1)}m`;
           } else {
@@ -4926,6 +5011,10 @@ export function TacticalRoamArena3D({
       }
 
       composer.render();
+      if (!signaledFirstFrame) {
+        signaledFirstFrame = true;
+        setFirstFrameReady(true);
+      }
     };
 
     const onVisibilityChange = () => {
@@ -5268,6 +5357,20 @@ export function TacticalRoamArena3D({
       {/* LIVE 3D FREE-ROAM WEBGL CANVAS */}
       <div className="range3d-canvas-host cursor-grab">
         <div ref={hostRef} className="range3d-webgl-mount" />
+        <div
+          className={`range3d-boot-veil${firstFrameReady ? ' is-ready' : ''}`}
+          aria-hidden={firstFrameReady}
+          style={{
+            opacity: firstFrameReady ? 0 : 1,
+            pointerEvents: 'none',
+          }}
+        >
+          <div className="range3d-boot-veil-inner">
+            <span className="range3d-boot-veil-title">
+              {mpLearning ? '星域沙箱战区同步中...' : '战术沙箱战区同步中...'}
+            </span>
+          </div>
+        </div>
         {damageFlash && <div className="range3d-damage-rim" aria-hidden="true" />}
 
         {/* 60FPS SCREEN-PROJECTED DIRECTIONAL OBJECTIVE WAYPOINT CHEVRON */}
@@ -5323,8 +5426,11 @@ export function TacticalRoamArena3D({
             <span className="r-dot" />
             {hitmarker !== 'none' && <span className="r-hitmarker">✕</span>}
 
-            <div id="roam-rangefinder">
-              <span ref={rangefinderTextRef}>24.0m</span>
+            <div
+              id="roam-rangefinder"
+              style={canOpticRangefinder ? undefined : { opacity: 0.55 }}
+            >
+              <span ref={rangefinderTextRef}>{canOpticRangefinder ? '24.0m' : 'LOCK'}</span>
             </div>
 
             {dmgPopup && (
@@ -5674,7 +5780,7 @@ export function TacticalRoamArena3D({
       )}
 
       {!isOverlayPaused && !nearbyCrate && atExtractPad && canExtract && (
-        <div className="roam3d-interact-bar">
+        <div className="roam3d-interact-bar" style={{ flexWrap: 'wrap', gap: 8 }}>
           <button
             id="btn-roam-extract-pad"
             type="button"
@@ -5687,6 +5793,18 @@ export function TacticalRoamArena3D({
               {mpLearning
                 ? `启动跃迁光门撤离（+${bagCoins.toLocaleString()}币 + 500 实地奖）`
                 : `呼叫直升机安全撤离（+${bagCoins.toLocaleString()}币 + 500 实地奖）`}
+            </span>
+          </button>
+          <button
+            id="btn-roam-victory-unit-mission"
+            type="button"
+            className="btn btn-primary roam3d-interact-btn"
+            onClick={launchUnitFullMission}
+          >
+            <span>
+              {mpLearning
+                ? '出征本单元六幕星域总攻 → 领典藏星匣'
+                : '出征本单元六幕总攻行动 → 领传奇金箱'}
             </span>
           </button>
         </div>
@@ -5819,7 +5937,7 @@ export function TacticalRoamArena3D({
                 <button
                   id="btn-roam-autofire"
                   type="button"
-                  className={`btn btn-sm ${autoFireAssist ? 'btn-secondary' : 'btn-emerald'}`}
+                  className={`btn btn-sm ${autoFireAssist || !canOpticRangefinder ? 'btn-secondary' : 'btn-emerald'}`}
                   style={{
                     minHeight: 32,
                     padding: '3px 9px',
@@ -5829,26 +5947,52 @@ export function TacticalRoamArena3D({
                   }}
                   onPointerDown={(e) => {
                     e.stopPropagation();
+                    if (!canOpticRangefinder) {
+                      SFX.ammoEmpty();
+                      showToast(
+                        '「激光测距 + 精准手控」待解锁',
+                        '完成 1 次阅读密文任务即可永久装备！',
+                        'gold',
+                        2400
+                      );
+                      return;
+                    }
                     SFX.click();
                     setAutoFireAssist((v) => !v);
                   }}
                 >
-                  {autoFireAssist ? '辅助自动' : '精准手动 +15%'}
+                  {!canOpticRangefinder ? (
+                    <>
+                      <Lock size={11} /> 精准手控
+                    </>
+                  ) : autoFireAssist ? (
+                    '辅助自动'
+                  ) : (
+                    '精准手动 +15%'
+                  )}
                 </button>
               </div>
               <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
                 <button
                   id="btn-roam-slide"
                   type="button"
-                  className={`btn btn-sm ${slideCooldownSec > 0 ? 'btn-secondary' : 'btn-primary'}`}
-                  disabled={slideCooldownSec > 0}
+                  className={`btn btn-sm ${!canSlideLean || slideCooldownSec > 0 ? 'btn-secondary' : 'btn-primary'}`}
+                  disabled={canSlideLean && slideCooldownSec > 0}
                   onPointerDown={(e) => {
                     e.stopPropagation();
                     triggerTacticalSlide();
                   }}
-                  aria-label="战术滑铲规避"
+                  aria-label={canSlideLean ? '战术滑铲规避' : '战术滑铲（待解锁）'}
                 >
-                  {slideCooldownSec > 0 ? `滑铲 ${slideCooldownSec.toFixed(1)}s` : '滑铲'}
+                  {!canSlideLean ? (
+                    <>
+                      <Lock size={11} /> 滑铲
+                    </>
+                  ) : slideCooldownSec > 0 ? (
+                    `滑铲 ${slideCooldownSec.toFixed(1)}s`
+                  ) : (
+                    '滑铲'
+                  )}
                 </button>
                 <button
                   id="btn-roam-reload"
@@ -6050,6 +6194,25 @@ export function TacticalRoamArena3D({
                 }}
               >
                 <PlaneTakeoff size={14} /> 提前结算带走当前战利品 (+{bagCoins.toLocaleString()} 币)
+              </button>
+              <button
+                id="btn-roam-victory-unit-mission"
+                type="button"
+                className="btn btn-secondary"
+                style={{
+                  width: '100%',
+                  borderColor: 'rgba(226, 184, 107, 0.55)',
+                  color: '#f2d38a',
+                  fontWeight: 700,
+                }}
+                onClick={() => {
+                  setPauseMenuOpen(false);
+                  launchUnitFullMission();
+                }}
+              >
+                {mpLearning
+                  ? '出征本单元六幕星域总攻 → 领典藏星匣'
+                  : '出征本单元六幕总攻行动 → 领传奇金箱'}
               </button>
               <button
                 id="btn-roam-confirm-abort"

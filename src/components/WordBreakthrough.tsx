@@ -77,6 +77,7 @@ import {
 } from '../data/deltaCosmetics';
 import {
   canAccessTournamentStage,
+  loadTournamentState,
   type CombatDifficultyId,
   type PendingWrongWordItem,
   type TournamentPhaseEvaluation,
@@ -118,16 +119,23 @@ import {
   getGachaCardById,
   type TacticalGachaState,
 } from '../data/tacticalGachaCards';
+import {
+  getTechUnlockSummary,
+  getUnitCampaignFunnelState,
+  recordTechLearningUnlock,
+  type TacticalTechSkillKey,
+  type TechUnlockSummaryItem,
+} from '../data/tacticalTechUnlockEngine';
+import { getUnitMissionDraftStatus } from '../data/unitMissionConfig';
 import { VOCAB_LIST } from '../data/vocab';
 import {
   getUnitGoldenSentences,
   resolveGradeBand,
 } from '../engine/parametricGrammarEngine';
-import {
-  TacticalRange3D,
-  type GameMode3D,
-  type Range3DMode,
-  type RangeShotEvent,
+import type {
+  GameMode3D,
+  Range3DMode,
+  RangeShotEvent,
 } from '../game3d/TacticalRange3D';
 import type { RoamArenaResult } from '../game3d/TacticalRoamArena3D';
 import type {
@@ -167,10 +175,11 @@ import {
   isWeChatMpLearningMode,
   sanitizeTacticalCopyForMp,
 } from '../utils/mpCompliance';
-import { SFX, speakEnglish } from '../utils/sound';
+import { SFX, speakEnglish, speakWordEnZh } from '../utils/sound';
 import { getTodayKey } from '../utils/storage';
 import { splitSyllables } from '../utils/syllables';
-import { QuickChargeModal } from './QuickChargeModal';
+import type { AmmoReloadResult } from './AmmoReloadModal';
+import { TacticalSkeletonLoader } from './TacticalSkeletonLoader';
 import {
   IconBolt,
   IconBow,
@@ -309,8 +318,17 @@ function formatUnlockCheckForMp(text: string): string {
   return sanitizeTacticalCopyForMp(result);
 }
 
+const TacticalRange3D = lazy(() =>
+  import('../game3d/TacticalRange3D').then((m) => ({ default: m.TacticalRange3D }))
+);
 const TacticalRoamArena3D = lazy(() =>
   import('../game3d/TacticalRoamArena3D').then((m) => ({ default: m.TacticalRoamArena3D }))
+);
+const QuickChargeModal = lazy(() =>
+  import('./QuickChargeModal').then((m) => ({ default: m.QuickChargeModal }))
+);
+const AmmoReloadModal = lazy(() =>
+  import('./AmmoReloadModal').then((m) => ({ default: m.AmmoReloadModal }))
 );
 const TacticalTrialModal = lazy(() =>
   import('./TacticalTrialModal').then((m) => ({ default: m.TacticalTrialModal }))
@@ -369,6 +387,10 @@ interface WordBreakthroughProps {
   onClaimDailyFullReward: () => void;
   onRecordSortie: () => void;
   onNavigateTab: (tab: NavTab) => void;
+  onOpenUnitFullMission?: (sectorId: SectorId) => void;
+  onTechSkillCompleted?: (skill: TacticalTechSkillKey) => void;
+  onNavigateStudyTab?: (tab: 'grammar' | 'listening' | 'haidian' | 'writing' | 'ops') => void;
+  onNonVocabGemEarned?: (source: 'grammar' | 'listening' | 'reading' | 'writing') => void;
   onBuyOrEquipWeapon: (weaponId: string) => void;
   onRecordAnswer: (payload: {
     dimension: SkillDimension;
@@ -573,6 +595,10 @@ export function WordBreakthrough({
   onClaimDailyFullReward,
   onRecordSortie,
   onNavigateTab,
+  onOpenUnitFullMission,
+  onTechSkillCompleted,
+  onNavigateStudyTab,
+  onNonVocabGemEarned,
   onBuyOrEquipWeapon,
   onRecordAnswer,
   onCompleteSquad,
@@ -588,6 +614,24 @@ export function WordBreakthrough({
   const [phase, setPhase] = useState<SquadPhase>('map');
   const [squadTitle, setSquadTitle] = useState('第 1 关 · 先遣侦察');
   const [isBossRun, setIsBossRun] = useState(false);
+
+  // v22 Live Home 3D Range Learning Drill, Magazine Ammo & Tech Unlock Tree state
+  const [lobbyAmmo, setLobbyAmmo] = useState<number>(6);
+  const [lobbyOvercharge, setLobbyOvercharge] = useState<boolean>(false);
+  const [lobbyDrillStreak, setLobbyDrillStreak] = useState<number>(0);
+  const [showAmmoReloadModal, setShowAmmoReloadModal] = useState<boolean>(false);
+  const [showTechTreeModal, setShowTechTreeModal] = useState<boolean>(false);
+  const [techTick, setTechTick] = useState<number>(0);
+  const lobbyDrillTimerRef = useRef<number | null>(null);
+  const [lobbyDrillRound, setLobbyDrillRound] = useState<{
+    scopeKey: string;
+    targetWord: VocabWord;
+    options: VocabWord[];
+    correctIdx: number;
+    revealLane: number | null;
+    destroyedLane: number | null;
+    feedback: string | null;
+  } | null>(null);
 
   // Systematic 5-Stage Campaign, Skins, Pre-Stage Reviews & Local Record State
   const [activeStage, setActiveStage] = useState<StageIndex>(() =>
@@ -2880,14 +2924,390 @@ export function WordBreakthrough({
   const loadoutBonuses = loadoutSnapshot.bonuses;
   const dailySynergy = loadoutSnapshot.synergy;
 
+  // v22 Tactical Tech Unlock Summary & Unmissable Unit Final-Assault Funnel
+  const techRefreshKey = `${accountId}:${techTick}:${loadoutRefreshKey}:${tournamentEvals.length}`;
+  const techSummary = useMemo(() => {
+    void techRefreshKey;
+    return getTechUnlockSummary(accountId);
+  }, [accountId, techRefreshKey]);
+
+  const tournamentProgress = useMemo(() => {
+    void techRefreshKey;
+    return loadTournamentState(accountId);
+  }, [accountId, techRefreshKey]);
+
+  const unitPassThresholdPct = tournamentProgress.examConfig?.passScoreThreshold || 90;
+  const unitFunnel = useMemo(
+    () =>
+      getUnitCampaignFunnelState(
+        sector,
+        tournamentProgress,
+        unitPassThresholdPct,
+        lobbyDrillStreak,
+        dailySynergy.activeDimensions.length
+      ),
+    [sector, tournamentProgress, unitPassThresholdPct, lobbyDrillStreak, dailySynergy.activeDimensions.length]
+  );
+
+  const unitDraftStatus = useMemo(() => {
+    void techRefreshKey;
+    return getUnitMissionDraftStatus(accountId, sector);
+  }, [accountId, sector, techRefreshKey]);
+
+  const launchUnitMission = useCallback(
+    (targetSector: SectorId = sector) => {
+      SFX.click();
+      setOpsDrawerTab(null);
+      setShowModeStageSheet(false);
+      setShowTechTreeModal(false);
+      if (onOpenUnitFullMission) {
+        onOpenUnitFullMission(targetSector);
+      } else if (typeof window !== 'undefined') {
+        window.dispatchEvent(
+          new CustomEvent('apex-open-unit-mission', { detail: { sectorId: targetSector } })
+        );
+      }
+    },
+    [onOpenUnitFullMission, sector]
+  );
+
+  const triggerLocalTechUnlock = useCallback(
+    (skill: TacticalTechSkillKey) => {
+      const newlyUnlocked = recordTechLearningUnlock(accountId, skill);
+      setTechTick((n) => n + 1);
+      if (newlyUnlocked) {
+        SFX.attachmentInstall();
+        showCallout(
+          mpLearning ? `新能力已解锁：${newlyUnlocked.mpName}` : `新战术功能已解锁：${newlyUnlocked.name}`,
+          mpLearning ? newlyUnlocked.mpBenefit : newlyUnlocked.benefit,
+          'gold',
+          2800
+        );
+      }
+      onTechSkillCompleted?.(skill);
+    },
+    [accountId, mpLearning, onTechSkillCompleted, showCallout]
+  );
+
+  const lobbyScopeKey = `${accountId}:${sector}:${curriculum.edition}:${curriculum.currentGrade}:${curriculum.currentSemester}`;
+
+  const buildNextLobbyDrillRound = useCallback(
+    (avoidWordId?: string, avoidCorrectIdx?: number, deterministicSeed?: number) => {
+      const srcPool = unitWords.length >= 4 ? unitWords : activeVocabPool;
+      const pool = srcPool.length >= 4 ? srcPool : VOCAB_LIST;
+      const unmastered = pool.filter(
+        (w) => w.id !== avoidWordId && (state.vocabMastery[w.id]?.recognitionHits || 0) < 2
+      );
+      const candidates =
+        unmastered.length > 0 ? unmastered : pool.filter((w) => w.id !== avoidWordId);
+      const pickPool = candidates.length > 0 ? candidates : pool;
+      const pickIdx =
+        typeof deterministicSeed === 'number'
+          ? Math.abs(deterministicSeed) % pickPool.length
+          : Math.floor(Math.random() * pickPool.length);
+      const targetWord = pickPool[pickIdx] || pool[0];
+      const distractors = pickSmartVocabDistractors(targetWord, pool, 3, {
+        modality: 'zh2en',
+        fallbackPool: activeVocabPool,
+        seed: deterministicSeed,
+      });
+      const rawOptions = [targetWord, ...distractors];
+      const sh = shuffleOptionsBalanced(
+        rawOptions.map((w) => w.word),
+        0,
+        `lobby-range:${sector}:${targetWord.id}`,
+        { avoidAnswerIndex: avoidCorrectIdx, seed: deterministicSeed }
+      );
+      const options = sh.originalOptionOrder.map((origIdx) => rawOptions[origIdx] || targetWord);
+      return {
+        scopeKey: lobbyScopeKey,
+        targetWord,
+        options,
+        correctIdx: sh.answerIndex,
+        revealLane: null,
+        destroyedLane: null,
+        feedback: null,
+      };
+    },
+    [activeVocabPool, lobbyScopeKey, sector, state.vocabMastery, unitWords]
+  );
+
+  const defaultLobbyDrillRound = useMemo(() => {
+    let h = 17;
+    for (let i = 0; i < lobbyScopeKey.length; i += 1) {
+      h = (h * 31 + lobbyScopeKey.charCodeAt(i)) | 0;
+    }
+    return buildNextLobbyDrillRound(undefined, undefined, Math.abs(h) + 7);
+  }, [buildNextLobbyDrillRound, lobbyScopeKey]);
+
+  const activeLobbyDrillRound =
+    lobbyDrillRound && lobbyDrillRound.scopeKey === lobbyScopeKey
+      ? lobbyDrillRound
+      : defaultLobbyDrillRound;
+
+  useEffect(() => {
+    return () => {
+      if (lobbyDrillTimerRef.current !== null) {
+        window.clearTimeout(lobbyDrillTimerRef.current);
+        lobbyDrillTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  // Desktop `R` shortcut in Lobby opens 3-question Quick Ammo Reload modal
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.code !== 'KeyR') return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (phase !== 'map' || showArsenal) return;
+      if (
+        showAmmoReloadModal ||
+        showTechTreeModal ||
+        Boolean(quickChargeSlot) ||
+        Boolean(activeTrial) ||
+        showWordPicker ||
+        showEnvModal ||
+        showK12Modal ||
+        isDailyPlanOpen ||
+        isGachaModalOpen ||
+        Boolean(opsDrawerTab) ||
+        showModeStageSheet
+      ) {
+        return;
+      }
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      e.preventDefault();
+      SFX.click();
+      setShowAmmoReloadModal(true);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    phase,
+    showArsenal,
+    showAmmoReloadModal,
+    showTechTreeModal,
+    quickChargeSlot,
+    activeTrial,
+    showWordPicker,
+    showEnvModal,
+    showK12Modal,
+    isDailyPlanOpen,
+    isGachaModalOpen,
+    opsDrawerTab,
+    showModeStageSheet,
+  ]);
+
+  const lobbyTargetLabels = useMemo(() => {
+    if (!activeLobbyDrillRound) return [];
+    return activeLobbyDrillRound.options.map((optWord, idx) => ({
+      id: `lobby-${activeLobbyDrillRound.targetWord.id}-${idx}`,
+      word: optWord.word,
+      destroyed: activeLobbyDrillRound.destroyedLane === idx,
+      empDisabled: false,
+    }));
+  }, [activeLobbyDrillRound]);
+
+  const handleLobbyRangeShoot = useCallback(
+    (idx: number, isHeadshot: boolean) => {
+      const round = activeLobbyDrillRound;
+      if (!round) return;
+      if (round.revealLane !== null || round.destroyedLane !== null) return;
+      if (lobbyAmmo <= 0) {
+        SFX.ammoEmpty();
+        showCallout(
+          mpLearning ? '晶匣已空' : '弹匣空仓！',
+          mpLearning ? '完成 3 题快速充能立即满格' : '完成 3 题快速压弹立即满匣上弹',
+          'danger',
+          1800
+        );
+        setShowAmmoReloadModal(true);
+        return;
+      }
+
+      const nextAmmo = Math.max(0, lobbyAmmo - 1);
+      setLobbyAmmo(nextAmmo);
+      if (nextAmmo === 0) {
+        setLobbyOvercharge(false);
+      }
+
+      const target = round.targetWord;
+      const isHit = idx === round.correctIdx;
+
+      if (isHit) {
+        const nextStreak = lobbyDrillStreak + 1;
+        setLobbyDrillStreak(nextStreak);
+        SFX.hit(Math.min(8, nextStreak));
+        if (isHeadshot) SFX.headshot();
+        speakWordEnZh(target.word, target.zh, { rate: state.speechRate });
+
+        const baseReward = isHeadshot || lobbyOvercharge ? 40 : 25;
+        const isFiveStreakBurst = nextStreak > 0 && nextStreak % 5 === 0;
+        const totalCoins = baseReward + (isFiveStreakBurst ? 120 : 0);
+
+        onRecordAnswer({
+          dimension: 'vocab',
+          correct: true,
+          vocabId: target.id,
+          vocabMode: 'recognition',
+          vocabModality: 'zh2en',
+          coinsBonus: totalCoins,
+        });
+
+        setLobbyDrillRound({
+          ...round,
+          destroyedLane: idx,
+          revealLane: idx,
+          feedback: `命中 ${target.word}（${target.zh}）+${totalCoins} 币`,
+        });
+
+        if (isFiveStreakBurst) {
+          SFX.attachmentInstall();
+          showCallout(
+            mpLearning ? '星阵五连共振激励!' : '靶场神枪手补给激励 (+120 星币)',
+            !unitFunnel.step3UnitExamPassed
+              ? `状态拉满！随时可出征 ${sectorInfo.unitLabel} 六幕总攻赢传奇金箱`
+              : `连续 5 发精准命中！+120 星盾币已自动入账`,
+            'gold',
+            2600
+          );
+        }
+
+        if (lobbyDrillTimerRef.current !== null) {
+          window.clearTimeout(lobbyDrillTimerRef.current);
+        }
+        lobbyDrillTimerRef.current = window.setTimeout(() => {
+          lobbyDrillTimerRef.current = null;
+          setLobbyDrillRound(buildNextLobbyDrillRound(target.id, round.correctIdx));
+        }, 650);
+      } else {
+        SFX.damage();
+        setLobbyDrillStreak(0);
+        speakWordEnZh(target.word, target.zh, { rate: Math.min(0.82, state.speechRate) });
+        onRecordAnswer({
+          dimension: 'vocab',
+          correct: false,
+          vocabId: target.id,
+          vocabMode: 'recognition',
+          vocabModality: 'zh2en',
+          coinsBonus: 0,
+        });
+
+        setLobbyDrillRound({
+          ...round,
+          revealLane: round.correctIdx,
+          feedback: `正确目标：${target.word}（${target.zh}）`,
+        });
+
+        if (lobbyDrillTimerRef.current !== null) {
+          window.clearTimeout(lobbyDrillTimerRef.current);
+        }
+        lobbyDrillTimerRef.current = window.setTimeout(() => {
+          lobbyDrillTimerRef.current = null;
+          setLobbyDrillRound(buildNextLobbyDrillRound(target.id, round.correctIdx));
+        }, 950);
+      }
+    },
+    [
+      activeLobbyDrillRound,
+      buildNextLobbyDrillRound,
+      lobbyAmmo,
+      lobbyDrillStreak,
+      lobbyOvercharge,
+      mpLearning,
+      onRecordAnswer,
+      sectorInfo.unitLabel,
+      showCallout,
+      state.speechRate,
+      unitFunnel.step3UnitExamPassed,
+    ]
+  );
+
+  const handleAmmoReloadComplete = useCallback(
+    (result: AmmoReloadResult) => {
+      setShowAmmoReloadModal(false);
+      setLobbyAmmo(Math.max(1, result.roundsLoaded || 6));
+      setLobbyOvercharge(result.perfectOvercharge);
+      if (result.perfectOvercharge) {
+        SFX.activeReloadSuccess();
+      } else {
+        SFX.attachmentInstall();
+      }
+      emitRangeShot(0, true, { loadMag: true, overdrive: result.perfectOvercharge });
+      if (result.bonusCoins > 0) {
+        onRecordAnswer({
+          dimension: 'vocab',
+          correct: true,
+          vocabId: result.newlyMasteredWordIds[0],
+          vocabMode: 'recognition',
+          coinsBonus: result.bonusCoins,
+        });
+      }
+      triggerLocalTechUnlock('range_reload');
+      showCallout(
+        result.perfectOvercharge
+          ? mpLearning
+            ? '3/3 满格超频充能 (+25% 星力)!'
+            : '3/3 满匣金色穿甲弹 (+25% 火力)!'
+          : mpLearning
+            ? '星能晶匣已满格充能!'
+            : `弹匣已满 (${result.roundsLoaded}/6) · 实弹就绪!`,
+        `获得 +${result.bonusCoins} 星盾币 · 点击 3D 钢靶继续精准学习`,
+        result.perfectOvercharge ? 'gold' : 'cyan',
+        2400
+      );
+    },
+    [emitRangeShot, mpLearning, onRecordAnswer, showCallout, triggerLocalTechUnlock]
+  );
+
+  const handleOpenTechTask = useCallback(
+    (item: TechUnlockSummaryItem) => {
+      SFX.click();
+      setShowTechTreeModal(false);
+      if (item.skill === 'range_reload') {
+        setShowAmmoReloadModal(true);
+        return;
+      }
+      if (item.skill === 'unit_exam') {
+        launchUnitMission(sector);
+        return;
+      }
+      if (item.skill === 'grammar') {
+        setQuickChargeSlot('barrel_grammar');
+        return;
+      }
+      if (item.skill === 'listening') {
+        setQuickChargeSlot('radar_listening');
+        return;
+      }
+      if (item.skill === 'reading') {
+        setQuickChargeSlot('optic_reading');
+        return;
+      }
+      if (item.skill === 'writing') {
+        setQuickChargeSlot('core_writing');
+        return;
+      }
+      if (onNavigateStudyTab) {
+        onNavigateStudyTab(item.targetTab === 'ops' ? 'ops' : 'grammar');
+      }
+    },
+    [launchUnitMission, onNavigateStudyTab, sector]
+  );
+
+  const isLobbyRangeActive = phase === 'map' && !showArsenal;
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
       {phase === 'roam_arena' ? (
         <Suspense
           fallback={
-            <div className="panel" style={{ padding: 36, textAlign: 'center', color: 'var(--text-muted)' }}>
-              3D 战区空降加载中...
-            </div>
+            <TacticalSkeletonLoader
+              variant="stage3d"
+              label={mpLearning ? '3D 星域探索初始化中...' : '3D 战区空降加载中...'}
+              sublabel="正在同步场景模型与战术补给箱"
+            />
           }
         >
           <TacticalRoamArena3D
@@ -2937,50 +3357,73 @@ export function WordBreakthrough({
           data-phase={phase}
           data-arsenal={showArsenal ? '1' : '0'}
         >
-          <TacticalRange3D
-            weapon={activeRangeWeapon}
-            skinId={activeDisplaySkinId}
-            deltaSkinId={activeDisplayDeltaSkinId}
-            charmId={activeDisplayCharmId}
-            sprayId={activeDisplaySprayId}
-            loadoutLevels={loadoutBonuses.levels}
-            mapId={envPrefs.mapId}
-            weatherId={envPrefs.weatherId}
-            mode={range3DMode}
-            gameMode={gameMode === 'roam' ? 'range' : gameMode}
-            targetLabels={active3DTargets}
-            armorPct={armorPct}
-            vaultTier={vaultTier}
-            vaultBreached={vaultBreached}
-            towerHpPct={towerHpPct}
-            urgency={snipeUrgency}
-            slowMoActive={slowMoActive}
-            overdriveActive={combo >= 3}
-            shotEvent={shotEvent}
-            adsActive={adsActive}
-            onToggleAds={(nextAds) => {
-              SFX.click();
-              setAdsActive(nextAds);
-            }}
-            onFreeFireHit={(isHead) => {
-              setLobbyHits((h) => h + 1);
-              if (isHead) {
-                setLobbyHeadshots((hs) => hs + 1);
-                triggerKillstreak(1, true);
-              }
-            }}
-            onShootTargetIndex={(idx, isHeadshot) => {
-              if (phase === 'snipe' && currentSnipeQuestion && idx < currentSnipeQuestion.options.length) {
-                handleSnipeChoice(idx, isHeadshot);
-              } else if (
-                phase === 'context' &&
-                currentContextQuestion &&
-                idx < currentContextQuestion.options.length
-              ) {
-                handleContextChoice(idx, isHeadshot);
-              }
-            }}
-          />
+          <Suspense
+            fallback={
+              <TacticalSkeletonLoader
+                variant="stage3d"
+                label={mpLearning ? '3D 星能词阵台启动中...' : '3D 实弹战术靶场启动中...'}
+                sublabel="零卡顿引擎渲染预热"
+              />
+            }
+          >
+            <TacticalRange3D
+              weapon={activeRangeWeapon}
+              skinId={activeDisplaySkinId}
+              deltaSkinId={activeDisplayDeltaSkinId}
+              charmId={activeDisplayCharmId}
+              sprayId={activeDisplaySprayId}
+              loadoutLevels={loadoutBonuses.levels}
+              mapId={envPrefs.mapId}
+              weatherId={envPrefs.weatherId}
+              mode={range3DMode}
+              gameMode={gameMode === 'roam' ? 'range' : gameMode}
+              targetLabels={isLobbyRangeActive ? lobbyTargetLabels : active3DTargets}
+              lobbyAmmo={isLobbyRangeActive ? lobbyAmmo : undefined}
+              lobbyRevealLane={isLobbyRangeActive ? activeLobbyDrillRound?.revealLane ?? null : null}
+              onDryFire={() => {
+                showCallout(
+                  mpLearning ? '晶匣已空' : '弹匣空仓！',
+                  mpLearning ? '完成 3 题快速充能立即满格' : '完成 3 题快速压弹立即满匣上弹',
+                  'danger',
+                  1800
+                );
+                setShowAmmoReloadModal(true);
+              }}
+              armorPct={armorPct}
+              vaultTier={vaultTier}
+              vaultBreached={vaultBreached}
+              towerHpPct={towerHpPct}
+              urgency={snipeUrgency}
+              slowMoActive={slowMoActive}
+              overdriveActive={combo >= 3 || (isLobbyRangeActive && lobbyOvercharge)}
+              shotEvent={shotEvent}
+              adsActive={adsActive}
+              onToggleAds={(nextAds) => {
+                SFX.click();
+                setAdsActive(nextAds);
+              }}
+              onFreeFireHit={(isHead) => {
+                setLobbyHits((h) => h + 1);
+                if (isHead) {
+                  setLobbyHeadshots((hs) => hs + 1);
+                  triggerKillstreak(1, true);
+                }
+              }}
+              onShootTargetIndex={(idx, isHeadshot) => {
+                if (isLobbyRangeActive) {
+                  handleLobbyRangeShoot(idx, isHeadshot);
+                } else if (phase === 'snipe' && currentSnipeQuestion && idx < currentSnipeQuestion.options.length) {
+                  handleSnipeChoice(idx, isHeadshot);
+                } else if (
+                  phase === 'context' &&
+                  currentContextQuestion &&
+                  idx < currentContextQuestion.options.length
+                ) {
+                  handleContextChoice(idx, isHeadshot);
+                }
+              }}
+            />
+          </Suspense>
 
           {/* FLOATING KILLSTREAK / HEADSHOT / SKILL ANNOUNCER */}
           {killstreakBanner && (
@@ -3213,9 +3656,229 @@ export function WordBreakthrough({
             </div>
           </div>
 
-          {/* SLEEK FLAGSHIP LOBBY LAUNCH BAR + RAZOR-THIN 4-SLOT LOADOUT STRIP */}
+          {/* v22 LIVE HOME 3D RANGE LEARNING DRILL RIBBON + MAGAZINE AMMO + TECH TREE */}
+          {isLobbyRangeActive && activeLobbyDrillRound && (
+            <div id="lobby-range-drill-bar" role="region" aria-label="3D 实弹靶场词汇训练条">
+              <div
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 6,
+                  minWidth: 0,
+                  flexShrink: 0,
+                }}
+              >
+                <Crosshair size={13} style={{ color: '#E2B86B', flexShrink: 0 }} />
+                <span
+                  style={{
+                    fontWeight: 800,
+                    color: '#F4F6FA',
+                    whiteSpace: 'nowrap',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    maxWidth: 210,
+                  }}
+                >
+                  {activeLobbyDrillRound.feedback
+                    ? activeLobbyDrillRound.feedback
+                    : mpLearning
+                      ? `锁定「${activeLobbyDrillRound.targetWord.zh}」`
+                      : `命中「${activeLobbyDrillRound.targetWord.zh}」`}
+                </span>
+                <button
+                  type="button"
+                  aria-label="播放目标单词读音"
+                  title="播放读音提示"
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    width: 24,
+                    height: 24,
+                    borderRadius: 6,
+                    border: '1px solid rgba(255, 255, 255, 0.14)',
+                    background: 'rgba(255, 255, 255, 0.06)',
+                    color: '#E2B86B',
+                    cursor: 'pointer',
+                    flexShrink: 0,
+                    padding: 0,
+                  }}
+                  onClick={() => {
+                    SFX.click();
+                    speakEnglish(activeLobbyDrillRound.targetWord.word, state.speechRate);
+                  }}
+                >
+                  <Volume2 size={12} />
+                </button>
+              </div>
+
+              <button
+                id="btn-range-ammo-reload"
+                type="button"
+                className={`${lobbyAmmo === 0 ? 'is-empty' : ''}${
+                  lobbyOvercharge ? ' is-overcharged' : ''
+                }`.trim()}
+                onClick={() => {
+                  SFX.click();
+                  setShowAmmoReloadModal(true);
+                }}
+                title={
+                  mpLearning
+                    ? '点击完成 3 题快速充能（快捷键 R）'
+                    : '点击完成 3 题学习快速压弹，3/3全对触发 +25% 金色穿甲弹（快捷键 R）'
+                }
+              >
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }} aria-hidden="true">
+                  {Array.from({ length: 6 }, (_, i) => (
+                    <span
+                      key={i}
+                      className={`ammo-pip${i < lobbyAmmo ? ' loaded' : ''}${
+                        lobbyOvercharge && i < lobbyAmmo ? ' overcharged' : ''
+                      }`}
+                    />
+                  ))}
+                </span>
+                <span>
+                  {mpLearning
+                    ? `星能 ${lobbyAmmo}/6 · 充能`
+                    : `实弹 ${lobbyAmmo}/6 · 上子弹`}
+                </span>
+              </button>
+
+              <span
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 4,
+                  padding: '3px 7px',
+                  borderRadius: 7,
+                  background: 'rgba(226, 184, 107, 0.10)',
+                  border: '1px solid rgba(226, 184, 107, 0.28)',
+                  color: '#F0CF8E',
+                  fontFamily: 'var(--font-mono)',
+                  fontSize: 11,
+                  fontWeight: 800,
+                  whiteSpace: 'nowrap',
+                  flexShrink: 0,
+                }}
+                title="连续精准命中 5 个英文标靶即触发 +120 星盾币补给激励"
+              >
+                <Flame size={11} style={{ color: '#E2B86B', flexShrink: 0 }} />
+                <span>连中 {lobbyDrillStreak % 5}/5 · +120币</span>
+              </span>
+
+              <button
+                id="btn-open-tech-tree"
+                type="button"
+                onClick={() => {
+                  SFX.click();
+                  setShowTechTreeModal(true);
+                }}
+                title="查看 6 项核心战术功能解锁进度，完成对应学科任务永久解锁"
+              >
+                <Zap size={11} style={{ color: '#E2B86B', flexShrink: 0 }} />
+                <span>
+                  技能 {techSummary.unlockedCount}/{techSummary.totalCount}
+                </span>
+              </button>
+
+              <button
+                id="btn-lobby-open-gem-vault"
+                type="button"
+                onClick={() => {
+                  SFX.click();
+                  if (typeof window !== 'undefined') {
+                    window.dispatchEvent(new CustomEvent('apex-open-gem-vault'));
+                  }
+                }}
+                title={
+                  mpLearning
+                    ? '精工宝石库：完成语法、听力、阅读、写作与六幕总攻专属掉落，兑换顶级星能典藏'
+                    : '精工钛金宝石库：非单词学科专属掉落，兑换顶级军械与战术涂装'
+                }
+              >
+                <Gem size={11} style={{ color: '#67E8F9', flexShrink: 0 }} />
+                <span>宝石库</span>
+              </button>
+            </div>
+          )}
+
+          {/* SLEEK FLAGSHIP LOBBY LAUNCH BAR + UNIT FINAL-ASSAULT FUNNEL + 4-SLOT LOADOUT STRIP */}
           {phase === 'map' && !showArsenal && (
             <div className="range3d-lobby-dock lobby-dock-v18">
+              {/* v22 Unmissable Single-Strip Unit 6-Act Total Assault Funnel Banner */}
+              <div id="lobby-unit-mission-banner" role="region" aria-label="当前单元六幕总攻引导条">
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 8,
+                    minWidth: 0,
+                    flex: '1 1 auto',
+                    overflow: 'hidden',
+                  }}
+                >
+                  <span
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 4,
+                      whiteSpace: 'nowrap',
+                      flexShrink: 0,
+                      color: '#9AA6B8',
+                      fontWeight: 700,
+                    }}
+                  >
+                    <span style={{ color: unitFunnel.step1RangeReady ? '#34D399' : '#9AA6B8' }}>
+                      靶场热身
+                    </span>
+                    <span style={{ opacity: 0.45 }}>→</span>
+                    <span style={{ color: unitFunnel.step2LoadoutReady ? '#34D399' : '#9AA6B8' }}>
+                      配件充能
+                    </span>
+                    <span style={{ opacity: 0.45 }}>→</span>
+                    <strong style={{ color: unitFunnel.step3UnitExamPassed ? '#34D399' : '#E2B86B' }}>
+                      {sectorInfo.unitLabel} 六幕总攻
+                    </strong>
+                  </span>
+                  <span
+                    style={{
+                      color: unitFunnel.step3UnitExamPassed ? '#34D399' : '#CBD4E1',
+                      fontSize: 11,
+                      fontWeight: 600,
+                      whiteSpace: 'nowrap',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                      minWidth: 0,
+                    }}
+                  >
+                    {unitDraftStatus?.hasDraft ? (
+                      `进行中 第${unitDraftStatus.currentSectionIndex + 1}/6幕`
+                    ) : unitFunnel.step3UnitExamPassed ? (
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                        <Check size={11} /> 已收复 {unitFunnel.bestScore}分
+                      </span>
+                    ) : (
+                      `冲 ${unitPassThresholdPct} 分领金箱+解锁下一单元`
+                    )}
+                  </span>
+                </div>
+                <button
+                  id="btn-launch-unit-mission"
+                  type="button"
+                  onClick={() => launchUnitMission(sector)}
+                >
+                  <Swords size={12} />
+                  <span>
+                    {unitDraftStatus?.hasDraft
+                      ? '继续总攻'
+                      : unitFunnel.step3UnitExamPassed
+                        ? '复盘冲满分'
+                        : '出征六幕总攻'}
+                  </span>
+                </button>
+              </div>
+
               {/* Razor-Thin 4-Slot Tactical Loadout Strip (1-Tap 90s Quick-Charge + Live Daily Synergy) */}
               <div id="lobby-loadout-strip" role="group" aria-label="四槽战术配件与全维协同">
                 {LOADOUT_SLOT_ORDER.map((slotId) => {
@@ -5145,6 +5808,25 @@ export function WordBreakthrough({
               )}
 
               <div style={{ display: 'flex', justifyContent: 'center', gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
+                {!unitFunnel.step3UnitExamPassed && (
+                  <button
+                    id="btn-summary-launch-unit-mission"
+                    type="button"
+                    className="btn btn-primary"
+                    style={{
+                      background: 'linear-gradient(135deg, #E2B86B 0%, #C8973E 100%)',
+                      color: '#0D1117',
+                      borderColor: '#E2B86B',
+                      fontWeight: 800,
+                    }}
+                    onClick={() => launchUnitMission(sector)}
+                  >
+                    <Swords size={15} />{' '}
+                    {mpLearning
+                      ? `星力已就绪 → 出征 ${sectorInfo.unitLabel} 六幕总攻（领星辉宝箱）`
+                      : `火力已就绪 → 出征 ${sectorInfo.unitLabel} 六幕总攻（领传奇金箱 + 2密匙）`}
+                  </button>
+                )}
                 {gameMode === 'roam' && lastRoamResult ? (
                   <>
                     {lastRoamResult.stageCleared &&
@@ -5486,7 +6168,7 @@ export function WordBreakthrough({
 
       {/* ==================== MANDATORY PRE-STAGE REVIEW & ESCALATING SKIN CLAIM TRIAL MODAL ==================== */}
       {activeTrial && (
-        <Suspense fallback={null}>
+        <Suspense fallback={<TacticalSkeletonLoader variant="modal" label="正在载入战术模块..." />}>
           <TacticalTrialModal
             mode={activeTrial.mode}
             title={activeTrial.title}
@@ -5675,7 +6357,7 @@ export function WordBreakthrough({
       )}
 
       {/* ==================== K12 CURRICULUM / DAILY FULL PLAN / DELTA GADGETS & STUDY DOCK MODALS ==================== */}
-      <Suspense fallback={null}>
+      <Suspense fallback={<TacticalSkeletonLoader variant="modal" label="正在载入战术模块..." />}>
         {showK12Modal && (
           <CurriculumSelectorModal
             accountId={accountId}
@@ -6605,37 +7287,223 @@ export function WordBreakthrough({
 
       {/* ==================== v21 90-SECOND ZERO-TYPING QUICK-CHARGE LOADOUT MODAL ==================== */}
       {quickChargeSlot && (
-        <QuickChargeModal
-          accountId={accountId}
-          slotId={quickChargeSlot}
-          unitId={sector}
-          gradeBand={activeGradeBand}
-          speechRate={state.speechRate}
-          onClose={() => setQuickChargeSlot(null)}
-          onChargeComplete={(chargedSlotId, launchSandboxAfter) => {
-            setQuickChargeSlot(null);
-            setLoadoutTick((n) => n + 1);
-            const meta = LOADOUT_SLOT_META[chargedSlotId];
-            showCallout(
-              mpLearning ? `${meta.mpName}已装配!` : `${meta.name}已装配上枪!`,
-              `${meta.skillLabel}充能完成 · 实时战力与 3D 外观已生效`,
-              'gold',
-              2400
-            );
-            if (launchSandboxAfter) {
-              if (gameMode === 'roam') {
-                launchCampaignStage(
-                  activeStage,
-                  selectedWordsList.length > 0 ? selectedWordsList : undefined
-                );
-              } else if (selectedIds.length > 0) {
-                launchSelectedWords(selectedIds.length > 5);
-              } else {
-                launchRandomFive(true);
+        <Suspense fallback={<TacticalSkeletonLoader variant="modal" label="正在载入快速充能..." />}>
+          <QuickChargeModal
+            accountId={accountId}
+            slotId={quickChargeSlot}
+            unitId={sector}
+            gradeBand={activeGradeBand}
+            speechRate={state.speechRate}
+            onClose={() => setQuickChargeSlot(null)}
+            onChargeComplete={(chargedSlotId, launchSandboxAfter) => {
+              setQuickChargeSlot(null);
+              setLoadoutTick((n) => n + 1);
+              const skillMap: Record<
+                LoadoutSlotId,
+                'grammar' | 'listening' | 'reading' | 'writing'
+              > = {
+                barrel_grammar: 'grammar',
+                radar_listening: 'listening',
+                optic_reading: 'reading',
+                core_writing: 'writing',
+              };
+              const completedNonVocabSkill = skillMap[chargedSlotId];
+              triggerLocalTechUnlock(completedNonVocabSkill);
+              onNonVocabGemEarned?.(completedNonVocabSkill);
+              const meta = LOADOUT_SLOT_META[chargedSlotId];
+              showCallout(
+                mpLearning ? `${meta.mpName}已装配!` : `${meta.name}已装配上枪!`,
+                `${meta.skillLabel}充能完成 · 实时战力与 3D 外观已生效`,
+                'gold',
+                2400
+              );
+              if (launchSandboxAfter) {
+                if (gameMode === 'roam') {
+                  launchCampaignStage(
+                    activeStage,
+                    selectedWordsList.length > 0 ? selectedWordsList : undefined
+                  );
+                } else if (selectedIds.length > 0) {
+                  launchSelectedWords(selectedIds.length > 5);
+                } else {
+                  launchRandomFive(true);
+                }
               }
-            }
-          }}
-        />
+            }}
+          />
+        </Suspense>
+      )}
+
+      {/* ==================== v22 3-QUESTION QUICK AMMO RELOAD MODAL (HOME 3D RANGE) ==================== */}
+      {showAmmoReloadModal && (
+        <Suspense
+          fallback={
+            <TacticalSkeletonLoader
+              variant="modal"
+              label={mpLearning ? '正在载入星能晶匣充能...' : '正在载入战术弹匣压弹...'}
+            />
+          }
+        >
+          <AmmoReloadModal
+            open={showAmmoReloadModal}
+            accountId={accountId}
+            sectorId={sector}
+            vocabPool={unitWords.length >= 4 ? unitWords : activeVocabPool}
+            speechRate={state.speechRate}
+            magCapacity={6}
+            isFirstUnlock={!techSummary.items.find((x) => x.skill === 'range_reload')?.unlocked}
+            onClose={() => setShowAmmoReloadModal(false)}
+            onComplete={handleAmmoReloadComplete}
+          />
+        </Suspense>
+      )}
+
+      {/* ==================== v22 TACTICAL TECH UNLOCK TREE DRAWER ==================== */}
+      {showTechTreeModal && (
+        <div
+          className="ops-prep-backdrop"
+          onClick={() => setShowTechTreeModal(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-label={mpLearning ? '星能核心能力图谱' : '战术技能解锁图谱'}
+        >
+          <div
+            id="tech-unlock-modal"
+            style={{ padding: '16px 18px 18px' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'flex-start',
+                justifyContent: 'space-between',
+                gap: 12,
+                paddingBottom: 12,
+                marginBottom: 14,
+                borderBottom: '1px solid rgba(255, 255, 255, 0.09)',
+              }}
+            >
+              <div>
+                <span className="tag tag-amber" style={{ fontSize: 11 }}>
+                  {mpLearning ? '星能核心成长 · 边学边解锁' : '战术功能解锁树 · 学习驱动装备'}
+                </span>
+                <h3 style={{ margin: '6px 0 2px', fontSize: 18, color: '#F4F6FA' }}>
+                  {mpLearning ? '核心能力解锁进度' : '战术技能解锁图谱'}（{techSummary.unlockedCount}/
+                  {techSummary.totalCount}）
+                </h3>
+                <p style={{ margin: 0, fontSize: 12.5, color: '#9AA6B8' }}>
+                  每完成 1 项新学科任务，立即永久解锁对应实战核心能力与增益
+                </p>
+              </div>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                aria-label="关闭技能解锁图谱"
+                onClick={() => {
+                  SFX.click();
+                  setShowTechTreeModal(false);
+                }}
+              >
+                <X size={15} />
+              </button>
+            </div>
+
+            <div className="tech-unlock-grid">
+              {techSummary.items.map((item) => {
+                const displayName = mpLearning ? item.mpName : item.name;
+                const displayCond = mpLearning ? item.mpUnlockCondition : item.unlockCondition;
+                const displayBenefit = mpLearning ? item.mpBenefit : item.benefit;
+                return (
+                  <div
+                    key={item.id}
+                    style={{
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 7,
+                      padding: '12px 13px',
+                      borderRadius: 11,
+                      background: item.unlocked
+                        ? 'rgba(20, 34, 31, 0.92)'
+                        : 'rgba(17, 22, 32, 0.94)',
+                      border: item.unlocked
+                        ? '1px solid rgba(52, 211, 153, 0.36)'
+                        : '1px solid rgba(255, 255, 255, 0.10)',
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 8,
+                      }}
+                    >
+                      <span
+                        style={{
+                          padding: '2px 7px',
+                          borderRadius: 6,
+                          fontSize: 10.5,
+                          fontWeight: 800,
+                          border: item.unlocked
+                            ? '1px solid rgba(52, 211, 153, 0.45)'
+                            : '1px solid rgba(226, 184, 107, 0.38)',
+                          color: item.unlocked ? '#34D399' : '#E2B86B',
+                          background: item.unlocked
+                            ? 'rgba(52, 211, 153, 0.10)'
+                            : 'rgba(226, 184, 107, 0.08)',
+                        }}
+                      >
+                        {item.skillLabel}
+                      </span>
+                      <span
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 4,
+                          fontSize: 11.5,
+                          fontWeight: 800,
+                          color: item.unlocked ? '#34D399' : '#9AA6B8',
+                        }}
+                      >
+                        {item.unlocked ? (
+                          <>
+                            <CheckCircle2 size={12} /> 已装备
+                          </>
+                        ) : (
+                          <>
+                            <Lock size={12} /> 待解锁
+                          </>
+                        )}
+                      </span>
+                    </div>
+
+                    <div style={{ fontSize: 14.5, fontWeight: 800, color: '#F4F6FA' }}>
+                      {displayName}
+                    </div>
+                    <div style={{ fontSize: 12.5, color: '#CBD4E1', lineHeight: 1.45 }}>
+                      {displayBenefit}
+                    </div>
+                    <div style={{ fontSize: 11.5, color: '#9AA6B8', lineHeight: 1.4 }}>
+                      解锁条件：{displayCond}
+                    </div>
+
+                    <div style={{ marginTop: 'auto', paddingTop: 4 }}>
+                      <button
+                        type="button"
+                        className={`btn btn-sm ${item.unlocked ? 'btn-secondary' : 'btn-primary'}`}
+                        style={{ width: '100%' }}
+                        onClick={() => handleOpenTechTask(item)}
+                      >
+                        {item.unlocked ? '再次训练巩固' : '去完成任务解锁'}
+                        <ArrowRight size={13} />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

@@ -2946,6 +2946,61 @@ export const SFX = {
       });
     });
   },
+  /** Crystalline frosted-glass & titanium bell harmonic triad for non-vocab gem drops (MP-safe) */
+  gemDrop(): void {
+    withAudioCtx((ctx) => {
+      // Shimmering A-major crystalline arpeggio (A5 -> C#6 -> E6 -> A6) + subtle glass overtone
+      playShapedTone(ctx, {
+        type: 'sine',
+        startFreq: 880.0,
+        duration: 0.26,
+        volume: 0.095,
+        attack: 0.004,
+        delay: 0,
+      });
+      playShapedTone(ctx, {
+        type: 'triangle',
+        startFreq: 1760.0,
+        duration: 0.16,
+        volume: 0.032,
+        attack: 0.003,
+        delay: 0.004,
+      });
+      playShapedTone(ctx, {
+        type: 'sine',
+        startFreq: 1108.73,
+        duration: 0.28,
+        volume: 0.09,
+        attack: 0.004,
+        delay: 0.068,
+      });
+      playShapedTone(ctx, {
+        type: 'sine',
+        startFreq: 1318.51,
+        duration: 0.34,
+        volume: 0.096,
+        attack: 0.004,
+        delay: 0.138,
+      });
+      playShapedTone(ctx, {
+        type: 'sine',
+        startFreq: 1760.0,
+        duration: 0.46,
+        volume: 0.088,
+        attack: 0.005,
+        delay: 0.21,
+        detune: 4,
+      });
+      playShapedTone(ctx, {
+        type: 'sine',
+        startFreq: 2637.02,
+        duration: 0.32,
+        volume: 0.028,
+        attack: 0.004,
+        delay: 0.215,
+      });
+    });
+  },
 };
 
 export interface DialogueTurn {
