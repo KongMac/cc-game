@@ -14575,6 +14575,302 @@ h1, h2, h3, h4 {
   }
 }
 
+/* ==========================================================================
+   PC WIDESCREEN LAYOUT OPTIMIZATION & IMMERSIVE FULLSCREEN STAGE
+   Desktop-only (>=1024px & >=1400px) + Fullscreen states (:fullscreen / .is-app-fullscreen / .is-stage-fullscreen)
+   Zero mobile (<=768px) metric changes · Zero new backdrop-filter blur
+   ========================================================================== */
+
+@media (min-width: 1024px) {
+  .app-shell {
+    width: 100%;
+  }
+
+  .top-hud-inner {
+    width: 100%;
+    max-width: min(1760px, 96vw);
+    padding-left: 20px;
+    padding-right: 20px;
+  }
+
+  .main-content {
+    width: 100%;
+    max-width: min(1680px, 95vw);
+    padding: 14px 20px 44px;
+  }
+
+  .lobby-container,
+  .grammar-lab-shell,
+  .academy-container,
+  .studio-container {
+    width: 100%;
+    max-width: 100%;
+  }
+
+  .global-main-shell {
+    width: 100%;
+    max-width: min(1680px, 95vw);
+    padding-left: 20px;
+    padding-right: 20px;
+  }
+
+  .range3d-stage-shell,
+  .range-stage,
+  .tactical-range-shell {
+    min-height: clamp(500px, 66vh, 780px);
+    height: clamp(560px, calc(100vh - 88px), 840px);
+  }
+
+  .range3d-stage-shell.combat-tall,
+  .range3d-stage-shell.roam3d-shell {
+    min-height: clamp(540px, 72vh, 840px);
+    height: clamp(600px, calc(100vh - 82px), 900px);
+  }
+
+  .range3d-lobby-dock {
+    padding-left: 18px;
+    padding-right: 18px;
+  }
+
+  .desktop-grid-2 {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 18px;
+  }
+
+  .desktop-grid-3 {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 18px;
+  }
+
+  .desktop-grid-4 {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 16px;
+  }
+}
+
+@media (min-width: 1400px) {
+  .top-hud-inner {
+    max-width: min(1840px, 96vw);
+    padding-left: 24px;
+    padding-right: 24px;
+  }
+
+  .main-content {
+    max-width: min(1840px, 96vw);
+    padding: 14px 24px 48px;
+  }
+
+  .global-main-shell {
+    max-width: min(1840px, 96vw);
+    padding-left: 24px;
+    padding-right: 24px;
+  }
+
+  .range3d-stage-shell,
+  .range-stage,
+  .tactical-range-shell {
+    min-height: clamp(580px, 72vh, 860px);
+    height: clamp(640px, calc(100vh - 84px), 940px);
+  }
+
+  .range3d-stage-shell.combat-tall,
+  .range3d-stage-shell.roam3d-shell {
+    min-height: clamp(620px, 76vh, 920px);
+    height: clamp(680px, calc(100vh - 78px), 980px);
+  }
+
+  .combat-arena {
+    grid-template-columns: minmax(0, 1fr) 340px;
+    gap: 22px;
+  }
+
+  .hero-ops {
+    min-height: 276px;
+  }
+
+  .hero-subtitle {
+    max-width: 760px;
+  }
+
+  .grammar-module-grid {
+    grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+    gap: 16px;
+  }
+
+  .desktop-grid-3 {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .desktop-grid-4 {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .grid-2,
+  .grid-3 {
+    gap: 18px;
+  }
+
+  .grid-4 {
+    gap: 16px;
+  }
+}
+
+/* ==================== Immersive Fullscreen App & 3D Stage ==================== */
+
+html:fullscreen,
+html.is-app-fullscreen {
+  background-color: #0a1019;
+  overflow-x: hidden;
+}
+
+html:fullscreen .app-shell,
+html.is-app-fullscreen .app-shell {
+  min-height: 100vh;
+  width: 100%;
+  max-width: none;
+}
+
+html:fullscreen .top-hud-inner,
+html.is-app-fullscreen .top-hud-inner {
+  max-width: 100%;
+  padding-left: 18px;
+  padding-right: 18px;
+}
+
+html:fullscreen .main-content,
+html.is-app-fullscreen .main-content {
+  max-width: 100%;
+  width: 100%;
+  padding: 8px 14px 16px;
+}
+
+html:fullscreen .global-main-shell,
+html.is-app-fullscreen .global-main-shell {
+  max-width: 100%;
+  width: 100%;
+}
+
+html:fullscreen .range3d-stage-shell,
+html.is-app-fullscreen .range3d-stage-shell,
+html:fullscreen .range3d-stage-shell.combat-tall,
+html.is-app-fullscreen .range3d-stage-shell.combat-tall,
+html:fullscreen .range3d-stage-shell.roam3d-shell,
+html.is-app-fullscreen .range3d-stage-shell.roam3d-shell,
+html:fullscreen .range-stage,
+html.is-app-fullscreen .range-stage,
+html:fullscreen .tactical-range-shell,
+html.is-app-fullscreen .tactical-range-shell {
+  height: calc(100vh - 68px);
+  min-height: calc(100vh - 68px);
+  max-height: calc(100vh - 68px);
+  border-radius: 10px;
+}
+
+/* Dedicated Edge-to-Edge 3D Stage Fullscreen (native element fullscreen or CSS fallback) */
+.range3d-stage-shell:fullscreen,
+.range3d-stage-shell.is-stage-fullscreen,
+.range-stage:fullscreen,
+.range-stage.is-stage-fullscreen,
+.tactical-range-shell:fullscreen,
+.tactical-range-shell.is-stage-fullscreen {
+  position: fixed;
+  inset: 0;
+  width: 100vw !important;
+  height: 100vh !important;
+  min-height: 100vh !important;
+  max-height: 100vh !important;
+  max-width: 100vw !important;
+  margin: 0 !important;
+  border-radius: 0 !important;
+  border: none !important;
+  z-index: 9999;
+  background: #0a1019;
+}
+
+.range3d-stage-shell:fullscreen .range3d-canvas-host,
+.range3d-stage-shell.is-stage-fullscreen .range3d-canvas-host,
+.range3d-stage-shell:fullscreen .range3d-webgl-mount,
+.range3d-stage-shell.is-stage-fullscreen .range3d-webgl-mount,
+.range3d-stage-shell:fullscreen canvas,
+.range3d-stage-shell.is-stage-fullscreen canvas {
+  width: 100% !important;
+  height: 100% !important;
+}
+
+/* ==================== Fullscreen Toggle Controls (0 backdrop-filter) ==================== */
+
+.hud-fullscreen-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-secondary);
+  flex-shrink: 0;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.hud-fullscreen-btn:hover {
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  border-color: var(--border-strong);
+}
+
+.hud-fullscreen-btn.is-active {
+  background: var(--accent-cyan-dim);
+  color: var(--accent-cyan);
+  border-color: rgba(56, 189, 248, 0.45);
+}
+
+.hud-fullscreen-btn:focus-visible,
+.range3d-fullscreen-btn:focus-visible {
+  outline: 2px solid var(--accent-cyan);
+  outline-offset: 2px;
+}
+
+.range3d-fullscreen-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 32px;
+  min-width: 32px;
+  padding: 0 9px;
+  border-radius: 8px;
+  background: rgba(11, 17, 27, 0.88);
+  border: 1px solid rgba(148, 175, 212, 0.28);
+  color: #e2ecf8;
+  font-family: var(--font-hud);
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+  pointer-events: auto;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.1s ease;
+}
+
+.range3d-fullscreen-btn:hover {
+  background: rgba(24, 36, 54, 0.94);
+  border-color: rgba(56, 189, 248, 0.55);
+  color: #ffffff;
+}
+
+.range3d-fullscreen-btn:active {
+  transform: scale(0.96);
+}
+
+.range3d-fullscreen-btn.is-active {
+  background: rgba(14, 48, 66, 0.92);
+  border-color: rgba(56, 189, 248, 0.72);
+  color: #7dd3fc;
+}
+
 
 
 

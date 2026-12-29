@@ -3,7 +3,7 @@ import { Crosshair } from 'lucide-react';
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import type { TacticalWeaponSpec } from '../data/gameCatalog';
-import type { DeltaMapId, DeltaWeatherId } from '../data/battlefieldMaps';
+import type { DeltaMapId, DeltaVehicleId, DeltaWeatherId } from '../data/battlefieldMaps';
 import {
   getDeltaSkinSpec,
   type WeaponCharmId,
@@ -28,11 +28,15 @@ import {
   animateAircraftRig,
   animateTankRig,
   buildAircraft3D,
+  buildArmoredBuggy3D,
+  buildOffroadJeep3D,
+  buildSnowmobile3D,
   buildTankBoss3D,
   createEmpC4DetonationFX,
   createFragExplosionFX,
   createReconPulseFX,
   createSmokeCloudFX,
+  type ShowcaseVehicleHandle3D,
   type TacticalFXHandle,
 } from './tacticalVehicles3D';
 import {
@@ -336,6 +340,7 @@ interface TacticalRange3DProps {
   loadoutLevels?: Partial<Record<WeaponLoadoutSlotId, number>>;
   mapId?: DeltaMapId;
   weatherId?: DeltaWeatherId;
+  vehicleId?: DeltaVehicleId;
   mode: Range3DMode;
   gameMode?: GameMode3D;
   targetLabels?: Range3DTargetLabel[];
@@ -771,6 +776,7 @@ export function TacticalRange3D({
   loadoutLevels,
   mapId = 'zero_dam',
   weatherId = 'clear_day',
+  vehicleId = 'none',
   mode,
   gameMode = 'range',
   targetLabels = [],
@@ -821,6 +827,7 @@ export function TacticalRange3D({
     loadoutLevels,
     mapId,
     weatherId,
+    vehicleId,
     mode,
     gameMode,
     targetLabels,
@@ -855,6 +862,7 @@ export function TacticalRange3D({
       loadoutLevels,
       mapId,
       weatherId,
+      vehicleId,
       mode,
       gameMode,
       targetLabels,
@@ -894,6 +902,7 @@ export function TacticalRange3D({
     ) => void;
     applyLoadout: (levels?: Partial<Record<WeaponLoadoutSlotId, number>>) => void;
     setEnvironment: (nextMapId: DeltaMapId, nextWeatherId: DeltaWeatherId) => void;
+    setVehicle: (nextVehicleId: DeltaVehicleId) => void;
     resetArmorCore: () => void;
     fireAtCurrentAim: () => void;
     addTouchLook: (dx: number, dy: number) => void;
@@ -1104,6 +1113,78 @@ export function TacticalRange3D({
     };
 
     setEnvironment(stateRef.current.mapId, stateRef.current.weatherId);
+
+    // ==================== EQUIPPED 3D VEHICLE TACTICAL TARMAC SHOWCASE ====================
+    const vehicleShowcaseAnchor = new THREE.Group();
+    vehicleShowcaseAnchor.name = 'equipped_vehicle_apron_anchor';
+    vehicleShowcaseAnchor.position.set(-7.6, 0, -15.6);
+    vehicleShowcaseAnchor.rotation.y = 0.56;
+    scene.add(vehicleShowcaseAnchor);
+
+    let currentVehicleId: DeltaVehicleId = 'none';
+    let equippedVehicleHandle: ShowcaseVehicleHandle3D | null = null;
+
+    const disposeEquippedVehicle = () => {
+      if (equippedVehicleHandle) {
+        vehicleShowcaseAnchor.remove(equippedVehicleHandle.root);
+        equippedVehicleHandle.dispose();
+        equippedVehicleHandle = null;
+      }
+    };
+
+    const setVehicle = (nextVehicleId: DeltaVehicleId) => {
+      const resolvedId: DeltaVehicleId = mpMode ? 'none' : nextVehicleId || 'none';
+      if (resolvedId === currentVehicleId && (resolvedId === 'none' || equippedVehicleHandle)) {
+        return;
+      }
+      currentVehicleId = resolvedId;
+      disposeEquippedVehicle();
+
+      if (resolvedId === 'none') return;
+
+      if (resolvedId === 'uaz_jeep') {
+        equippedVehicleHandle = buildOffroadJeep3D(0x84cc16);
+        equippedVehicleHandle.root.scale.setScalar(1.05);
+      } else if (resolvedId === 'armored_buggy') {
+        equippedVehicleHandle = buildArmoredBuggy3D(0xf59e0b);
+        equippedVehicleHandle.root.scale.setScalar(1.08);
+      } else if (resolvedId === 'snowmobile') {
+        equippedVehicleHandle = buildSnowmobile3D(0x38bdf8);
+        equippedVehicleHandle.root.scale.setScalar(1.18);
+      } else if (resolvedId === 'main_tank') {
+        const tankRig = buildTankBoss3D(0xf97316);
+        tankRig.shieldMesh.visible = false;
+        tankRig.root.scale.setScalar(0.92);
+        equippedVehicleHandle = {
+          root: tankRig.root,
+          update(_dt: number, t: number) {
+            tankRig.turretGroup.rotation.y = Math.sin(t * 0.45) * 0.28;
+            tankRig.hullGroup.position.y = Math.sin(t * 20) * 0.004;
+          },
+          dispose: tankRig.dispose,
+        };
+      } else if (resolvedId === 'stealth_gunship') {
+        const gunshipRig = buildAircraft3D('gunship', 0x38bdf8);
+        gunshipRig.shieldMesh.visible = false;
+        gunshipRig.root.scale.setScalar(0.86);
+        gunshipRig.root.position.y = 0.2;
+        equippedVehicleHandle = {
+          root: gunshipRig.root,
+          update(dt: number, t: number) {
+            if (gunshipRig.mainRotor) gunshipRig.mainRotor.rotation.y += dt * 7.5;
+            if (gunshipRig.tailRotor) gunshipRig.tailRotor.rotation.x += dt * 16;
+            gunshipRig.bodyGroup.position.y = Math.sin(t * 3.2) * 0.035;
+          },
+          dispose: gunshipRig.dispose,
+        };
+      }
+
+      if (equippedVehicleHandle) {
+        vehicleShowcaseAnchor.add(equippedVehicleHandle.root);
+      }
+    };
+
+    setVehicle(stateRef.current.vehicleId);
 
     // ==================== OPEN-AIR TACTICAL RANGE FOREGROUND DRESSING ====================
     const rangeEnvGroup = new THREE.Group();
@@ -2151,7 +2232,7 @@ export function TacticalRange3D({
           if (ev.hit) {
             rig.targetKnock = -1.46;
             rig.hitFlash = 0.7;
-            if (st.mode === 'lobby') rig.resetTimer = 1.45;
+            if (st.mode === 'lobby' && st.targetLabels.length === 0) rig.resetTimer = 1.45;
             spawnSparks(
               targetWorld,
               ev.headshot ? 0xfde047 : isRail ? 0x38bdf8 : 0xffc857,
@@ -2330,6 +2411,14 @@ export function TacticalRange3D({
         return;
       }
 
+      // In Home 3D Range live word-drill mode, delegate hit/miss judgment to WordBreakthrough
+      // (which drives authoritative green knock vs red deflection via shotEvent) so wrong targets
+      // are NEVER blindly knocked down as hits!
+      if (target.idx >= 0 && stateRef.current.targetLabels.length > 0 && stateRef.current.onShootTargetIndex) {
+        stateRef.current.onShootTargetIndex(target.idx, target.isHead);
+        return;
+      }
+
       SFX.weaponFire(stateRef.current.weapon.archetype);
       if (target.idx >= 0) {
         SFX.hit(target.isHead ? 5 : 2);
@@ -2382,6 +2471,7 @@ export function TacticalRange3D({
       applyCosmetics,
       applyLoadout,
       setEnvironment,
+      setVehicle,
       resetArmorCore,
       fireAtCurrentAim,
       addTouchLook,
@@ -2963,9 +3053,16 @@ export function TacticalRange3D({
         }
       }
 
+      // ==================== UPDATE EQUIPPED 3D VEHICLE SHOWCASE ====================
+      vehicleShowcaseAnchor.visible = curMode !== 'armory';
+      if (vehicleShowcaseAnchor.visible && equippedVehicleHandle) {
+        equippedVehicleHandle.update(rawDt, t);
+      }
+
       // ==================== UPDATE 4 FLYING 3D DRONES (SIEGE / EXTRACTION AMBUSH / TOWER MINIONS) ====================
       if (siegeWorld.dronesGroup.visible) {
         const isSniper50m = curMode === 'context';
+        const isLobbyFreeFire = curMode === 'lobby' && st.targetLabels.length === 0;
         const advanceZ = curMode === 'snipe' ? st.urgency * 3.6 : 0;
         const prefix = gMode === 'tower' ? 'MECH' : gMode === 'extraction' ? 'GUARD' : 'DRONE';
         const contextZ = gMode === 'extraction' ? -13.0 : gMode === 'tower' ? -17.2 : -22.5;
@@ -2979,7 +3076,17 @@ export function TacticalRange3D({
             r.rotation.z += rawDt * 22;
           });
 
-          if (!labelObj?.destroyed && !labelObj?.empDisabled && dr.crashing && curMode !== 'lobby') {
+          const prevDroneLabelId = (dr.root.userData.__lastLabelId as string | undefined) ?? '';
+          const nextDroneLabelId = labelObj?.id ?? '';
+          const droneLabelChanged = nextDroneLabelId !== '' && nextDroneLabelId !== prevDroneLabelId;
+          if (nextDroneLabelId !== prevDroneLabelId) {
+            dr.root.userData.__lastLabelId = nextDroneLabelId;
+          }
+
+          if (
+            (!isLobbyFreeFire && !labelObj?.destroyed && !labelObj?.empDisabled && dr.crashing) ||
+            (droneLabelChanged && dr.crashing)
+          ) {
             dr.crashing = false;
             dr.bodyGroup.rotation.set(0, 0, 0);
           }
@@ -2989,7 +3096,7 @@ export function TacticalRange3D({
             dr.root.position.addScaledVector(dr.crashVel, rawDt);
             dr.bodyGroup.rotation.x += rawDt * 6.5;
             dr.bodyGroup.rotation.z += rawDt * 8.2;
-            if (curMode === 'lobby' && dr.root.position.y < -1.5) {
+            if (isLobbyFreeFire && dr.root.position.y < -1.5) {
               dr.crashing = false;
               dr.bodyGroup.rotation.set(0, 0, 0);
               dr.root.position.set(dr.baseX, dr.baseY + 2, -16);
@@ -3123,10 +3230,31 @@ export function TacticalRange3D({
             hoveredTargetIdx === i && hoveredIsHead ? 0xfef08a : 0xffffff
           );
 
-          if (curMode === 'lobby' && rig.resetTimer > 0) {
-            rig.resetTimer -= rawDt;
-            if (rig.resetTimer <= 0) rig.targetKnock = 0;
-          } else if (curMode !== 'lobby') {
+          const isLobbyFreeFire = curMode === 'lobby' && st.targetLabels.length === 0;
+          const prevRigLabelId = (rig.root.userData.__lastLabelId as string | undefined) ?? '';
+          const nextRigLabelId = labelObj?.id ?? '';
+          const rigLabelChanged = nextRigLabelId !== '' && nextRigLabelId !== prevRigLabelId;
+          if (nextRigLabelId !== prevRigLabelId) {
+            rig.root.userData.__lastLabelId = nextRigLabelId;
+          }
+
+          if (isLobbyFreeFire) {
+            if (rig.resetTimer > 0) {
+              rig.resetTimer -= rawDt;
+              if (rig.resetTimer <= 0) rig.targetKnock = 0;
+            }
+          } else if (curMode === 'lobby') {
+            if (rigLabelChanged) {
+              rig.targetKnock = 0;
+              rig.resetTimer = 0;
+              rig.hitFlash = 0;
+              rig.knockAngle = Math.max(rig.knockAngle, -0.2);
+            } else if (labelObj?.destroyed || labelObj?.empDisabled) {
+              rig.targetKnock = -1.46;
+            } else if (rig.hitFlash <= 0) {
+              rig.targetKnock = 0;
+            }
+          } else {
             rig.targetKnock = labelObj?.destroyed || labelObj?.empDisabled ? -1.46 : 0;
           }
 
@@ -3309,6 +3437,7 @@ export function TacticalRange3D({
         envHandleRef.current.dispose();
         envHandleRef.current = null;
       }
+      disposeEquippedVehicle();
       for (const tr of tracers) {
         scene.remove(tr.mesh);
         (tr.mesh.material as THREE.Material).dispose();
@@ -3407,6 +3536,10 @@ export function TacticalRange3D({
   useEffect(() => {
     engineRef.current?.setEnvironment(mapId, weatherId);
   }, [mapId, weatherId]);
+
+  useEffect(() => {
+    engineRef.current?.setVehicle(vehicleId);
+  }, [vehicleId]);
 
   useEffect(() => {
     if (mode === 'spell' && (lastModeRef.current !== 'spell' || armorPct >= 99)) {

@@ -404,6 +404,7 @@ export function AmmoReloadModal({
       totalOverride?: number
     ) => {
       clearAdvanceTimer();
+      stopSpeech();
       const effectiveLen = totalOverride ?? rounds.length;
       const nextIdx = roundIdx + 1;
       if (nextIdx >= effectiveLen) {

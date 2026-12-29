@@ -41,6 +41,7 @@ export const KNOWN_ACCOUNT_STORAGE_PREFIXES: readonly string[] = [
   'apex_tech_unlocks_v22_',
   'apex_gem_vault_v22_',
   'apex_deep_mastery_v23_',
+  'apex_anticheat_v24_',
   ACCOUNT_AUTH_STORAGE_PREFIX,
   'starlight_atelier_v1_',
   'global_',

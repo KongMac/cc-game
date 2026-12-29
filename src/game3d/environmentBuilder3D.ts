@@ -694,8 +694,56 @@ function generateSkyDomeTexture(
     veiledSun.addColorStop(1, 'rgba(251, 191, 114, 0)');
     ctx.fillStyle = veiledSun;
     ctx.fillRect(0, 0, width, height * 0.6);
+  } else if (weather.id === 'dense_fog') {
+    // Layered silver-slate fog banks with diffused overcast sun glow
+    const fogBand = ctx.createLinearGradient(0, height * 0.25, 0, height * 0.65);
+    fogBand.addColorStop(0, 'rgba(186, 199, 210, 0)');
+    fogBand.addColorStop(0.55, 'rgba(196, 208, 218, 0.52)');
+    fogBand.addColorStop(1, 'rgba(141, 155, 166, 0.25)');
+    ctx.fillStyle = fogBand;
+    ctx.fillRect(0, height * 0.25, width, height * 0.42);
+
+    const softSun = ctx.createRadialGradient(sunU, sunV, 4, sunU, sunV, width * 0.2);
+    softSun.addColorStop(0, 'rgba(241, 245, 249, 0.58)');
+    softSun.addColorStop(0.4, 'rgba(203, 213, 225, 0.24)');
+    softSun.addColorStop(1, 'rgba(203, 213, 225, 0)');
+    ctx.fillStyle = softSun;
+    ctx.fillRect(0, 0, width, height * 0.6);
+  } else if (weather.id === 'emp_eclipse') {
+    // Dark tactical indigo sky + starry upper dome + glowing solar eclipse corona + cyan horizon aura
+    const starCount = width >= 512 ? 120 : 64;
+    for (let i = 0; i < starCount; i++) {
+      const x = rng() * width;
+      const y = rng() * (height * 0.42);
+      const r = 0.6 + rng() * 1.1;
+      ctx.fillStyle = `rgba(224, 242, 254, ${(0.3 + rng() * 0.55).toFixed(2)})`;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    const empBand = ctx.createLinearGradient(0, height * 0.4, 0, height * 0.56);
+    empBand.addColorStop(0, 'rgba(56, 189, 248, 0)');
+    empBand.addColorStop(0.65, 'rgba(56, 189, 248, 0.26)');
+    empBand.addColorStop(1, 'rgba(56, 189, 248, 0)');
+    ctx.fillStyle = empBand;
+    ctx.fillRect(0, height * 0.4, width, height * 0.16);
+
+    const corona = ctx.createRadialGradient(sunU, sunV, width * 0.018, sunU, sunV, width * 0.13);
+    corona.addColorStop(0, 'rgba(255, 220, 130, 0.95)');
+    corona.addColorStop(0.24, 'rgba(245, 158, 11, 0.58)');
+    corona.addColorStop(0.55, 'rgba(56, 189, 248, 0.18)');
+    corona.addColorStop(1, 'rgba(56, 189, 248, 0)');
+    ctx.fillStyle = corona;
+    ctx.fillRect(0, 0, width, height * 0.6);
+
+    // Dark occulted lunar silhouette at center of eclipse
+    ctx.fillStyle = '#05070e';
+    ctx.beginPath();
+    ctx.arc(sunU, sunV, width * 0.022, 0, Math.PI * 2);
+    ctx.fill();
   } else {
-    // blizzard_night: crisp arctic starfield + pale ice-blue moon + ethereal aurora borealis curtains!
+    // blizzard_night & aurora_night: crisp arctic starfield + pale ice-blue moon + ethereal aurora borealis curtains!
+    const isAurora = weather.id === 'aurora_night';
     const starCount = width >= 512 ? 150 : 85;
     for (let i = 0; i < starCount; i++) {
       const x = rng() * width;
@@ -708,25 +756,26 @@ function generateSkyDomeTexture(
       ctx.fill();
     }
 
-    // Subtle undulating Arctic Aurora Borealis ribbons (emerald-cyan to violet-teal!)
+    // Undulating Arctic Aurora Borealis ribbons (boosted emerald-cyan-violet for aurora_night)
     ctx.save();
     ctx.globalCompositeOperation = 'screen';
+    const ribbonGain = isAurora ? 1.55 : 1.0;
     for (let ribbon = 0; ribbon < 3; ribbon++) {
       const baseY = height * (0.17 + ribbon * 0.065);
       const ribbonGrad = ctx.createLinearGradient(0, baseY - height * 0.09, 0, baseY + height * 0.08);
       if (ribbon === 0) {
         ribbonGrad.addColorStop(0, 'rgba(45, 212, 191, 0)');
-        ribbonGrad.addColorStop(0.45, 'rgba(52, 211, 153, 0.34)');
-        ribbonGrad.addColorStop(0.75, 'rgba(56, 189, 248, 0.24)');
+        ribbonGrad.addColorStop(0.45, `rgba(52, 211, 153, ${Math.min(0.62, 0.34 * ribbonGain)})`);
+        ribbonGrad.addColorStop(0.75, `rgba(56, 189, 248, ${Math.min(0.45, 0.24 * ribbonGain)})`);
         ribbonGrad.addColorStop(1, 'rgba(56, 189, 248, 0)');
       } else if (ribbon === 1) {
         ribbonGrad.addColorStop(0, 'rgba(139, 92, 246, 0)');
-        ribbonGrad.addColorStop(0.5, 'rgba(34, 211, 238, 0.28)');
-        ribbonGrad.addColorStop(0.85, 'rgba(16, 185, 129, 0.16)');
+        ribbonGrad.addColorStop(0.5, `rgba(34, 211, 238, ${Math.min(0.52, 0.28 * ribbonGain)})`);
+        ribbonGrad.addColorStop(0.85, `rgba(16, 185, 129, ${Math.min(0.32, 0.16 * ribbonGain)})`);
         ribbonGrad.addColorStop(1, 'rgba(16, 185, 129, 0)');
       } else {
         ribbonGrad.addColorStop(0, 'rgba(167, 139, 250, 0)');
-        ribbonGrad.addColorStop(0.5, 'rgba(129, 140, 248, 0.22)');
+        ribbonGrad.addColorStop(0.5, `rgba(129, 140, 248, ${Math.min(0.42, 0.22 * ribbonGain)})`);
         ribbonGrad.addColorStop(1, 'rgba(56, 189, 248, 0)');
       }
       ctx.fillStyle = ribbonGrad;
@@ -903,7 +952,7 @@ function buildWetPuddleReflections(
   isMobile: boolean,
   textures: EnvTextureRegistry
 ): void {
-  const isRain = weather.id === 'storm_rain';
+  const isRain = weather.id === 'storm_rain' || mapSpec.id === 'sanhok_jungle';
   // Keep dry desert sand puddle-free unless raining; concrete/asphalt aprons always carry realistic damp patches!
   if (!isRain && mapSpec.id === 'brakkesh') return;
 
@@ -2049,6 +2098,487 @@ function buildArcticOutpostLandmarks(ctx: LandmarkBuildContext): void {
   root.add(arcticGroup);
 }
 
+// ---------- LANDMARK 6: ERANGEL ISLAND (COASTAL STEEL TRUSS BRIDGE · LIGHTHOUSE · PINES · OCEAN) ----------
+function buildErangelIslandLandmarks(ctx: LandmarkBuildContext): void {
+  const { root, arenaMode, isMobile, anims } = ctx;
+  const islandGroup = new THREE.Group();
+  islandGroup.name = 'landmark_erangel_island';
+
+  // 1. Coastal Ocean Shimmer Plane stretching behind the northern cliffline
+  const oceanMat = new THREE.MeshStandardMaterial({
+    color: 0x164e63,
+    roughness: 0.14,
+    metalness: 0.68,
+    envMapIntensity: 1.45,
+  });
+  const ocean = new THREE.Mesh(new THREE.PlaneGeometry(240, 110), oceanMat);
+  ocean.rotation.x = -Math.PI / 2;
+  ocean.position.set(0, -0.35, -88);
+  islandGroup.add(ocean);
+
+  // 2. Iconic PUBG-Style Coastal Steel Truss Bridge spanning the distant bay
+  const bridgeZ = arenaMode === 'roam' ? -54 : -56;
+  const bridgeSteelMat = new THREE.MeshStandardMaterial({
+    color: 0x5c6975,
+    roughness: 0.46,
+    metalness: 0.72,
+  });
+  const bridgeConcreteMat = new THREE.MeshStandardMaterial({
+    color: 0x7c8691,
+    roughness: 0.88,
+    metalness: 0.06,
+  });
+  const roadDeck = new THREE.Mesh(new THREE.BoxGeometry(116, 1.3, 6.2), bridgeConcreteMat);
+  roadDeck.position.set(0, 7.2, bridgeZ);
+  islandGroup.add(roadDeck);
+
+  // Concrete bridge piers
+  const pierGeo = new THREE.BoxGeometry(3.2, 8.2, 5.4);
+  for (const px of [-44, -22, 0, 22, 44]) {
+    const pier = new THREE.Mesh(pierGeo, bridgeConcreteMat);
+    pier.position.set(px, 3.6, bridgeZ);
+    islandGroup.add(pier);
+  }
+
+  // Steel truss upper arch & vertical/diagonal members (batched InstancedMesh for 60fps!)
+  const trussSegments = 10;
+  const trussSpan = 88;
+  const segW = trussSpan / trussSegments;
+  const beamGeo = new THREE.BoxGeometry(1, 1, 1);
+  const trussCount = trussSegments * 6 + 4;
+  const trussInst = new THREE.InstancedMesh(beamGeo, bridgeSteelMat, trussCount);
+  const m = new THREE.Matrix4();
+  const q = new THREE.Quaternion();
+  const e = new THREE.Euler();
+  const p = new THREE.Vector3();
+  const s = new THREE.Vector3();
+  let tIdx = 0;
+
+  // Top longitudinal chords (front & back)
+  for (const sz of [-2.8, 2.8]) {
+    p.set(0, 14.8, bridgeZ + sz);
+    q.identity();
+    s.set(trussSpan, 0.55, 0.55);
+    m.compose(p, q, s);
+    trussInst.setMatrixAt(tIdx++, m);
+  }
+  // End portals
+  for (const ex of [-trussSpan * 0.5, trussSpan * 0.5]) {
+    p.set(ex, 14.8, bridgeZ);
+    q.identity();
+    s.set(0.55, 0.55, 6.0);
+    m.compose(p, q, s);
+    trussInst.setMatrixAt(tIdx++, m);
+  }
+
+  for (let i = 0; i < trussSegments; i++) {
+    const x0 = -trussSpan * 0.5 + i * segW;
+    const xMid = x0 + segW * 0.5;
+    for (const sz of [-2.8, 2.8]) {
+      // Vertical post
+      p.set(x0, 11.2, bridgeZ + sz);
+      q.identity();
+      s.set(0.45, 7.6, 0.45);
+      m.compose(p, q, s);
+      trussInst.setMatrixAt(tIdx++, m);
+
+      // Diagonal X-brace
+      p.set(xMid, 11.2, bridgeZ + sz);
+      e.set(0, 0, i % 2 === 0 ? 0.68 : -0.68);
+      q.setFromEuler(e);
+      s.set(0.36, 10.6, 0.36);
+      m.compose(p, q, s);
+      trussInst.setMatrixAt(tIdx++, m);
+    }
+    // Overhead cross-tie
+    p.set(xMid, 14.8, bridgeZ);
+    q.identity();
+    s.set(0.4, 0.4, 5.8);
+    m.compose(p, q, s);
+    trussInst.setMatrixAt(tIdx++, m);
+  }
+  trussInst.count = tIdx;
+  trussInst.instanceMatrix.needsUpdate = true;
+  islandGroup.add(trussInst);
+
+  // 3. Red-White Coastal Lighthouse with Rotating Volumetric Beacon
+  const lhGroup = new THREE.Group();
+  lhGroup.position.set(arenaMode === 'roam' ? 28 : 24, 0, arenaMode === 'roam' ? -38 : -40);
+  const lhWhiteMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.72, metalness: 0.08 });
+  const lhRedMat = new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.62, metalness: 0.12 });
+  const lhDarkMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.42, metalness: 0.62 });
+  const lhBeaconMat = new THREE.MeshBasicMaterial({ color: 0xfef3c7, toneMapped: false });
+  const lhVolMat = new THREE.MeshBasicMaterial({
+    color: 0xfde68a,
+    transparent: true,
+    opacity: 0.16,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    toneMapped: false,
+  });
+
+  // Rocky headland plinth
+  const rockPlinth = new THREE.Mesh(new THREE.CylinderGeometry(4.6, 6.2, 3.2, 8), bridgeConcreteMat);
+  rockPlinth.position.y = 1.6;
+  lhGroup.add(rockPlinth);
+
+  // 5 alternating red & white tapered tower rings
+  for (let i = 0; i < 5; i++) {
+    const rBot = 2.8 - i * 0.24;
+    const rTop = 2.56 - i * 0.24;
+    const seg = new THREE.Mesh(
+      new THREE.CylinderGeometry(rTop, rBot, 3.2, 12),
+      i % 2 === 0 ? lhWhiteMat : lhRedMat
+    );
+    seg.position.y = 4.8 + i * 3.2;
+    lhGroup.add(seg);
+  }
+
+  // Gallery deck + glass lantern + red cupola roof
+  const gallery = new THREE.Mesh(new THREE.CylinderGeometry(2.15, 2.0, 0.5, 12), lhDarkMat);
+  gallery.position.y = 19.4;
+  lhGroup.add(gallery);
+
+  const lantern = new THREE.Mesh(new THREE.CylinderGeometry(1.32, 1.32, 2.1, 10), lhBeaconMat);
+  lantern.position.y = 20.6;
+  lhGroup.add(lantern);
+
+  const cupola = new THREE.Mesh(new THREE.ConeGeometry(1.75, 2.2, 12), lhRedMat);
+  cupola.position.y = 22.7;
+  lhGroup.add(cupola);
+
+  // Rotating twin volumetric searchlight beams
+  const beaconPivot = new THREE.Group();
+  beaconPivot.position.y = 20.6;
+  const volBeamGeo = new THREE.ConeGeometry(3.8, 28, 12, 1, true);
+  volBeamGeo.rotateZ(Math.PI / 2);
+  const beamA = new THREE.Mesh(volBeamGeo, lhVolMat);
+  beamA.position.x = 14.2;
+  const beamB = new THREE.Mesh(volBeamGeo, lhVolMat);
+  beamB.rotation.y = Math.PI;
+  beamB.position.x = -14.2;
+  beaconPivot.add(beamA, beamB);
+  lhGroup.add(beaconPivot);
+  anims.rotators.push({ obj: beaconPivot, speedY: 0.58 });
+  islandGroup.add(lhGroup);
+
+  // 4. Coastal Pine Forest (InstancedMesh trunks + layered conifer crowns)
+  const pineCoords: Array<[number, number, number]> = isMobile
+    ? [
+        [-28, -32, 1.15],
+        [-22, -38, 1.3],
+        [-34, -22, 1.05],
+        [-18, -42, 0.95],
+        [34, -26, 1.2],
+        [18, -44, 1.0],
+        [-30, -10, 1.1],
+        [32, -12, 1.05],
+      ]
+    : [
+        [-28, -32, 1.15],
+        [-22, -38, 1.3],
+        [-34, -22, 1.05],
+        [-18, -42, 0.95],
+        [-12, -44, 1.1],
+        [-36, -34, 1.25],
+        [34, -26, 1.2],
+        [18, -44, 1.0],
+        [12, -45, 0.92],
+        [36, -35, 1.15],
+        [-30, -10, 1.1],
+        [32, -12, 1.05],
+        [-26, -18, 0.95],
+        [28, -20, 1.08],
+      ];
+  const trunkMat = new THREE.MeshStandardMaterial({ color: 0x4b3828, roughness: 0.92, metalness: 0.02 });
+  const pineMat = new THREE.MeshStandardMaterial({ color: 0x244230, roughness: 0.84, metalness: 0.04 });
+  const trunkInst = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.28, 0.42, 3.8, 6), trunkMat, pineCoords.length);
+  const crownInst = new THREE.InstancedMesh(new THREE.ConeGeometry(2.4, 7.6, 7), pineMat, pineCoords.length * 2);
+
+  for (let i = 0; i < pineCoords.length; i++) {
+    const [px, pz, sc] = pineCoords[i];
+    p.set(px, 1.9 * sc, pz);
+    q.identity();
+    s.set(sc, sc, sc);
+    m.compose(p, q, s);
+    trunkInst.setMatrixAt(i, m);
+
+    p.set(px, 5.4 * sc, pz);
+    s.set(sc * 1.08, sc, sc * 1.08);
+    m.compose(p, q, s);
+    crownInst.setMatrixAt(i * 2, m);
+
+    p.set(px, 8.2 * sc, pz);
+    s.set(sc * 0.78, sc * 0.84, sc * 0.78);
+    m.compose(p, q, s);
+    crownInst.setMatrixAt(i * 2 + 1, m);
+  }
+  trunkInst.instanceMatrix.needsUpdate = true;
+  crownInst.instanceMatrix.needsUpdate = true;
+  islandGroup.add(trunkInst, crownInst);
+
+  root.add(islandGroup);
+}
+
+// ---------- LANDMARK 7: SANHOK JUNGLE (MOSSY STONE TEMPLE RUINS · TROPICAL CANOPY · MISTY RIVER) ----------
+function buildSanhokJungleLandmarks(ctx: LandmarkBuildContext): void {
+  const { root, arenaMode, isMobile, anims } = ctx;
+  const jungleGroup = new THREE.Group();
+  jungleGroup.name = 'landmark_sanhok_jungle';
+
+  const templeStoneMat = new THREE.MeshStandardMaterial({
+    color: 0x626b5c,
+    roughness: 0.9,
+    metalness: 0.04,
+  });
+  const mossCapMat = new THREE.MeshStandardMaterial({
+    color: 0x2f5a38,
+    roughness: 0.88,
+    metalness: 0.03,
+  });
+  const riverMat = new THREE.MeshStandardMaterial({
+    color: 0x16423c,
+    roughness: 0.1,
+    metalness: 0.58,
+    envMapIntensity: 1.5,
+  });
+
+  // 1. Stepped Mossy Stone Temple Pyramid Ruins at northern focal vista
+  const templeZ = arenaMode === 'roam' ? -44 : -46;
+  const templeGroup = new THREE.Group();
+  templeGroup.position.set(0, 0, templeZ);
+
+  const tiers: Array<[number, number, number]> = [
+    [22, 3.2, 16],
+    [16.5, 3.0, 12],
+    [11.5, 2.8, 8.6],
+    [6.8, 3.4, 5.8],
+  ];
+  let curY = 0;
+  for (let i = 0; i < tiers.length; i++) {
+    const [tw, th, td] = tiers[i];
+    const block = new THREE.Mesh(new THREE.BoxGeometry(tw, th, td), templeStoneMat);
+    block.position.y = curY + th * 0.5;
+    templeGroup.add(block);
+
+    // Lush moss overhang ledge
+    const moss = new THREE.Mesh(new THREE.BoxGeometry(tw + 0.35, 0.36, td + 0.35), mossCapMat);
+    moss.position.y = curY + th;
+    templeGroup.add(moss);
+    curY += th;
+  }
+
+  // Grand central temple staircase + flanking weathered stone pillars
+  const stair = new THREE.Mesh(new THREE.BoxGeometry(4.4, 9.2, 5.4), templeStoneMat);
+  stair.position.set(0, 4.2, 7.6);
+  stair.rotation.x = 0.52;
+  templeGroup.add(stair);
+
+  const pillarGeo = new THREE.CylinderGeometry(0.62, 0.72, 6.4, 7);
+  for (const [px, pz, hScale] of [
+    [-14, 7, 1.0],
+    [-10, 10, 0.72],
+    [14, 7, 0.92],
+    [10, 10, 0.65],
+  ] as Array<[number, number, number]>) {
+    const pil = new THREE.Mesh(pillarGeo, templeStoneMat);
+    pil.scale.y = hScale;
+    pil.position.set(px, 3.2 * hScale, pz);
+    templeGroup.add(pil);
+  }
+  jungleGroup.add(templeGroup);
+
+  // 2. Misty Jungle River winding in front of the ruins
+  const river = new THREE.Mesh(new THREE.PlaneGeometry(130, 14), riverMat);
+  river.rotation.x = -Math.PI / 2;
+  river.position.set(0, 0.04, arenaMode === 'roam' ? -31 : -34);
+  jungleGroup.add(river);
+
+  // Subtle drifting mist ribbon over river
+  const mistMat = new THREE.MeshBasicMaterial({
+    color: 0xcbe4dc,
+    transparent: true,
+    opacity: 0.14,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  for (let i = 0; i < 3; i++) {
+    const mistRibbon = new THREE.Mesh(new THREE.PlaneGeometry(34, 4.2), mistMat);
+    mistRibbon.position.set(-22 + i * 22, 1.8 + (i % 2) * 0.6, arenaMode === 'roam' ? -31 : -34);
+    jungleGroup.add(mistRibbon);
+    anims.swayers.push({ obj: mistRibbon, baseRotZ: 0, amp: 0.03, speed: 0.55 + i * 0.15, phase: i * 1.4 });
+  }
+
+  // 3. Dense Tropical Canopy (Instanced trunks + broad layered emerald crowns)
+  const treeCoords: Array<[number, number, number]> = isMobile
+    ? [
+        [-26, -24, 1.2],
+        [-32, -34, 1.35],
+        [-20, -38, 1.1],
+        [26, -24, 1.25],
+        [32, -34, 1.3],
+        [20, -38, 1.15],
+        [-30, -12, 1.1],
+        [30, -12, 1.15],
+      ]
+    : [
+        [-26, -24, 1.2],
+        [-32, -34, 1.35],
+        [-20, -38, 1.1],
+        [-15, -42, 1.25],
+        [-35, -18, 1.3],
+        [26, -24, 1.25],
+        [32, -34, 1.3],
+        [20, -38, 1.15],
+        [15, -42, 1.2],
+        [35, -18, 1.28],
+        [-30, -12, 1.1],
+        [30, -12, 1.15],
+      ];
+  const jTrunkMat = new THREE.MeshStandardMaterial({ color: 0x4a3b2c, roughness: 0.92, metalness: 0.02 });
+  const canopyMat = new THREE.MeshStandardMaterial({ color: 0x1e4d32, roughness: 0.78, metalness: 0.06 });
+  const trunkInst = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.32, 0.55, 6.2, 6), jTrunkMat, treeCoords.length);
+  const canopyInst = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(3.4, 0), canopyMat, treeCoords.length * 2);
+
+  const m = new THREE.Matrix4();
+  const q = new THREE.Quaternion();
+  const p = new THREE.Vector3();
+  const s = new THREE.Vector3();
+  for (let i = 0; i < treeCoords.length; i++) {
+    const [tx, tz, sc] = treeCoords[i];
+    p.set(tx, 3.1 * sc, tz);
+    q.identity();
+    s.set(sc, sc, sc);
+    m.compose(p, q, s);
+    trunkInst.setMatrixAt(i, m);
+
+    p.set(tx, 6.8 * sc, tz);
+    s.set(sc * 1.35, sc * 0.58, sc * 1.35);
+    m.compose(p, q, s);
+    canopyInst.setMatrixAt(i * 2, m);
+
+    p.set(tx + (i % 2 === 0 ? 1.4 : -1.4), 8.2 * sc, tz - 0.6);
+    s.set(sc * 0.95, sc * 0.48, sc * 0.95);
+    m.compose(p, q, s);
+    canopyInst.setMatrixAt(i * 2 + 1, m);
+  }
+  trunkInst.instanceMatrix.needsUpdate = true;
+  canopyInst.instanceMatrix.needsUpdate = true;
+  jungleGroup.add(trunkInst, canopyInst);
+
+  root.add(jungleGroup);
+}
+
+// ---------- LANDMARK 8: VIKENDI GLACIER (FACETED CRYSTAL ICE PEAKS · FROZEN MIRROR LAKE · WATCHTOWER) ----------
+function buildVikendiGlacierLandmarks(ctx: LandmarkBuildContext): void {
+  const { root, arenaMode, isMobile, anims } = ctx;
+  const glacierGroup = new THREE.Group();
+  glacierGroup.name = 'landmark_vikendi_glacier';
+
+  const iceCrystalMat = new THREE.MeshStandardMaterial({
+    color: 0xa5d8ff,
+    roughness: 0.18,
+    metalness: 0.28,
+    envMapIntensity: 1.55,
+    flatShading: true,
+  });
+  const snowRidgeMat = new THREE.MeshStandardMaterial({
+    color: 0xdbeafe,
+    roughness: 0.48,
+    metalness: 0.1,
+    flatShading: true,
+  });
+  const mirrorLakeMat = new THREE.MeshStandardMaterial({
+    color: 0x7cb8d8,
+    roughness: 0.07,
+    metalness: 0.46,
+    envMapIntensity: 1.75,
+  });
+
+  // 1. Frozen Mirror Lake stretching across the northern basin
+  const lake = new THREE.Mesh(new THREE.CircleGeometry(36, 24), mirrorLakeMat);
+  lake.rotation.x = -Math.PI / 2;
+  lake.scale.set(1.6, 0.52, 1);
+  lake.position.set(0, 0.03, arenaMode === 'roam' ? -40 : -42);
+  glacierGroup.add(lake);
+
+  // 2. Faceted Crystal Ice Peaks along northern and flank horizon
+  const peakSpecs: Array<[number, number, number, number, boolean]> = isMobile
+    ? [
+        [-34, -52, 14, 24, true],
+        [-14, -58, 12, 20, false],
+        [4, -62, 16, 28, true],
+        [24, -56, 13, 22, false],
+        [40, -48, 14, 24, true],
+        [-42, -28, 11, 16, false],
+      ]
+    : [
+        [-40, -48, 15, 25, true],
+        [-22, -56, 13, 22, false],
+        [-4, -62, 17, 30, true],
+        [14, -58, 14, 24, false],
+        [32, -54, 15, 26, true],
+        [46, -42, 12, 19, false],
+        [-44, -26, 11, 17, true],
+        [44, -24, 11, 16, false],
+      ];
+  const peakGeo = new THREE.ConeGeometry(1, 1, 5);
+  for (let i = 0; i < peakSpecs.length; i++) {
+    const [px, pz, rad, h, isCrystal] = peakSpecs[i];
+    const peak = new THREE.Mesh(peakGeo, isCrystal ? iceCrystalMat : snowRidgeMat);
+    peak.scale.set(rad, h, rad * 0.88);
+    peak.position.set(px, h * 0.48, pz);
+    peak.rotation.y = i * 0.72;
+    glacierGroup.add(peak);
+  }
+
+  // 3. Alpine Timber-Steel Watchtower on right ridge
+  const tower = new THREE.Group();
+  tower.position.set(arenaMode === 'roam' ? 24 : 21, 0, arenaMode === 'roam' ? -34 : -36);
+  const timberMat = new THREE.MeshStandardMaterial({ color: 0x5c4738, roughness: 0.86, metalness: 0.08 });
+  const steelRoofMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.42, metalness: 0.68 });
+  const warmWindowMat = new THREE.MeshBasicMaterial({ color: 0xfde68a, toneMapped: false });
+
+  // 4 sturdy timber legs
+  const legGeo = new THREE.BoxGeometry(0.48, 11.5, 0.48);
+  for (const [lx, lz] of [
+    [-1.7, -1.7],
+    [1.7, -1.7],
+    [-1.7, 1.7],
+    [1.7, 1.7],
+  ] as Array<[number, number]>) {
+    const leg = new THREE.Mesh(legGeo, timberMat);
+    leg.position.set(lx, 5.75, lz);
+    tower.add(leg);
+  }
+
+  // Elevated lookout cabin + glowing amber windows + pitched snow-dusted roof
+  const cabin = new THREE.Mesh(new THREE.BoxGeometry(4.4, 3.2, 4.4), timberMat);
+  cabin.position.y = 12.6;
+  tower.add(cabin);
+
+  const windowBand = new THREE.Mesh(new THREE.BoxGeometry(4.52, 0.95, 4.52), warmWindowMat);
+  windowBand.position.y = 13.0;
+  tower.add(windowBand);
+
+  const roof = new THREE.Mesh(new THREE.ConeGeometry(3.8, 2.6, 4), steelRoofMat);
+  roof.position.y = 15.5;
+  roof.rotation.y = Math.PI / 4;
+  tower.add(roof);
+
+  // Rotating alpine weather/radar vane atop roof
+  const vanePivot = new THREE.Group();
+  vanePivot.position.y = 17.2;
+  const vaneBar = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.14, 0.18), iceCrystalMat);
+  vanePivot.add(vaneBar);
+  tower.add(vanePivot);
+  anims.rotators.push({ obj: vanePivot, speedY: 1.25 });
+
+  glacierGroup.add(tower);
+  root.add(glacierGroup);
+}
+
 // ==================== REFINED TACTICAL COVER BUILDERS ====================
 
 interface CoverInstanceTransform {
@@ -2772,6 +3302,191 @@ function createWeatherEngine(
     root.add(pts);
   }
 
+  // ---------- 3D SIGNATURE WEATHER VFX: DENSE FOG · AURORA NIGHT · EMP ECLIPSE ----------
+  interface MistDriftPlane {
+    mesh: THREE.Mesh;
+    baseX: number;
+    speedX: number;
+    phase: number;
+  }
+  const fogMistPlanes: MistDriftPlane[] = [];
+  const fogBeaconMats: THREE.MeshBasicMaterial[] = [];
+
+  if (weather.particleType === 'fog') {
+    const mistTex = textures.acquire('particle:soft:64', () => generateSoftParticleTexture(64));
+    const mistCount = isMobile ? 6 : 10;
+    const mistGeo = new THREE.PlaneGeometry(18, 5.2);
+    for (let i = 0; i < mistCount; i++) {
+      const mMat = new THREE.MeshBasicMaterial({
+        color: 0xdbe6ee,
+        map: mistTex,
+        transparent: true,
+        opacity: 0.16 + (i % 3) * 0.04,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      });
+      const plane = new THREE.Mesh(mistGeo, mMat);
+      const bx = -24 + (i / Math.max(1, mistCount - 1)) * 48;
+      const bz = arenaMode === 'roam' ? -22 + (i % 4) * 14 : -14 - (i % 5) * 6.5;
+      plane.position.set(bx, 1.8 + (i % 3) * 1.1, bz);
+      plane.name = `weather_fog_mist_${i}`;
+      root.add(plane);
+      fogMistPlanes.push({
+        mesh: plane,
+        baseX: bx,
+        speedX: 0.55 + (i % 4) * 0.22,
+        phase: i * 1.35,
+      });
+    }
+
+    // Glowing amber-orange runway guide beacons cutting through the dense fog
+    const beaconGeo = new THREE.SphereGeometry(0.18, 8, 6);
+    const beaconPostGeo = new THREE.CylinderGeometry(0.06, 0.08, 0.72, 6);
+    const postMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.5, metalness: 0.65 });
+    const beaconZs = arenaMode === 'roam' ? [-18, -8, 2, 12] : [-6, -13, -20, -27];
+    for (let i = 0; i < beaconZs.length; i++) {
+      const bMat = new THREE.MeshBasicMaterial({ color: 0xf97316, toneMapped: false });
+      fogBeaconMats.push(bMat);
+      for (const side of [-1, 1]) {
+        const post = new THREE.Mesh(beaconPostGeo, postMat);
+        post.position.set(side * 7.8, 0.36, beaconZs[i]);
+        root.add(post);
+        const bulb = new THREE.Mesh(beaconGeo, bMat);
+        bulb.position.set(side * 7.8, 0.82, beaconZs[i]);
+        root.add(bulb);
+      }
+    }
+  }
+
+  interface AuroraRibbon {
+    mesh: THREE.Mesh;
+    mat: THREE.MeshBasicMaterial;
+    baseY: number;
+    phase: number;
+  }
+  const auroraRibbons: AuroraRibbon[] = [];
+  if (weather.particleType === 'aurora') {
+    const auroraTex = textures.acquire('weather:aurora_ribbon:128', () => {
+      const { canvas, ctx } = makeCanvas(128, 128);
+      if (ctx) {
+        const g = ctx.createLinearGradient(0, 0, 0, 128);
+        g.addColorStop(0.0, 'rgba(139, 92, 246, 0)');
+        g.addColorStop(0.28, 'rgba(167, 139, 250, 0.42)');
+        g.addColorStop(0.55, 'rgba(56, 189, 248, 0.72)');
+        g.addColorStop(0.82, 'rgba(52, 211, 153, 0.88)');
+        g.addColorStop(1.0, 'rgba(16, 185, 129, 0)');
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, 128, 128);
+        // Subtle vertical curtain rays
+        for (let x = 0; x < 128; x += 6) {
+          ctx.fillStyle = x % 12 === 0 ? 'rgba(255,255,255,0.16)' : 'rgba(0,0,0,0.08)';
+          ctx.fillRect(x, 0, 3, 128);
+        }
+      }
+      const t = finalizeTexture(canvas, 3, 1);
+      t.wrapS = THREE.RepeatWrapping;
+      t.wrapT = THREE.ClampToEdgeWrapping;
+      return t;
+    });
+
+    const ribbonCount = isMobile ? 2 : 3;
+    for (let i = 0; i < ribbonCount; i++) {
+      const geo = new THREE.CylinderGeometry(
+        62 + i * 10,
+        62 + i * 10,
+        15 + i * 2.5,
+        24,
+        1,
+        true,
+        Math.PI * 0.65,
+        Math.PI * 0.7
+      );
+      const rMat = new THREE.MeshBasicMaterial({
+        map: auroraTex,
+        color: i === 0 ? 0x6ee7b7 : i === 1 ? 0x38bdf8 : 0xa78bfa,
+        transparent: true,
+        opacity: 0.42 - i * 0.06,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+        toneMapped: false,
+      });
+      const ribbon = new THREE.Mesh(geo, rMat);
+      const baseY = 26 + i * 5.5;
+      ribbon.position.set(0, baseY, -8);
+      ribbon.rotation.z = (i - 1) * 0.08;
+      ribbon.frustumCulled = false;
+      ribbon.name = `weather_aurora_ribbon_${i}`;
+      root.add(ribbon);
+      auroraRibbons.push({ mesh: ribbon, mat: rMat, baseY, phase: i * 1.9 });
+    }
+  }
+
+  // EMP Solar Eclipse Corona + Cyan Horizon Pulse Ring
+  let eclipseCoronaMesh: THREE.Mesh | null = null;
+  let eclipseHaloMat: THREE.MeshBasicMaterial | null = null;
+  let empPulseRing: THREE.Mesh | null = null;
+  let empPulseMat: THREE.MeshBasicMaterial | null = null;
+  if (weather.particleType === 'emp') {
+    const eclipseGroup = new THREE.Group();
+    const [sx, sy, sz] = weather.sunPosition;
+    eclipseGroup.position.set(sx * 1.65, sy * 1.45, sz * 1.65);
+    eclipseGroup.lookAt(0, 6, 0);
+
+    const occultDisc = new THREE.Mesh(
+      new THREE.CircleGeometry(4.2, 24),
+      new THREE.MeshBasicMaterial({ color: 0x04070e })
+    );
+    eclipseGroup.add(occultDisc);
+
+    const coronaRing = new THREE.Mesh(
+      new THREE.RingGeometry(4.15, 5.45, 32),
+      new THREE.MeshBasicMaterial({
+        color: 0xf59e0b,
+        transparent: true,
+        opacity: 0.92,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+        toneMapped: false,
+      })
+    );
+    coronaRing.position.z = -0.05;
+    eclipseGroup.add(coronaRing);
+    eclipseCoronaMesh = coronaRing;
+
+    eclipseHaloMat = new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      map: textures.acquire('particle:soft:64', () => generateSoftParticleTexture(64)),
+      transparent: true,
+      opacity: 0.34,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      toneMapped: false,
+    });
+    const outerHalo = new THREE.Mesh(new THREE.PlaneGeometry(24, 24), eclipseHaloMat);
+    outerHalo.position.z = -0.12;
+    eclipseGroup.add(outerHalo);
+    root.add(eclipseGroup);
+
+    // Expanding Cyan EMP Horizon Pulse Ring
+    empPulseMat = new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      toneMapped: false,
+    });
+    empPulseRing = new THREE.Mesh(new THREE.RingGeometry(0.92, 1.0, 36), empPulseMat);
+    empPulseRing.rotation.x = -Math.PI / 2;
+    empPulseRing.position.set(0, 0.25, arenaMode === 'roam' ? 0 : -18);
+    empPulseRing.name = 'weather_emp_horizon_pulse';
+    root.add(empPulseRing);
+  }
+
   // Subtle distant lightning state (storm_rain only: rare, gentle rim pulse every 7–13s)
   const lightningEnabled = Boolean(weather.lightningEnabled);
   const baseSunIntensity = sunLight.intensity;
@@ -2815,7 +3530,7 @@ function createWeatherEngine(
       rainPosAttr.needsUpdate = true;
     }
 
-    // 2. Update snow / sand / dust points in-place (ZERO allocations!)
+    // 2. Update snow / sand / dust / aurora / emp points in-place (ZERO allocations!)
     if (pointPositions && pointPosAttr && pointSpeeds && pointPhases) {
       if (weather.particleType === 'snow') {
         for (let i = 0; i < count; i++) {
@@ -2855,7 +3570,7 @@ function createWeatherEngine(
           pointPositions[idx + 2] = z;
         }
       } else {
-        // Gentle floating atmospheric dust motes
+        // Gentle floating atmospheric dust / fog / aurora / emp motes
         for (let i = 0; i < count; i++) {
           const idx = i * 3;
           const phase = pointPhases[i];
@@ -2879,7 +3594,47 @@ function createWeatherEngine(
       pointPosAttr.needsUpdate = true;
     }
 
-    // 3. Subtle distant lightning rim pulse in storm_rain (never harsh blinding white!)
+    // 3. Dense fog drifting mist planes + sequential runway beacon pulse
+    if (fogMistPlanes.length > 0) {
+      for (const mp of fogMistPlanes) {
+        mp.mesh.position.x = mp.baseX + Math.sin(timeSec * mp.speedX * 0.35 + mp.phase) * 5.2;
+      }
+      for (let i = 0; i < fogBeaconMats.length; i++) {
+        const pulse = 0.55 + 0.45 * Math.sin(timeSec * 3.2 - i * 0.85);
+        fogBeaconMats[i].color.setRGB(1.0 * pulse + 0.2, 0.45 * pulse, 0.08 * pulse);
+      }
+    }
+
+    // 4. Animated Northern Lights ribbons in aurora_night
+    if (auroraRibbons.length > 0) {
+      for (let i = 0; i < auroraRibbons.length; i++) {
+        const r = auroraRibbons[i];
+        r.mesh.rotation.y = Math.sin(timeSec * 0.14 + r.phase) * 0.22;
+        r.mesh.position.y = r.baseY + Math.sin(timeSec * 0.42 + r.phase) * 1.4;
+        r.mat.opacity = 0.28 + 0.16 * (0.5 + 0.5 * Math.sin(timeSec * 0.72 + r.phase));
+      }
+    }
+
+    // 5. EMP Solar Eclipse corona breath + periodic cyan EMP horizon pulse wave
+    if (eclipseCoronaMesh && eclipseHaloMat && empPulseRing && empPulseMat) {
+      const coronaScale = 1 + Math.sin(timeSec * 1.6) * 0.035;
+      eclipseCoronaMesh.scale.setScalar(coronaScale);
+      eclipseHaloMat.opacity = 0.28 + Math.sin(timeSec * 1.2) * 0.08;
+
+      const cycle = (timeSec % 6.2) / 6.2;
+      if (cycle < 0.45) {
+        const t = cycle / 0.45;
+        const eased = 1 - Math.pow(1 - t, 2.4);
+        empPulseRing.scale.setScalar(4 + eased * 44);
+        empPulseMat.opacity = (1 - t) * 0.34;
+        rimLight.intensity = baseRimIntensity + (1 - t) * 0.55;
+      } else {
+        empPulseMat.opacity = 0;
+        rimLight.intensity = baseRimIntensity;
+      }
+    }
+
+    // 6. Subtle distant lightning rim pulse in storm_rain (never harsh blinding white!)
     if (lightningEnabled) {
       if (flashElapsed < 0 && timeSec >= nextFlashTime) {
         flashElapsed = 0;
@@ -3023,21 +3778,31 @@ export function buildBattlefieldEnvironment3D(
   configureDirectionalShadow(sunLight, isMobile, arenaMode === 'roam' ? 28 : 14);
   root.add(sunLight);
 
-  // Desaturated cinematic counter-angled sky bounce rim light (ZERO neon cyan!)
+  // Crisp cinematic counter-angled sky bounce rim light
   const rimHex =
     weather.id === 'golden_dusk'
       ? '#7b95b3'
       : weather.id === 'blizzard_night'
         ? '#7898b8'
-        : weather.id === 'sandstorm'
-          ? '#d6b48a'
-          : '#8da4bc';
-  const rimLight = new THREE.DirectionalLight(rimHex, weather.id === 'blizzard_night' ? 0.58 : 0.42);
+        : weather.id === 'aurora_night'
+          ? '#6ee7b7'
+          : weather.id === 'emp_eclipse'
+            ? '#38bdf8'
+            : weather.id === 'dense_fog'
+              ? '#b6cad8'
+              : weather.id === 'sandstorm'
+                ? '#d6b48a'
+                : '#8da4bc';
+  const rimIntensity =
+    weather.id === 'blizzard_night' || weather.id === 'aurora_night' || weather.id === 'emp_eclipse'
+      ? 0.68
+      : 0.5;
+  const rimLight = new THREE.DirectionalLight(rimHex, rimIntensity);
   rimLight.position.set(-sunLight.position.x * 0.7, 16, -sunLight.position.z * 0.85);
   root.add(rimLight);
 
   // ---------- 4. SEAMLESS MEGASCANS PBR GROUND PLANE, TACTICAL MARKINGS & EXTRACTION PAD ----------
-  const isWet = weather.id === 'storm_rain';
+  const isWet = weather.id === 'storm_rain' || mapSpec.id === 'sanhok_jungle';
   const groundPreset = getGroundPBRPreset(mapSpec.id, weather.id);
   const groundRepeat = arenaMode === 'roam' ? groundPreset.repeat : Math.round(groundPreset.repeat * 0.85);
   const groundTintByMap: Record<DeltaMapId, number> = {
@@ -3046,9 +3811,12 @@ export function buildBattlefieldEnvironment3D(
     space_city: 0xbec6cf,
     brakkesh: 0xdcc8ad,
     arctic_outpost: 0xd9e3ec,
+    erangel_island: 0xb7c2b2,
+    sanhok_jungle: 0x8ea390,
+    vikendi_glacier: 0xdbeafe,
   };
   const groundMat = new THREE.MeshStandardMaterial({
-    color: isWet ? 0xb4bec8 : groundTintByMap[mapSpec.id],
+    color: isWet ? (mapSpec.id === 'sanhok_jungle' ? 0x889e8c : 0xb4bec8) : groundTintByMap[mapSpec.id],
     roughness: groundPreset.roughness,
     metalness: groundPreset.metalness,
   });
@@ -3063,11 +3831,11 @@ export function buildBattlefieldEnvironment3D(
       applyAlbedo: true,
       roughness: groundPreset.roughness,
       metalness: groundPreset.metalness,
-      envMapIntensity: isWet ? 1.25 : 0.88,
+      envMapIntensity: isWet ? 1.42 : 0.96,
     }
   );
   if (isWet) {
-    groundMat.roughness = Math.min(groundMat.roughness, 0.34);
+    groundMat.roughness = Math.min(groundMat.roughness, 0.28);
   }
 
   const groundSize = arenaMode === 'roam' ? 148 : 156;
@@ -3136,7 +3904,12 @@ export function buildBattlefieldEnvironment3D(
   });
 
   const crateMat = new THREE.MeshStandardMaterial({
-    color: mapSpec.id === 'brakkesh' ? 0x6b563a : mapSpec.id === 'arctic_outpost' ? 0x3b4856 : 0x3f4c3d,
+    color:
+      mapSpec.id === 'brakkesh'
+        ? 0x6b563a
+        : mapSpec.id === 'arctic_outpost' || mapSpec.id === 'vikendi_glacier'
+          ? 0x3b4856
+          : 0x3f4c3d,
     roughness: 0.56,
     metalness: 0.38,
   });
@@ -3172,6 +3945,21 @@ export function buildBattlefieldEnvironment3D(
       { pal: 'arctic', code: 'JG-05' },
       { pal: 'slate', code: 'AX-8' },
       { pal: 'navy', code: '11' },
+    ],
+    erangel_island: [
+      { pal: 'navy', code: 'EG-06' },
+      { pal: 'rust', code: 'AX-4' },
+      { pal: 'olive', code: '09' },
+    ],
+    sanhok_jungle: [
+      { pal: 'olive', code: 'SN-07' },
+      { pal: 'rust', code: 'AX-6' },
+      { pal: 'sand', code: '14' },
+    ],
+    vikendi_glacier: [
+      { pal: 'arctic', code: 'VK-08' },
+      { pal: 'navy', code: 'AX-2' },
+      { pal: 'slate', code: '15' },
     ],
   };
 
@@ -3331,15 +4119,19 @@ export function buildBattlefieldEnvironment3D(
   const terrainPbr =
     mapSpec.id === 'brakkesh' || mapSpec.id === 'layali_grove'
       ? 'desert_sandstone'
-      : mapSpec.id === 'arctic_outpost'
+      : mapSpec.id === 'arctic_outpost' || mapSpec.id === 'vikendi_glacier'
         ? 'alpine_snow_rock'
         : 'concrete_weathered';
   const terrainTint =
     mapSpec.id === 'brakkesh' || mapSpec.id === 'layali_grove'
       ? 0xb69c7a
-      : mapSpec.id === 'arctic_outpost'
+      : mapSpec.id === 'arctic_outpost' || mapSpec.id === 'vikendi_glacier'
         ? 0x9aa9b8
-        : 0x76746e;
+        : mapSpec.id === 'sanhok_jungle'
+          ? 0x526450
+          : mapSpec.id === 'erangel_island'
+            ? 0x6b7766
+            : 0x76746e;
   const terrainSwap = mountGlbAsync(
     terrainRingAnchor,
     null,
@@ -3374,7 +4166,7 @@ export function buildBattlefieldEnvironment3D(
   );
   glbSwaps.push(terrainSwap);
 
-  // ---------- 6. BESPOKE PERIMETER LANDMARKS FOR ALL 5 APEX LEXICON MAPS ----------
+  // ---------- 6. BESPOKE PERIMETER LANDMARKS FOR ALL 8 BATTLEFIELD MAPS ----------
   const landmarkCtx: LandmarkBuildContext = {
     root,
     mapSpec,
@@ -3402,6 +4194,15 @@ export function buildBattlefieldEnvironment3D(
       break;
     case 'outpost':
       buildArcticOutpostLandmarks(landmarkCtx);
+      break;
+    case 'island':
+      buildErangelIslandLandmarks(landmarkCtx);
+      break;
+    case 'jungle':
+      buildSanhokJungleLandmarks(landmarkCtx);
+      break;
+    case 'glacier':
+      buildVikendiGlacierLandmarks(landmarkCtx);
       break;
   }
 

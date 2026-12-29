@@ -2,14 +2,24 @@ import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import {
   ArrowRight,
   CheckCircle2,
+  CloudRain,
   Compass,
   Gem,
   Layers,
   Lock,
+  MapPin,
   Shield,
+  ShieldCheck,
   Sparkles,
+  Truck,
   X,
 } from 'lucide-react';
+import {
+  DELTA_MAPS,
+  DELTA_VEHICLES,
+  DELTA_WEATHERS,
+  type WorldUnlockCertKey,
+} from '../data/battlefieldMaps';
 import {
   BASE_GEM_ORDER,
   GEM_EXCHANGE_CATALOG,
@@ -19,9 +29,15 @@ import {
   SECRET_GEM_ORDER,
   canAffordGemCost,
   getGemSummary,
+  spendGemsForWorldAsset,
   type GemExchangeItemSpec,
   type GemTypeId,
 } from '../data/gemRewardEngine';
+import {
+  loadMasteryCertRecord,
+  unlockWorldAssetInRecord,
+  type MasteryCertificationRecord,
+} from '../utils/antiCheatMasteryEngine';
 import { isWeChatMpLearningMode } from '../utils/mpCompliance';
 import { SFX } from '../utils/sound';
 
@@ -35,6 +51,38 @@ export interface GemVaultModalProps {
   onNavigateNonVocab: (
     route: 'grammar' | 'listening' | 'reading' | 'writing' | 'unit_exam'
   ) => void;
+  onWorldAssetUnlocked?: (kind: 'map' | 'weather' | 'vehicle', assetId: string) => void;
+}
+
+const CERT_LABELS: Record<WorldUnlockCertKey, string> = {
+  reading_90: '阅读 90+',
+  listening_90: '听力 90+',
+  writing_90: '写作 90+',
+  math_90: '数学 90+',
+  physics_90: '物理 90+',
+  chinese_90: '语文 90+',
+  history_90: '历史 90+',
+};
+
+function isCertSatisfied(cert: WorldUnlockCertKey, rec: MasteryCertificationRecord): boolean {
+  switch (cert) {
+    case 'reading_90':
+      return rec.reading90Count > 0;
+    case 'listening_90':
+      return rec.listening90Count > 0;
+    case 'writing_90':
+      return rec.writing90Count > 0;
+    case 'math_90':
+      return rec.math90Count > 0;
+    case 'physics_90':
+      return rec.physics90Count > 0;
+    case 'chinese_90':
+      return rec.chinese90Count > 0;
+    case 'history_90':
+      return rec.history90Count > 0;
+    default:
+      return false;
+  }
 }
 
 type AccentStyle = CSSProperties & { '--gem-accent'?: string };
@@ -114,9 +162,11 @@ export function GemVaultModal({
   onRedeemItem,
   onSynthesizeCore,
   onNavigateNonVocab,
+  onWorldAssetUnlocked,
 }: GemVaultModalProps) {
   const mpLearning = isWeChatMpLearningMode();
   const [localTick, setLocalTick] = useState(0);
+  const [worldTab, setWorldTab] = useState<'map' | 'weather' | 'vehicle'>('map');
   const [feedback, setFeedback] = useState<null | { ok: boolean; message: string }>(null);
 
   useEffect(() => {
@@ -136,6 +186,12 @@ export function GemVaultModal({
     void gemTick;
     void localTick;
     return getGemSummary(accountId);
+  }, [accountId, gemTick, localTick]);
+
+  const masteryRecord = useMemo(() => {
+    void gemTick;
+    void localTick;
+    return loadMasteryCertRecord(accountId);
   }, [accountId, gemTick, localTick]);
 
   if (!open) return null;
@@ -159,6 +215,38 @@ export function GemVaultModal({
     const res = onRedeemItem(item);
     setFeedback(res);
     setLocalTick((t) => t + 1);
+  };
+
+  const handleUnlockWorldAsset = (
+    kind: 'map' | 'weather' | 'vehicle',
+    assetId: string,
+    assetName: string,
+    gemCost: number,
+    requiredCerts: WorldUnlockCertKey[]
+  ) => {
+    const allCertsMet = requiredCerts.every((c) => isCertSatisfied(c, masteryRecord));
+    if (!allCertsMet) {
+      SFX.damage();
+      setFeedback({
+        ok: false,
+        message: `需先点亮 ${requiredCerts.map((c) => CERT_LABELS[c]).join(' + ')} 认证后方可兑换「${assetName}」`,
+      });
+      return;
+    }
+    const spendRes = spendGemsForWorldAsset(accountId, gemCost, assetName);
+    if (!spendRes.ok) {
+      SFX.damage();
+      setFeedback({ ok: false, message: spendRes.reason || '宝石数量不足' });
+      return;
+    }
+    unlockWorldAssetInRecord(accountId, kind, assetId);
+    SFX.extractSuccess();
+    setFeedback({
+      ok: true,
+      message: `已成功解锁「${assetName}」，前往战区配置即可立即启用！`,
+    });
+    setLocalTick((t) => t + 1);
+    onWorldAssetUnlocked?.(kind, assetId);
   };
 
   const handleGoEarn = (route: 'grammar' | 'listening' | 'reading' | 'writing' | 'unit_exam') => {
@@ -955,6 +1043,294 @@ export function GemVaultModal({
                       {alreadyOwned ? '已拥有' : affordable ? '立即兑换' : '宝石不足'}
                     </button>
                   </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* ==================== SECTION D: 战区地图 · 天气 · 载具兑换 ==================== */}
+        <div
+          id="gem-world-assets-section"
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 10,
+            paddingTop: 10,
+            borderTop: '1px solid rgba(186, 210, 238, 0.12)',
+          }}
+        >
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 8,
+              flexWrap: 'wrap',
+            }}
+          >
+            <div
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 6,
+                fontSize: 12.5,
+                fontWeight: 800,
+                color: '#E2B86B',
+              }}
+            >
+              <ShieldCheck size={14} style={{ color: '#38BDF8' }} />
+              <span>战区地图 · 天气 · 载具兑换（90+ 认证 + 宝石直解）</span>
+            </div>
+
+            <div
+              role="tablist"
+              aria-label="战区资产分类"
+              style={{
+                display: 'inline-flex',
+                gap: 4,
+                padding: 3,
+                borderRadius: 9,
+                background: '#090E17',
+                border: '1px solid rgba(148, 163, 184, 0.18)',
+              }}
+            >
+              {(
+                [
+                  { id: 'map', label: `战区地图 (${DELTA_MAPS.length})`, icon: MapPin },
+                  { id: 'weather', label: `动态天气 (${DELTA_WEATHERS.length})`, icon: CloudRain },
+                  { id: 'vehicle', label: `3D 载具 (${DELTA_VEHICLES.length})`, icon: Truck },
+                ] as const
+              ).map((tab) => {
+                const TabIcon = tab.icon;
+                const active = worldTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    id={`btn-world-tab-${tab.id}`}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    className={`btn btn-sm ${active ? 'btn-outline-gold' : 'btn-secondary'}`}
+                    style={{
+                      minHeight: 30,
+                      padding: '3px 10px',
+                      fontSize: 11.5,
+                      background: active ? undefined : 'transparent',
+                      borderColor: active ? undefined : 'transparent',
+                    }}
+                    onClick={() => {
+                      SFX.click();
+                      setWorldTab(tab.id);
+                    }}
+                  >
+                    <TabIcon size={12} />
+                    <span>{tab.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fill, minmax(230px, 1fr))',
+              gap: 10,
+            }}
+          >
+            {(worldTab === 'map'
+              ? DELTA_MAPS.map((m) => ({
+                  kind: 'map' as const,
+                  id: m.id,
+                  name: m.name,
+                  subtitle: m.subtitle,
+                  code: m.code,
+                  accentHex: m.badgeColor,
+                  description: m.description,
+                  unlockRule: m.unlockRule,
+                  owned: masteryRecord.unlockedMapIds.includes(m.id),
+                }))
+              : worldTab === 'weather'
+                ? DELTA_WEATHERS.map((w) => ({
+                    kind: 'weather' as const,
+                    id: w.id,
+                    name: w.name,
+                    subtitle: w.unlockRule.unlockHint,
+                    code: w.id.toUpperCase().slice(0, 6),
+                    accentHex: w.sunColorHex,
+                    description: w.description,
+                    unlockRule: w.unlockRule,
+                    owned: masteryRecord.unlockedWeatherIds.includes(w.id),
+                  }))
+                : DELTA_VEHICLES.map((v) => ({
+                    kind: 'vehicle' as const,
+                    id: v.id,
+                    name: v.name,
+                    subtitle: v.subtitle,
+                    code: v.code,
+                    accentHex: v.badgeColor,
+                    description: v.description,
+                    unlockRule: v.unlockRule,
+                    owned: masteryRecord.unlockedVehicleIds.includes(v.id),
+                  }))
+            ).map((asset) => {
+              const certsMet = asset.unlockRule.requiredCerts.every((c) =>
+                isCertSatisfied(c, masteryRecord)
+              );
+              const canAfford = summary.totalCount >= asset.unlockRule.gemCost;
+              const canUnlockNow = !asset.owned && certsMet && canAfford;
+
+              return (
+                <div
+                  key={`${asset.kind}-${asset.id}`}
+                  id={`gem-world-card-${asset.kind}-${asset.id}`}
+                  style={{
+                    display: 'flex',
+                    flexDirection: 'column',
+                    justifyContent: 'space-between',
+                    gap: 8,
+                    padding: '11px 12px',
+                    borderRadius: 11,
+                    background: '#0C121D',
+                    border: asset.owned
+                      ? '1px solid rgba(52, 211, 153, 0.35)'
+                      : certsMet
+                        ? '1px solid rgba(226, 184, 107, 0.32)'
+                        : '1px solid rgba(148, 163, 184, 0.16)',
+                  }}
+                >
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 6,
+                      }}
+                    >
+                      <span
+                        style={{
+                          fontFamily: 'var(--font-mono)',
+                          fontSize: 10,
+                          fontWeight: 800,
+                          padding: '2px 6px',
+                          borderRadius: 5,
+                          color: asset.accentHex,
+                          background: 'rgba(15, 23, 42, 0.9)',
+                          border: `1px solid ${asset.accentHex}44`,
+                        }}
+                      >
+                        {asset.code}
+                      </span>
+                      <span
+                        style={{
+                          fontSize: 11,
+                          fontFamily: 'var(--font-mono)',
+                          fontWeight: 700,
+                          color: asset.owned ? '#34D399' : '#67E8F9',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 4,
+                        }}
+                      >
+                        {asset.owned ? (
+                          <>
+                            <CheckCircle2 size={12} /> 已解锁
+                          </>
+                        ) : (
+                          <>
+                            <Gem size={11} /> {asset.unlockRule.gemCost} 枚宝石
+                          </>
+                        )}
+                      </span>
+                    </div>
+
+                    <div style={{ fontSize: 13.5, fontWeight: 800, color: '#F8FAFC' }}>
+                      {asset.name}
+                    </div>
+                    <div style={{ fontSize: 11.5, color: '#94A3B8', lineHeight: 1.4 }}>
+                      {asset.description}
+                    </div>
+
+                    {/* 90+ Prerequisite Badges */}
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5, marginTop: 2 }}>
+                      {asset.unlockRule.requiredCerts.length === 0 ? (
+                        <span
+                          style={{
+                            fontSize: 10.5,
+                            padding: '2px 7px',
+                            borderRadius: 999,
+                            background: 'rgba(52, 211, 153, 0.12)',
+                            border: '1px solid rgba(52, 211, 153, 0.3)',
+                            color: '#6EE7B7',
+                            fontWeight: 700,
+                          }}
+                        >
+                          初始默认开放
+                        </span>
+                      ) : (
+                        asset.unlockRule.requiredCerts.map((cert) => {
+                          const ok = isCertSatisfied(cert, masteryRecord);
+                          return (
+                            <span
+                              key={`${asset.id}-${cert}`}
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: 3,
+                                fontSize: 10.5,
+                                fontWeight: 700,
+                                padding: '2px 7px',
+                                borderRadius: 999,
+                                background: ok
+                                  ? 'rgba(52, 211, 153, 0.12)'
+                                  : 'rgba(245, 158, 11, 0.11)',
+                                border: ok
+                                  ? '1px solid rgba(52, 211, 153, 0.35)'
+                                  : '1px solid rgba(245, 158, 11, 0.32)',
+                                color: ok ? '#6EE7B7' : '#FCD34D',
+                              }}
+                            >
+                              {ok ? <CheckCircle2 size={10} /> : <Lock size={10} />}
+                              <span>{CERT_LABELS[cert]}</span>
+                            </span>
+                          );
+                        })
+                      )}
+                    </div>
+                  </div>
+
+                  <button
+                    id={`btn-unlock-world-${asset.kind}-${asset.id}`}
+                    type="button"
+                    disabled={asset.owned || !canUnlockNow}
+                    className={`btn btn-sm ${
+                      asset.owned
+                        ? 'btn-emerald'
+                        : canUnlockNow
+                          ? 'btn-primary'
+                          : 'btn-secondary'
+                    }`}
+                    style={{ width: '100%', justifyContent: 'center', minHeight: 33, fontSize: 12 }}
+                    onClick={() =>
+                      handleUnlockWorldAsset(
+                        asset.kind,
+                        asset.id,
+                        asset.name,
+                        asset.unlockRule.gemCost,
+                        asset.unlockRule.requiredCerts
+                      )
+                    }
+                  >
+                    {asset.owned
+                      ? '已解锁可用'
+                      : !certsMet
+                        ? '待完成 90+ 认证'
+                        : !canAfford
+                          ? `宝石不足 (${summary.totalCount}/${asset.unlockRule.gemCost})`
+                          : `一键解锁 (${asset.unlockRule.gemCost} 宝石)`}
+                  </button>
                 </div>
               );
             })}

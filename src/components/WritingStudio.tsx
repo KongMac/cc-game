@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Award,
@@ -9,6 +9,8 @@ import {
   PenLine,
   Plus,
   RotateCcw,
+  ShieldAlert,
+  ShieldCheck,
   Sparkles,
   Volume2,
 } from 'lucide-react';
@@ -19,6 +21,15 @@ import {
   type GuidedSentenceFrame,
 } from '../data/writing';
 import type { PlayerState, SectorId } from '../types/game';
+import {
+  buildAuthorDefenseQuestions,
+  createEmptyWritingTelemetry,
+  evaluateWritingIntegrity,
+  recordMasteryAttempt,
+  type AuthorDefenseQuestion,
+  type WritingIntegrityVerdict,
+  type WritingTelemetrySnapshot,
+} from '../utils/antiCheatMasteryEngine';
 import {
   loadSentenceNotebook,
   type MasteredSentenceEntry,
@@ -42,6 +53,7 @@ interface WritingStudioProps {
     text: string;
     score: number;
   }) => void;
+  onWritingCertified90?: (score: number) => void;
 }
 
 const PARAGRAPH_LABELS: Record<1 | 2 | 3, { title: string; accent: string }> = {
@@ -101,6 +113,7 @@ export function WritingStudio({
   state,
   initialSector,
   onSaveEssay,
+  onWritingCertified90,
 }: WritingStudioProps) {
   const resolvedAccountId = accountId || getActiveAccountId() || 'default';
   const [sector, setSector] = useState<SectorId>(initialSector);
@@ -147,6 +160,27 @@ export function WritingStudio({
   const [aiLoading, setAiLoading] = useState(false);
   const [aiError, setAiError] = useState('');
 
+  // v24 Anti-Cheat Telemetry & 90+ Author-Defense state
+  const telemetryRef = useRef<WritingTelemetrySnapshot>(createEmptyWritingTelemetry());
+  const lastKeystrokeAtRef = useRef<number>(0);
+  const [pasteWarningBanner, setPasteWarningBanner] = useState<string>('');
+  const [integrityVerdict, setIntegrityVerdict] = useState<WritingIntegrityVerdict | null>(null);
+  const [defenseQuestions, setDefenseQuestions] = useState<AuthorDefenseQuestion[]>([]);
+  const [defenseChoices, setDefenseChoices] = useState<Record<string, number>>({});
+  const [defenseStatus, setDefenseStatus] = useState<'idle' | 'passed' | 'failed'>('idle');
+  const [certifiedScorePct, setCertifiedScorePct] = useState<number>(0);
+
+  const resetAntiCheatSession = () => {
+    telemetryRef.current = createEmptyWritingTelemetry();
+    lastKeystrokeAtRef.current = 0;
+    setPasteWarningBanner('');
+    setIntegrityVerdict(null);
+    setDefenseQuestions([]);
+    setDefenseChoices({});
+    setDefenseStatus('idle');
+    setCertifiedScorePct(0);
+  };
+
   const notebookEntries: MasteredSentenceEntry[] = useMemo(() => {
     void sector;
     void subStage;
@@ -173,6 +207,7 @@ export function WritingStudio({
     setShowModel(false);
     setAiError('');
     setInsertedNotice('');
+    resetAntiCheatSession();
   };
 
   const handleSwitchDraftMode = (nextMode: 'guided' | 'free') => {
@@ -187,6 +222,10 @@ export function WritingStudio({
       setDraftText(assembleGuidedDraft(guidedFrames, nextBranches, upgradedFrames));
       setEvalResult(null);
     }
+    setIntegrityVerdict(null);
+    setDefenseQuestions([]);
+    setDefenseChoices({});
+    setDefenseStatus('idle');
   };
 
   const handlePickGuidedBranch = (frameId: string, branchId: string) => {
@@ -281,19 +320,123 @@ export function WritingStudio({
     setEvalResult(null);
   };
 
+  const handleTextareaPaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    e.preventDefault();
+    telemetryRef.current.pasteAttempts += 1;
+    SFX.damage();
+    setPasteWarningBanner('禁止直接粘贴，请自主逐字构思写作以通过 90+ 真实力认证');
+  };
+
+  const handleTextareaDrop = (e: React.DragEvent<HTMLTextAreaElement>) => {
+    e.preventDefault();
+    telemetryRef.current.dropAttempts += 1;
+    SFX.damage();
+    setPasteWarningBanner('禁止拖拽外部文本，请自主逐字构思写作以通过 90+ 真实力认证');
+  };
+
+  const handleTextareaKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    const now = Date.now();
+    if (telemetryRef.current.keystrokes === 0) {
+      telemetryRef.current.startedAt = now;
+    } else if (lastKeystrokeAtRef.current > 0) {
+      const gap = now - lastKeystrokeAtRef.current;
+      if (gap > 0 && gap < 15000) {
+        telemetryRef.current.activeTypingMs += gap;
+      }
+    }
+    lastKeystrokeAtRef.current = now;
+    if (e.key === 'Backspace' || e.key === 'Delete') {
+      telemetryRef.current.backspaces += 1;
+    } else if (e.key.length === 1 || e.key === 'Enter' || e.key === 'Tab') {
+      telemetryRef.current.keystrokes += 1;
+    }
+  };
+
+  const handleTextareaChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
+    const nextVal = e.target.value;
+    const delta = nextVal.length - draftText.length;
+    if (draftMode === 'free' && delta > 12) {
+      telemetryRef.current.burstInsertCount += 1;
+      telemetryRef.current.maxSingleDelta = Math.max(telemetryRef.current.maxSingleDelta, delta);
+    }
+    setDraftText(nextVal);
+  };
+
   const handleLocalGrade = () => {
     if (!draftText.trim()) return;
     const res = evaluateEssayLocally(draftText, mission);
+    const scorePct = Math.max(0, Math.min(100, Math.round((res.score / 15) * 100)));
+    const verdict = evaluateWritingIntegrity(draftText, telemetryRef.current, draftMode);
+
     setEvalResult(res);
+    setIntegrityVerdict(verdict);
     setAiError('');
-    if (!res.spamDetected && res.score >= 10) SFX.extractSuccess();
-    else SFX.hit(2);
+    setDefenseChoices({});
+    setDefenseStatus('idle');
+    setCertifiedScorePct(scorePct);
+
+    if (!verdict.passed) {
+      setDefenseQuestions([]);
+      recordMasteryAttempt(resolvedAccountId, {
+        category: 'writing_90',
+        score: scorePct,
+        integrityPassed: false,
+        pasteBlocked: telemetryRef.current.pasteAttempts + telemetryRef.current.dropAttempts,
+        aiSuspectFlags: verdict.aiSuspectScore >= 40 ? 1 : 0,
+        auditNote: verdict.flags.join('；') || verdict.summary,
+      });
+      SFX.damage();
+    } else if (!res.spamDetected && scorePct >= 90) {
+      const qs = buildAuthorDefenseQuestions(draftText, mission.targetKeywords);
+      setDefenseQuestions(qs);
+      SFX.extractSuccess();
+    } else {
+      setDefenseQuestions([]);
+      recordMasteryAttempt(resolvedAccountId, {
+        category: 'writing_90',
+        score: scorePct,
+        integrityPassed: true,
+        aiSuspectFlags: verdict.aiSuspectScore >= 40 ? 1 : 0,
+      });
+      if (!res.spamDetected && res.score >= 10) SFX.extractSuccess();
+      else SFX.hit(2);
+    }
+
     onSaveEssay({
       sector,
       title: mission.title,
       text: draftText.trim(),
       score: res.score,
     });
+  };
+
+  const handleSubmitAuthorDefense = () => {
+    if (defenseQuestions.length === 0) return;
+    const allAnswered = defenseQuestions.every((q) => typeof defenseChoices[q.id] === 'number');
+    if (!allAnswered) return;
+
+    const allCorrect = defenseQuestions.every((q) => defenseChoices[q.id] === q.answerIndex);
+    if (allCorrect) {
+      setDefenseStatus('passed');
+      recordMasteryAttempt(resolvedAccountId, {
+        category: 'writing_90',
+        score: certifiedScorePct,
+        integrityPassed: true,
+        authorDefensePassed: true,
+      });
+      SFX.extractSuccess();
+      onWritingCertified90?.(certifiedScorePct);
+    } else {
+      setDefenseStatus('failed');
+      recordMasteryAttempt(resolvedAccountId, {
+        category: 'writing_90',
+        score: certifiedScorePct,
+        integrityPassed: true,
+        authorDefensePassed: false,
+        auditNote: '写作作者自证 2 问未通过，需复核句型理解',
+      });
+      SFX.damage();
+    }
   };
 
   const handleAiGrade = async () => {
@@ -830,8 +973,32 @@ export function WritingStudio({
                 style={draftMode === 'guided' ? { minHeight: 132 } : undefined}
                 placeholder="输入你的英文前线战报，或切换到「分句积木写作」逐句拼装..."
                 value={draftText}
-                onChange={(e) => setDraftText(e.target.value)}
+                onPaste={handleTextareaPaste}
+                onDrop={handleTextareaDrop}
+                onKeyDown={handleTextareaKeyDown}
+                onChange={handleTextareaChange}
               />
+              {pasteWarningBanner && (
+                <div
+                  role="alert"
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 8,
+                    padding: '9px 12px',
+                    borderRadius: 9,
+                    background: 'rgba(244, 63, 94, 0.12)',
+                    border: '1px solid rgba(244, 63, 94, 0.36)',
+                    color: '#FDA4AF',
+                    fontSize: 12.5,
+                    fontWeight: 700,
+                    lineHeight: 1.45,
+                  }}
+                >
+                  <ShieldAlert size={15} style={{ flexShrink: 0 }} />
+                  <span>{pasteWarningBanner}</span>
+                </div>
+              )}
             </div>
 
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
@@ -904,6 +1071,268 @@ export function WritingStudio({
                     <span style={{ fontSize: 16, color: 'var(--text-muted)' }}>/15</span>
                   </div>
                 </div>
+
+                {/* v24 Writing Integrity Badge */}
+                {integrityVerdict && (
+                  <div
+                    style={{
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 7,
+                      padding: '10px 12px',
+                      borderRadius: 10,
+                      background: integrityVerdict.passed
+                        ? 'rgba(16, 185, 129, 0.09)'
+                        : 'rgba(244, 63, 94, 0.11)',
+                      border: integrityVerdict.passed
+                        ? '1px solid rgba(16, 185, 129, 0.28)'
+                        : '1px solid rgba(244, 63, 94, 0.34)',
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 8,
+                        flexWrap: 'wrap',
+                      }}
+                    >
+                      <span
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 6,
+                          fontSize: 12.5,
+                          fontWeight: 800,
+                          color: integrityVerdict.passed ? '#34D399' : '#FDA4AF',
+                        }}
+                      >
+                        {integrityVerdict.passed ? (
+                          <ShieldCheck size={15} />
+                        ) : (
+                          <ShieldAlert size={15} />
+                        )}
+                        诚信度 {integrityVerdict.integrityScore}/100
+                      </span>
+                      <span
+                        style={{
+                          fontFamily: 'var(--font-mono)',
+                          fontSize: 11.5,
+                          color: '#CBD5E1',
+                        }}
+                      >
+                        换算分 {certifiedScorePct}/100 · AI 疑似度 {integrityVerdict.aiSuspectScore}%
+                      </span>
+                    </div>
+                    <div style={{ fontSize: 12, color: '#CBD5E1', lineHeight: 1.45 }}>
+                      {integrityVerdict.summary}
+                    </div>
+                    {integrityVerdict.flags.length > 0 && (
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                        {integrityVerdict.flags.map((flag, idx) => (
+                          <span
+                            key={`int-flag-${idx}`}
+                            style={{
+                              fontSize: 11,
+                              fontWeight: 700,
+                              padding: '3px 8px',
+                              borderRadius: 999,
+                              background: 'rgba(15, 23, 42, 0.85)',
+                              border: '1px solid rgba(251, 113, 133, 0.35)',
+                              color: '#FECDD3',
+                            }}
+                          >
+                            {flag}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* v24 90+ Author-Defense 2-Question Card (Zero backdrop-filter) */}
+                {integrityVerdict?.passed &&
+                  !evalResult.spamDetected &&
+                  certifiedScorePct >= 90 &&
+                  defenseQuestions.length > 0 && (
+                    <div
+                      id="writing-author-defense-card"
+                      style={{
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 12,
+                        padding: '14px 15px',
+                        borderRadius: 12,
+                        background: '#0F1724',
+                        border:
+                          defenseStatus === 'passed'
+                            ? '1px solid rgba(45, 212, 138, 0.5)'
+                            : '1px solid rgba(226, 184, 107, 0.42)',
+                      }}
+                    >
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 8,
+                          flexWrap: 'wrap',
+                        }}
+                      >
+                        <div
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 7,
+                            fontSize: 14,
+                            fontWeight: 800,
+                            color: defenseStatus === 'passed' ? '#34D399' : '#F0CF8E',
+                          }}
+                        >
+                          <ShieldCheck size={16} />
+                          <span>作者自证 2 问 · 90+ 真实力认证</span>
+                        </div>
+                        <span
+                          style={{
+                            fontSize: 11.5,
+                            fontFamily: 'var(--font-mono)',
+                            color: '#94A3B8',
+                          }}
+                        >
+                          {defenseStatus === 'passed' ? '认证通过' : '答对 2 题点亮认证'}
+                        </span>
+                      </div>
+
+                      {defenseStatus === 'passed' ? (
+                        <div
+                          style={{
+                            padding: '10px 12px',
+                            borderRadius: 9,
+                            background: 'rgba(16, 185, 129, 0.14)',
+                            border: '1px solid rgba(16, 185, 129, 0.38)',
+                            color: '#6EE7B7',
+                            fontSize: 13.5,
+                            fontWeight: 800,
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 8,
+                          }}
+                        >
+                          <CheckCircle2 size={16} />
+                          <span>90+ 真实力写作认证已点亮！</span>
+                        </div>
+                      ) : (
+                        <>
+                          {defenseQuestions.map((q, qIdx) => {
+                            const picked = defenseChoices[q.id];
+                            return (
+                              <div
+                                key={q.id}
+                                style={{
+                                  display: 'flex',
+                                  flexDirection: 'column',
+                                  gap: 8,
+                                  padding: '10px 12px',
+                                  borderRadius: 10,
+                                  background: '#0A0F18',
+                                  border: '1px solid rgba(255, 255, 255, 0.08)',
+                                }}
+                              >
+                                <div style={{ fontSize: 12.8, fontWeight: 700, color: '#F1F5F9', lineHeight: 1.45 }}>
+                                  {qIdx + 1}. {q.prompt}
+                                </div>
+                                <div
+                                  style={{
+                                    fontSize: 12.2,
+                                    color: '#CBD5E1',
+                                    fontFamily: 'var(--font-mono)',
+                                    padding: '7px 10px',
+                                    borderRadius: 7,
+                                    background: '#131B2B',
+                                    borderLeft: '2px solid #E2B86B',
+                                  }}
+                                >
+                                  “{q.excerpt}”
+                                </div>
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                                  {q.options.map((opt, optIdx) => {
+                                    const isSelected = picked === optIdx;
+                                    const showWrong =
+                                      defenseStatus === 'failed' && isSelected && optIdx !== q.answerIndex;
+                                    return (
+                                      <button
+                                        key={`${q.id}-opt-${optIdx}`}
+                                        type="button"
+                                        onClick={() => {
+                                          SFX.click();
+                                          setDefenseStatus('idle');
+                                          setDefenseChoices((prev) => ({ ...prev, [q.id]: optIdx }));
+                                        }}
+                                        style={{
+                                          textAlign: 'left',
+                                          padding: '8px 11px',
+                                          borderRadius: 8,
+                                          fontSize: 12.5,
+                                          cursor: 'pointer',
+                                          color: showWrong
+                                            ? '#FECDD3'
+                                            : isSelected
+                                              ? '#FEF08A'
+                                              : '#CBD5E1',
+                                          background: showWrong
+                                            ? 'rgba(244, 63, 94, 0.18)'
+                                            : isSelected
+                                              ? 'rgba(226, 184, 107, 0.16)'
+                                              : '#111827',
+                                          border: showWrong
+                                            ? '1px solid rgba(244, 63, 94, 0.5)'
+                                            : isSelected
+                                              ? '1px solid rgba(226, 184, 107, 0.65)'
+                                              : '1px solid rgba(255, 255, 255, 0.08)',
+                                        }}
+                                      >
+                                        {String.fromCharCode(65 + optIdx)}. {opt}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+                            );
+                          })}
+
+                          {defenseStatus === 'failed' && (
+                            <div
+                              role="alert"
+                              style={{
+                                padding: '8px 11px',
+                                borderRadius: 8,
+                                background: 'rgba(244, 63, 94, 0.12)',
+                                border: '1px solid rgba(244, 63, 94, 0.34)',
+                                color: '#FDA4AF',
+                                fontSize: 12.2,
+                                lineHeight: 1.45,
+                              }}
+                            >
+                              自证回答存在偏差，请回看自己写的句子结构后再重新确认提交。
+                            </div>
+                          )}
+
+                          <button
+                            id="btn-submit-author-defense"
+                            type="button"
+                            className="btn btn-primary"
+                            disabled={
+                              !defenseQuestions.every((q) => typeof defenseChoices[q.id] === 'number')
+                            }
+                            onClick={handleSubmitAuthorDefense}
+                          >
+                            <ShieldCheck size={15} /> 提交作者自证 · 点亮 90+ 认证
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  )}
 
                 {/* Anti-Keyword-Spam Alert */}
                 {evalResult.spamDetected && (

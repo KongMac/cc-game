@@ -9,6 +9,8 @@ import {
   Mic,
   RotateCcw,
   Save,
+  ShieldAlert,
+  ShieldCheck,
   Sliders,
   Upload,
 } from 'lucide-react';
@@ -111,6 +113,7 @@ import {
   loadCloudSession,
   setCloudApiBase,
 } from '../utils/cloudVaultSync';
+import { loadMasteryCertRecord } from '../utils/antiCheatMasteryEngine';
 import {
   getAntiMemorizeStats,
   getListeningAnalyticsSummary,
@@ -533,6 +536,10 @@ export function ParentDashboard({
   );
   const gemSummary = useMemo(
     () => getGemSummary(resolvedAccountId),
+    [resolvedAccountId]
+  );
+  const masteryCertRecord = useMemo(
+    () => loadMasteryCertRecord(resolvedAccountId),
     [resolvedAccountId]
   );
   const deepMasteryAudit = useMemo(
@@ -2402,6 +2409,377 @@ export function ParentDashboard({
             })}
           </div>
         </div>
+      </section>
+
+      {/* Flagship v24: Anti-Cheat Integrity Radar & 5-Subject 90+ Certification Overview */}
+      <section
+        id="parent-anticheat-audit-card"
+        className="panel"
+        style={{
+          background: '#10151E',
+          border: '1px solid rgba(56, 189, 248, 0.22)',
+          padding: '20px 22px',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 16,
+        }}
+      >
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: 10,
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
+            {masteryCertRecord.integrityScore >= 80 ? (
+              <ShieldCheck size={19} style={{ color: '#2DD48A', flexShrink: 0 }} />
+            ) : (
+              <ShieldAlert size={19} style={{ color: '#FB7185', flexShrink: 0 }} />
+            )}
+            <div>
+              <h2 style={{ fontSize: 16.5, margin: 0, color: '#F4F6FA', letterSpacing: '-0.01em' }}>
+                防作弊诚信雷达 &amp; 五科 90+ 认证总览
+              </h2>
+              <div style={{ fontSize: 12, color: '#94A3B8', marginTop: 2 }}>
+                同步监测粘贴/批量注入拦截、秒选盲猜、AI 疑似特征与作者自证 2 问记录
+              </div>
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <span
+              className="tag"
+              style={{
+                fontFamily: 'var(--font-mono)',
+                fontSize: 12,
+                fontWeight: 800,
+                color:
+                  masteryCertRecord.integrityScore >= 85
+                    ? '#34D399'
+                    : masteryCertRecord.integrityScore >= 65
+                      ? '#FCD34D'
+                      : '#FDA4AF',
+                background:
+                  masteryCertRecord.integrityScore >= 85
+                    ? 'rgba(16, 185, 129, 0.14)'
+                    : masteryCertRecord.integrityScore >= 65
+                      ? 'rgba(245, 158, 11, 0.14)'
+                      : 'rgba(244, 63, 94, 0.14)',
+                border:
+                  masteryCertRecord.integrityScore >= 85
+                    ? '1px solid rgba(16, 185, 129, 0.36)'
+                    : masteryCertRecord.integrityScore >= 65
+                      ? '1px solid rgba(245, 158, 11, 0.36)'
+                      : '1px solid rgba(244, 63, 94, 0.36)',
+              }}
+            >
+              综合诚信度 {masteryCertRecord.integrityScore}/100
+            </span>
+            <span
+              className="tag"
+              style={{
+                fontFamily: 'var(--font-mono)',
+                fontSize: 11,
+                color: '#CBD5E1',
+                background: 'rgba(148, 163, 184, 0.1)',
+                border: '1px solid rgba(148, 163, 184, 0.22)',
+              }}
+            >
+              战区资产：地图 {masteryCertRecord.unlockedMapIds.length} · 天气{' '}
+              {masteryCertRecord.unlockedWeatherIds.length} · 载具{' '}
+              {masteryCertRecord.unlockedVehicleIds.length}
+            </span>
+          </div>
+        </div>
+
+        {/* Anti-Cheat Telemetry Strip */}
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))',
+            gap: 10,
+          }}
+        >
+          <div
+            style={{
+              padding: '11px 13px',
+              borderRadius: 10,
+              background: '#0B1019',
+              border: '1px solid rgba(255, 255, 255, 0.07)',
+            }}
+          >
+            <div style={{ fontSize: 11.5, color: '#94A3B8' }}>粘贴 / 拖拽拦截</div>
+            <div
+              style={{
+                fontSize: 20,
+                fontWeight: 800,
+                fontFamily: 'var(--font-mono)',
+                color: masteryCertRecord.pasteBlockedTotal > 0 ? '#FDA4AF' : '#34D399',
+                marginTop: 4,
+              }}
+            >
+              {masteryCertRecord.pasteBlockedTotal} 次
+            </div>
+          </div>
+
+          <div
+            style={{
+              padding: '11px 13px',
+              borderRadius: 10,
+              background: '#0B1019',
+              border: '1px solid rgba(255, 255, 255, 0.07)',
+            }}
+          >
+            <div style={{ fontSize: 11.5, color: '#94A3B8' }}>秒选盲猜 / 异常脉冲</div>
+            <div
+              style={{
+                fontSize: 20,
+                fontWeight: 800,
+                fontFamily: 'var(--font-mono)',
+                color: masteryCertRecord.fastGuessFlagTotal > 0 ? '#FCD34D' : '#34D399',
+                marginTop: 4,
+              }}
+            >
+              {masteryCertRecord.fastGuessFlagTotal} 次
+            </div>
+          </div>
+
+          <div
+            style={{
+              padding: '11px 13px',
+              borderRadius: 10,
+              background: '#0B1019',
+              border: '1px solid rgba(255, 255, 255, 0.07)',
+            }}
+          >
+            <div style={{ fontSize: 11.5, color: '#94A3B8' }}>AI 代写疑似标记</div>
+            <div
+              style={{
+                fontSize: 20,
+                fontWeight: 800,
+                fontFamily: 'var(--font-mono)',
+                color: masteryCertRecord.aiSuspectFlagTotal > 0 ? '#FDA4AF' : '#34D399',
+                marginTop: 4,
+              }}
+            >
+              {masteryCertRecord.aiSuspectFlagTotal} 次
+            </div>
+          </div>
+
+          <div
+            style={{
+              padding: '11px 13px',
+              borderRadius: 10,
+              background: '#0B1019',
+              border: '1px solid rgba(255, 255, 255, 0.07)',
+            }}
+          >
+            <div style={{ fontSize: 11.5, color: '#94A3B8' }}>写作作者自证 2 问</div>
+            <div
+              style={{
+                fontSize: 18,
+                fontWeight: 800,
+                fontFamily: 'var(--font-mono)',
+                color: '#E2E8F0',
+                marginTop: 4,
+              }}
+            >
+              <span style={{ color: '#34D399' }}>{masteryCertRecord.authorDefensePassed} 通过</span>
+              <span style={{ color: '#64748B', margin: '0 6px' }}>/</span>
+              <span
+                style={{
+                  color: masteryCertRecord.authorDefenseFailed > 0 ? '#FDA4AF' : '#94A3B8',
+                }}
+              >
+                {masteryCertRecord.authorDefenseFailed} 拦截
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {/* Five-Subject (7-Pillar) 90+ Certification Progress Grid */}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <div style={{ fontSize: 12.5, fontWeight: 700, color: '#CBD5E1' }}>
+            五科 90+ 真实力认证进度（英语听读写 + 数理语史）
+          </div>
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fill, minmax(158px, 1fr))',
+              gap: 9,
+            }}
+          >
+            {[
+              {
+                key: 'reading',
+                label: '英语 · 阅读',
+                count: masteryCertRecord.reading90Count,
+                best: masteryCertRecord.bestReadingScore,
+                accent: '#F59E0B',
+              },
+              {
+                key: 'listening',
+                label: '英语 · 听力',
+                count: masteryCertRecord.listening90Count,
+                best: masteryCertRecord.bestListeningScore,
+                accent: '#38BDF8',
+              },
+              {
+                key: 'writing',
+                label: '英语 · 写作',
+                count: masteryCertRecord.writing90Count,
+                best: masteryCertRecord.bestWritingScore,
+                accent: '#FB7185',
+              },
+              {
+                key: 'math',
+                label: '数学',
+                count: masteryCertRecord.math90Count,
+                best: masteryCertRecord.bestMathScore,
+                accent: '#10B981',
+              },
+              {
+                key: 'physics',
+                label: '物理',
+                count: masteryCertRecord.physics90Count,
+                best: masteryCertRecord.bestPhysicsScore,
+                accent: '#A855F7',
+              },
+              {
+                key: 'chinese',
+                label: '语文',
+                count: masteryCertRecord.chinese90Count,
+                best: masteryCertRecord.bestChineseScore,
+                accent: '#F472B6',
+              },
+              {
+                key: 'history',
+                label: '历史',
+                count: masteryCertRecord.history90Count,
+                best: masteryCertRecord.bestHistoryScore,
+                accent: '#EAB308',
+              },
+            ].map((pillar) => {
+              const certified = pillar.count > 0;
+              return (
+                <div
+                  key={`cert-pillar-${pillar.key}`}
+                  style={{
+                    padding: '10px 12px',
+                    borderRadius: 10,
+                    background: '#0B1019',
+                    border: certified
+                      ? `1px solid ${pillar.accent}55`
+                      : '1px solid rgba(148, 163, 184, 0.14)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 5,
+                  }}
+                >
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 6,
+                    }}
+                  >
+                    <span style={{ fontSize: 12.5, fontWeight: 700, color: '#F1F5F9' }}>
+                      {pillar.label}
+                    </span>
+                    <span
+                      style={{
+                        fontSize: 10.5,
+                        fontWeight: 800,
+                        fontFamily: 'var(--font-mono)',
+                        padding: '1px 6px',
+                        borderRadius: 999,
+                        color: certified ? '#6EE7B7' : '#94A3B8',
+                        background: certified
+                          ? 'rgba(16, 185, 129, 0.14)'
+                          : 'rgba(148, 163, 184, 0.1)',
+                      }}
+                    >
+                      {certified ? `已认证 ×${pillar.count}` : '待点亮'}
+                    </span>
+                  </div>
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'baseline',
+                      justifyContent: 'space-between',
+                      fontSize: 11.5,
+                      color: '#94A3B8',
+                      fontFamily: 'var(--font-mono)',
+                    }}
+                  >
+                    <span>最高分</span>
+                    <strong style={{ color: pillar.best >= 90 ? pillar.accent : '#CBD5E1', fontSize: 14 }}>
+                      {pillar.best > 0 ? `${pillar.best} 分` : '--'}
+                    </strong>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Recent Anti-Cheat Audit Log */}
+        {masteryCertRecord.recentEvents.length > 0 ? (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <div style={{ fontSize: 12, fontWeight: 700, color: '#FDA4AF' }}>
+              近期防作弊拦截与复核记录（最近 {Math.min(5, masteryCertRecord.recentEvents.length)} 条）
+            </div>
+            {masteryCertRecord.recentEvents.slice(0, 5).map((ev, idx) => (
+              <div
+                key={`audit-ev-${ev.at}-${idx}`}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 10,
+                  flexWrap: 'wrap',
+                  padding: '8px 11px',
+                  borderRadius: 8,
+                  background: 'rgba(244, 63, 94, 0.08)',
+                  border: '1px solid rgba(244, 63, 94, 0.24)',
+                  fontSize: 12,
+                  color: '#FECDD3',
+                }}
+              >
+                <span>
+                  <strong style={{ textTransform: 'uppercase', marginRight: 6 }}>
+                    [{ev.category}]
+                  </strong>
+                  {ev.reason}
+                </span>
+                <span style={{ fontFamily: 'var(--font-mono)', fontSize: 11, color: '#94A3B8' }}>
+                  {new Date(ev.at).toLocaleString()}
+                </span>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div
+            style={{
+              padding: '9px 12px',
+              borderRadius: 9,
+              background: 'rgba(16, 185, 129, 0.08)',
+              border: '1px solid rgba(16, 185, 129, 0.22)',
+              color: '#A7F3D0',
+              fontSize: 12.2,
+              display: 'flex',
+              alignItems: 'center',
+              gap: 7,
+            }}
+          >
+            <CheckCircle2 size={14} style={{ flexShrink: 0 }} />
+            <span>当前账号近期零作弊拦截记录，键盘节奏、答题耗时与自证状态均处于健康区间。</span>
+          </div>
+        )}
       </section>
 
       {/* Flagship v23: Executive X-Ray Anti-Memorization & True-Mastery Deep Audit Card */}

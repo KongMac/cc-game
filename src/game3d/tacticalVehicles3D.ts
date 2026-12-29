@@ -54,6 +54,12 @@ export interface TacticalFXHandle {
   dispose: () => void;
 }
 
+export interface ShowcaseVehicleHandle3D {
+  root: THREE.Group;
+  update: (dt: number, t: number) => void;
+  dispose: () => void;
+}
+
 // ============================================================================
 // SHARED PBR MATERIAL PALETTE & PROCEDURAL CANVAS TEXTURES
 // ============================================================================
@@ -2746,3 +2752,657 @@ export function createEmpC4DetonationFX(scene: THREE.Scene, pos: THREE.Vector3):
     },
   };
 }
+
+// ============================================================================
+// 4. PUBG-STYLE TACTICAL SHOWCASE VEHICLES (UAZ JEEP · ARMORED BUGGY · SNOWMOBILE)
+//    Shared PBR palette · Zero memory leaks · Smooth idle engine/light animation
+// ============================================================================
+
+function addOffroadWheelCluster(
+  parent: THREE.Group,
+  positions: Array<[number, number, number]>,
+  radius: number,
+  width: number,
+  pal: VehiclePBRPalette,
+  trackGeo: <T extends THREE.BufferGeometry>(g: T) => T
+): THREE.Group[] {
+  const tireGeo = trackGeo(new THREE.CylinderGeometry(radius, radius, width, 16));
+  tireGeo.rotateZ(Math.PI / 2);
+  const rimGeo = trackGeo(new THREE.CylinderGeometry(radius * 0.54, radius * 0.54, width + 0.03, 12));
+  rimGeo.rotateZ(Math.PI / 2);
+  const hubGeo = trackGeo(new THREE.CylinderGeometry(radius * 0.22, radius * 0.22, width + 0.06, 8));
+  hubGeo.rotateZ(Math.PI / 2);
+
+  const pivots: THREE.Group[] = [];
+  for (const [wx, wy, wz] of positions) {
+    const pivot = new THREE.Group();
+    pivot.position.set(wx, wy, wz);
+    pivot.add(new THREE.Mesh(tireGeo, pal.rubberTrack));
+    pivot.add(new THREE.Mesh(rimGeo, pal.gunmetal));
+    pivot.add(new THREE.Mesh(hubGeo, pal.chromeSteel));
+    parent.add(pivot);
+    pivots.push(pivot);
+  }
+  return pivots;
+}
+
+/**
+ * Builds a high-detail PBR PUBG-style UAZ Tactical Off-Road Jeep (~1.95m W × 1.88m H × 4.15m L).
+ * Local convention: +Z forward, +Y up, grounded at y = 0.
+ */
+export function buildOffroadJeep3D(accentHex = 0x84cc16): ShowcaseVehicleHandle3D {
+  const pal = getVehiclePalette();
+  const ownedGeos: THREE.BufferGeometry[] = [];
+  const ownedMats: THREE.Material[] = [];
+
+  const trackGeo = <T extends THREE.BufferGeometry>(g: T): T => {
+    ownedGeos.push(g);
+    return g;
+  };
+  const trackMat = <T extends THREE.Material>(m: T): T => {
+    ownedMats.push(m);
+    return m;
+  };
+
+  const oliveMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x45563b,
+      metalness: 0.38,
+      roughness: 0.52,
+    })
+  );
+  applyPBRTextureSetToMaterial(oliveMat, 'steel_deck_industrial', 2, 2, 0.38, {
+    applyAlbedo: false,
+    envMapIntensity: 1.12,
+  });
+
+  const canvasTopMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x5c5b48,
+      metalness: 0.08,
+      roughness: 0.86,
+    })
+  );
+  const accentMat = trackMat(createAccentMaterial(accentHex));
+  const beamMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      color: 0xfef3c7,
+      transparent: true,
+      opacity: 0.14,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      toneMapped: false,
+    })
+  );
+
+  const root = new THREE.Group();
+  root.name = 'vehicle_uaz_jeep';
+
+  // Wheels (grounded at y = 0, radius = 0.44m)
+  addOffroadWheelCluster(
+    root,
+    [
+      [-0.92, 0.44, 1.32],
+      [0.92, 0.44, 1.32],
+      [-0.92, 0.44, -1.26],
+      [0.92, 0.44, -1.26],
+    ],
+    0.44,
+    0.34,
+    pal,
+    trackGeo
+  );
+
+  // Axles & chassis ladder frame
+  const axleGeo = trackGeo(new THREE.CylinderGeometry(0.06, 0.06, 1.76, 8));
+  axleGeo.rotateZ(Math.PI / 2);
+  for (const az of [1.32, -1.26]) {
+    const axle = new THREE.Mesh(axleGeo, pal.armorDark);
+    axle.position.set(0, 0.44, az);
+    root.add(axle);
+  }
+
+  // Sprung body group (vibrates subtly on engine idle)
+  const bodyGroup = new THREE.Group();
+  root.add(bodyGroup);
+
+  // Lower armored chassis tub
+  const lowerTub = new THREE.Mesh(
+    trackGeo(new RoundedBoxGeometry(1.76, 0.52, 3.88, 2, 0.05)),
+    oliveMat
+  );
+  lowerTub.position.set(0, 0.84, 0.02);
+  bodyGroup.add(lowerTub);
+
+  // Sculpted front engine hood + louvers
+  const hood = new THREE.Mesh(
+    trackGeo(new RoundedBoxGeometry(1.54, 0.36, 1.32, 2, 0.05)),
+    oliveMat
+  );
+  hood.position.set(0, 1.18, 1.24);
+  bodyGroup.add(hood);
+
+  // Wheel arch fenders
+  const fenderGeo = trackGeo(new RoundedBoxGeometry(0.28, 0.14, 0.96, 2, 0.03));
+  for (const sx of [-0.94, 0.94]) {
+    for (const fz of [1.32, -1.26]) {
+      const f = new THREE.Mesh(fenderGeo, pal.armorDark);
+      f.position.set(sx, 1.02, fz);
+      bodyGroup.add(f);
+    }
+  }
+
+  // Heavy front steel bullbar + recessed radiator grille
+  const bumper = new THREE.Mesh(
+    trackGeo(new RoundedBoxGeometry(1.94, 0.18, 0.22, 2, 0.03)),
+    pal.armorDark
+  );
+  bumper.position.set(0, 0.72, 2.02);
+  bodyGroup.add(bumper);
+
+  const bullbarGeo = trackGeo(new THREE.CylinderGeometry(0.032, 0.032, 0.58, 8));
+  for (const sx of [-0.46, 0.46]) {
+    const post = new THREE.Mesh(bullbarGeo, pal.gunmetal);
+    post.position.set(sx, 1.02, 2.04);
+    bodyGroup.add(post);
+  }
+  const bullCross = new THREE.Mesh(
+    trackGeo(new THREE.CylinderGeometry(0.03, 0.03, 0.98, 8)).rotateZ(Math.PI / 2),
+    pal.gunmetal
+  );
+  bullCross.position.set(0, 1.24, 2.04);
+  bodyGroup.add(bullCross);
+
+  const grille = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(0.92, 0.34, 0.08)),
+    pal.armorDark
+  );
+  grille.position.set(0, 1.08, 1.93);
+  bodyGroup.add(grille);
+
+  // Twin glowing LED headlights + volumetric light cones
+  const lampGeo = trackGeo(new THREE.CylinderGeometry(0.11, 0.11, 0.08, 12)).rotateX(Math.PI / 2);
+  const beamGeo = trackGeo(new THREE.ConeGeometry(0.68, 3.2, 12, 1, true));
+  beamGeo.rotateX(-Math.PI / 2);
+  const headlightBeams: THREE.Mesh[] = [];
+  for (const sx of [-0.66, 0.66]) {
+    const lamp = new THREE.Mesh(lampGeo, pal.headlightGlow);
+    lamp.position.set(sx, 1.08, 1.95);
+    bodyGroup.add(lamp);
+
+    const beam = new THREE.Mesh(beamGeo, beamMat);
+    beam.position.set(sx, 0.98, 3.55);
+    bodyGroup.add(beam);
+    headlightBeams.push(beam);
+  }
+
+  // Sloped armored windshield frame + tinted ballistic glass
+  const windshieldFrame = new THREE.Mesh(
+    trackGeo(new RoundedBoxGeometry(1.66, 0.62, 0.09, 2, 0.02)),
+    oliveMat
+  );
+  windshieldFrame.position.set(0, 1.56, 0.56);
+  windshieldFrame.rotation.x = -0.22;
+  bodyGroup.add(windshieldFrame);
+
+  const windshieldGlass = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(1.48, 0.48, 0.11)),
+    pal.canopyGlass
+  );
+  windshieldGlass.position.set(0, 1.56, 0.56);
+  windshieldGlass.rotation.x = -0.22;
+  bodyGroup.add(windshieldGlass);
+
+  // Rear tactical canvas soft-top & tubular roll cage pillars
+  const roof = new THREE.Mesh(
+    trackGeo(new RoundedBoxGeometry(1.68, 0.16, 2.32, 2, 0.04)),
+    canvasTopMat
+  );
+  roof.position.set(0, 1.88, -0.64);
+  bodyGroup.add(roof);
+
+  const pillarGeo = trackGeo(new THREE.CylinderGeometry(0.032, 0.032, 0.82, 8));
+  for (const sx of [-0.78, 0.78]) {
+    for (const pz of [-0.25, -1.68]) {
+      const p = new THREE.Mesh(pillarGeo, pal.gunmetal);
+      p.position.set(sx, 1.46, pz);
+      bodyGroup.add(p);
+    }
+    const sideStripe = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(0.04, 0.06, 2.4)),
+      accentMat
+    );
+    sideStripe.position.set(sx * 1.15, 0.96, -0.2);
+    bodyGroup.add(sideStripe);
+  }
+
+  // Rear-mounted full-size spare tire + tactical red taillights
+  const spareTire = new THREE.Mesh(
+    trackGeo(new THREE.CylinderGeometry(0.4, 0.4, 0.26, 14)).rotateX(Math.PI / 2),
+    pal.rubberTrack
+  );
+  spareTire.position.set(-0.22, 1.12, -2.02);
+  bodyGroup.add(spareTire);
+
+  const spareRim = new THREE.Mesh(
+    trackGeo(new THREE.CylinderGeometry(0.2, 0.2, 0.29, 10)).rotateX(Math.PI / 2),
+    pal.gunmetal
+  );
+  spareRim.position.set(-0.22, 1.12, -2.02);
+  bodyGroup.add(spareRim);
+
+  // Fuel jerrycan next to spare tire
+  const jerrycan = new THREE.Mesh(
+    trackGeo(new RoundedBoxGeometry(0.32, 0.46, 0.18, 2, 0.02)),
+    pal.eraBlock
+  );
+  jerrycan.position.set(0.48, 1.08, -1.99);
+  bodyGroup.add(jerrycan);
+
+  const tailLampGeo = trackGeo(new THREE.BoxGeometry(0.22, 0.1, 0.06));
+  for (const sx of [-0.72, 0.72]) {
+    const tail = new THREE.Mesh(tailLampGeo, pal.navRed);
+    tail.position.set(sx, 0.92, -1.94);
+    bodyGroup.add(tail);
+  }
+
+  // Flexible radio whip antenna
+  const antenna = new THREE.Mesh(
+    trackGeo(new THREE.CylinderGeometry(0.01, 0.018, 1.25, 6)),
+    pal.chromeSteel
+  );
+  antenna.position.set(-0.78, 1.72, -1.78);
+  bodyGroup.add(antenna);
+
+  const dispose = buildDisposeFn(ownedGeos, ownedMats);
+
+  return {
+    root,
+    update(_dt: number, t: number) {
+      // Subtle diesel engine idle rumble
+      bodyGroup.position.y = Math.sin(t * 26) * 0.0045;
+      bodyGroup.rotation.z = Math.sin(t * 13) * 0.0022;
+      antenna.rotation.x = -0.1 + Math.sin(t * 3.1) * 0.05;
+      antenna.rotation.z = Math.cos(t * 2.4) * 0.04;
+      beamMat.opacity = 0.12 + Math.sin(t * 4.2) * 0.025;
+      for (const b of headlightBeams) {
+        b.scale.setScalar(0.98 + Math.sin(t * 5.0) * 0.02);
+      }
+    },
+    dispose,
+  };
+}
+
+/**
+ * Builds a high-detail PBR PUBG-style Desert Armored Assault Buggy (~2.08m W × 1.56m H × 3.88m L).
+ * Local convention: +Z forward, +Y up, grounded at y = 0.
+ */
+export function buildArmoredBuggy3D(accentHex = 0xf59e0b): ShowcaseVehicleHandle3D {
+  const pal = getVehiclePalette();
+  const ownedGeos: THREE.BufferGeometry[] = [];
+  const ownedMats: THREE.Material[] = [];
+
+  const trackGeo = <T extends THREE.BufferGeometry>(g: T): T => {
+    ownedGeos.push(g);
+    return g;
+  };
+  const trackMat = <T extends THREE.Material>(m: T): T => {
+    ownedMats.push(m);
+    return m;
+  };
+
+  const desertArmorMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xb69564,
+      metalness: 0.42,
+      roughness: 0.46,
+    })
+  );
+  applyPBRTextureSetToMaterial(desertArmorMat, 'steel_deck_industrial', 2, 2, 0.4, {
+    applyAlbedo: false,
+    envMapIntensity: 1.15,
+  });
+
+  const accentMat = trackMat(createAccentMaterial(accentHex));
+  const turboGlowMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xfb923c,
+      emissive: 0xea580c,
+      emissiveIntensity: 1.4,
+      metalness: 0.4,
+      roughness: 0.28,
+    })
+  );
+
+  const root = new THREE.Group();
+  root.name = 'vehicle_armored_buggy';
+
+  // Wide-stance oversized off-road tires (front slightly narrower than rear)
+  addOffroadWheelCluster(
+    root,
+    [
+      [-0.98, 0.42, 1.34],
+      [0.98, 0.42, 1.34],
+    ],
+    0.42,
+    0.34,
+    pal,
+    trackGeo
+  );
+  addOffroadWheelCluster(
+    root,
+    [
+      [-1.02, 0.48, -1.24],
+      [1.02, 0.48, -1.24],
+    ],
+    0.48,
+    0.42,
+    pal,
+    trackGeo
+  );
+
+  // Exposed coil-over suspension wishbone arms
+  const armGeo = trackGeo(new THREE.CylinderGeometry(0.036, 0.036, 0.68, 6)).rotateZ(Math.PI / 2);
+  const shockGeo = trackGeo(new THREE.CylinderGeometry(0.042, 0.042, 0.56, 8));
+  for (const sx of [-0.72, 0.72]) {
+    for (const sz of [1.34, -1.24]) {
+      const arm = new THREE.Mesh(armGeo, pal.gunmetal);
+      arm.position.set(sx, 0.44, sz);
+      root.add(arm);
+      const shock = new THREE.Mesh(shockGeo, accentMat);
+      shock.position.set(sx * 0.94, 0.74, sz);
+      shock.rotation.z = sx > 0 ? 0.34 : -0.34;
+      root.add(shock);
+    }
+  }
+
+  const bodyGroup = new THREE.Group();
+  root.add(bodyGroup);
+
+  // Low-slung wedge armored tub
+  const mainTub = new THREE.Mesh(
+    trackGeo(new RoundedBoxGeometry(1.42, 0.46, 3.32, 2, 0.05)),
+    desertArmorMat
+  );
+  mainTub.position.set(0, 0.72, 0.04);
+  bodyGroup.add(mainTub);
+
+  // Sloped ballistic front nose cone
+  const nose = new THREE.Mesh(
+    trackGeo(new RoundedBoxGeometry(1.18, 0.28, 1.12, 2, 0.04)),
+    desertArmorMat
+  );
+  nose.position.set(0, 0.92, 1.24);
+  nose.rotation.x = 0.26;
+  bodyGroup.add(nose);
+
+  // Front bash plate + amber accent trim
+  const skidPlate = new THREE.Mesh(
+    trackGeo(new RoundedBoxGeometry(1.06, 0.12, 0.52, 2, 0.02)),
+    pal.armorDark
+  );
+  skidPlate.position.set(0, 0.54, 1.74);
+  skidPlate.rotation.x = -0.48;
+  bodyGroup.add(skidPlate);
+
+  // Exposed tubular steel roll-cage frame
+  const tubeRadius = 0.036;
+  const aPillarGeo = trackGeo(new THREE.CylinderGeometry(tubeRadius, tubeRadius, 0.96, 8));
+  const roofRailGeo = trackGeo(new THREE.CylinderGeometry(tubeRadius, tubeRadius, 1.62, 8)).rotateX(Math.PI / 2);
+  const rearBraceGeo = trackGeo(new THREE.CylinderGeometry(tubeRadius, tubeRadius, 1.18, 8));
+  const crossBarGeo = trackGeo(new THREE.CylinderGeometry(tubeRadius, tubeRadius, 1.28, 8)).rotateZ(Math.PI / 2);
+
+  for (const sx of [-0.62, 0.62]) {
+    const aPillar = new THREE.Mesh(aPillarGeo, pal.gunmetal);
+    aPillar.position.set(sx, 1.24, 0.66);
+    aPillar.rotation.x = -0.58;
+    bodyGroup.add(aPillar);
+
+    const rail = new THREE.Mesh(roofRailGeo, pal.gunmetal);
+    rail.position.set(sx, 1.54, -0.26);
+    bodyGroup.add(rail);
+
+    const rearBrace = new THREE.Mesh(rearBraceGeo, pal.gunmetal);
+    rearBrace.position.set(sx, 1.2, -1.24);
+    rearBrace.rotation.x = 0.54;
+    bodyGroup.add(rearBrace);
+
+    const sideAccent = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(0.05, 0.07, 1.85)),
+      accentMat
+    );
+    sideAccent.position.set(sx * 1.18, 0.78, 0.06);
+    bodyGroup.add(sideAccent);
+  }
+
+  for (const cz of [0.42, -0.48, -1.04]) {
+    const cross = new THREE.Mesh(crossBarGeo, pal.gunmetal);
+    cross.position.set(0, 1.54, cz);
+    bodyGroup.add(cross);
+  }
+
+  // Roof-mounted twin tactical floodlight bar
+  const lightBar = new THREE.Mesh(
+    trackGeo(new RoundedBoxGeometry(0.92, 0.1, 0.12, 2, 0.02)),
+    pal.armorDark
+  );
+  lightBar.position.set(0, 1.62, 0.44);
+  bodyGroup.add(lightBar);
+
+  const roofLampGeo = trackGeo(new THREE.BoxGeometry(0.24, 0.08, 0.06));
+  for (const lx of [-0.26, 0, 0.26]) {
+    const lamp = new THREE.Mesh(roofLampGeo, pal.headlightGlow);
+    lamp.position.set(lx, 1.62, 0.5);
+    bodyGroup.add(lamp);
+  }
+
+  // Twin bucket seats inside open roll-cage cockpit
+  const seatGeo = trackGeo(new RoundedBoxGeometry(0.42, 0.54, 0.14, 2, 0.03));
+  for (const sx of [-0.32, 0.32]) {
+    const seat = new THREE.Mesh(seatGeo, pal.armorDark);
+    seat.position.set(sx, 1.06, -0.26);
+    seat.rotation.x = -0.18;
+    bodyGroup.add(seat);
+  }
+
+  // Exposed rear turbocharged V6 engine block + twin glowing exhaust pipes
+  const engineBlock = new THREE.Mesh(
+    trackGeo(new RoundedBoxGeometry(0.86, 0.44, 0.76, 2, 0.04)),
+    pal.gunmetal
+  );
+  engineBlock.position.set(0, 1.04, -1.28);
+  bodyGroup.add(engineBlock);
+
+  const pipeGeo = trackGeo(new THREE.CylinderGeometry(0.055, 0.065, 0.52, 8)).rotateX(Math.PI / 2);
+  for (const sx of [-0.28, 0.28]) {
+    const pipe = new THREE.Mesh(pipeGeo, turboGlowMat);
+    pipe.position.set(sx, 0.94, -1.78);
+    bodyGroup.add(pipe);
+  }
+
+  // Front headlights
+  const frontLampGeo = trackGeo(new THREE.BoxGeometry(0.22, 0.09, 0.08));
+  for (const sx of [-0.46, 0.46]) {
+    const hl = new THREE.Mesh(frontLampGeo, pal.headlightGlow);
+    hl.position.set(sx, 0.84, 1.72);
+    bodyGroup.add(hl);
+  }
+
+  const dispose = buildDisposeFn(ownedGeos, ownedMats);
+
+  return {
+    root,
+    update(_dt: number, t: number) {
+      // Crisp high-rev desert buggy idle hum
+      bodyGroup.position.y = Math.sin(t * 32) * 0.005;
+      bodyGroup.rotation.z = Math.cos(t * 16) * 0.0025;
+      turboGlowMat.emissiveIntensity = 1.25 + Math.sin(t * 5.6) * 0.35;
+    },
+    dispose,
+  };
+}
+
+/**
+ * Builds a high-detail PBR Vikendi Arctic Snowmobile (~1.32m W × 1.26m H × 3.15m L).
+ * Local convention: +Z forward, +Y up, grounded at y = 0.
+ */
+export function buildSnowmobile3D(accentHex = 0x38bdf8): ShowcaseVehicleHandle3D {
+  const pal = getVehiclePalette();
+  const ownedGeos: THREE.BufferGeometry[] = [];
+  const ownedMats: THREE.Material[] = [];
+
+  const trackGeo = <T extends THREE.BufferGeometry>(g: T): T => {
+    ownedGeos.push(g);
+    return g;
+  };
+  const trackMat = <T extends THREE.Material>(m: T): T => {
+    ownedMats.push(m);
+    return m;
+  };
+
+  const arcticWhiteMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xdce7f2,
+      metalness: 0.32,
+      roughness: 0.3,
+    })
+  );
+  const accentMat = trackMat(createAccentMaterial(accentHex));
+  const ledHeadlightMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      color: 0xe0f2fe,
+      toneMapped: false,
+    })
+  );
+
+  const root = new THREE.Group();
+  root.name = 'vehicle_snowmobile';
+
+  // Rear heavy rubber snow-track assembly (grounded at y = 0)
+  const trackBase = new THREE.Mesh(
+    trackGeo(new RoundedBoxGeometry(0.56, 0.36, 1.72, 2, 0.06)),
+    pal.rubberTrack
+  );
+  trackBase.position.set(0, 0.18, -0.58);
+  root.add(trackBase);
+
+  // Twin front articulated skis (grounded at y = 0.04)
+  const skiGeo = trackGeo(new RoundedBoxGeometry(0.22, 0.06, 1.18, 2, 0.02));
+  const skiTipGeo = trackGeo(new RoundedBoxGeometry(0.22, 0.06, 0.28, 2, 0.02));
+  const skiStrutGeo = trackGeo(new THREE.CylinderGeometry(0.032, 0.032, 0.56, 8));
+  for (const sx of [-0.56, 0.56]) {
+    const ski = new THREE.Mesh(skiGeo, pal.armorDark);
+    ski.position.set(sx, 0.04, 0.96);
+    root.add(ski);
+
+    const skiTip = new THREE.Mesh(skiTipGeo, accentMat);
+    skiTip.position.set(sx, 0.11, 1.62);
+    skiTip.rotation.x = -0.46;
+    root.add(skiTip);
+
+    const strut = new THREE.Mesh(skiStrutGeo, pal.chromeSteel);
+    strut.position.set(sx * 0.86, 0.36, 0.96);
+    strut.rotation.z = sx > 0 ? 0.3 : -0.3;
+    root.add(strut);
+  }
+
+  // Sprung fuselage body group
+  const bodyGroup = new THREE.Group();
+  root.add(bodyGroup);
+
+  // Main chassis tunnel
+  const tunnel = new THREE.Mesh(
+    trackGeo(new RoundedBoxGeometry(0.68, 0.26, 2.24, 2, 0.04)),
+    pal.armorDark
+  );
+  tunnel.position.set(0, 0.46, -0.24);
+  bodyGroup.add(tunnel);
+
+  // Aerodynamic front ice-white cowling
+  const cowl = new THREE.Mesh(
+    trackGeo(new RoundedBoxGeometry(0.84, 0.44, 1.24, 3, 0.09)),
+    arcticWhiteMat
+  );
+  cowl.position.set(0, 0.72, 0.72);
+  cowl.rotation.x = 0.18;
+  bodyGroup.add(cowl);
+
+  // Glacier-blue side accent cowling strips
+  const sideFinGeo = trackGeo(new RoundedBoxGeometry(0.08, 0.18, 1.12, 2, 0.02));
+  for (const sx of [-0.44, 0.44]) {
+    const fin = new THREE.Mesh(sideFinGeo, accentMat);
+    fin.position.set(sx, 0.7, 0.64);
+    fin.rotation.x = 0.14;
+    bodyGroup.add(fin);
+  }
+
+  // Smoked curved windscreen
+  const windscreen = new THREE.Mesh(
+    trackGeo(new RoundedBoxGeometry(0.64, 0.36, 0.08, 2, 0.03)),
+    pal.canopyGlass
+  );
+  windscreen.position.set(0, 1.06, 0.46);
+  windscreen.rotation.x = -0.58;
+  bodyGroup.add(windscreen);
+
+  // Steering column & wide handlebars
+  const stem = new THREE.Mesh(
+    trackGeo(new THREE.CylinderGeometry(0.03, 0.035, 0.36, 8)),
+    pal.gunmetal
+  );
+  stem.position.set(0, 0.98, 0.22);
+  stem.rotation.x = -0.35;
+  bodyGroup.add(stem);
+
+  const handlebar = new THREE.Mesh(
+    trackGeo(new THREE.CylinderGeometry(0.024, 0.024, 0.84, 8)).rotateZ(Math.PI / 2),
+    pal.chromeSteel
+  );
+  handlebar.position.set(0, 1.12, 0.16);
+  bodyGroup.add(handlebar);
+
+  // Padded saddle seat + rear luggage rack
+  const seat = new THREE.Mesh(
+    trackGeo(new RoundedBoxGeometry(0.46, 0.26, 1.16, 2, 0.06)),
+    pal.armorDark
+  );
+  seat.position.set(0, 0.74, -0.56);
+  bodyGroup.add(seat);
+
+  const tailRack = new THREE.Mesh(
+    trackGeo(new RoundedBoxGeometry(0.56, 0.08, 0.42, 2, 0.02)),
+    pal.gunmetal
+  );
+  tailRack.position.set(0, 0.64, -1.32);
+  bodyGroup.add(tailRack);
+
+  // Bright twin LED nose headlights & rear snow-beacon taillight
+  const headStrip = new THREE.Mesh(
+    trackGeo(new RoundedBoxGeometry(0.52, 0.11, 0.08, 2, 0.02)),
+    ledHeadlightMat
+  );
+  headStrip.position.set(0, 0.72, 1.34);
+  bodyGroup.add(headStrip);
+
+  const tailBeacon = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(0.28, 0.08, 0.06)),
+    pal.navRed
+  );
+  tailBeacon.position.set(0, 0.68, -1.54);
+  bodyGroup.add(tailBeacon);
+
+  const dispose = buildDisposeFn(ownedGeos, ownedMats);
+
+  return {
+    root,
+    update(_dt: number, t: number) {
+      // Crisp 2-stroke snowmobile idle vibration
+      bodyGroup.position.y = Math.sin(t * 36) * 0.004;
+      bodyGroup.rotation.z = Math.sin(t * 18) * 0.002;
+      handlebar.rotation.x = Math.sin(t * 28) * 0.015;
+    },
+    dispose,
+  };
+}
+

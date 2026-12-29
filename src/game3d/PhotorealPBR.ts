@@ -487,10 +487,88 @@ const SKY_PRESET_TABLE: Record<PhotorealLightingPresetId, CalibratedSkyPreset> =
     fogColor: 0x1a2330,
     fogDensity: 0.0066,
     keyCardHex: 0xa2c6e4,
-    keyCardBoost: 1.38,
+    keyCardBoost: 1.44,
     rimCardHex: 0x749cb8,
-    rimCardBoost: 1.24,
-    envIntensity: 0.66,
+    rimCardBoost: 1.32,
+    envIntensity: 0.7,
+  },
+  dense_fog: {
+    elevationDeg: 26,
+    azimuthDeg: 22,
+    zenithHex: 0x45535f,
+    midSkyHex: 0x70808c,
+    horizonHex: 0x98a6b0,
+    groundHex: 0x353f47,
+    sunDiscHex: 0xe2ecf2,
+    sunHaloPower: 8,
+    sunHaloStrength: 0.22,
+    sunDiscStrength: 0.14,
+    cloudStrength: 0.55,
+    exposure: 0.94,
+    sunColor: 0xdce7ef,
+    sunIntensity: 1.34,
+    hemiSkyColor: 0x9fb0bc,
+    hemiGroundColor: 0x354049,
+    hemiIntensity: 0.68,
+    fogColor: 0x8d9ba6,
+    fogDensity: 0.0155,
+    keyCardHex: 0xdce7ef,
+    keyCardBoost: 1.36,
+    rimCardHex: 0xb6cad8,
+    rimCardBoost: 1.28,
+    envIntensity: 0.68,
+  },
+  aurora_night: {
+    elevationDeg: 20,
+    azimuthDeg: -145,
+    zenithHex: 0x050c18,
+    midSkyHex: 0x0d2230,
+    horizonHex: 0x153944,
+    groundHex: 0x0a141e,
+    sunDiscHex: 0x7ef3d4,
+    sunHaloPower: 14,
+    sunHaloStrength: 0.24,
+    sunDiscStrength: 0.16,
+    cloudStrength: 0.2,
+    exposure: 0.96,
+    sunColor: 0x82f0d4,
+    sunIntensity: 1.5,
+    hemiSkyColor: 0x3ec4a8,
+    hemiGroundColor: 0x121e2b,
+    hemiIntensity: 0.64,
+    fogColor: 0x0f2333,
+    fogDensity: 0.0082,
+    keyCardHex: 0x7ef3d4,
+    keyCardBoost: 1.46,
+    rimCardHex: 0x8b7cf8,
+    rimCardBoost: 1.36,
+    envIntensity: 0.72,
+  },
+  emp_eclipse: {
+    elevationDeg: 24,
+    azimuthDeg: 180,
+    zenithHex: 0x070a14,
+    midSkyHex: 0x131d32,
+    horizonHex: 0x223656,
+    groundHex: 0x0b101b,
+    sunDiscHex: 0xf59e0b,
+    sunHaloPower: 18,
+    sunHaloStrength: 0.36,
+    sunDiscStrength: 0.2,
+    cloudStrength: 0.28,
+    exposure: 0.95,
+    sunColor: 0xf6a93b,
+    sunIntensity: 1.45,
+    hemiSkyColor: 0x38bdf8,
+    hemiGroundColor: 0x121826,
+    hemiIntensity: 0.58,
+    fogColor: 0x131d30,
+    fogDensity: 0.0092,
+    keyCardHex: 0xf5b34c,
+    keyCardBoost: 1.48,
+    rimCardHex: 0x38bdf8,
+    rimCardBoost: 1.42,
+    envIntensity: 0.72,
   },
   starlight_cafe: {
     elevationDeg: 28,
@@ -627,7 +705,14 @@ export function resolvePanoramicSkyPreset(
   if (preset === 'sandstorm' || mapId === 'brakkesh') {
     return 'desert_ops';
   }
-  if (preset === 'storm_rain' || preset === 'blizzard_night' || mapId === 'space_city') {
+  if (
+    preset === 'storm_rain' ||
+    preset === 'blizzard_night' ||
+    preset === 'aurora_night' ||
+    preset === 'emp_eclipse' ||
+    mapId === 'space_city' ||
+    mapId === 'vikendi_glacier'
+  ) {
     return 'night_storm';
   }
   return 'zerodam_dawn';
@@ -1335,45 +1420,69 @@ export function getGroundPBRPreset(
     return {
       setName: 'asphalt_wet',
       repeat: 14,
-      roughness: 0.34,
-      metalness: 0.18,
-      normalScale: 0.78,
+      roughness: 0.24,
+      metalness: 0.24,
+      normalScale: 0.88,
     };
   }
   switch (mapId) {
+    case 'sanhok_jungle':
+      return {
+        setName: 'asphalt_wet',
+        repeat: 14,
+        roughness: 0.28,
+        metalness: 0.2,
+        normalScale: 0.96,
+      };
+    case 'erangel_island':
+      return {
+        setName: 'concrete_weathered',
+        repeat: 14,
+        roughness: 0.76,
+        metalness: 0.08,
+        normalScale: 1.04,
+      };
+    case 'vikendi_glacier':
+      return {
+        setName: 'alpine_snow_rock',
+        repeat: 14,
+        roughness: 0.36,
+        metalness: 0.16,
+        normalScale: 0.96,
+      };
     case 'space_city':
       return {
         setName: 'asphalt_wet',
         repeat: 14,
-        roughness: 0.44,
-        metalness: 0.16,
-        normalScale: 0.78,
+        roughness: 0.38,
+        metalness: 0.2,
+        normalScale: 0.86,
       };
     case 'brakkesh':
     case 'layali_grove':
       return {
         setName: 'desert_sandstone',
         repeat: 14,
-        roughness: 0.92,
-        metalness: 0.03,
-        normalScale: 1.0,
+        roughness: 0.88,
+        metalness: 0.05,
+        normalScale: 1.06,
       };
     case 'arctic_outpost':
       return {
         setName: 'alpine_snow_rock',
         repeat: 14,
-        roughness: 0.58,
-        metalness: 0.08,
-        normalScale: 0.88,
+        roughness: 0.5,
+        metalness: 0.12,
+        normalScale: 0.94,
       };
     case 'zero_dam':
     default:
       return {
         setName: 'concrete_weathered',
         repeat: 14,
-        roughness: 0.9,
-        metalness: 0.04,
-        normalScale: 0.92,
+        roughness: 0.84,
+        metalness: 0.07,
+        normalScale: 1.0,
       };
   }
 }

@@ -36,7 +36,16 @@ export type SecretGemTypeId =
 
 export type GemTypeId = BaseGemTypeId | SecretGemTypeId;
 
-export type NonVocabGemSource = 'grammar' | 'listening' | 'reading' | 'writing' | 'unit_exam';
+export type NonVocabGemSource =
+  | 'grammar'
+  | 'listening'
+  | 'reading'
+  | 'writing'
+  | 'unit_exam'
+  | 'math'
+  | 'physics'
+  | 'chinese'
+  | 'history';
 
 export type GemExchangeEffectType =
   | 'gacha_keys'
@@ -512,11 +521,27 @@ export const GEM_EXCHANGE_CATALOG: readonly GemExchangeItemSpec[] = [
   },
 ] as const;
 
-const SOURCE_TO_GEM: Record<Exclude<NonVocabGemSource, 'unit_exam'>, BaseGemTypeId> = {
+const SOURCE_TO_GEM: Record<Exclude<NonVocabGemSource, 'unit_exam'>, GemTypeId> = {
   grammar: 'emerald',
   listening: 'sapphire',
   reading: 'amber',
   writing: 'coral',
+  math: 'emerald',
+  physics: 'sapphire',
+  chinese: 'coral',
+  history: 'amber',
+};
+
+export type SubjectGemSource = 'math' | 'physics' | 'chinese' | 'history';
+
+const SUBJECT_GEM_REWARD_MAP: Record<
+  SubjectGemSource,
+  { aceGem: GemTypeId; baseGem: BaseGemTypeId; label: string }
+> = {
+  math: { aceGem: 'prism_jade', baseGem: 'emerald', label: '数学闯关' },
+  physics: { aceGem: 'prism_violet', baseGem: 'sapphire', label: '物理闯关' },
+  chinese: { aceGem: 'coral', baseGem: 'amber', label: '语文闯关' },
+  history: { aceGem: 'prism_gold', baseGem: 'amber', label: '历史闯关' },
 };
 
 const MAX_RECENT_LOG = 32;
@@ -1069,3 +1094,143 @@ export function synthesizeCoreGem(accountId: string): {
   saveGemVault(accountId, nextVault);
   return { ok: true, vault: nextVault };
 }
+
+/**
+ * Awards gems for 4-subject mastery challenges (Math / Physics / Chinese / History).
+ * - Score >= 90 awards +1 signature ace gem (`prism_jade` / `prism_violet` / `coral` / `prism_gold`)
+ *   PLUS +2 base gems (`emerald` / `sapphire` / `amber`).
+ * - Score 60-89 awards +1 base gem.
+ */
+export function awardSubjectGem(
+  accountId: string,
+  source: SubjectGemSource,
+  score: number
+): {
+  awarded: Partial<GemBalance>;
+  totalAdded: number;
+  primarySpec: GemSpec;
+  vault: GemVaultData;
+} {
+  const prev = loadGemVault(accountId);
+  const cfg = SUBJECT_GEM_REWARD_MAP[source];
+  const safeScore = Math.max(0, Math.min(100, Math.round(score)));
+  const nextBalances: GemBalance = { ...prev.balances };
+  const awarded: Partial<GemBalance> = {};
+
+  if (safeScore >= 90) {
+    awarded[cfg.aceGem] = (awarded[cfg.aceGem] || 0) + 1;
+    awarded[cfg.baseGem] = (awarded[cfg.baseGem] || 0) + 2;
+    nextBalances[cfg.aceGem] += 1;
+    nextBalances[cfg.baseGem] += 2;
+  } else if (safeScore >= 60) {
+    awarded[cfg.baseGem] = (awarded[cfg.baseGem] || 0) + 1;
+    nextBalances[cfg.baseGem] += 1;
+  }
+
+  const totalAdded = GEM_ORDER.reduce((sum, id) => sum + (awarded[id] || 0), 0);
+  const primaryGemId: GemTypeId = safeScore >= 90 ? cfg.aceGem : cfg.baseGem;
+  const primarySpec = GEM_SPECS[primaryGemId];
+
+  if (totalAdded === 0) {
+    return { awarded, totalAdded: 0, primarySpec, vault: prev };
+  }
+
+  const label =
+    safeScore >= 90
+      ? `${cfg.label} 90+ 认证 · +1 ${GEM_SPECS[cfg.aceGem].name} +2 ${GEM_SPECS[cfg.baseGem].name}`
+      : `${cfg.label}达标 · +1 ${GEM_SPECS[cfg.baseGem].name}`;
+
+  const nextVault: GemVaultData = {
+    balances: nextBalances,
+    totalEarned: prev.totalEarned + totalAdded,
+    totalRedeemedCount: prev.totalRedeemedCount,
+    redeemedItemIds: [...prev.redeemedItemIds],
+    clearedUnitSectors: [...prev.clearedUnitSectors],
+    aceUnitSectors: [...prev.aceUnitSectors],
+    unlockedSecretGemIds: [...prev.unlockedSecretGemIds],
+    recentLog: [{ at: Date.now(), type: 'earn' as const, label }, ...prev.recentLog].slice(
+      0,
+      MAX_RECENT_LOG
+    ),
+  };
+
+  saveGemVault(accountId, nextVault);
+  return { awarded, totalAdded, primarySpec, vault: nextVault };
+}
+
+/**
+ * Spends gems as unified currency to unlock 3D Battlefield Maps, Dynamic Weathers,
+ * or 3D Tactical Vehicles once their 90+ mastery prerequisite is met.
+ * Supports either a flat total gem count (number) or a typed `Partial<GemBalance>` cost.
+ */
+export function spendGemsForWorldAsset(
+  accountId: string,
+  gemCost: number | Partial<GemBalance>,
+  assetLabel?: string
+): {
+  ok: boolean;
+  reason?: string;
+  vault: GemVaultData;
+} {
+  const prev = loadGemVault(accountId);
+  const nextBalances: GemBalance = { ...prev.balances };
+
+  if (typeof gemCost === 'number') {
+    const need = Math.max(0, Math.floor(gemCost));
+    if (need === 0) {
+      return { ok: true, vault: prev };
+    }
+    const totalAvailable = GEM_ORDER.reduce((sum, id) => sum + (prev.balances[id] || 0), 0);
+    if (totalAvailable < need) {
+      return {
+        ok: false,
+        reason: `宝石总数不足（需要 ${need} 枚，当前拥有 ${totalAvailable} 枚）`,
+        vault: prev,
+      };
+    }
+    let remaining = need;
+    for (const id of GEM_ORDER) {
+      if (remaining <= 0) break;
+      const have = nextBalances[id] || 0;
+      if (have > 0) {
+        const take = Math.min(have, remaining);
+        nextBalances[id] = have - take;
+        remaining -= take;
+      }
+    }
+  } else {
+    if (!canAffordGemCost(prev.balances, gemCost)) {
+      return {
+        ok: false,
+        reason: '所需宝石不足，完成五科 90+ 闯关或六幕总攻即可获取',
+        vault: prev,
+      };
+    }
+    for (const id of GEM_ORDER) {
+      const need = Math.max(0, Math.floor(Number(gemCost[id]) || 0));
+      nextBalances[id] = Math.max(0, nextBalances[id] - need);
+    }
+  }
+
+  const nextVault: GemVaultData = {
+    balances: nextBalances,
+    totalEarned: prev.totalEarned,
+    totalRedeemedCount: prev.totalRedeemedCount + 1,
+    redeemedItemIds: [...prev.redeemedItemIds],
+    clearedUnitSectors: [...prev.clearedUnitSectors],
+    aceUnitSectors: [...prev.aceUnitSectors],
+    unlockedSecretGemIds: [...prev.unlockedSecretGemIds],
+    recentLog: [
+      {
+        at: Date.now(),
+        type: 'redeem' as const,
+        label: assetLabel ? `解锁战区资产 · ${assetLabel}` : '兑换战区地图 / 天气 / 载具',
+      },
+      ...prev.recentLog,
+    ].slice(0, MAX_RECENT_LOG),
+  };
+
+  saveGemVault(accountId, nextVault);
+  return { ok: true, vault: nextVault };
+}
+
