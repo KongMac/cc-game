@@ -1,3 +1,4 @@
+import { FieldMixer, type Cue, type Space } from './fieldAudio';
 import type { LootRarity } from '../types/game';
 import { getListeningAudioEntry } from '../data/listeningAudioManifest';
 import { getConfiguredTtsBaseUrl, isWeChatMpLearningMode } from './mpCompliance';
@@ -5,9 +6,46 @@ import { getConfiguredTtsBaseUrl, isWeChatMpLearningMode } from './mpCompliance'
 let audioCtx: AudioContext | null = null;
 let noiseBuffer: AudioBuffer | null = null;
 let soundEnabledGlobal = true;
+let mixer: FieldMixer | undefined;
+let field: Space | undefined;
+
+function speechActive() {
+  const speech = window.speechSynthesis;
+  return Boolean(speech?.speaking || speech?.pending || speechStartTimer !== null ||
+    (activeFallbackAudio && !activeFallbackAudio.paused) ||
+    (listeningAudioEl && !listeningAudioEl.paused));
+}
+
+// Bind the soundscape to the actual mounted scene and drop stale React cleanups.
+export function bindFieldAudio(map: string, weather: string, quiet = false) {
+  if (isWeChatMpLearningMode()) return;
+  const current = { map, weather, quiet };
+  field = current;
+  mixer?.setScene(current);
+  return () => {
+    if (field !== current) return;
+    field = undefined;
+    mixer?.setScene();
+  };
+}
+
+function recordedCue(id: Cue, combo?: number) {
+  if (!soundEnabledGlobal) return true;
+  if (isWeChatMpLearningMode()) return false;
+  return getCtx() && mixer?.cue(id, combo);
+}
+
+function recordedWeapon(profile: string) {
+  if (!soundEnabledGlobal) return true;
+  return getCtx() && mixer?.weapon(profile);
+}
 
 export function setGlobalSoundEnabled(enabled: boolean) {
+  if (soundEnabledGlobal === enabled) return;
   soundEnabledGlobal = enabled;
+  mixer?.mute(!enabled);
+  if (!enabled) stopSpeech();
+  else getCtx();
 }
 
 export function isSoundEnabled(): boolean {
@@ -22,7 +60,16 @@ function getCtx(): AudioContext | null {
       window.AudioContext ||
       (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     if (AudioContextCtor) {
-      audioCtx = new AudioContextCtor();
+      try {
+        audioCtx = new AudioContextCtor({ latencyHint: 'interactive' });
+        mixer = new FieldMixer(audioCtx, speechActive);
+        if (!isWeChatMpLearningMode()) {
+          mixer.prime();
+          mixer.setScene(field);
+        }
+      } catch {
+        // Older WebViews can still use the original lightweight synthesis graph.
+      }
     }
   }
   if (audioCtx && audioCtx.state === 'suspended') {
@@ -65,7 +112,7 @@ function playTone(
   gain.gain.linearRampToValueAtTime(volume, now + 0.012);
   gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
   osc.connect(gain);
-  gain.connect(ctx.destination);
+  gain.connect(mixer?.bus ?? ctx.destination);
   osc.start(now);
   osc.stop(now + duration + 0.02);
 }
@@ -94,7 +141,7 @@ function playNoiseBurst(
 
   src.connect(filter);
   filter.connect(gain);
-  gain.connect(ctx.destination);
+  gain.connect(mixer?.bus ?? ctx.destination);
   src.start(now);
   src.stop(now + duration + 0.02);
 }
@@ -196,7 +243,7 @@ function playSweptNoise(ctx: AudioContext, opts: SweptNoiseOptions): void {
 
   src.connect(filter);
   filter.connect(gain);
-  gain.connect(ctx.destination);
+  gain.connect(mixer?.bus ?? ctx.destination);
   src.onended = () => {
     try {
       src.disconnect();
@@ -284,7 +331,7 @@ function playShapedTone(ctx: AudioContext, opts: ShapedToneOptions): void {
     osc.connect(gain);
   }
 
-  gain.connect(ctx.destination);
+  gain.connect(mixer?.bus ?? ctx.destination);
   osc.onended = () => {
     try {
       osc.disconnect();
@@ -519,13 +566,23 @@ function playMpStarEnergyPulse(variant: MpEnergyPulseVariant = 'standard'): void
 }
 
 export const SFX = {
+  footstep(fast: boolean) {
+    if (soundEnabledGlobal && !isWeChatMpLearningMode()) mixer?.step(fast);
+  },
+
+  incoming(dx: number, dz: number, yaw: number, sniper: boolean) {
+    if (soundEnabledGlobal && !isWeChatMpLearningMode()) mixer?.incoming(dx, dz, yaw, sniper);
+  },
+
   /** Crisp tactile UI click */
   click() {
+    if (recordedCue('click')) return;
     playTone(720, 0.045, 'square', 0.045, 0, 440);
   },
 
   /** Mechanical keypad tap for hands-on spelling crates */
   keyTap() {
+    if (recordedCue('keyTap')) return;
     playNoiseBurst(0.03, 'bandpass', 2400, 0.09, 0, 2.0);
     playTone(540, 0.035, 'triangle', 0.06, 0, 320);
   },
@@ -536,6 +593,7 @@ export const SFX = {
       playMpStarEnergyPulse(overdrive ? 'precision' : 'standard');
       return;
     }
+    if (recordedWeapon(overdrive ? 'heavy' : 'm4a1')) return;
     playNoiseBurst(0.085, 'bandpass', overdrive ? 1900 : 1450, 0.22, 0, 0.9);
     playTone(overdrive ? 210 : 165, 0.09, 'sawtooth', 0.16, 0, 42);
     playTone(980, 0.035, 'square', 0.05, 0.03, 620);
@@ -600,28 +658,32 @@ export const SFX = {
     } else if (archetype === 'lmg' || archetype === 'lmg_belt') {
       this.fireHeavyLmg();
     } else if (archetype === 'pistol' || archetype === 'pistol_heavy' || archetype === 'deagle') {
-      this.fireDesertEagle();
+      this.fireDesertEagle(archetype);
     } else if (archetype === 'bow' || archetype === 'tactical_bow') {
       this.fireTacticalBow();
     } else if (archetype === 'mp5' || archetype === 'smg') {
+      if (recordedWeapon(archetype)) return;
       // Silenced rapid 2-round SMG phut-phut
       [0, 0.075].forEach((d) => {
         playNoiseBurst(0.055, 'bandpass', 2100, 0.17, d, 1.4);
         playTone(230, 0.06, 'triangle', 0.12, d, 75);
       });
     } else if (archetype === 'hk416') {
+      if (recordedWeapon(archetype)) return;
       // Tactical crisp 3-round spec-ops burst!
       [0, 0.068, 0.136].forEach((d) => {
         playNoiseBurst(0.068, 'bandpass', 1650, 0.2, d, 1.0);
         playTone(185, 0.075, 'sawtooth', 0.15, d, 50);
       });
     } else if (archetype === 'scarh' || archetype === 'heavy') {
+      if (recordedWeapon(archetype)) return;
       // Heavy 7.62mm booming battle rifle punch
       playNoiseBurst(0.13, 'lowpass', 1200, 0.26, 0, 0.7);
       playNoiseBurst(0.07, 'highpass', 2200, 0.14, 0, 1.1);
       playTone(135, 0.15, 'sawtooth', 0.22, 0, 32);
       playTone(860, 0.04, 'square', 0.06, 0.05, 420);
     } else if (archetype === 'awm' || archetype === 'sniper') {
+      if (recordedWeapon(archetype)) return;
       // Thunderous .338 Magnum sniper crack + metallic bolt-action clack-clack!
       playNoiseBurst(0.22, 'lowpass', 950, 0.3, 0, 0.6);
       playNoiseBurst(0.09, 'bandpass', 2600, 0.22, 0, 0.9);
@@ -638,12 +700,13 @@ export const SFX = {
       playTone(1680, 0.14, 'triangle', 0.12, 0.08, 420);
     } else {
       // M4-T balanced tactical crack
-      this.rifleShot(false);
+      this.rifleShot(archetype === 'ak_pattern');
     }
   },
 
   /** Crisp bullet snap into magazine (Phase 1 brief load) */
   loadBullet() {
+    if (recordedCue('loadBullet')) return;
     playNoiseBurst(0.035, 'highpass', 2800, 0.12, 0, 2.0);
     playTone(880, 0.05, 'square', 0.07, 0, 1320);
     playTone(420, 0.05, 'triangle', 0.08, 0.04, 280);
@@ -651,6 +714,7 @@ export const SFX = {
 
   /** Metallic magazine insert + bolt rack reload */
   reloadWeapon() {
+    if (recordedCue('reloadWeapon')) return;
     playNoiseBurst(0.05, 'bandpass', 1800, 0.12, 0, 1.8);
     playTone(340, 0.06, 'square', 0.07, 0, 220);
     playNoiseBurst(0.045, 'highpass', 2600, 0.13, 0.14, 2.0);
@@ -660,6 +724,7 @@ export const SFX = {
 
   /** Crisp headshot kill confirm + rising combo chime */
   hit(combo = 1) {
+    if (recordedCue('hit', combo)) return;
     // Classic crisp hitmarker snap
     playNoiseBurst(0.04, 'highpass', 3200, 0.16, 0, 1.5);
     const base = 520 + Math.min(combo, 7) * 60;
@@ -672,18 +737,21 @@ export const SFX = {
 
   /** Metallic bullet ricochet on wrong decoy hit */
   ricochet() {
+    if (recordedCue('ricochet')) return;
     playTone(1850, 0.14, 'sawtooth', 0.1, 0, 620);
     playNoiseBurst(0.07, 'highpass', 2600, 0.11, 0.02);
   },
 
   /** Armor damage thud */
   damage() {
+    if (recordedCue('damage')) return;
     playTone(160, 0.19, 'sawtooth', 0.16, 0, 58);
     playNoiseBurst(0.12, 'lowpass', 500, 0.15, 0.02);
   },
 
   /** Tactical jump boost */
   jump() {
+    if (recordedCue('jump')) return;
     playTone(210, 0.11, 'sine', 0.08, 0, 440);
   },
 
@@ -696,6 +764,7 @@ export const SFX = {
 
   /** Energy shield block clang */
   shieldBlock() {
+    if (recordedCue('shieldBlock')) return;
     playTone(380, 0.14, 'sine', 0.16, 0, 860);
     playTone(980, 0.2, 'triangle', 0.13, 0.05);
   },
@@ -759,6 +828,7 @@ export const SFX = {
       playMpStarEnergyPulse('burst');
       return;
     }
+    if (recordedCue('fragExplode')) return;
     withAudioCtx((ctx) => {
       // Initial detonation crack & mid-low punch
       playSweptNoise(ctx, {
@@ -1118,7 +1188,7 @@ export const SFX = {
       lfoDepth.connect(filter.frequency);
       carrier.connect(filter);
       filter.connect(amp);
-      amp.connect(ctx.destination);
+      amp.connect(mixer?.bus ?? ctx.destination);
 
       carrier.start(start);
       lfo.start(start);
@@ -1144,6 +1214,7 @@ export const SFX = {
       playMpStarEnergyPulse('burst');
       return;
     }
+    if (recordedCue('tankCannon')) return;
     withAudioCtx((ctx) => {
       // Thunderous 120mm muzzle shockwave + sharp exit crack
       playSweptNoise(ctx, {
@@ -1209,6 +1280,7 @@ export const SFX = {
 
   /** Attack Gunship / Fighter Drone: short Doppler jet & rotor whoosh sweep */
   aircraftPass(): void {
+    if (recordedCue('aircraftPass')) return;
     withAudioCtx((ctx) => {
       // Sweeping Doppler airframe jet whoosh
       playSweptNoise(ctx, {
@@ -1299,7 +1371,7 @@ export const SFX = {
       rotorOsc.connect(rotorFilter);
       rotorFilter.connect(chopGain);
       chopGain.connect(envGain);
-      envGain.connect(ctx.destination);
+      envGain.connect(mixer?.bus ?? ctx.destination);
 
       rotorOsc.start(start);
       chopLfo.start(start);
@@ -1394,6 +1466,7 @@ export const SFX = {
 
   /** Magazine Empty: crisp dry-fire metallic click when ammo hits 0 */
   ammoEmpty(): void {
+    if (recordedCue('ammoEmpty')) return;
     withAudioCtx((ctx) => {
       // Trigger sear snap + sharp firing-pin tick
       playSweptNoise(ctx, {
@@ -1614,6 +1687,7 @@ export const SFX = {
       playMpStarEnergyPulse('rapid');
       return;
     }
+    if (recordedWeapon('vector')) return;
     withAudioCtx((ctx) => {
       // High-RPM 3-pulse downward-recoil acoustic micro-burst (~1250 RPM cadence)
       const pulses = [0, 0.048, 0.096];
@@ -1684,6 +1758,7 @@ export const SFX = {
       playMpStarEnergyPulse('spread');
       return;
     }
+    if (recordedWeapon('m870')) return;
     withAudioCtx((ctx) => {
       // Heavy 12-gauge booming low-end chest punch
       playShapedTone(ctx, {
@@ -1775,6 +1850,7 @@ export const SFX = {
       playMpStarEnergyPulse('precision');
       return;
     }
+    if (recordedWeapon('excalibur')) return;
     withAudioCtx((ctx) => {
       // Refined supersonic rifle crack + tight chamber punch
       playSweptNoise(ctx, {
@@ -1848,6 +1924,7 @@ export const SFX = {
 
   /** Gunsmith Switch / Inspect: tactile crisp bolt & latch metallic click */
   weaponInspectClick(): void {
+    if (recordedCue('weaponInspectClick')) return;
     withAudioCtx((ctx) => {
       // Precision selector/latch detent tick
       playSweptNoise(ctx, {
@@ -1905,6 +1982,7 @@ export const SFX = {
       playMpStarEnergyPulse('heavy');
       return;
     }
+    if (recordedWeapon('lmg')) return;
     withAudioCtx((ctx) => {
       // Rhythmic 3-round heavy belt-fed burst (deep ~680 RPM cadence)
       const shots = [0, 0.088, 0.176];
@@ -1977,11 +2055,12 @@ export const SFX = {
   },
 
   /** 手枪副武 / DE-50 沙暴手炮: massive hand-cannon punch + crisp steel slide-snap ring */
-  fireDesertEagle(): void {
+  fireDesertEagle(profile = 'deagle'): void {
     if (isWeChatMpLearningMode()) {
       playMpStarEnergyPulse('standard');
       return;
     }
+    if (recordedWeapon(profile)) return;
     withAudioCtx((ctx) => {
       // Thunderous .50 AE hand-cannon low-end blast & sharp muzzle whip
       playShapedTone(ctx, {
@@ -2077,6 +2156,7 @@ export const SFX = {
       playMpStarEnergyPulse('chime');
       return;
     }
+    if (recordedWeapon('bow')) return;
     withAudioCtx((ctx) => {
       // Release-aid caliper snap + damped carbon limb recoil thump
       playSweptNoise(ctx, {
@@ -2714,6 +2794,7 @@ export const SFX = {
 
   /** Tactical sprint knee-slide friction whoosh (concrete/tarmac rush + low grounded thump) */
   slideWhoosh(): void {
+    if (recordedCue('slideWhoosh')) return;
     withAudioCtx((ctx) => {
       // Grounded low impact thump as operator drops into slide
       playShapedTone(ctx, {
@@ -2814,6 +2895,7 @@ export const SFX = {
 
   /** Precision critical hit / headshot confirmation (MP-safe crystal harmonic ping in learning mode) */
   headshot(): void {
+    if (recordedCue('headshot')) return;
     withAudioCtx((ctx) => {
       const mpSafe = isWeChatMpLearningMode();
       if (mpSafe) {
@@ -2893,6 +2975,7 @@ export const SFX = {
 
   /** Gunsmith modular rail attachment slide + torque-lever ratchet lock + gold confirmation tick */
   attachmentInstall(): void {
+    if (recordedCue('attachmentInstall')) return;
     withAudioCtx((ctx) => {
       // Precision Picatinny rail slide zip
       playSweptNoise(ctx, {
@@ -3009,6 +3092,32 @@ export interface DialogueTurn {
 }
 
 let dialogueToken = 0;
+let speechStartTimer: number | null = null;
+let resumeSpeechAt = 0;
+
+function cancelNativeSpeech() {
+  const synth = window.speechSynthesis;
+  if (!synth?.speaking && !synth?.pending) return;
+  resumeSpeechAt = performance.now() + 64;
+  synth.cancel();
+}
+
+// WebKit/Chromium can drop an utterance submitted in the same task as cancel().
+// Keep the first, un-interrupted utterance synchronous for gesture-gated playback.
+function speakCurrent(utter: SpeechSynthesisUtterance, token: number, failed: () => void) {
+  const run = () => {
+    if (token !== dialogueToken) return;
+    speechStartTimer = null;
+    try {
+      window.speechSynthesis.speak(utter);
+    } catch {
+      failed();
+    }
+  };
+  const delay = resumeSpeechAt - performance.now();
+  if (delay > 0) speechStartTimer = window.setTimeout(run, Math.ceil(delay));
+  else run();
+}
 let activeFallbackAudio: HTMLAudioElement | null = null;
 let speechWatchdogTimer: number | null = null;
 let wordEnZhPauseTimer: number | null = null;
@@ -3022,6 +3131,10 @@ type TtsFallbackReason =
   | 'mp3_error';
 
 function clearSpeechWatchdog(): void {
+  if (speechStartTimer !== null) {
+    window.clearTimeout(speechStartTimer);
+    speechStartTimer = null;
+  }
   if (speechWatchdogTimer !== null && typeof window !== 'undefined') {
     window.clearTimeout(speechWatchdogTimer);
   }
@@ -3204,7 +3317,7 @@ export function stopSpeech() {
   clearActiveFallbackAudio();
   if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
     try {
-      window.speechSynthesis.cancel();
+      cancelNativeSpeech();
     } catch {
       // ignore
     }
@@ -3215,10 +3328,11 @@ let mobileAudioUnlocked = false;
 
 /** Unlock Web Audio & iOS/WeChat SpeechSynthesis on first user touch/click gesture */
 export function unlockMobileAudio() {
-  if (mobileAudioUnlocked || typeof window === 'undefined') return;
+  if (typeof window === 'undefined') return;
+  getCtx();
+  if (mobileAudioUnlocked) return;
   mobileAudioUnlocked = true;
   try {
-    getCtx();
     if ('speechSynthesis' in window && typeof SpeechSynthesisUtterance !== 'undefined') {
       window.speechSynthesis.getVoices();
       // Silent primer utterance unlocks iOS Safari TTS for subsequent async playback
@@ -3233,6 +3347,7 @@ export function unlockMobileAudio() {
 
 if (typeof window !== 'undefined') {
   const onceUnlock = () => unlockMobileAudio();
+  window.addEventListener('keydown', onceUnlock, { once: true, passive: true });
   window.addEventListener('pointerdown', onceUnlock, { once: true, passive: true });
   window.addEventListener('touchstart', onceUnlock, { once: true, passive: true });
 }
@@ -3263,7 +3378,7 @@ export function speakEnglish(text: string, rate = 0.92) {
 
     // Avoid iOS Safari bug where unconditional cancel() right before speak() drops audio
     if (window.speechSynthesis.speaking || window.speechSynthesis.pending) {
-      window.speechSynthesis.cancel();
+      cancelNativeSpeech();
     }
     const utter = new SpeechSynthesisUtterance(trimmed);
     utter.lang = 'en-US';
@@ -3280,16 +3395,18 @@ export function speakEnglish(text: string, rate = 0.92) {
     let settled = false;
 
     utter.onstart = () => {
+      if (settled || token !== dialogueToken) return;
       started = true;
       clearSpeechWatchdog();
     };
     utter.onend = () => {
+      if (settled || token !== dialogueToken) return;
       settled = true;
       clearSpeechWatchdog();
     };
     utter.onerror = (ev) => {
-      clearSpeechWatchdog();
       if (settled || token !== dialogueToken) return;
+      clearSpeechWatchdog();
       const errCode = (ev as SpeechSynthesisErrorEvent | undefined)?.error;
       if (errCode === 'canceled' || errCode === 'interrupted') return;
       settled = true;
@@ -3302,14 +3419,18 @@ export function speakEnglish(text: string, rate = 0.92) {
       if (window.speechSynthesis.speaking) return;
       settled = true;
       try {
-        window.speechSynthesis.cancel();
+        cancelNativeSpeech();
       } catch {
         // ignore
       }
       triggerTtsFallback(trimmed, 'speech_timeout', token, rate);
     }, 1200);
 
-    window.speechSynthesis.speak(utter);
+    speakCurrent(utter, token, () => {
+      settled = true;
+      clearSpeechWatchdog();
+      triggerTtsFallback(trimmed, 'speech_error', token, rate);
+    });
   } catch {
     clearSpeechWatchdog();
     triggerTtsFallback(trimmed, 'speech_error', token, rate);
@@ -3367,7 +3488,7 @@ function speakDialogueCore(turns: DialogueTurn[], options?: SpeakDialogueInterna
 
   if (speechSupported) {
     try {
-      window.speechSynthesis.cancel();
+      cancelNativeSpeech();
     } catch {
       // ignore
     }
@@ -3433,18 +3554,19 @@ function speakDialogueCore(turns: DialogueTurn[], options?: SpeakDialogueInterna
       let settled = false;
 
       utter.onstart = () => {
+        if (settled || token !== dialogueToken) return;
         started = true;
         clearSpeechWatchdog();
       };
       utter.onend = () => {
-        clearSpeechWatchdog();
         if (settled || token !== dialogueToken) return;
+        clearSpeechWatchdog();
         settled = true;
         window.setTimeout(() => playStep(pass, idx + 1), 360);
       };
       utter.onerror = (ev) => {
-        clearSpeechWatchdog();
         if (settled || token !== dialogueToken) return;
+        clearSpeechWatchdog();
         const errCode = (ev as SpeechSynthesisErrorEvent | undefined)?.error;
         if (errCode === 'canceled' || errCode === 'interrupted') return;
         settled = true;
@@ -3457,14 +3579,18 @@ function speakDialogueCore(turns: DialogueTurn[], options?: SpeakDialogueInterna
         if (window.speechSynthesis.speaking) return;
         settled = true;
         try {
-          window.speechSynthesis.cancel();
+          cancelNativeSpeech();
         } catch {
           // ignore
         }
         triggerTtsFallback(turn.text, 'speech_timeout', token, rate, advanceAfterFallback);
       }, 1400);
 
-      window.speechSynthesis.speak(utter);
+      speakCurrent(utter, token, () => {
+        settled = true;
+        clearSpeechWatchdog();
+        triggerTtsFallback(turn.text, 'speech_error', token, rate, advanceAfterFallback);
+      });
     } catch {
       clearSpeechWatchdog();
       triggerTtsFallback(turn.text, 'speech_error', token, rate, advanceAfterFallback);
@@ -3567,7 +3693,7 @@ export function cleanSpokenZhMeaning(rawZh: string): string {
 
 /**
  * Rapid bilingual combat pronunciation: speaks wordEn (en-US) -> 90ms pause -> concise Chinese meaning (zh-CN).
- * Never ducks, mutes, or blocks Web Audio SFX (gunshots & hit markers play seamlessly alongside TTS).
+ * The mixer lowers background effects while pronunciation is active.
  * Respects muted state, interrupts cleanly via shared dialogueToken/stopSpeech(), and guarantees onEnd via 3.2s watchdog.
  */
 export function speakWordEnZh(
@@ -3595,7 +3721,7 @@ export function speakWordEnZh(
 
   let finished = false;
   const finishOnce = () => {
-    if (finished) return;
+    if (finished || token !== dialogueToken) return;
     finished = true;
     clearWordEnZhTimers();
     if (token === dialogueToken) {
@@ -3613,7 +3739,7 @@ export function speakWordEnZh(
 
     // Avoid iOS Safari bug where unconditional cancel() right before speak() drops audio
     if (window.speechSynthesis.speaking || window.speechSynthesis.pending) {
-      window.speechSynthesis.cancel();
+      cancelNativeSpeech();
     }
 
     const enVoice =
@@ -3642,7 +3768,7 @@ export function speakWordEnZh(
       wordEnZhWatchdogTimer = null;
       if (finished || token !== dialogueToken) return;
       try {
-        window.speechSynthesis.cancel();
+        cancelNativeSpeech();
       } catch {
         // ignore
       }
@@ -3671,7 +3797,7 @@ export function speakWordEnZh(
             if (errCode === 'canceled' || errCode === 'interrupted') return;
             finishOnce();
           };
-          window.speechSynthesis.speak(zhUtter);
+          speakCurrent(zhUtter, token, finishOnce);
         } catch {
           finishOnce();
         }
@@ -3685,7 +3811,7 @@ export function speakWordEnZh(
       finishOnce();
     };
 
-    window.speechSynthesis.speak(enUtter);
+    speakCurrent(enUtter, token, finishOnce);
     return true;
   } catch {
     finishOnce();
@@ -3767,7 +3893,7 @@ export function stopListeningLoop(): void {
     clearActiveFallbackAudio();
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       try {
-        window.speechSynthesis.cancel();
+        cancelNativeSpeech();
       } catch {
         // ignore
       }

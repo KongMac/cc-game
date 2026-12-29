@@ -60,6 +60,7 @@ import {
 } from '../data/tacticalTechUnlockEngine';
 import type { SectorId, SkillDimension, VocabWord, WeaponSkinId, WrongBounty } from '../types/game';
 import {
+  bindFieldAudio,
   cleanSpokenZhMeaning,
   playListeningTrack,
   SFX,
@@ -1350,6 +1351,10 @@ export function TacticalRoamArena3D({
     }, 250);
     return () => window.clearInterval(id);
   }, [styleScore, slideCooldownSec]);
+
+  useEffect(() => {
+    if (!pauseMenuOpen && activeCrateIdx === null) return bindFieldAudio(mapId, weatherId);
+  }, [mapId, weatherId, pauseMenuOpen, activeCrateIdx]);
 
   useEffect(() => {
     const isPaused = activeCrateIdx !== null || pauseMenuOpen;
@@ -3111,6 +3116,7 @@ export function TacticalRoamArena3D({
     let damageTimer = 0;
     let adsLerp = 0;
     let walkBob = 0;
+    let strideRemaining = 0;
     let lastNearbyIdx = -1;
     let lastAtPad = false;
     let lastLockKey = '';
@@ -4149,9 +4155,19 @@ export function TacticalRoamArena3D({
             const vx = (-sinY * forward + cosY * strafe) * speed * dt;
             const vz = (-cosY * forward - sinY * strafe) * speed * dt;
 
+            const beforeX = player.x, beforeZ = player.z;
             if (!collidesWithObstacle(player.x + vx, player.z)) player.x += vx;
             if (!collidesWithObstacle(player.x, player.z + vz)) player.z += vz;
-            walkBob += dt * (stimSecRef.current > 0 || isSprinting ? 14 : 11);
+            const distance = Math.hypot(player.x - beforeX, player.z - beforeZ);
+            if (distance > 0) {
+              const fast = stimSecRef.current > 0 || isSprinting;
+              strideRemaining -= distance;
+              if (strideRemaining <= 0) {
+                SFX.footstep(fast);
+                strideRemaining = adsRef.current ? 2.36 : fast ? 2.85 : 3.06;
+              }
+              walkBob += dt * (fast ? 14 : 11);
+            }
           }
         }
       }
@@ -4799,6 +4815,8 @@ export function TacticalRoamArena3D({
                     enemyTracerColor,
                     en.isBoss || en.archetypeId === 'sniper_ghost'
                   );
+
+                  SFX.incoming(en.x - player.x, en.z - player.z, player.yaw, en.archetypeId === 'sniper_ghost');
 
                   // Real incoming damage scaled by parent combatDifficulty & archetype damageMultiplier!
                   const hitChance =
