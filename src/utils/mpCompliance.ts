@@ -82,7 +82,7 @@ export function isWeChatMpFreeReviewMode(): boolean {
  * Returns true when URL requests immediate guest trial entry (`?guest=1`).
  */
 export function isGuestAutoEntryRequested(): boolean {
-  return getQueryParam('guest') === '1';
+  return false;
 }
 
 /**

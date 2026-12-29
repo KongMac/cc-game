@@ -43,7 +43,6 @@ import {
   IconBolt,
   IconCrosshair,
   IconGlobe,
-  IconRocketLaunch,
   IconShield,
   IconStarlight,
 } from './UiIcons';
@@ -55,7 +54,6 @@ export interface LoginGateProps {
   onLogin: (accountId: string, preferredUniverse?: GameUniverse) => void;
   initialUniverse?: GameUniverse;
   onSwitchToGlobal?: () => void;
-  onGuestTrial?: (preferredUniverse?: GameUniverse) => void;
 }
 
 type GateTab = 'login' | 'register';
@@ -147,7 +145,6 @@ export function LoginGate({
   onLogin,
   initialUniverse = 'tactical',
   onSwitchToGlobal,
-  onGuestTrial,
 }: LoginGateProps) {
   const mpLearning = useMemo(() => isWeChatMpLearningMode(), []);
   const mpFreeReview = useMemo(() => isWeChatMpFreeReviewMode(), []);
@@ -377,12 +374,6 @@ export function LoginGate({
     onLogin(acc, selectedUniverse);
   };
 
-  const handleGuestTrialClick = () => {
-    if (!onGuestTrial || authBusy) return;
-    SFX.extractSuccess();
-    onGuestTrial(selectedUniverse);
-  };
-
   return (
     <div
       style={{
@@ -462,20 +453,6 @@ export function LoginGate({
               </div>
             </div>
 
-            {/* MP Prominent Top Guest Trial Button (Zero Login Wall for WeChat Reviewers!) */}
-            {mpLearning && onGuestTrial && (
-              <button
-                id="btn-guest-trial"
-                type="button"
-                className="btn-guest-trial"
-                style={{ width: '100%', marginBottom: 12 }}
-                onClick={handleGuestTrialClick}
-              >
-                <IconRocketLaunch size={15} />
-                <span>免登录游客体验（先试练 1 局）</span>
-              </button>
-            )}
-
             {/* Sleek 2-Card Dual-Universe Picker (0 Emoji, 90/8/2 Matte Carbon vs Warm Silk) */}
             <div
               className="universe-picker-grid"
@@ -547,33 +524,20 @@ export function LoginGate({
             </div>
 
             {/* Subtle Low-Key Secondary Utility Row (Never Competes with Main CTA!) */}
-            {((!mpLearning && onGuestTrial) || (onSwitchToGlobal && !mpFreeReview)) && (
+            {onSwitchToGlobal && !mpFreeReview && (
               <div className="login-aux-grid">
-                {!mpLearning && onGuestTrial && (
-                  <button
-                    id="btn-guest-trial"
-                    type="button"
-                    className="btn-guest-trial is-secondary"
-                    onClick={handleGuestTrialClick}
-                  >
-                    <IconRocketLaunch size={14} />
-                    <span>免登录游客体验</span>
-                  </button>
-                )}
-                {onSwitchToGlobal && !mpFreeReview && (
-                  <button
-                    id="btn-switch-to-global"
-                    type="button"
-                    className="btn btn-secondary btn-sm login-global-btn"
-                    onClick={() => {
-                      SFX.click();
-                      onSwitchToGlobal();
-                    }}
-                  >
-                    <IconGlobe size={14} />
-                    <span>海外版 Global (EN/JA/KO/TW)</span>
-                  </button>
-                )}
+                <button
+                  id="btn-switch-to-global"
+                  type="button"
+                  className="btn btn-secondary btn-sm login-global-btn"
+                  onClick={() => {
+                    SFX.click();
+                    onSwitchToGlobal();
+                  }}
+                >
+                  <IconGlobe size={14} />
+                  <span>海外版 Global (EN/JA/KO/TW)</span>
+                </button>
               </div>
             )}
 

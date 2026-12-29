@@ -148,7 +148,6 @@ import {
   grantGachaKeys,
   grantMissionKeyShards,
   loadGachaState,
-  saveGachaState,
   type TacticalGachaState,
 } from './data/tacticalGachaCards';
 import { recordDailySkillActivity } from './data/tacticalLoadoutEngine';
@@ -180,7 +179,6 @@ import {
   loadCloudSession,
 } from './utils/cloudVaultSync';
 import {
-  isGuestAutoEntryRequested,
   isWeChatMpFreeReviewMode,
   isWeChatMpLearningMode,
   sanitizeTacticalCopyForMp,
@@ -276,26 +274,8 @@ function saveUniversePref(accountId: string, universe: GameUniverse): void {
   }
 }
 
-const GUEST_MP_ACCOUNT_ID = 'guest_mp';
-
 function ensureGuestMpGachaStarterKey(acc: string): TacticalGachaState {
-  const loaded = loadGachaState(acc);
-  if (
-    acc === GUEST_MP_ACCOUNT_ID &&
-    loaded.keys === 0 &&
-    loaded.totalKeysEarned === 0 &&
-    loaded.totalDraws === 0
-  ) {
-    const next: TacticalGachaState = {
-      ...loaded,
-      keys: 1,
-      totalKeysEarned: 1,
-      lastKeySource: '星穹游客体验礼',
-    };
-    saveGachaState(acc, next);
-    return next;
-  }
-  return loaded;
+  return loadGachaState(acc);
 }
 
 function resolveInitialAccount(): string | null {
@@ -306,15 +286,11 @@ function resolveInitialAccount(): string | null {
       setActiveAccountId(qAcc);
       return qAcc;
     }
-    if (isGuestAutoEntryRequested()) {
-      setActiveAccountId(GUEST_MP_ACCOUNT_ID);
-      return GUEST_MP_ACCOUNT_ID;
-    }
   } catch {
     // ignore
   }
   const id = getActiveAccountId();
-  return id && (loadCloudSession(id) || id === GUEST_MP_ACCOUNT_ID || PRESET_ACCOUNTS.some(p => p.username === id)) ? id : null;
+  return id && (loadCloudSession(id) || PRESET_ACCOUNTS.some(p => p.username === id)) ? id : null;
 }
 
 export function App() {
@@ -1020,18 +996,12 @@ export function App() {
     setEyeCareVisible(false);
     setActiveTab('vocab');
     showToast(
-      acc === GUEST_MP_ACCOUNT_ID
-        ? '欢迎进入免登游客体验！已赠 1 枚星穹密匙，可立即体验 3D 词阵与典藏图鉴铸造！'
-        : nextUniverse === 'starlight'
-          ? `欢迎来到星穹手账，${acc.toUpperCase()}！3D 梦想咖啡馆已开灯！`
-          : acc === 'test'
-            ? '已进入测试账号 · 默认直达第一星区 5 词突围'
-            : `欢迎归队，干员 ${acc.toUpperCase()}！立刻空降星区！`
+      nextUniverse === 'starlight'
+        ? `欢迎来到星穹手账，${acc.toUpperCase()}！3D 梦想咖啡馆已开灯！`
+        : acc === 'test'
+          ? '已进入测试账号 · 默认直达第一星区 5 词突围'
+          : `欢迎归队，干员 ${acc.toUpperCase()}！立刻空降星区！`
     );
-  };
-
-  const handleGuestTrial = (preferredUniverse?: GameUniverse) => {
-    handleLogin(GUEST_MP_ACCOUNT_ID, preferredUniverse);
   };
 
   const loggingOut = useRef(false);
@@ -1120,7 +1090,7 @@ export function App() {
 
   const syncIssue = useRef('');
   const syncProgress = useCallback((id: string, leaving = false) => {
-    if (loggingOut.current || id === GUEST_MP_ACCOUNT_ID || PRESET_ACCOUNTS.some(p => p.username === id)) return;
+    if (loggingOut.current || PRESET_ACCOUNTS.some(p => p.username === id)) return;
     void cloudPushSnapshot(id, leaving).then(result => {
       const message = result.ok ? '' : result.error || '进度尚未上传，请检查网络';
       if (message && syncIssue.current !== message && getActiveAccountId() === id) showToast(message);
@@ -2490,7 +2460,6 @@ export function App() {
     return (
       <LoginGate
         onLogin={handleLogin}
-        onGuestTrial={handleGuestTrial}
         initialUniverse={universe}
         onSwitchToGlobal={mpFreeReview ? undefined : () => handleSwitchEdition('global')}
       />
