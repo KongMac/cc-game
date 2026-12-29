@@ -1,4 +1,4 @@
-import { FieldMixer, type Cue, type Space } from './fieldAudio';
+import { FieldMixer, type AtelierCue, type Cue, type Space } from './fieldAudio';
 import type { LootRarity } from '../types/game';
 import { getListeningAudioEntry } from '../data/listeningAudioManifest';
 import { getConfiguredTtsBaseUrl, isWeChatMpLearningMode } from './mpCompliance';
@@ -33,6 +33,19 @@ function recordedCue(id: Cue, combo?: number) {
   if (!soundEnabledGlobal) return true;
   if (isWeChatMpLearningMode()) return false;
   return getCtx() && mixer?.cue(id, combo);
+}
+
+export function playAtelierCue(cue: AtelierCue) {
+  return recordedCue(cue);
+}
+
+// Both themes use the same mobile unlock, gain control and speech-priority bus.
+export function atelierAudioContext() {
+  return getCtx();
+}
+
+export function effectOutput(ctx: AudioContext): AudioNode {
+  return mixer?.bus ?? ctx.destination;
 }
 
 function recordedWeapon(profile: string) {
@@ -112,7 +125,7 @@ function playTone(
   gain.gain.linearRampToValueAtTime(volume, now + 0.012);
   gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
   osc.connect(gain);
-  gain.connect(mixer?.bus ?? ctx.destination);
+  gain.connect(effectOutput(ctx));
   osc.start(now);
   osc.stop(now + duration + 0.02);
 }
@@ -141,7 +154,7 @@ function playNoiseBurst(
 
   src.connect(filter);
   filter.connect(gain);
-  gain.connect(mixer?.bus ?? ctx.destination);
+  gain.connect(effectOutput(ctx));
   src.start(now);
   src.stop(now + duration + 0.02);
 }
@@ -243,7 +256,7 @@ function playSweptNoise(ctx: AudioContext, opts: SweptNoiseOptions): void {
 
   src.connect(filter);
   filter.connect(gain);
-  gain.connect(mixer?.bus ?? ctx.destination);
+  gain.connect(effectOutput(ctx));
   src.onended = () => {
     try {
       src.disconnect();
@@ -331,7 +344,7 @@ function playShapedTone(ctx: AudioContext, opts: ShapedToneOptions): void {
     osc.connect(gain);
   }
 
-  gain.connect(mixer?.bus ?? ctx.destination);
+  gain.connect(effectOutput(ctx));
   osc.onended = () => {
     try {
       osc.disconnect();
@@ -1188,7 +1201,7 @@ export const SFX = {
       lfoDepth.connect(filter.frequency);
       carrier.connect(filter);
       filter.connect(amp);
-      amp.connect(mixer?.bus ?? ctx.destination);
+      amp.connect(effectOutput(ctx));
 
       carrier.start(start);
       lfo.start(start);
@@ -1371,7 +1384,7 @@ export const SFX = {
       rotorOsc.connect(rotorFilter);
       rotorFilter.connect(chopGain);
       chopGain.connect(envGain);
-      envGain.connect(mixer?.bus ?? ctx.destination);
+      envGain.connect(effectOutput(ctx));
 
       rotorOsc.start(start);
       chopLfo.start(start);

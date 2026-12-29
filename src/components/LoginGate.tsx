@@ -457,7 +457,7 @@ export function LoginGate({
                 <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 2 }}>
                   {mpLearning
                     ? '情景词汇记忆与听说训练工具 · 双主题进度互通'
-                    : '双宇宙共享全学段同步词库与进阶进度 · 随时一键切换'}
+                    : '英语、数学、物理、历史、语文 · 登录后跨设备同步进度'}
                 </div>
               </div>
             </div>
@@ -510,7 +510,7 @@ export function LoginGate({
                 <span style={{ fontSize: 11.5, color: '#9AA6B8', textAlign: 'left', lineHeight: 1.4 }}>
                   {mpLearning
                     ? '科幻星能词阵 · 5 大星域 · 典藏图鉴铸造'
-                    : '男生战术向 · 32 名枪 · 5 地图 · 3D 词境闯关'}
+                    : '3D 英语靶场 · 数理文史闯关 · 8 张地图'}
                 </span>
               </button>
 
@@ -580,7 +580,7 @@ export function LoginGate({
             <div className="login-brand-disclaimer">
               {mpLearning
                 ? '本应用为独立研发的英语情景词汇记忆与听说训练工具，全部例句与互动内容均为原创设计。'
-                : '本应用为独立研发的英语同步学习辅助工具，与各教材出版机构无官方授权或从属关系；全部例句与专项练习均为原创及改编内容。'}
+                : '本应用为独立研发的五科学习辅助工具，与各教材出版机构无官方授权或从属关系；全部例句与专项练习均为原创及改编内容。'}
             </div>
           </div>
 

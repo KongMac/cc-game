@@ -4,11 +4,12 @@ const core = [
   'reload', 'bolt', 'empty', 'snap', 'key', 'latch', 'plate0', 'plate1', 'plate2', 'miss', 'armor',
   'blast', 'flyby', 'slide',
 ] as const;
-type Surface = 'grass' | 'gravel' | 'stone';
+type Surface = 'grass' | 'gravel' | 'stone' | 'snow';
+export type AtelierCue = 'stamp' | 'pour' | 'tap' | 'pin';
 type Loop = 'wind' | 'gust' | 'rain';
-type Sample = typeof core[number] | `${Surface}${0 | 1 | 2 | 3}` | Loop;
+type Sample = typeof core[number] | `${Surface}${0 | 1 | 2 | 3}` | Loop | Exclude<AtelierCue, 'pin'>;
 type Space = { map: string; weather: string; quiet: boolean };
-type Cue = 'click' | 'keyTap' | 'loadBullet' | 'reloadWeapon' | 'weaponInspectClick' |
+type Cue = AtelierCue | 'click' | 'keyTap' | 'loadBullet' | 'reloadWeapon' | 'weaponInspectClick' |
   'attachmentInstall' | 'ammoEmpty' | 'hit' | 'headshot' | 'ricochet' | 'damage' |
   'fragExplode' | 'tankCannon' | 'aircraftPass' | 'slideWhoosh' | 'jump' | 'shieldBlock';
 type Voice = { source: AudioBufferSourceNode; volume: GainNode; stop: () => void };
@@ -101,12 +102,14 @@ class FieldMixer {
   }
 
   prime() {
-    for (const name of ['snap', 'key', 'latch', 'plate0', 'plate1', 'plate2', 'miss', 'reload', 'empty'] as const) void this.load(name);
+    for (const name of ['tap', 'stamp', 'pour', 'snap', 'key', 'latch', 'plate0', 'plate1', 'plate2', 'miss', 'reload', 'empty'] as const) void this.load(name);
   }
 
   private surface(): Surface {
     const map = this.scene?.map ?? '';
-    return /grove|forest|jungle/.test(map) ? 'grass' : /city|base|station/.test(map) ? 'stone' : 'gravel';
+    if (/glacier|arctic/.test(map)) return 'snow';
+    if (/grove|forest|jungle|island/.test(map)) return 'grass';
+    return /city|base|station/.test(map) ? 'stone' : 'gravel';
   }
 
   setScene(scene?: Space) {
@@ -126,7 +129,7 @@ class FieldMixer {
         this.play(name, gain * (scene.quiet ? 0.45 : 1), rate, pan, 0, { loop: true });
       });
     };
-    loop(storm ? 'gust' : 'wind', storm ? 0.084 : 0.048, /arctic|blizzard/.test(scene.map + scene.weather) ? 0.78 : 1, -0.16);
+    loop(storm ? 'gust' : 'wind', storm ? 0.084 : 0.048, /arctic|glacier|blizzard/.test(scene.map + scene.weather) ? 0.78 : 1, -0.16);
     if (wet) loop('rain', 0.31, 1, 0.18);
   }
 
@@ -234,6 +237,10 @@ class FieldMixer {
     if (this.repeated(impact ? 'plate' : id, id === 'aircraftPass' ? 4 : impact ? 0.043 : 0.028)) return true;
     const rate = jitter(0.046);
     switch (id) {
+      case 'pour': return this.play('pour', 0.27, rate);
+      case 'stamp': return this.play('stamp', 0.32, rate);
+      case 'pin': return this.play('snap', 0.31, rate * 1.12);
+      case 'tap': return this.play('tap', 0.155, rate, 0, 0, { cutoff: 3600 });
       case 'click': return this.play('snap', 0.23, rate * 1.24);
       case 'keyTap': return this.play('key', 0.105, rate * 1.1);
       case 'loadBullet': return this.play('latch', 0.31, rate * 1.25);

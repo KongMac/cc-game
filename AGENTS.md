@@ -5,7 +5,7 @@
 - **分支与合并铁律**：
   - 保留各自未提交改动，推送前**必须先 `git fetch` 并合并最新 `origin/main`**。
   - **严禁强推（`git push --force`）**、**严禁旧构建回滚**、**严禁跳过测试直接发布**。
-  - 所有测试（`oxlint`、`tsc`、`vite build` 与关键端到端检查）通过后，再推送最新 `main` 并基于该最新 `main` 构建发布 `gh-pages`，交付时明确告知 `main` 与 `gh-pages` 提交号。
+  - 所有测试（`oxlint`、`tsc`、`vite build` 与关键端到端检查）通过后，再推送最新 `main`。GitHub Actions 自动构建并快进发布 gh-pages，ECS 每约 150 秒检查并同步已校验的静态包。不要手动并发推送 gh-pages，交付时明确告知 `main` 与 `gh-pages` 提交号。
 
 ## 2. 账号安全与用户数据保护红线
 - **仅限用户名 + 密码注册与登录**：

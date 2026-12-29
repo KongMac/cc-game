@@ -2419,7 +2419,8 @@ export function TacticalRange3D({
         return;
       }
 
-      SFX.weaponFire(stateRef.current.weapon.archetype);
+      const weapon = stateRef.current.weapon;
+      SFX.weaponFire(weapon.soundProfile ?? weapon.modelVariant ?? weapon.archetype);
       if (target.idx >= 0) {
         SFX.hit(target.isHead ? 5 : 2);
         triggerShot({

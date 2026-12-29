@@ -1,10 +1,6 @@
-/**
- * 《星穹手账 · 梦想咖啡与时尚学院》 (STARLIGHT ATELIER)
- * 100% original, copyright-free procedural Web Audio API soundscape.
- * Zero external audio assets; mobile WebView & WeChat Mini-Program battery/GC safe.
- */
+// Starlight shares the game mix. Keep the original synthesis for unavailable recordings.
+import { atelierAudioContext, effectOutput, playAtelierCue } from '../utils/sound';
 
-let starlightCtx: AudioContext | null = null;
 let starlightNoiseBuffer: AudioBuffer | null = null;
 let starlightSoundEnabled = true;
 
@@ -16,30 +12,9 @@ export function isStarlightSoundEnabled(): boolean {
   return starlightSoundEnabled;
 }
 
-if (typeof document !== 'undefined') {
-  document.addEventListener('visibilitychange', () => {
-    if (document.hidden && starlightCtx && starlightCtx.state === 'running') {
-      starlightCtx.suspend().catch(() => {});
-    }
-  });
-}
-
 function getStarlightCtx(): AudioContext | null {
-  if (!starlightSoundEnabled) return null;
-  if (typeof window === 'undefined') return null;
-  if (typeof document !== 'undefined' && document.hidden) return null;
-  if (!starlightCtx) {
-    const AudioContextCtor =
-      window.AudioContext ||
-      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    if (AudioContextCtor) {
-      starlightCtx = new AudioContextCtor();
-    }
-  }
-  if (starlightCtx && starlightCtx.state === 'suspended') {
-    starlightCtx.resume().catch(() => {});
-  }
-  return starlightCtx;
+  if (!starlightSoundEnabled || typeof document === 'undefined' || document.hidden) return null;
+  return atelierAudioContext();
 }
 
 function withStarlightCtx(fn: (ctx: AudioContext) => void): void {
@@ -140,7 +115,7 @@ function playStarlightTone(ctx: AudioContext, opts: StarlightToneOptions): void 
     osc.connect(gain);
   }
 
-  gain.connect(ctx.destination);
+  gain.connect(effectOutput(ctx));
   osc.onended = () => {
     try {
       osc.disconnect();
@@ -218,7 +193,7 @@ function playStarlightNoise(ctx: AudioContext, opts: StarlightNoiseOptions): voi
 
   src.connect(filter);
   filter.connect(gain);
-  gain.connect(ctx.destination);
+  gain.connect(effectOutput(ctx));
   src.onended = () => {
     try {
       src.disconnect();
@@ -237,6 +212,7 @@ const POP_PENTATONIC_HZ = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.6
 export const STARLIGHT_SFX = {
   /** Milk-Tea Order Complete: crisp ice-cube clink + creamy rising pour sparkle */
   teaShakePour(): void {
+    if (!starlightSoundEnabled || playAtelierCue('pour')) return;
     withStarlightCtx((ctx) => {
       // Three crisp glassy ice-cube clinks in shaker cup
       const iceClinks: Array<{ delay: number; freqA: number; freqB: number; vol: number }> = [
@@ -391,6 +367,7 @@ export const STARLIGHT_SFX = {
 
   /** Ita-Bag (痛包) Pinning: crisp enamel-pin metallic click + star shimmer */
   badgePinClick(): void {
+    if (!starlightSoundEnabled || playAtelierCue('pin')) return;
     withStarlightCtx((ctx) => {
       // Crisp butterfly-clutch pin click
       playStarlightNoise(ctx, {
@@ -607,6 +584,7 @@ export const STARLIGHT_SFX = {
 
   /** Pet Travel Postcard: cozy warm wooden wax-seal stamp sound */
   postcardStamp(): void {
+    if (!starlightSoundEnabled || playAtelierCue('stamp')) return;
     withStarlightCtx((ctx) => {
       // Warm wooden stamp handle press onto parchment
       playStarlightTone(ctx, {
@@ -671,6 +649,7 @@ export const STARLIGHT_SFX = {
 
   /** Soft pastel marimba UI tap for tabs & drawer transitions */
   softTap(): void {
+    if (!starlightSoundEnabled || playAtelierCue('tap')) return;
     withStarlightCtx((ctx) => {
       playStarlightTone(ctx, {
         type: 'sine',

@@ -1,4 +1,4 @@
-# 战术音效来源
+# 游戏音效来源
 
 本项目使用下列 Freesound 投稿，源文件均标明 [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)。游戏从本站的 `audio/fx-v1` 读取剪辑后的音效。制作过程包括去静音、均衡、瞬态与动态处理、分层混音、循环交叉淡化和 MP3 编码，播放时再按距离、方向、场地与动作调整。部分录音为拟音或已制作好的效果。此表不涉及听力教材。
 
@@ -24,3 +24,8 @@
 | 爆炸、飞越、风雨 | [Forest, Winter, Light Wind](https://freesound.org/people/Kinoton/sounds/352436/) | Kinoton |
 | 爆炸、飞越、风雨 | [WIND - 1](https://freesound.org/people/SamuelGremaud/sounds/547472/) | SamuelGremaud |
 | 爆炸、飞越、风雨 | [Rain ambience](https://freesound.org/people/trezz77/sounds/546678/) | trezz77 |
+| 雪地脚步 | [Footsteps on snow (clean)](https://freesound.org/people/xkeril/sounds/611277/) | xkeril |
+| 星穹手账与咖啡馆 | [es-stamp.wav](https://freesound.org/people/eddies2000/sounds/448474/) | eddies2000 |
+| 星穹手账与咖啡馆 | [traditional stamp.wav](https://freesound.org/people/I.fekry/sounds/470710/) | I.fekry |
+| 星穹手账与咖啡馆 | [Ice Cubes](https://freesound.org/people/IENBA/sounds/707424/) | IENBA |
+| 星穹手账与咖啡馆 | [pouring-water-into-mug](https://freesound.org/people/BogumilaMerc/sounds/835826/) | BogumilaMerc |

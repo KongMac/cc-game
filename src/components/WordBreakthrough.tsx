@@ -2186,7 +2186,7 @@ export function WordBreakthrough({
         coinsDelta: deltaCoins,
       });
 
-      SFX.weaponFire(equippedWeapon.archetype);
+      SFX.weaponFire(equippedWeapon.soundProfile ?? equippedWeapon.modelVariant ?? equippedWeapon.archetype);
       emitRangeShot(laneIdx, ok, {
         headshot: ok && isHeadshot,
         overdrive: nextCombo >= 3,
@@ -2391,7 +2391,7 @@ export function WordBreakthrough({
       setTotalChecks(nextChecks);
       setFirstTryHits(nextHits);
 
-      SFX.weaponFire(equippedWeapon.archetype);
+      SFX.weaponFire(equippedWeapon.soundProfile ?? equippedWeapon.modelVariant ?? equippedWeapon.archetype);
       emitRangeShot(-1, ok, { overdrive: ok && nextCombo >= 3 });
 
       if (ok) {
@@ -2567,7 +2567,7 @@ export function WordBreakthrough({
       coinsDelta: deltaCoins,
     });
 
-    SFX.weaponFire(equippedWeapon.archetype);
+    SFX.weaponFire(equippedWeapon.soundProfile ?? equippedWeapon.modelVariant ?? equippedWeapon.archetype);
     emitRangeShot(laneIdx, ok, {
       headshot: ok && isHeadshot,
       overdrive: nextCombo >= 3,
@@ -3255,9 +3255,10 @@ export function WordBreakthrough({
       if (lobbyDrillTimerRef.current !== null) {
         window.clearTimeout(lobbyDrillTimerRef.current);
         lobbyDrillTimerRef.current = null;
+        stopSpeech();
       }
     };
-  }, []);
+  }, [lobbyScopeKey]);
 
   // Desktop `R` shortcut in Lobby opens 3-question Quick Ammo Reload modal
   useEffect(() => {
@@ -3363,6 +3364,8 @@ export function WordBreakthrough({
       });
       setTechTick((n) => n + 1);
 
+      // This handler owns target judgment. Free shots play directly in the 3D scene.
+      SFX.weaponFire(activeRangeWeapon.soundProfile ?? activeRangeWeapon.modelVariant ?? activeRangeWeapon.archetype);
       emitRangeShot(idx, isHit, {
         headshot: isHit && isHeadshot,
         revealCorrectLane: isHit ? undefined : round.correctIdx,
@@ -3375,9 +3378,8 @@ export function WordBreakthrough({
         }
         const nextStreak = lobbyDrillStreak + 1;
         setLobbyDrillStreak(nextStreak);
-        SFX.hit(Math.min(8, nextStreak));
         if (isHeadshot) SFX.headshot();
-        speakWordEnZh(target.word, target.zh, { rate: state.speechRate });
+        else SFX.hit(Math.min(8, nextStreak));
 
         const baseReward = isHeadshot || lobbyOvercharge ? 40 : 25;
         const isFiveStreakBurst = nextStreak > 0 && nextStreak % 5 === 0;
@@ -3410,21 +3412,9 @@ export function WordBreakthrough({
             2600
           );
         }
-
-        if (lobbyDrillTimerRef.current !== null) {
-          window.clearTimeout(lobbyDrillTimerRef.current);
-        }
-        lobbyDrillTimerRef.current = window.setTimeout(() => {
-          lobbyDrillTimerRef.current = null;
-          stopSpeech();
-          setLobbyDrillRound(
-            buildNextLobbyDrillRound(target.id, round.correctIdx, nextAngleStep)
-          );
-        }, 1050);
       } else {
         SFX.damage();
         setLobbyDrillStreak(0);
-        speakWordEnZh(target.word, target.zh, { rate: Math.min(0.82, state.speechRate) });
         onRecordAnswer({
           dimension: 'vocab',
           correct: false,
@@ -3439,22 +3429,33 @@ export function WordBreakthrough({
           revealLane: round.correctIdx,
           feedback: `正确目标：${target.word}（${target.zh}）`,
         });
-
-        if (lobbyDrillTimerRef.current !== null) {
-          window.clearTimeout(lobbyDrillTimerRef.current);
-        }
-        lobbyDrillTimerRef.current = window.setTimeout(() => {
-          lobbyDrillTimerRef.current = null;
-          stopSpeech();
-          setLobbyDrillRound(
-            buildNextLobbyDrillRound(target.id, round.correctIdx, nextAngleStep)
-          );
-        }, 1150);
       }
+
+      // Give the translation time to finish. Cancellation, mute or a missing TTS
+      // engine must still advance the exercise, even when onEnd never arrives.
+      const earliest = performance.now() + (isHit ? 1050 : 1150);
+      const advance = () => {
+        lobbyDrillTimerRef.current = null;
+        setLobbyDrillRound(buildNextLobbyDrillRound(target.id, round.correctIdx, nextAngleStep));
+      };
+      if (lobbyDrillTimerRef.current !== null) window.clearTimeout(lobbyDrillTimerRef.current);
+      const fallback = window.setTimeout(advance, 3500);
+      lobbyDrillTimerRef.current = fallback;
+      const afterSpeech = () => {
+        if (lobbyDrillTimerRef.current !== fallback) return;
+        window.clearTimeout(fallback);
+        lobbyDrillTimerRef.current = window.setTimeout(advance, Math.max(80, earliest - performance.now()));
+      };
+      const started = speakWordEnZh(target.word, target.zh, {
+        rate: isHit ? state.speechRate : Math.min(0.82, state.speechRate),
+        onEnd: afterSpeech,
+      });
+      if (!started) afterSpeech();
     },
     [
       accountId,
       activeLobbyDrillRound,
+      activeRangeWeapon,
       buildNextLobbyDrillRound,
       emitRangeShot,
       lobbyAmmo,
