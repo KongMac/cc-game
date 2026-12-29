@@ -11,7 +11,7 @@ import {
 } from '../data/deltaCosmetics';
 import type { TacticalGadgetId } from '../data/tacticalEcosystem';
 import type { WeaponSkinId } from '../types/game';
-import { SFX } from '../utils/sound';
+import { bindFieldAudio, SFX } from '../utils/sound';
 import {
   buildBattlefieldEnvironment3D,
   type BattlefieldEnvHandle,
@@ -3555,6 +3555,9 @@ export function TacticalRange3D({
   }, [shotEvent]);
 
   const showCrosshair = mode === 'lobby' || mode === 'snipe' || mode === 'context';
+  useEffect(() => {
+    if (showCrosshair && firstFrameReady) return bindFieldAudio(mapId, weatherId, mode === 'lobby');
+  }, [firstFrameReady, showCrosshair, mapId, weatherId, mode]);
   const showMobileRangePads = isTouchUI && (mode === 'snipe' || mode === 'context');
 
   const handleRangeJoyDown = (e: React.PointerEvent<HTMLDivElement>) => {

@@ -1,0 +1,11 @@
+[Unit]
+Description=Check CC-Game static releases
+
+[Timer]
+OnBootSec=90
+OnUnitInactiveSec=150
+AccuracySec=10s
+Unit=ccgame-web.service
+
+[Install]
+WantedBy=timers.target
