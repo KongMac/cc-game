@@ -16,14 +16,51 @@ type Voice = { source: AudioBufferSourceNode; volume: GainNode; stop: () => void
 const jitter = (range: number) => 1 + (Math.random() * 2 - 1) * range;
 const clamp = (value: number) => Math.min(1, Math.max(-1, value));
 
+const buffers = new Map<Sample, AudioBuffer>();
+const pending = new Map<Sample, Promise<AudioBuffer | undefined>>();
+const retryAfter = new Map<Sample, number>();
+
+function loadSample(ctx: BaseAudioContext, name: Sample): Promise<AudioBuffer | undefined> {
+  if (buffers.has(name)) return Promise.resolve(buffers.get(name));
+  if ((retryAfter.get(name) ?? 0) > Date.now()) return Promise.resolve(undefined);
+  const cached = pending.get(name);
+  if (cached) return cached;
+  const task = fetch(new URL('audio/fx-v1/' + name + '.mp3', document.baseURI))
+    .then(r => {
+      if (!r.ok) throw new Error('Missing sample');
+      return r.arrayBuffer();
+    })
+    .then(bytes => ctx.decodeAudioData(bytes))
+    .then(buffer => {
+      buffers.set(name, buffer);
+      return buffer;
+    })
+    .catch(() => {
+      retryAfter.set(name, Date.now() + 30000);
+      return undefined;
+    })
+    .finally(() => pending.delete(name));
+  pending.set(name, task);
+  return task;
+}
+
+// A returning player can shoot before the first pointerdown unlocks output.
+// Decode without a playback device so the first hit also uses a recording.
+export function warmRangeSamples() {
+  if (typeof OfflineAudioContext === 'undefined' || buffers.has('carbine0') || pending.has('carbine0')) return;
+  try {
+    const decoder = new OfflineAudioContext(1, 1, 44100);
+    for (const name of core) void loadSample(decoder, name);
+  } catch {
+    // The normal gesture-driven graph can still load them.
+  }
+}
+
 class FieldMixer {
   readonly bus: GainNode;
   private readonly ctx: AudioContext;
   private readonly output: GainNode;
   private readonly reflections: DelayNode;
-  private readonly buffers = new Map<Sample, AudioBuffer>();
-  private readonly pending = new Map<Sample, Promise<AudioBuffer | undefined>>();
-  private readonly retryAfter = new Map<Sample, number>();
   private readonly voices = new Set<Voice>();
   private readonly loops = new Set<Voice>();
   private readonly lastPlayed = new Map<string, number>();
@@ -77,32 +114,8 @@ class FieldMixer {
     this.syncVolume();
   }
 
-  private load(name: Sample): Promise<AudioBuffer | undefined> {
-    if (this.buffers.has(name)) return Promise.resolve(this.buffers.get(name));
-    if ((this.retryAfter.get(name) ?? 0) > Date.now()) return Promise.resolve(undefined);
-    const pending = this.pending.get(name);
-    if (pending) return pending;
-    const task = fetch(new URL('audio/fx-v1/' + name + '.mp3', document.baseURI))
-      .then(r => {
-        if (!r.ok) throw new Error('Missing sample');
-        return r.arrayBuffer();
-      })
-      .then(bytes => this.ctx.decodeAudioData(bytes))
-      .then(buffer => {
-        this.buffers.set(name, buffer);
-        return buffer;
-      })
-      .catch(() => {
-        this.retryAfter.set(name, Date.now() + 30000);
-        return undefined;
-      })
-      .finally(() => this.pending.delete(name));
-    this.pending.set(name, task);
-    return task;
-  }
-
   prime() {
-    for (const name of ['tap', 'stamp', 'pour', 'snap', 'key', 'latch', 'plate0', 'plate1', 'plate2', 'miss', 'reload', 'empty'] as const) void this.load(name);
+    for (const name of ['tap', 'stamp', 'pour', 'snap', 'key', 'latch', 'plate0', 'plate1', 'plate2', 'miss', 'reload', 'empty'] as const) void loadSample(this.ctx, name);
   }
 
   private surface(): Surface {
@@ -119,12 +132,12 @@ class FieldMixer {
     if (!scene || this.muted || document.hidden) return;
     const surface = this.surface();
     this.reflections.delayTime.setTargetAtTime(surface === 'stone' ? 0.046 : 0.117, this.ctx.currentTime, 0.02);
-    for (const name of core) void this.load(name);
-    for (const i of [0, 1, 2, 3] as const) void this.load(`${surface}${i}`);
+    for (const name of core) void loadSample(this.ctx, name);
+    for (const i of [0, 1, 2, 3] as const) void loadSample(this.ctx, `${surface}${i}`);
     const storm = /storm|blizzard|snow|sand|wind/.test(scene.weather);
     const wet = /rain|thunder/.test(scene.weather);
     const loop = (name: Loop, gain: number, rate: number, pan: number) => {
-      void this.load(name).then(buffer => {
+      void loadSample(this.ctx, name).then(buffer => {
         if (!buffer || revision !== this.sceneRevision || document.hidden || this.muted) return;
         this.play(name, gain * (scene.quiet ? 0.45 : 1), rate, pan, 0, { loop: true });
       });
@@ -136,10 +149,10 @@ class FieldMixer {
   private play(name: Sample, gain: number, rate = 1, pan = 0, delay = 0,
     options: { loop?: boolean; cutoff?: number; reflect?: boolean; sweep?: boolean } = {}): boolean {
     if (document.hidden || this.muted) return true;
-    const buffer = this.buffers.get(name);
+    const buffer = buffers.get(name);
     if (!buffer) {
       // Don't play a stale shot when a slow download eventually finishes.
-      void this.load(name);
+      void loadSample(this.ctx, name);
       return false;
     }
     const { ctx } = this;

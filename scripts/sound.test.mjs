@@ -49,4 +49,12 @@ test('Fast changes discard canceled English, delayed translations and stale call
   await wait(110)
   assert.equal(spoken.at(-1).text, 'book')
   assert.equal(finishes, 1)
+  sound.unlockMobileAudio()
+  const prior = spoken.length
+  sound.speakWordEnZh('past', '过去', { afterShot: true })
+  sound.speakWordEnZh('present', '现在', { afterShot: true })
+  assert.equal(spoken.length, prior)
+  await wait(230)
+  assert.deepEqual(spoken.slice(prior).map(u => u.text), ['present'])
+  sound.stopSpeech()
 })

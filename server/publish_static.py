@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import tarfile
 import tempfile
+import time
 
 ROOT = Path('/opt/cc-game/web')
 CURRENT = ROOT / 'current'
@@ -32,7 +33,9 @@ def curl(url, *flags, timeout=18):
 
 
 def head(branch):
-    sha = curl(f'https://api.github.com/repos/{REPO}/commits/{branch}',
+    # A cached branch tip can lag behind the other branch during successive builds.
+    # Each timer interval must see a fresh ref. Archive URLs stay immutable.
+    sha = curl(f'https://api.github.com/repos/{REPO}/commits/{branch}?check={int(time.time())}',
                '-f', '-H', 'Accept: application/vnd.github.sha').decode().strip()
     check(SHA.fullmatch(sha), 'Invalid branch revision')
     return sha

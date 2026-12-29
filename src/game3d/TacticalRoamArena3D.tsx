@@ -1086,6 +1086,7 @@ export function TacticalRoamArena3D({
     }, entry.mode === 'grammar' ? 3800 : 2600);
 
     const started = speakWordEnZh(entry.en, entry.zh, {
+      afterShot: true,
       rate: speechRateRef.current,
       onEnd: () => {
         if (hitWordSeqRef.current === seq) {

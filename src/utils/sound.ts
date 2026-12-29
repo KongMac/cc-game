@@ -1,4 +1,4 @@
-import { FieldMixer, type AtelierCue, type Cue, type Space } from './fieldAudio';
+import { FieldMixer, warmRangeSamples, type AtelierCue, type Cue, type Space } from './fieldAudio';
 import type { LootRarity } from '../types/game';
 import { getListeningAudioEntry } from '../data/listeningAudioManifest';
 import { getConfiguredTtsBaseUrl, isWeChatMpLearningMode } from './mpCompliance';
@@ -11,7 +11,7 @@ let field: Space | undefined;
 
 function speechActive() {
   const speech = window.speechSynthesis;
-  return Boolean(speech?.speaking || speech?.pending || speechStartTimer !== null ||
+  return Boolean(speech?.speaking || speech?.pending ||
     (activeFallbackAudio && !activeFallbackAudio.paused) ||
     (listeningAudioEl && !listeningAudioEl.paused));
 }
@@ -21,6 +21,7 @@ export function bindFieldAudio(map: string, weather: string, quiet = false) {
   if (isWeChatMpLearningMode()) return;
   const current = { map, weather, quiet };
   field = current;
+  if (!mixer && soundEnabledGlobal) warmRangeSamples();
   mixer?.setScene(current);
   return () => {
     if (field !== current) return;
@@ -3117,7 +3118,7 @@ function cancelNativeSpeech() {
 
 // WebKit/Chromium can drop an utterance submitted in the same task as cancel().
 // Keep the first, un-interrupted utterance synchronous for gesture-gated playback.
-function speakCurrent(utter: SpeechSynthesisUtterance, token: number, failed: () => void) {
+function speakCurrent(utter: SpeechSynthesisUtterance, token: number, failed: () => void, leadMs = 0) {
   const run = () => {
     if (token !== dialogueToken) return;
     speechStartTimer = null;
@@ -3127,7 +3128,7 @@ function speakCurrent(utter: SpeechSynthesisUtterance, token: number, failed: ()
       failed();
     }
   };
-  const delay = resumeSpeechAt - performance.now();
+  const delay = Math.max(leadMs, resumeSpeechAt - performance.now());
   if (delay > 0) speechStartTimer = window.setTimeout(run, Math.ceil(delay));
   else run();
 }
@@ -3712,7 +3713,7 @@ export function cleanSpokenZhMeaning(rawZh: string): string {
 export function speakWordEnZh(
   wordEn: string,
   meaningZh: string,
-  opts?: { rate?: number; onEnd?: () => void }
+  opts?: { rate?: number; afterShot?: boolean; onEnd?: () => void }
 ): boolean {
   if (!isSoundEnabled()) return false;
   const trimmedEn = wordEn.trim();
@@ -3737,9 +3738,7 @@ export function speakWordEnZh(
     if (finished || token !== dialogueToken) return;
     finished = true;
     clearWordEnZhTimers();
-    if (token === dialogueToken) {
-      opts?.onEnd?.();
-    }
+    opts?.onEnd?.();
   };
 
   try {
@@ -3824,7 +3823,8 @@ export function speakWordEnZh(
       finishOnce();
     };
 
-    speakCurrent(enUtter, token, finishOnce);
+    // Leave room for the initial shot and the 44 ms impact before the first phoneme.
+    speakCurrent(enUtter, token, finishOnce, opts?.afterShot && mobileAudioUnlocked ? 175 : 0);
     return true;
   } catch {
     finishOnce();

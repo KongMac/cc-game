@@ -1137,7 +1137,8 @@ function buildPhysicsGrade7(runId: string): StemDynamicQuestion[] {
 
   // P7-Q1: Speed unit conversion + distance
   const vMs = pickInt(10, 30);
-  const vKmh = Math.round(vMs * 3.6);
+  // Preserve the exact speed given to the learner. Rounding changes the correct distance.
+  const vKmh = (vMs * 36) / 10;
   const tSec = pickInt(4, 12);
   const distM = vMs * tSec;
   const q1F = shuffleDistinctOptions('先换算 1 m/s = 3.6 km/h，再用 s = v × t', [
@@ -1147,7 +1148,7 @@ function buildPhysicsGrade7(runId: string): StemDynamicQuestion[] {
   ]);
   const q1A = buildNumericOptions(
     distM,
-    [vKmh * tSec, distM + vMs * 2, Math.max(10, distM - vMs)],
+    [(distM * 36) / 10, distM + vMs * 2, Math.max(10, distM - vMs)],
     (v) => `${v} m`,
     vMs,
     false

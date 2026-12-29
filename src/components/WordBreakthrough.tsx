@@ -3447,6 +3447,7 @@ export function WordBreakthrough({
         lobbyDrillTimerRef.current = window.setTimeout(advance, Math.max(80, earliest - performance.now()));
       };
       const started = speakWordEnZh(target.word, target.zh, {
+        afterShot: true,
         rate: isHit ? state.speechRate : Math.min(0.82, state.speechRate),
         onEnd: afterSpeech,
       });

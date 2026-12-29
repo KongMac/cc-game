@@ -54,6 +54,18 @@ class Publisher(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'account'):
             self.extract()
 
+    def test_stale_branch_keeps_live_site(self):
+        old = self.root / 'old'
+        old.mkdir()
+        with patch.object(pub, 'ROOT', self.root), patch.object(pub, 'CURRENT', self.root / 'current'), \
+                patch.object(pub, 'head', side_effect=[self.rev, '7' * 40]), patch.object(pub, 'curl'), \
+                patch.object(pub, 'unpack', return_value=('6' * 40, self.entry)), patch.object(pub, 'activate') as activate:
+            pub.switch(old)
+            with self.assertRaisesRegex(ValueError, 'Stale release'):
+                pub.main()
+            self.assertEqual(pub.CURRENT.resolve(), old)
+            activate.assert_not_called()
+
     def test_rollback(self):
         old, new = self.root / 'old', self.root / 'new'
         old.mkdir()
