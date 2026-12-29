@@ -130,6 +130,7 @@ const GRADE_OPTIONS: { id: AcademyGradeBand; label: string }[] = [
 const FAST_GUESS_THRESHOLD_MS = 1800;
 const STAGE1_POINTS = 8;
 const STAGE2_POINTS = 12;
+const COIN_REWARD_PER_QUESTION = 300;
 
 function getSubjectIcon(subject: AcademySubject, size = 16) {
   if (subject === 'math') return <Calculator size={size} />;
@@ -168,16 +169,10 @@ function getConceptCardsForSubject(
   subject: AcademySubject,
   gradeBand: AcademyGradeBand
 ): UnifiedConceptCard[] {
-  const pool: UnifiedConceptCard[] =
-    subject === 'math' || subject === 'physics'
-      ? STEM_CONCEPT_CARDS.filter((c) => c.subject === subject)
-      : HUMANITIES_CONCEPT_CARDS.filter((c) => c.subject === subject);
-
-  return [...pool].sort((a, b) => {
-    const aMatch = a.gradeBand === gradeBand ? 0 : 1;
-    const bMatch = b.gradeBand === gradeBand ? 0 : 1;
-    return aMatch - bMatch;
-  });
+  if (subject === 'math' || subject === 'physics') {
+    return STEM_CONCEPT_CARDS.filter((c) => c.subject === subject && c.gradeBand === gradeBand);
+  }
+  return HUMANITIES_CONCEPT_CARDS.filter((c) => c.subject === subject && c.gradeBand === gradeBand);
 }
 
 export function MathPreview({
@@ -188,10 +183,12 @@ export function MathPreview({
   const [subject, setSubject] = useState<AcademySubject>('math');
   const [gradeBand, setGradeBand] = useState<AcademyGradeBand>('8');
   const [mode, setMode] = useState<AcademyMode>('challenge');
+  const [certVersion, setCertVersion] = useState(0);
 
-  const [certRecord, setCertRecord] = useState<MasteryCertificationRecord>(() =>
-    loadMasteryCertRecord(accountId)
-  );
+  const certRecord = useMemo(() => {
+    void certVersion;
+    return loadMasteryCertRecord(accountId);
+  }, [accountId, certVersion]);
 
   // Challenge state
   const [questions, setQuestions] = useState<UnifiedDynamicQuestion[]>(() =>
@@ -210,12 +207,12 @@ export function MathPreview({
   const [finished, setFinished] = useState(false);
   const [certifiedThisRun, setCertifiedThisRun] = useState(false);
 
-  const stageShownAtRef = useRef<number>(Date.now());
+  const stageShownAtRef = useRef<number>(0);
   const runRecordedRef = useRef<boolean>(false);
 
   useEffect(() => {
-    setCertRecord(loadMasteryCertRecord(accountId));
-  }, [accountId]);
+    stageShownAtRef.current = Date.now();
+  }, []);
 
   const resetChallenge = (nextSubject: AcademySubject, nextGrade: AcademyGradeBand) => {
     const fresh = buildChallengeRun(nextSubject, nextGrade);
@@ -316,8 +313,8 @@ export function MathPreview({
       SFX.hit(correctStep2Count + 1);
       setCorrectStep2Count((c) => c + 1);
       setLiveScore((s) => Math.min(100, s + STAGE2_POINTS));
-      setEarnedCoins((c) => c + 600);
-      onEarnMathReward(600, true);
+      setEarnedCoins((c) => c + COIN_REWARD_PER_QUESTION);
+      onEarnMathReward(COIN_REWARD_PER_QUESTION, true);
     } else {
       SFX.damage();
       onEarnMathReward(0, false);
@@ -350,7 +347,7 @@ export function MathPreview({
           ? `${meta.label}双阶演练触发 ${fastGuessCount} 次极速盲选（<1.8s）`
           : undefined,
       });
-      setCertRecord(result.record);
+      setCertVersion((v) => v + 1);
       setCertifiedThisRun(result.certified90);
       if (result.certified90) {
         SFX.extractSuccess();
@@ -713,7 +710,7 @@ export function MathPreview({
                 <div className={`killcam-box ${stage2Picked === q.answerIndex ? '' : 'miss'}`}>
                   <div style={{ fontWeight: 700 }}>
                     {stage2Picked === q.answerIndex
-                      ? `精准命中！+${STAGE2_POINTS} 分，+600 星盾币已入库`
+                      ? `精准命中！+${STAGE2_POINTS} 分，+${COIN_REWARD_PER_QUESTION} 星盾币已入库`
                       : '解算偏移 · 战术解析已就绪'}
                   </div>
                   <div className="formula-pill">核心脉络：{q.formulaSummary}</div>
