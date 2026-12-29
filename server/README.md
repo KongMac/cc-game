@@ -1,43 +1,34 @@
-# 阿里云 ECS 云端登录与存档同步服务（Apex Cloud Vault）
+# CC-Game 网页账号与云存档
 
-零外部依赖的 Node.js 22 + SQLite 后端，自带 Caddy 自动申请/续期免费 HTTPS 证书，内存占用约 30MB，适合任意配置的阿里云 ECS。
+正式入口为 [ccgame.bykong.top](https://ccgame.bykong.top/)。旧 [GitHub Pages 入口](https://kongmac.github.io/cc-game/) 使用同一台 ECS 的 API。正常注册只需用户名、密码及确认密码。密码 8–64 位，修改时需要当前密码，没有密码找回渠道。test、cc 和访客是独立的本机演示档。
 
-## 部署前 2 项准备
-1. **域名解析**：在阿里云 DNS 控制台，把一个二级域名（例如 `api.你的域名.com`）添加一条 **A 记录** 指向你的 ECS 公网 IP。
-2. **安全组放行**：在阿里云 ECS 安全组入方向放行 **80** 和 **443** 端口（用于 Caddy 自动签发 HTTPS 证书与 API 访问）。
+## 旧设备
 
-## 一键部署（在阿里云 ECS 终端里执行）
+在原 GitHub Pages 入口的原浏览器中，选择注册并填入同名旧账号。若检测到旧密码记录，验证后可将原存档带入新账号。已有云账号直接登录。家长终端可以在已登录状态下导入同账号备份。存档和备份均排除密码摘要与会话。关闭标签页后需重新登录。
 
-```bash
-git clone https://github.com/KongMac/cc-game.git /opt/cc-game
-cd /opt/cc-game/server
-bash deploy-aliyun-ecs.sh --domain api.你的域名.com --reset-code 2026
+## 本地验证
+
+使用带 node:sqlite 的 Node 22.13 或更高版本，在项目根目录运行以下命令。开发和预览服务器将 /api 代理到本机服务。
+
+```sh
+npm ci
+node --test server/auth.test.mjs
+npm run lint
+npm run build
+CORS_ORIGINS=http://127.0.0.1:4173,http://localhost:4173 DATA_DIR=./server/data node server/index.mjs
+# 另一个终端
+npm run preview -- --host 127.0.0.1 --strictPort
 ```
 
-- `--reset-code` 是**家长重置孩子密码用的安全口令**（建议改成你自己的 4–12 位数字/字母）。
-- 所有账号和学习档案都保存在 `/opt/cc-game/server/data/vault.db`（自动保留最近 10 次历史版本，防误覆盖）。
+## 北京 ECS
 
-## 绑定到游戏前端
+站点使用已有的 Nginx、Certbot、systemd、/usr/bin/node。ccgame.service 只监听 127.0.0.1:18787，通过独立的 ccgame.conf 复用 80 与 443。证书使用 ccgame.bykong.top 单独签发，webroot 为 /var/www/ccgame-acme。不要在这台共用主机启动独立 Docker/Caddy 示例。
 
-部署完成后，在孩子手机/平板浏览器打开一次：
-```
-https://kongmac.github.io/cc-game/?api=https://api.你的域名.com
-```
-或直接在登录页点击「云端同步设置」填入 `https://api.你的域名.com` 即可永久生效。之后换任何设备，只要输入账号和密码就会自动拉取云端最新进度。
+首次安装需先配置 DNS、独立 HTTP 验证路径并签发证书。更新时在 ECS 上使用已核对的 server 目录和构建产物 dist 的绝对路径。若省略 dist 参数，则只更新 API 和本站 Nginx 配置。
 
-## 如果你的 ECS 上已经有 Nginx 占用了 80/443 端口
+```sh
+sudo bash server/deploy-aliyun-ecs.sh /absolute/path/to/dist
+curl -fsS https://ccgame.bykong.top/api/health
+```
 
-不需要启动 Caddy，只跑 API 容器即可：
-```bash
-cd /opt/cc-game/server
-docker compose up -d --build api
-```
-然后在你现有的 Nginx 站点配置里加上反向代理：
-```nginx
-location /api/ {
-    proxy_pass http://127.0.0.1:8787/api/;
-    proxy_set_header Host $host;
-    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-}
-```
-（同时在 `docker-compose.yml` 里把 `api` 的 `expose` 改成 `ports: ["127.0.0.1:8787:8787"]`。）
+部署目录位于 /opt/cc-game，api 与 site 分别指向发布版本。回滚时可将对应链接切回上一版并重启 ccgame。用户数据位于 /var/lib/cc-game/vault.db，启用 SQLite WAL。备份时用 SQLite 在线备份接口，避免运行期间仅复制主文件。每个账号保留最近 10 个不同存档的历史版本。会话保存在标签页内，服务端仅保存随机令牌摘要。客户端只在 ECS 确认认证成功后进入，存档本地缓存并自动上传，版本冲突会提示由用户确认拉取。

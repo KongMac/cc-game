@@ -41,7 +41,7 @@ export const PRESET_ACCOUNTS: PresetAccount[] = [
   {
     username: 'cc',
     passcode: '888888',
-    displayName: 'ALPHA-08（正式学习号）',
+    displayName: 'ALPHA-08（开荒体验号）',
     roleDesc: '干净的第 1 天开荒存档 · 沧澜水坝起航，数据与测试号完全隔离',
     isDemo: false,
   },
@@ -49,7 +49,7 @@ export const PRESET_ACCOUNTS: PresetAccount[] = [
 
 export function getActiveAccountId(): string | null {
   try {
-    return localStorage.getItem(SESSION_KEY);
+    return sessionStorage.getItem(SESSION_KEY);
   } catch {
     return null;
   }
@@ -57,8 +57,8 @@ export function getActiveAccountId(): string | null {
 
 export function setActiveAccountId(accountId: string | null) {
   try {
-    if (accountId) localStorage.setItem(SESSION_KEY, accountId);
-    else localStorage.removeItem(SESSION_KEY);
+    if (accountId) sessionStorage.setItem(SESSION_KEY, accountId);
+    else sessionStorage.removeItem(SESSION_KEY);
   } catch {
     // ignore
   }

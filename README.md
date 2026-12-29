@@ -31,7 +31,8 @@
 - **在线访问**：`https://kongmac.github.io/cc-game/`
 - **直达女生宇宙**：`https://kongmac.github.io/cc-game/?universe=starlight`
 - **直达男生战术宇宙**：`https://kongmac.github.io/cc-game/?universe=tactical`
-- **干净新号（第 1 天开荒）**：账号 `aaa`（或 `cc` / 密码 `888888`）
+- **正式学习账号** 在 [CC-Game](https://ccgame.bykong.top/) 注册，用户名加密码，密码无法找回。换设备登录同步存档。
+- **本机开荒体验号** 为 `cc`，体验密码 `888888`
 - **全功能演示账号**：账号 `test` / 密码 `123456`（或直链 `?account=test`）
 - **家长指挥官终端 PIN**：点击顶部设置齿轮图标，输入默认密码 **`0000`**
 

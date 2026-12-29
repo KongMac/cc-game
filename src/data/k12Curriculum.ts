@@ -312,8 +312,7 @@ export function applyChildUpgrade(
   return { ok: true, settings: next };
 }
 
-export function applyParentCurriculumSetting(
-  accountId: string,
+export function buildParentCurriculumSetting(
   settings: CurriculumSettings,
   patch: {
     edition?: TextbookEditionId;
@@ -336,6 +335,15 @@ export function applyParentCurriculumSetting(
     updatedBy: 'parent',
     updatedAt: Date.now(),
   };
+  return next;
+}
+
+export function applyParentCurriculumSetting(
+  accountId: string,
+  settings: CurriculumSettings,
+  patch: Parameters<typeof buildParentCurriculumSetting>[1]
+): CurriculumSettings {
+  const next = buildParentCurriculumSetting(settings, patch);
   saveCurriculumSettings(accountId, next);
   return next;
 }

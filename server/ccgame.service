@@ -1,0 +1,25 @@
+[Unit]
+Description=CC-Game accounts and saves
+After=network.target
+
+[Service]
+Type=simple
+DynamicUser=yes
+StateDirectory=cc-game
+StateDirectoryMode=0700
+UMask=0077
+Environment=NODE_ENV=production HOST=127.0.0.1 PORT=18787 DATA_DIR=/var/lib/cc-game TRUST_PROXY=1
+WorkingDirectory=/opt/cc-game/api
+ExecStart=/usr/bin/node index.mjs
+Restart=on-failure
+RestartSec=4
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+MemoryMax=384M
+
+[Install]
+WantedBy=multi-user.target

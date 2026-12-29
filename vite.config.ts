@@ -5,6 +5,8 @@ import { defineConfig } from 'vite'
 export default defineConfig({
   base: './',
   plugins: [react()],
+  server: { proxy: { '/api': 'http://127.0.0.1:18787' } },
+  preview: { proxy: { '/api': 'http://127.0.0.1:18787' } },
   build: {
     target: 'es2020',
     sourcemap: false,

@@ -170,9 +170,8 @@ import {
   restoreAccountFromIndexedDBIfMissing,
 } from './utils/accountVault';
 import {
-  cloudPullAndRestore,
+  cloudLogout,
   cloudPushSnapshot,
-  getCloudApiBase,
   loadCloudSession,
 } from './utils/cloudVaultSync';
 import {
@@ -187,6 +186,7 @@ import {
   createDemoTestState,
   createEmptyDailyLog,
   createInitialPlayerState,
+  PRESET_ACCOUNTS,
   getActiveAccountId,
   getBuildingUpgradeCost,
   getTodayKey,
@@ -297,7 +297,7 @@ function resolveInitialAccount(): string | null {
   try {
     const params = new URLSearchParams(window.location.search);
     const qAcc = params.get('account')?.trim().toLowerCase();
-    if (qAcc) {
+    if (qAcc && PRESET_ACCOUNTS.some(preset => preset.username === qAcc)) {
       setActiveAccountId(qAcc);
       return qAcc;
     }
@@ -308,7 +308,8 @@ function resolveInitialAccount(): string | null {
   } catch {
     // ignore
   }
-  return getActiveAccountId();
+  const id = getActiveAccountId();
+  return id && (loadCloudSession(id) || id === GUEST_MP_ACCOUNT_ID || PRESET_ACCOUNTS.some(p => p.username === id)) ? id : null;
 }
 
 export function App() {
@@ -972,6 +973,10 @@ export function App() {
   });
 
   const handleLogin = (acc: string, preferredUniverse?: GameUniverse) => {
+    const url = new URL(location.href);
+    url.searchParams.delete('account');
+    url.searchParams.delete('guest');
+    history.replaceState(null, '', url);
     setActiveAccountId(acc);
     setAccountId(acc);
     const hasPrimarySave = (() => {
@@ -1017,14 +1022,26 @@ export function App() {
     handleLogin(GUEST_MP_ACCOUNT_ID, preferredUniverse);
   };
 
-  const handleLogout = () => {
+  const loggingOut = useRef(false);
+  const handleLogout = async () => {
+    if (loggingOut.current) return;
+    loggingOut.current = true;
+    try {
+      if (accountId && !(await cloudLogout(accountId)).ok) return;
+    } finally {
+      loggingOut.current = false;
+    }
+    const url = new URL(location.href);
+    url.searchParams.delete('account');
+    url.searchParams.delete('guest');
+    history.replaceState(null, '', url);
     setActiveAccountId(null);
     setAccountId(null);
     setVaultHydratedAccount(null);
     setActiveTab('vocab');
   };
 
-  // Transparent Safari-ITP / LocalStorage disaster-recovery healing from IndexedDB + Cloud ECS pull on login/mount
+  // Real accounts have already pulled their server snapshot before mounting.
   useEffect(() => {
     if (!accountId) return;
     let cancelled = false;
@@ -1042,18 +1059,11 @@ export function App() {
     };
     void (async () => {
       try {
-        const restored = await restoreAccountFromIndexedDBIfMissing(accountId);
+        const restored = !loadCloudSession(accountId) && await restoreAccountFromIndexedDBIfMissing(accountId);
         if (cancelled) return;
         if (restored) {
           rehydrateFromLocal();
           showToast('已从本地 IndexedDB 灾备库自动恢复账号进度！');
-        }
-        if (getCloudApiBase() && loadCloudSession(accountId)) {
-          const cloudPull = await cloudPullAndRestore(accountId, false);
-          if (!cancelled && cloudPull.ok && cloudPull.restored) {
-            rehydrateFromLocal();
-            showToast('已从阿里云端同步最新学习档案！');
-          }
         }
       } finally {
         if (!cancelled) {
@@ -1096,19 +1106,46 @@ export function App() {
     if (canPersistAccount && accountId) saveBattlefieldEnvPrefs(accountId, envPrefs);
   }, [accountId, canPersistAccount, envPrefs]);
 
-  // Debounced IndexedDB disaster-recovery mirror + silent Aliyun ECS cloud push (1.5s settle window)
+  const syncIssue = useRef('');
+  const syncProgress = useCallback((id: string, leaving = false) => {
+    if (loggingOut.current || id === GUEST_MP_ACCOUNT_ID || PRESET_ACCOUNTS.some(p => p.username === id)) return;
+    void cloudPushSnapshot(id, leaving).then(result => {
+      const message = result.ok ? '' : result.error || '进度尚未上传，请检查网络';
+      if (message && syncIssue.current !== message && getActiveAccountId() === id) showToast(message);
+      syncIssue.current = message;
+    });
+  }, [showToast]);
+
+  useEffect(() => {
+    if (!canPersistAccount || !accountId) return;
+    const flush = () => syncProgress(accountId, document.hidden);
+    const hide = () => { if (document.hidden) flush(); };
+    // Some minigames update storage directly without changing the main React state.
+    const interval = window.setInterval(flush, 20000);
+    window.addEventListener('online', flush);
+    window.addEventListener('pagehide', flush);
+    document.addEventListener('visibilitychange', hide);
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener('online', flush);
+      window.removeEventListener('pagehide', flush);
+      document.removeEventListener('visibilitychange', hide);
+    };
+  }, [accountId, canPersistAccount, syncProgress]);
+
   useEffect(() => {
     if (!canPersistAccount || !accountId) return;
     void gemVaultTick;
     const tid = window.setTimeout(() => {
       void mirrorAccountToIndexedDB(accountId);
-      if (getCloudApiBase() && loadCloudSession(accountId)) {
-        void cloudPushSnapshot(accountId, false);
-      }
-    }, 1500);
+      syncProgress(accountId);
+    }, 900);
     return () => window.clearTimeout(tid);
   }, [
     accountId,
+    syncProgress,
+    universe,
+    edition,
     canPersistAccount,
     cosmetics,
     curriculum,

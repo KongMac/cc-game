@@ -1,23 +1,17 @@
-// ============================================================================
-// CLOUD VAULT SYNC CLIENT (ALIYUN ECS / SELF-HOSTED REST API)
-// - Offline-first: localStorage + IndexedDB always remain primary & instant
-// - Supports URL bootstrap (`?api=https://api.yourdomain.com`), saved endpoint,
-//   or build-time `VITE_CLOUD_API_BASE`
-// - Automatic checksum de-duplication so unchanged snapshots never waste traffic
-// ============================================================================
-
 import {
   buildAccountSnapshotObject,
   importAccountSnapshot,
-  mirrorAccountToIndexedDB,
-  registerAccountPasscode,
   type AccountVaultSnapshot,
 } from './accountVault';
 
-export const CLOUD_API_BASE_STORAGE_KEY = 'apex_cloud_api_base_v1';
-export const CLOUD_SESSION_STORAGE_PREFIX = 'apex_cloud_session_v1_';
+// No runtime overrides. A shared link must never change the destination of a password.
+const API = (import.meta.env.VITE_CLOUD_API_BASE || (location.hostname === 'kongmac.github.io'
+  ? 'https://ccgame.bykong.top' : location.origin)) + '/api';
+const SESSION_KEY = 'ccgame.session.v2';
+const EXPIRED = '登录已过期，请重新登录';
+const OFFLINE = '连接服务器失败，请检查网络后重试';
 
-export interface CloudSessionRecord {
+interface Session {
   accountId: string;
   token: string;
   expiresAt: number;
@@ -26,541 +20,159 @@ export interface CloudSessionRecord {
   lastChecksum: string;
 }
 
-export type CloudSyncState = 'unconfigured' | 'idle' | 'syncing' | 'synced' | 'offline';
-
-export interface CloudHealthResult {
+interface Result {
   ok: boolean;
-  latencyMs: number;
-  service?: string;
   error?: string;
-}
-
-export interface CloudAuthResult {
-  ok: boolean;
-  offline?: boolean;
-  code?: string;
-  error?: string;
+  status?: number;
   accountId?: string;
-  hasSnapshot?: boolean;
+  token?: string;
+  expiresAt?: number;
+  snapshot?: AccountVaultSnapshot | null;
   revision?: number;
   serverUpdatedAt?: number;
-}
-
-export interface CloudPullResult {
-  ok: boolean;
-  restored: boolean;
-  offline?: boolean;
-  revision?: number;
+  restored?: boolean;
   restoredKeys?: number;
-  error?: string;
 }
 
-export interface CloudPushResult {
-  ok: boolean;
-  skipped?: boolean;
-  offline?: boolean;
-  revision?: number;
-  serverUpdatedAt?: number;
-  error?: string;
-}
-
-function normalizeAccountId(accountId: string): string {
-  return (accountId || '').trim().toLowerCase();
-}
-
-export function normalizeCloudApiBase(raw: string): string {
-  const trimmed = (raw || '').trim();
-  if (!trimmed) return '';
-  let candidate = trimmed;
-  if (!/^https?:\/\//i.test(candidate)) {
-    candidate = `https://${candidate}`;
-  }
+export function loadCloudSession(accountId: string): Session | null {
   try {
-    const parsed = new URL(candidate);
-    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return '';
-    return parsed.origin + parsed.pathname.replace(/\/+$/, '');
-  } catch {
-    return '';
-  }
-}
-
-export function getCloudApiBase(): string {
-  try {
-    if (typeof window !== 'undefined') {
-      const params = new URLSearchParams(window.location.search);
-      const urlApi = params.get('api');
-      if (urlApi !== null) {
-        const normalized = normalizeCloudApiBase(urlApi);
-        if (normalized) {
-          window.localStorage.setItem(CLOUD_API_BASE_STORAGE_KEY, normalized);
-          return normalized;
-        }
-      }
-      const saved = window.localStorage.getItem(CLOUD_API_BASE_STORAGE_KEY);
-      if (saved) {
-        const normalized = normalizeCloudApiBase(saved);
-        if (normalized) return normalized;
-      }
-    }
-  } catch {
-    // ignore storage errors
-  }
-  const envBase =
-    typeof import.meta !== 'undefined' &&
-    import.meta.env &&
-    typeof import.meta.env.VITE_CLOUD_API_BASE === 'string'
-      ? import.meta.env.VITE_CLOUD_API_BASE
-      : '';
-  return normalizeCloudApiBase(envBase);
-}
-
-export function setCloudApiBase(raw: string): string {
-  const normalized = normalizeCloudApiBase(raw);
-  try {
-    if (typeof window !== 'undefined') {
-      if (normalized) {
-        window.localStorage.setItem(CLOUD_API_BASE_STORAGE_KEY, normalized);
-      } else {
-        window.localStorage.removeItem(CLOUD_API_BASE_STORAGE_KEY);
-      }
-    }
-  } catch {
-    // ignore
-  }
-  return normalized;
-}
-
-export function isCloudSyncConfigured(): boolean {
-  return Boolean(getCloudApiBase());
-}
-
-function sessionKey(accountId: string): string {
-  return `${CLOUD_SESSION_STORAGE_PREFIX}${normalizeAccountId(accountId)}`;
-}
-
-export function loadCloudSession(accountId: string): CloudSessionRecord | null {
-  const safeId = normalizeAccountId(accountId);
-  if (!safeId || typeof window === 'undefined') return null;
-  try {
-    const raw = window.localStorage.getItem(sessionKey(safeId));
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<CloudSessionRecord>;
-    if (!parsed.token || typeof parsed.expiresAt !== 'number') return null;
-    if (Date.now() > parsed.expiresAt - 60_000) return null;
-    return {
-      accountId: safeId,
-      token: parsed.token,
-      expiresAt: parsed.expiresAt,
-      lastSyncedAt: Number(parsed.lastSyncedAt || 0),
-      lastRevision: Number(parsed.lastRevision || 0),
-      lastChecksum: String(parsed.lastChecksum || ''),
-    };
+    const value: Session = JSON.parse(sessionStorage.getItem(SESSION_KEY) || 'null');
+    return value?.token && value.accountId === accountId && value.expiresAt > Date.now() ? value : null;
   } catch {
     return null;
   }
 }
 
-export function saveCloudSession(record: CloudSessionRecord): void {
-  if (typeof window === 'undefined') return;
-  try {
-    window.localStorage.setItem(sessionKey(record.accountId), JSON.stringify(record));
-  } catch {
-    // ignore
+function saveSession(session: Session) {
+  sessionStorage.setItem(SESSION_KEY, JSON.stringify(session));
+  if (session.lastChecksum) {
+    localStorage.setItem('ccgame.synced.' + session.accountId, session.lastChecksum);
   }
+  window.dispatchEvent(new Event('ccgame-sync'));
 }
 
-export function clearCloudSession(accountId: string): void {
-  const safeId = normalizeAccountId(accountId);
-  if (!safeId || typeof window === 'undefined') return;
-  try {
-    window.localStorage.removeItem(sessionKey(safeId));
-  } catch {
-    // ignore
-  }
-}
-
-async function fetchJsonWithTimeout<T>(
-  url: string,
-  options: RequestInit = {},
-  timeoutMs = 7000
-): Promise<{ ok: boolean; status: number; data: T | null; networkError?: boolean }> {
+async function request(path: string, method: string, body?: object, session?: Session, keepalive = false): Promise<Result> {
   const controller = new AbortController();
-  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+  const timer = window.setTimeout(() => controller.abort(), 12000);
   try {
-    const res = await fetch(url, {
-      ...options,
-      signal: controller.signal,
+    const response = await fetch(API + path, {
+      method, signal: controller.signal, redirect: 'error', cache: 'no-store',
+      credentials: 'omit', keepalive,
       headers: {
-        'Content-Type': 'application/json',
-        ...(options.headers || {}),
+        ...(body && { 'Content-Type': 'application/json' }),
+        ...(session && { Authorization: 'Bearer ' + session.token }),
       },
+      body: body ? JSON.stringify(body) : undefined,
     });
-    let data: T | null = null;
-    try {
-      data = (await res.json()) as T;
-    } catch {
-      data = null;
+    if (response.status === 413) return { ok: false, error: '存档过大，请先导出备份' };
+    const data = await response.json();
+    if (!response.ok || !data?.ok) {
+      return { ok: false, error: data?.error || OFFLINE, status: response.status };
     }
-    return { ok: res.ok, status: res.status, data };
+    return data;
   } catch {
-    return { ok: false, status: 0, data: null, networkError: true };
+    return { ok: false, error: OFFLINE };
   } finally {
     window.clearTimeout(timer);
   }
 }
 
-export async function checkCloudHealth(apiBaseOverride?: string): Promise<CloudHealthResult> {
-  const base = apiBaseOverride !== undefined ? normalizeCloudApiBase(apiBaseOverride) : getCloudApiBase();
-  if (!base) {
-    return { ok: false, latencyMs: 0, error: '尚未填写有效的云端服务器地址' };
+export async function authenticate(accountId: string, passcode: string, snapshot?: AccountVaultSnapshot): Promise<Result> {
+  const result = await request(snapshot ? '/auth/register' : '/auth/login', 'POST', { accountId, passcode, snapshot });
+  if (!result.ok || !result.token || !result.expiresAt || result.accountId !== accountId) {
+    return { ok: false, error: result.error || OFFLINE };
   }
-  const started = Date.now();
-  const res = await fetchJsonWithTimeout<{ ok?: boolean; service?: string }>(
-    `${base}/api/health`,
-    { method: 'GET' },
-    5000
-  );
-  const latencyMs = Date.now() - started;
-  if (res.networkError) {
-    return { ok: false, latencyMs, error: '无法连接到服务器（请检查域名解析、HTTPS 证书或安全组 443 端口）' };
-  }
-  if (!res.ok || !res.data?.ok) {
-    return { ok: false, latencyMs, error: `服务器响应异常（HTTP ${res.status}）` };
-  }
-  return { ok: true, latencyMs, service: res.data.service || 'apex-cloud-vault' };
-}
-
-export async function cloudRegisterAccount(
-  accountId: string,
-  passcode: string,
-  parentPin?: string
-): Promise<CloudAuthResult> {
-  const base = getCloudApiBase();
-  const safeId = normalizeAccountId(accountId);
-  if (!base) return { ok: false, offline: true, error: '未配置云端服务器' };
-
-  const snapshot = buildAccountSnapshotObject(safeId);
-  const res = await fetchJsonWithTimeout<{
-    ok?: boolean;
-    token?: string;
-    expiresAt?: number;
-    revision?: number;
-    serverUpdatedAt?: number;
-    error?: string;
-  }>(`${base}/api/auth/register`, {
-    method: 'POST',
-    body: JSON.stringify({
-      accountId: safeId,
-      passcode,
-      parentPin: parentPin || undefined,
-      snapshot,
-    }),
-  });
-
-  if (res.networkError) {
-    return { ok: false, offline: true, error: '云端暂时不可达，已先行保存在本地设备' };
-  }
-  if (!res.ok || !res.data?.ok || !res.data.token) {
-    return {
-      ok: false,
-      error: res.data?.error || `云端注册失败（HTTP ${res.status}）`,
-    };
-  }
-
-  saveCloudSession({
-    accountId: safeId,
-    token: res.data.token,
-    expiresAt: res.data.expiresAt || Date.now() + 30 * 24 * 3600 * 1000,
-    lastSyncedAt: res.data.serverUpdatedAt || Date.now(),
-    lastRevision: res.data.revision || 1,
-    lastChecksum: snapshot.checksum,
-  });
-
-  return {
-    ok: true,
-    accountId: safeId,
-    revision: res.data.revision || 1,
-    serverUpdatedAt: res.data.serverUpdatedAt || Date.now(),
+  const session = {
+    accountId, token: result.token, expiresAt: result.expiresAt,
+    lastRevision: result.revision ?? 0, lastSyncedAt: result.serverUpdatedAt ?? 0,
+    lastChecksum: snapshot?.checksum ?? '',
   };
+  // Validate a fresh login against the server before allowing the game to mount.
+  if (!snapshot) return restore(session, false);
+  const imported = importAccountSnapshot(JSON.stringify(snapshot), accountId, true);
+  if (!imported.ok) return { ok: false, error: '已注册。请清理浏览器存储空间后登录' };
+  saveSession(session);
+  return { ok: true };
 }
 
-export async function cloudLoginAccount(
-  accountId: string,
-  passcode: string
-): Promise<CloudAuthResult> {
-  const base = getCloudApiBase();
-  const safeId = normalizeAccountId(accountId);
-  if (!base) return { ok: false, offline: true, error: '未配置云端服务器' };
-
-  const res = await fetchJsonWithTimeout<{
-    ok?: boolean;
-    token?: string;
-    expiresAt?: number;
-    hasSnapshot?: boolean;
-    revision?: number;
-    serverUpdatedAt?: number;
-    code?: string;
-    error?: string;
-  }>(`${base}/api/auth/login`, {
-    method: 'POST',
-    body: JSON.stringify({ accountId: safeId, passcode }),
-  });
-
-  if (res.networkError) {
-    return { ok: false, offline: true, error: '当前无法连接云端服务器，自动切换本地验证' };
+async function restore(session: Session, force: boolean): Promise<Result> {
+  const id = session.accountId;
+  const result = await request('/vault/pull', 'GET', undefined, session);
+  if (!result.ok || result.accountId !== id || typeof result.revision !== 'number') {
+    return { ok: false, error: result.error || OFFLINE, status: result.status };
   }
-  if (!res.ok || !res.data?.ok || !res.data.token) {
-    return {
-      ok: false,
-      code: res.data?.code,
-      error: res.data?.error || `云端登录失败（HTTP ${res.status}）`,
-    };
-  }
-
-  const prev = loadCloudSession(safeId);
-  saveCloudSession({
-    accountId: safeId,
-    token: res.data.token,
-    expiresAt: res.data.expiresAt || Date.now() + 30 * 24 * 3600 * 1000,
-    lastSyncedAt: prev?.lastSyncedAt || 0,
-    lastRevision: res.data.revision || 0,
-    lastChecksum: prev?.lastChecksum || '',
-  });
-
-  return {
-    ok: true,
-    accountId: safeId,
-    hasSnapshot: Boolean(res.data.hasSnapshot),
-    revision: res.data.revision || 0,
-    serverUpdatedAt: res.data.serverUpdatedAt || 0,
-  };
-}
-
-export async function cloudPullAndRestore(
-  accountId: string,
-  forceOverwrite = false
-): Promise<CloudPullResult> {
-  const base = getCloudApiBase();
-  const safeId = normalizeAccountId(accountId);
-  const session = loadCloudSession(safeId);
-  if (!base || !session) {
-    return { ok: false, restored: false, offline: true };
-  }
-
-  const res = await fetchJsonWithTimeout<{
-    ok?: boolean;
-    hasSnapshot?: boolean;
-    revision?: number;
-    checksum?: string;
-    serverUpdatedAt?: number;
-    snapshot?: AccountVaultSnapshot | null;
-    error?: string;
-  }>(`${base}/api/vault/pull`, {
-    method: 'GET',
-    headers: { Authorization: `Bearer ${session.token}` },
-  });
-
-  if (res.networkError) {
-    return { ok: false, restored: false, offline: true, error: '云端连接超时' };
-  }
-  if (res.status === 401) {
-    clearCloudSession(safeId);
-    return { ok: false, restored: false, error: '云端登录态已过期，请重新输入密码登录' };
-  }
-  if (!res.ok || !res.data?.ok) {
-    return { ok: false, restored: false, error: res.data?.error || '云端拉取失败' };
-  }
-  if (!res.data.hasSnapshot || !res.data.snapshot) {
-    return { ok: true, restored: false, revision: 0 };
-  }
-
-  const localSnap = buildAccountSnapshotObject(safeId);
-  const remoteSnap = res.data.snapshot;
-  const remoteRev = Number(res.data.revision || 0);
-
-  if (!forceOverwrite) {
-    if (localSnap.checksum === remoteSnap.checksum) {
-      saveCloudSession({
-        ...session,
-        lastSyncedAt: Date.now(),
-        lastRevision: remoteRev,
-        lastChecksum: localSnap.checksum,
-      });
-      return { ok: true, restored: false, revision: remoteRev };
-    }
-    // If local already has data and is newer than last synced revision without remote advancing, skip overwrite
-    if (localSnap.keyCount >= 2 && session.lastRevision > 0 && remoteRev <= session.lastRevision) {
-      return { ok: true, restored: false, revision: remoteRev };
-    }
-  }
-
-  const importRes = importAccountSnapshot(JSON.stringify(remoteSnap));
-  if (!importRes.ok) {
-    return { ok: false, restored: false, error: importRes.error || '云端档案校验失败' };
-  }
-
-  saveCloudSession({
-    ...session,
-    lastSyncedAt: Date.now(),
-    lastRevision: remoteRev,
-    lastChecksum: remoteSnap.checksum,
-  });
-  void mirrorAccountToIndexedDB(safeId);
-
-  return {
-    ok: true,
-    restored: true,
-    revision: remoteRev,
-    restoredKeys: importRes.restoredKeys,
-  };
-}
-
-export async function cloudPushSnapshot(
-  accountId: string,
-  force = false
-): Promise<CloudPushResult> {
-  const base = getCloudApiBase();
-  const safeId = normalizeAccountId(accountId);
-  const session = loadCloudSession(safeId);
-  if (!base || !session) {
-    return { ok: false, offline: true };
-  }
-
-  const snapshot = buildAccountSnapshotObject(safeId);
-  if (snapshot.keyCount === 0) {
-    return { ok: true, skipped: true };
-  }
-  if (!force && session.lastChecksum && session.lastChecksum === snapshot.checksum) {
-    return { ok: true, skipped: true, revision: session.lastRevision };
-  }
-
-  const res = await fetchJsonWithTimeout<{
-    ok?: boolean;
-    revision?: number;
-    serverUpdatedAt?: number;
-    error?: string;
-  }>(`${base}/api/vault/push`, {
-    method: 'PUT',
-    headers: { Authorization: `Bearer ${session.token}` },
-    body: JSON.stringify({
-      snapshot,
-      clientUpdatedAt: snapshot.exportedAt,
-    }),
-  });
-
-  if (res.networkError) {
-    return { ok: false, offline: true, error: '网络不可用，已保存在本地，联网后将自动补传' };
-  }
-  if (res.status === 401) {
-    clearCloudSession(safeId);
-    return { ok: false, error: '云端登录态已过期，请重新登录以恢复同步' };
-  }
-  if (!res.ok || !res.data?.ok) {
-    return { ok: false, error: res.data?.error || '云端同步失败' };
-  }
-
-  saveCloudSession({
-    ...session,
-    lastSyncedAt: res.data.serverUpdatedAt || Date.now(),
-    lastRevision: res.data.revision || session.lastRevision + 1,
-    lastChecksum: snapshot.checksum,
-  });
-
-  return {
-    ok: true,
-    revision: res.data.revision,
-    serverUpdatedAt: res.data.serverUpdatedAt,
-  };
-}
-
-export async function cloudChangePassword(
-  accountId: string,
-  currentPasscode: string,
-  newPasscode: string
-): Promise<{ ok: boolean; cloudSynced: boolean; error?: string }> {
-  const safeId = normalizeAccountId(accountId);
-  const base = getCloudApiBase();
-  const session = loadCloudSession(safeId);
-
-  if (base && session) {
-    const res = await fetchJsonWithTimeout<{ ok?: boolean; error?: string }>(
-      `${base}/api/auth/change-password`,
-      {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${session.token}` },
-        body: JSON.stringify({ currentPasscode, newPasscode }),
+  const remote = result.snapshot;
+  if (!remote || remote.accountId !== id) return { ok: false, error: '未读到账号存档，请重试' };
+  const local = buildAccountSnapshotObject(id);
+  const last = localStorage.getItem('ccgame.synced.' + id);
+  let restoredKeys = 0;
+  if (force || local.checksum !== remote.checksum) {
+    // An unchanged cloud version means this device may still have pending local edits.
+    const pending = !force && last === remote.checksum && local.entries['delta_lexicon_save_v1_' + id];
+    if (!pending) {
+      if (!force && local.keyCount && local.checksum !== last) {
+        localStorage.setItem('ccgame.previous.' + id, JSON.stringify(local));
       }
-    );
-    if (!res.networkError && (!res.ok || !res.data?.ok)) {
-      return { ok: false, cloudSynced: false, error: res.data?.error || '云端修改密码失败' };
+      const imported = importAccountSnapshot(JSON.stringify(remote), id, true);
+      if (!imported.ok) return { ok: false, error: imported.error };
+      restoredKeys = imported.restoredKeys || 0;
     }
-    await registerAccountPasscode(safeId, newPasscode);
-    return { ok: true, cloudSynced: !res.networkError };
   }
-
-  await registerAccountPasscode(safeId, newPasscode);
-  return { ok: true, cloudSynced: false };
+  saveSession({ ...session, lastRevision: result.revision, lastSyncedAt: result.serverUpdatedAt || 0, lastChecksum: remote.checksum });
+  return { ok: true, restored: restoredKeys > 0, restoredKeys, revision: result.revision };
 }
 
-export async function cloudParentResetPassword(
-  accountId: string,
-  parentResetCode: string,
-  newPasscode: string
-): Promise<{ ok: boolean; cloudSynced: boolean; error?: string }> {
-  const safeId = normalizeAccountId(accountId);
-  const base = getCloudApiBase();
+export async function cloudPullAndRestore(id: string, force = false): Promise<Result> {
+  await pendingPush;
+  const session = loadCloudSession(id);
+  if (!session) return { ok: false, error: EXPIRED };
+  return restore(session, force);
+}
 
-  if (base) {
-    const res = await fetchJsonWithTimeout<{
-      ok?: boolean;
-      token?: string;
-      expiresAt?: number;
-      error?: string;
-    }>(`${base}/api/auth/parent-reset-password`, {
-      method: 'POST',
-      body: JSON.stringify({
-        accountId: safeId,
-        parentResetCode,
-        newPasscode,
-      }),
-    });
-
-    if (!res.networkError) {
-      if (!res.ok || !res.data?.ok) {
-        return { ok: false, cloudSynced: false, error: res.data?.error || '云端重置密码失败' };
-      }
-      if (res.data.token) {
-        saveCloudSession({
-          accountId: safeId,
-          token: res.data.token,
-          expiresAt: res.data.expiresAt || Date.now() + 30 * 24 * 3600 * 1000,
-          lastSyncedAt: 0,
-          lastRevision: 0,
-          lastChecksum: '',
-        });
-      }
-      await registerAccountPasscode(safeId, newPasscode);
-      return { ok: true, cloudSynced: true };
-    }
+async function push(id: string, keepalive: boolean): Promise<Result> {
+  const session = loadCloudSession(id);
+  if (!session) return { ok: false, error: EXPIRED };
+  const snapshot = buildAccountSnapshotObject(id);
+  if (snapshot.checksum === session.lastChecksum) return { ok: true, revision: session.lastRevision };
+  const payload = { snapshot, baseRevision: session.lastRevision };
+  const small = keepalive && new Blob([JSON.stringify(payload)]).size < 60000;
+  const result = await request('/vault/push', 'PUT', payload, session, small);
+  if (loadCloudSession(id)?.token !== session.token) return { ok: false, error: EXPIRED };
+  if (result.ok && result.revision !== undefined) {
+    saveSession({ ...session, lastRevision: result.revision, lastSyncedAt: result.serverUpdatedAt || Date.now(), lastChecksum: snapshot.checksum });
   }
+  return result;
+}
 
-  // Offline / local fallback: verify against default parent PIN (2026)
-  if (parentResetCode.trim() !== '2026') {
-    return { ok: false, cloudSynced: false, error: '本地家长安全口令不正确（默认 2026）' };
+// A second write reads both the snapshot and its base revision after the first commits.
+let pendingPush: Promise<Result> | undefined;
+export function cloudPushSnapshot(id: string, keepalive = false): Promise<Result> {
+  const next = pendingPush ? pendingPush.then(() => push(id, keepalive)) : push(id, keepalive);
+  pendingPush = next.catch(() => ({ ok: false, error: '存档同步失败，请检查存储空间' }));
+  const current = pendingPush;
+  void current.then(() => { if (pendingPush === current) pendingPush = undefined; });
+  return current;
+}
+
+export async function cloudLogout(id: string): Promise<Result> {
+  const session = loadCloudSession(id);
+  if (!session) {
+    sessionStorage.removeItem(SESSION_KEY);
+    return { ok: true };
   }
-  await registerAccountPasscode(safeId, newPasscode);
-  return { ok: true, cloudSynced: false };
+  const saved = await cloudPushSnapshot(id);
+  if (!saved.ok && !window.confirm((saved.error || OFFLINE) + '。进度尚未同步，仍要退出吗？')) return saved;
+  sessionStorage.removeItem(SESSION_KEY);
+  await request('/auth/logout', 'POST', undefined, session, true);
+  return { ok: true };
+}
+
+export function cloudChangePassword(id: string, currentPasscode: string, newPasscode: string): Promise<Result> {
+  const session = loadCloudSession(id);
+  if (!session) return Promise.resolve({ ok: false, error: EXPIRED });
+  return request('/auth/change-password', 'POST', { currentPasscode, newPasscode }, session);
 }
 
 export function formatSyncTimeLabel(ts: number): string {
-  if (!ts) return '尚未同步';
-  const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
-  if (diffSec < 15) return '刚刚已同步';
-  if (diffSec < 60) return `${diffSec} 秒前`;
-  const diffMin = Math.floor(diffSec / 60);
-  if (diffMin < 60) return `${diffMin} 分钟前`;
-  const d = new Date(ts);
-  const hh = String(d.getHours()).padStart(2, '0');
-  const mm = String(d.getMinutes()).padStart(2, '0');
-  return `${d.getMonth() + 1}/${d.getDate()} ${hh}:${mm}`;
+  return new Date(ts).toLocaleString('zh-CN', { hour12: false });
 }

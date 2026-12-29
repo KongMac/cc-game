@@ -1,65 +1,10 @@
-// ============================================================================
-// ACCOUNT VAULT: SALTED SHA-256 AUTH + INDEXEDDB RECOVERY + CROSS-DEVICE SYNC
-// - Salted SHA-256 passcode verification (WebCrypto + RFC-6234 pure-JS fallback
-//   so HTTP LAN / WeChat WebView / headless Node never break)
-// - Collects ALL 25+ per-account storage keys across `delta_lexicon_*`, `apex_*`,
-//   `starlight_*`, and `global_*` namespaces
-// - Automatic IndexedDB disaster-recovery mirror (`apex_lexicon_vault_db`)
-// - Versioned checksummed JSON & compact `APEX-SYNC-v1:<base64>` sync codes
-// ============================================================================
+// Game progress only. Old local password records are read solely for explicit migration.
+import { keyMatchesAccount, KNOWN_ACCOUNT_STORAGE_PREFIXES } from '../../server/vaultKeys.mjs';
 
 export const ACCOUNT_AUTH_STORAGE_PREFIX = 'apex_account_auth_v1_';
 export const ACCOUNT_VAULT_DB_NAME = 'apex_lexicon_vault_db';
 export const ACCOUNT_VAULT_STORE_NAME = 'account_snapshots';
 export const ACCOUNT_SYNC_CODE_PREFIX = 'APEX-SYNC-v1:';
-
-export const KNOWN_ACCOUNT_STORAGE_PREFIXES: readonly string[] = [
-  'delta_lexicon_save_v1_',
-  'delta_lexicon_k12_v1_',
-  'delta_lexicon_region_v1_',
-  'delta_lexicon_eco_v1_',
-  'delta_lexicon_cosmetics_v1_',
-  'delta_lexicon_env_v1_',
-  'delta_lexicon_billing_v1_',
-  'delta_lexicon_tournament_v1_',
-  'delta_lexicon_ls_progress_v1_',
-  'apex_grammar_mastery_v1_',
-  'apex_unit_mission_draft_v1_',
-  'apex_unit_mission_records_v1_',
-  'apex_tactical_gacha_v1_',
-  'apex_warehouse_v1_',
-  'apex_antimem_v1_',
-  'apex_transfer_v1_',
-  'apex_sentence_notebook_v1_',
-  'apex_listening_stats_v1_',
-  'apex_universe_pref_v1_',
-  'apex_edition_pref_v1_',
-  'apex_global_prefs_v1_',
-  'apex_global_billing_v1_',
-  'apex_global_progress_v1_',
-  'apex_loadout_v1_',
-  'apex_tech_unlocks_v22_',
-  'apex_gem_vault_v22_',
-  'apex_deep_mastery_v23_',
-  'apex_anticheat_v24_',
-  ACCOUNT_AUTH_STORAGE_PREFIX,
-  'starlight_atelier_v1_',
-  'global_',
-];
-
-const ALLOWED_NAMESPACE_PREFIXES: readonly string[] = [
-  'delta_lexicon_',
-  'apex_',
-  'starlight_',
-  'global_',
-];
-
-const GLOBAL_NON_ACCOUNT_KEYS = new Set<string>([
-  'delta_lexicon_active_account_v1',
-  'apex_unit_mission_time_min_v1',
-  'apex_global_streak_reminder_v1',
-  'apex_cloud_api_base_v1',
-]);
 
 interface PersistedPasscodeRecord {
   v: 1;
@@ -141,40 +86,6 @@ function getIndexedDBSafe(): IDBFactory | null {
     return null;
   }
   return null;
-}
-
-function isAllowedAppStorageKey(key: string): boolean {
-  if (!key || GLOBAL_NON_ACCOUNT_KEYS.has(key)) return false;
-  if (key.startsWith('apex_cloud_session_v1_')) return false;
-  return ALLOWED_NAMESPACE_PREFIXES.some((prefix) => key.startsWith(prefix));
-}
-
-function keyMatchesAccount(key: string, safeAccountId: string): boolean {
-  if (!safeAccountId || !isAllowedAppStorageKey(key)) return false;
-  const keyLower = key.toLowerCase();
-
-  for (const prefix of KNOWN_ACCOUNT_STORAGE_PREFIXES) {
-    if (!keyLower.startsWith(prefix)) continue;
-    const remainder = keyLower.slice(prefix.length);
-    if (
-      remainder === safeAccountId ||
-      remainder.startsWith(`${safeAccountId}_`) ||
-      remainder.startsWith(`${safeAccountId}:`)
-    ) {
-      return true;
-    }
-  }
-
-  // Catch any future per-account key inside the 4 app namespaces (e.g. `apex_future_v1_<acc>`)
-  if (
-    keyLower.endsWith(`_${safeAccountId}`) ||
-    keyLower.includes(`_v1_${safeAccountId}_`) ||
-    keyLower.includes(`_v2_${safeAccountId}_`)
-  ) {
-    return true;
-  }
-
-  return false;
 }
 
 // ============================================================================
@@ -327,22 +238,6 @@ async function sha256Hex(input: string): Promise<string> {
   return sha256PureJsHex(input);
 }
 
-function generateSaltHex(byteLen = 16): string {
-  const bytes = new Uint8Array(byteLen);
-  try {
-    if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
-      crypto.getRandomValues(bytes);
-      return bytesToHex(bytes);
-    }
-  } catch {
-    // Fallback below
-  }
-  for (let i = 0; i < byteLen; i += 1) {
-    bytes[i] = Math.floor(Math.random() * 256);
-  }
-  return bytesToHex(bytes);
-}
-
 function timingSafeEqualHex(a: string, b: string): boolean {
   if (a.length !== b.length) return false;
   let diff = 0;
@@ -472,39 +367,6 @@ function loadPasscodeRecord(accountId: string): PersistedPasscodeRecord | null {
   } catch {
     return null;
   }
-}
-
-/**
- * Registers or updates a salted SHA-256 passcode for `accountId` (never stores plaintext!)
- * and mirrors the account snapshot to IndexedDB as disaster recovery.
- */
-export async function registerAccountPasscode(
-  accountId: string,
-  passcode: string
-): Promise<void> {
-  const safeId = normalizeAccountId(accountId);
-  const cleanPass = (passcode || '').trim();
-  if (!safeId || !cleanPass) {
-    throw new Error('账号名与口令均不能为空');
-  }
-  const salt = generateSaltHex(16);
-  const hash = await sha256Hex(`apex-vault-v1:${safeId}:${salt}:${cleanPass}`);
-  const record: PersistedPasscodeRecord = {
-    v: 1,
-    accountId: safeId,
-    salt,
-    hash,
-    updatedAt: Date.now(),
-  };
-  const ls = getLocalStorageSafe();
-  if (ls) {
-    try {
-      ls.setItem(authKeyForAccount(safeId), JSON.stringify(record));
-    } catch {
-      // Ignore quota restriction cleanly
-    }
-  }
-  await mirrorAccountToIndexedDB(safeId);
 }
 
 /**
@@ -712,7 +574,7 @@ export async function restoreAccountFromIndexedDBIfMissing(accountId: string): P
 
   let restored = 0;
   for (const [k, v] of Object.entries(record.entries)) {
-    if (!isAllowedAppStorageKey(k) || typeof v !== 'string') continue;
+    if (!keyMatchesAccount(k, safeId) || typeof v !== 'string') continue;
     if (ls.getItem(k) === null) {
       try {
         ls.setItem(k, v);
@@ -730,9 +592,9 @@ export async function restoreAccountFromIndexedDBIfMissing(accountId: string): P
 // 4. CHECKSUMMED JSON & `APEX-SYNC-v1:<base64>` EXPORT / IMPORT
 // ============================================================================
 
-export function buildAccountSnapshotObject(accountId: string): AccountVaultSnapshot {
+export function buildAccountSnapshotObject(accountId: string, initial?: Record<string, string>): AccountVaultSnapshot {
   const safeId = normalizeAccountId(accountId) || 'default';
-  const entries = listAllAccountStorageEntries(safeId);
+  const entries = initial ?? listAllAccountStorageEntries(safeId);
   const checksum = computeCanonicalEntriesChecksum(safeId, entries);
   return {
     format: 'apex-account-vault',
@@ -840,13 +702,14 @@ function parseSnapshotInput(
  * Imports an exported JSON snapshot OR `APEX-SYNC-v1:<base64>` sync code, verifies its
  * SHA-256 integrity checksum, restores all valid app keys to localStorage, and mirrors to IndexedDB.
  */
-export function importAccountSnapshot(rawJsonOrSyncCode: string): ImportAccountSnapshotResult {
+export function importAccountSnapshot(rawJsonOrSyncCode: string, expectedId: string, replace = false): ImportAccountSnapshotResult {
   const parsed = parseSnapshotInput(rawJsonOrSyncCode);
   if ('error' in parsed) {
     return { ok: false, error: parsed.error };
   }
 
   const { accountId, checksum, entries } = parsed;
+  if (accountId !== normalizeAccountId(expectedId)) return { ok: false, error: '请使用当前账号的存档' };
   const entryKeys = Object.keys(entries);
   if (entryKeys.length === 0) {
     return { ok: false, error: '该档案中没有任何可恢复的学习记录' };
@@ -862,15 +725,20 @@ export function importAccountSnapshot(rawJsonOrSyncCode: string): ImportAccountS
     return { ok: false, error: '当前浏览器环境不支持本地存档写入' };
   }
 
-  let restoredKeys = 0;
-  for (const [key, val] of Object.entries(entries)) {
-    if (!isAllowedAppStorageKey(key)) continue;
-    try {
-      ls.setItem(key, val);
-      restoredKeys += 1;
-    } catch {
-      return { ok: false, error: '本地存储空间不足，无法完整写入恢复档案' };
+  const previous = listAllAccountStorageEntries(accountId);
+  const allowed = Object.entries(entries).filter(([key]) => keyMatchesAccount(key, accountId));
+  const restoredKeys = allowed.length;
+  if (restoredKeys && replace) {
+    for (const key of Object.keys(previous)) {
+      if (!Object.hasOwn(entries, key)) ls.removeItem(key);
     }
+  }
+  try {
+    for (const [key, value] of allowed) ls.setItem(key, value);
+  } catch {
+    for (const [key] of allowed) ls.removeItem(key);
+    for (const [key, value] of Object.entries(previous)) ls.setItem(key, value);
+    return { ok: false, error: '本地存储空间不足，无法完整写入恢复档案' };
   }
 
   if (restoredKeys === 0) {
