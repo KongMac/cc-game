@@ -14,12 +14,20 @@ import { buildSpellingChoiceOptions } from '../data/campaignSystem';
 import { VOCAB_LIST } from '../data/vocab';
 import type { SectorId, VocabModality, VocabWord } from '../types/game';
 import {
+  buildIsomorphicVocabRetest,
   buildTransferVocabQuestion,
   pickSmartVocabDistractors,
   recordConceptTransferPass,
   recordDynamicMutationServed,
   shuffleOptionsBalanced,
 } from '../utils/antiMemorizeEngine';
+import {
+  buildReasoningProbe,
+  evaluateAnswerAuthenticity,
+  recordTrueMasteryEvidence,
+  type DeepMasteryModality,
+  type ReasoningProbeSpec,
+} from '../utils/deepMasteryEngine';
 import { isWeChatMpLearningMode } from '../utils/mpCompliance';
 import { SFX, speakEnglish, speakWordEnZh, stopSpeech } from '../utils/sound';
 
@@ -59,6 +67,15 @@ interface ReloadRoundItem {
   showSpeakerBeforeAnswer: boolean;
   blindAudio: boolean;
   fingerprint: string;
+  isIsomorphicTwin?: boolean;
+}
+
+function toDeepMasteryModality(m: VocabModality, isTwin?: boolean): DeepMasteryModality {
+  if (isTwin) return 'isomorphic_twin';
+  if (m === 'en2zh' || m === 'zh2en' || m === 'audio_only' || m === 'context_cloze' || m === 'morph_form') {
+    return m;
+  }
+  return 'context_cloze';
 }
 
 const UI_EMOJI_RE = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]|\uFE0F/gu;
@@ -256,6 +273,7 @@ export function AmmoReloadModal({
   const [masteredIds, setMasteredIds] = useState<string[]>([]);
   const [wrongIds, setWrongIds] = useState<string[]>([]);
   const [justSlammedCount, setJustSlammedCount] = useState(0);
+  const [extraTwinRounds, setExtraTwinRounds] = useState<ReloadRoundItem[]>([]);
   const [feedback, setFeedback] = useState<null | {
     ok: boolean;
     chosenIdx: number;
@@ -264,10 +282,24 @@ export function AmmoReloadModal({
     correctText: string;
     addedRounds: number;
   }>(null);
+  const [activeProbe, setActiveProbe] = useState<null | {
+    probe: ReasoningProbeSpec;
+    round: ReloadRoundItem;
+    responseMs: number;
+    flaggedFastGuess: boolean;
+    chosenIdx: number | null;
+    passed: boolean | null;
+    twinAppended?: boolean;
+    pendingNextLoaded: number;
+    pendingNextCorrect: number;
+    pendingNextMastered: string[];
+    pendingNextWrong: string[];
+  }>(null);
   const [finalResult, setFinalResult] = useState<AmmoReloadResult | null>(null);
 
   const advanceTimerRef = useRef<number | null>(null);
   const prevOpenRef = useRef(false);
+  const questionStartedAtRef = useRef<number>(0);
 
   const clearAdvanceTimer = useCallback(() => {
     if (advanceTimerRef.current !== null) {
@@ -287,8 +319,12 @@ export function AmmoReloadModal({
       setMasteredIds([]);
       setWrongIds([]);
       setJustSlammedCount(0);
+      setExtraTwinRounds([]);
       setFeedback(null);
+      setActiveProbe(null);
       setFinalResult(null);
+      questionStartedAtRef.current =
+        typeof performance !== 'undefined' ? performance.now() : Date.now();
     } else if (!open && prevOpenRef.current) {
       clearAdvanceTimer();
       stopSpeech();
@@ -303,10 +339,15 @@ export function AmmoReloadModal({
     };
   }, [clearAdvanceTimer]);
 
-  const rounds = useMemo(() => {
+  const baseRounds = useMemo(() => {
     if (!open) return [];
     return buildAmmoReloadSession(accountId, sectorId, vocabPool, sessionSeed, mpLearning);
   }, [open, accountId, sectorId, vocabPool, sessionSeed, mpLearning]);
+
+  const rounds = useMemo(
+    () => (extraTwinRounds.length > 0 ? [...baseRounds, ...extraTwinRounds] : baseRounds),
+    [baseRounds, extraTwinRounds]
+  );
 
   const currentRound = rounds[roundIdx];
 
@@ -327,9 +368,10 @@ export function AmmoReloadModal({
       nextLoaded: number,
       nextCorrect: number,
       nextMastered: string[],
-      nextWrong: string[]
+      nextWrong: string[],
+      totalOverride?: number
     ) => {
-      const total = Math.max(1, rounds.length);
+      const total = Math.max(1, totalOverride ?? rounds.length);
       const perfect = nextCorrect >= total;
       const finalLoaded = perfect ? safeCapacity : Math.min(safeCapacity, Math.max(1, nextLoaded));
       const bonusCoins = perfect ? 60 : nextCorrect * 15;
@@ -358,24 +400,126 @@ export function AmmoReloadModal({
       nextLoaded: number,
       nextCorrect: number,
       nextMastered: string[],
-      nextWrong: string[]
+      nextWrong: string[],
+      totalOverride?: number
     ) => {
       clearAdvanceTimer();
+      const effectiveLen = totalOverride ?? rounds.length;
       const nextIdx = roundIdx + 1;
-      if (nextIdx >= rounds.length) {
-        finalizeReload(nextLoaded, nextCorrect, nextMastered, nextWrong);
+      if (nextIdx >= effectiveLen) {
+        finalizeReload(nextLoaded, nextCorrect, nextMastered, nextWrong, effectiveLen);
         return;
       }
       setRoundIdx(nextIdx);
       setFeedback(null);
+      setActiveProbe(null);
       setJustSlammedCount(0);
+      questionStartedAtRef.current =
+        typeof performance !== 'undefined' ? performance.now() : Date.now();
     },
     [clearAdvanceTimer, roundIdx, rounds.length, finalizeReload]
+  );
+
+  const handleSelectProbeOption = useCallback(
+    (pIdx: number) => {
+      if (!activeProbe || activeProbe.chosenIdx !== null) return;
+      const passed = pIdx === activeProbe.probe.correctIndex;
+      const deepMod = toDeepMasteryModality(
+        activeProbe.round.modality,
+        activeProbe.round.isIsomorphicTwin
+      );
+      recordTrueMasteryEvidence(accountId, {
+        conceptKey: `vocab:${activeProbe.round.word.id}`,
+        conceptLabel: `${activeProbe.round.word.word} (${activeProbe.round.word.zh})`,
+        modality: deepMod,
+        isCorrect: true,
+        responseMs: activeProbe.responseMs,
+        reasoningPassed: passed,
+        isIsomorphicTwin: activeProbe.round.isIsomorphicTwin,
+        fastGuessFlag: !passed || activeProbe.flaggedFastGuess,
+      });
+
+      let twinAppended = false;
+      let nextTotal = rounds.length;
+      if (passed) {
+        SFX.hit(5);
+      } else {
+        SFX.ricochet();
+        if (extraTwinRounds.length < 1) {
+          const pool = vocabPool.length >= 4 ? vocabPool : VOCAB_LIST;
+          const twinQ = buildIsomorphicVocabRetest(
+            activeProbe.round.word,
+            pool,
+            activeProbe.round.modality,
+            {
+              missedAnswerIndex: activeProbe.round.answerIndex,
+              fallbackPool: VOCAB_LIST,
+              accountId,
+            }
+          );
+          const twinItem: ReloadRoundItem = {
+            id: `ar-twin-${activeProbe.round.word.id}-${Date.now()}`,
+            roundIndex: rounds.length,
+            badge: mpLearning ? '换壳实证匣 · 真掌握验证' : '换壳实证弹 · 真掌握验证',
+            modality: twinQ.modality,
+            word: activeProbe.round.word,
+            prompt: twinQ.blindAudio
+              ? '听清发音，选出唯一正确词义或拼写'
+              : stripEmoji(twinQ.prompt),
+            subPrompt: stripEmoji(twinQ.subPrompt || '换壳变式验证：确认真正理解词义与用法'),
+            options: [...twinQ.options],
+            answerIndex: twinQ.answerIndex,
+            correctText: twinQ.correctText,
+            showSpeakerBeforeAnswer: Boolean(!twinQ.silentBeforeAnswer),
+            blindAudio: Boolean(twinQ.blindAudio),
+            fingerprint: twinQ.fingerprint,
+            isIsomorphicTwin: true,
+          };
+          setExtraTwinRounds((prev) => [...prev, twinItem]);
+          twinAppended = true;
+          nextTotal = rounds.length + 1;
+        }
+      }
+
+      setActiveProbe((prev) =>
+        prev
+          ? {
+              ...prev,
+              chosenIdx: pIdx,
+              passed,
+              twinAppended,
+            }
+          : null
+      );
+
+      clearAdvanceTimer();
+      advanceTimerRef.current = window.setTimeout(() => {
+        advanceToNext(
+          activeProbe.pendingNextLoaded,
+          activeProbe.pendingNextCorrect,
+          activeProbe.pendingNextMastered,
+          activeProbe.pendingNextWrong,
+          nextTotal
+        );
+      }, passed ? 700 : 1200);
+    },
+    [
+      activeProbe,
+      accountId,
+      rounds.length,
+      extraTwinRounds.length,
+      vocabPool,
+      mpLearning,
+      clearAdvanceTimer,
+      advanceToNext,
+    ]
   );
 
   const handleSelectOption = useCallback(
     (idx: number) => {
       if (!currentRound || feedback || finalResult) return;
+      const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      const responseMs = Math.max(120, Math.round(now - questionStartedAtRef.current));
       const ok = idx === currentRound.answerIndex;
       const addedRounds = ok ? 2 : 1;
       const nextLoaded = Math.min(safeCapacity, roundsLoaded + addedRounds);
@@ -390,6 +534,18 @@ export function AmmoReloadModal({
           ? wrongIds
           : [...wrongIds, currentRound.word.id]
         : wrongIds;
+
+      const deepMod = toDeepMasteryModality(currentRound.modality, currentRound.isIsomorphicTwin);
+      const verdict = evaluateAnswerAuthenticity({
+        accountId,
+        conceptKey: `vocab:${currentRound.word.id}`,
+        conceptLabel: `${currentRound.word.word} (${currentRound.word.zh})`,
+        promptLength: currentRound.prompt.length,
+        responseMs,
+        chosenIndex: idx,
+        isCorrect: ok,
+        modality: deepMod,
+      });
 
       setRoundsLoaded(nextLoaded);
       setCorrectCount(nextCorrect);
@@ -412,6 +568,7 @@ export function AmmoReloadModal({
           conceptType: 'vocab',
           modalityOrFormat: currentRound.modality,
           fingerprint: currentRound.fingerprint,
+          isIsomorphicRetest: currentRound.isIsomorphicTwin,
         });
       } else {
         SFX.ricochet();
@@ -419,6 +576,42 @@ export function AmmoReloadModal({
 
       speakWordEnZh(currentRound.word.word, currentRound.word.zh, {
         rate: speechRate,
+      });
+
+      // Trigger 1-tap Reasoning Probe when fast-guess / position-spam authenticity radar fires!
+      if (ok && verdict.requireReasoningProbe && !currentRound.isIsomorphicTwin) {
+        const probe = buildReasoningProbe({
+          conceptKey: `vocab:${currentRound.word.id}`,
+          conceptLabel: `${currentRound.word.word} (${currentRound.word.zh})`,
+          ruleHint: `${currentRound.word.pos} ${currentRound.word.zh} ${currentRound.word.tip}`,
+          correctAnswer: currentRound.word.word,
+          category: 'vocab',
+          seed: (Date.now() & 0xffff) + roundIdx * 23,
+        });
+        clearAdvanceTimer();
+        setActiveProbe({
+          probe,
+          round: currentRound,
+          responseMs,
+          flaggedFastGuess: verdict.flag === 'fast_guess',
+          chosenIdx: null,
+          passed: null,
+          pendingNextLoaded: nextLoaded,
+          pendingNextCorrect: nextCorrect,
+          pendingNextMastered: nextMastered,
+          pendingNextWrong: nextWrong,
+        });
+        return;
+      }
+
+      recordTrueMasteryEvidence(accountId, {
+        conceptKey: `vocab:${currentRound.word.id}`,
+        conceptLabel: `${currentRound.word.word} (${currentRound.word.zh})`,
+        modality: deepMod,
+        isCorrect: ok,
+        responseMs,
+        isIsomorphicTwin: currentRound.isIsomorphicTwin,
+        fastGuessFlag: verdict.flag === 'fast_guess',
       });
 
       clearAdvanceTimer();
@@ -438,6 +631,7 @@ export function AmmoReloadModal({
       wrongIds,
       accountId,
       speechRate,
+      roundIdx,
       clearAdvanceTimer,
       advanceToNext,
     ]
@@ -817,12 +1011,12 @@ export function AmmoReloadModal({
                 })}
               </div>
 
-              {/* Instant Cartridge Feedback Bar */}
+              {/* Instant Cartridge Feedback Bar + Inline 1-Tap Reasoning Probe */}
               {feedback && (
                 <div
                   className="panel-inset"
                   style={{
-                    padding: '9px 12px',
+                    padding: '10px 12px',
                     background: feedback.ok
                       ? 'rgba(52, 211, 153, 0.12)'
                       : 'rgba(244, 63, 94, 0.12)',
@@ -830,35 +1024,151 @@ export function AmmoReloadModal({
                       ? 'rgba(52, 211, 153, 0.42)'
                       : 'rgba(244, 63, 94, 0.42)',
                     display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
+                    flexDirection: 'column',
                     gap: 8,
-                    flexWrap: 'wrap',
                   }}
                 >
                   <div
                     style={{
-                      fontSize: 12.5,
-                      fontWeight: 700,
-                      color: feedback.ok ? '#6ee7b7' : '#fda4af',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 8,
+                      flexWrap: 'wrap',
                     }}
                   >
-                    {feedback.ok
-                      ? `压弹成功 +${feedback.addedRounds}！${feedback.word.word} · ${feedback.word.zh}`
-                      : `正确：${feedback.word.word} · ${feedback.word.zh}（已装填 +1 备用${
-                          mpLearning ? '能量' : '弹'
-                        }）`}
+                    <div
+                      style={{
+                        fontSize: 12.5,
+                        fontWeight: 700,
+                        color: feedback.ok ? '#6ee7b7' : '#fda4af',
+                      }}
+                    >
+                      {feedback.ok
+                        ? `压弹成功 +${feedback.addedRounds}！${feedback.word.word} · ${feedback.word.zh}`
+                        : `正确：${feedback.word.word} · ${feedback.word.zh}（已装填 +1 备用${
+                            mpLearning ? '能量' : '弹'
+                          }）`}
+                    </div>
+                    {(!activeProbe || activeProbe.chosenIdx !== null) && (
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        style={{ minHeight: 30, padding: '2px 9px', fontSize: 11.5 }}
+                        onClick={() =>
+                          advanceToNext(roundsLoaded, correctCount, masteredIds, wrongIds)
+                        }
+                      >
+                        下一发
+                      </button>
+                    )}
                   </div>
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-sm"
-                    style={{ minHeight: 30, padding: '2px 9px', fontSize: 11.5 }}
-                    onClick={() =>
-                      advanceToNext(roundsLoaded, correctCount, masteredIds, wrongIds)
-                    }
-                  >
-                    下一发
-                  </button>
+
+                  {activeProbe && (
+                    <div
+                      id="reasoning-probe-card"
+                      style={{
+                        padding: '9px 11px',
+                        borderRadius: 9,
+                        background: '#0F1522',
+                        border:
+                          activeProbe.passed === true
+                            ? '1px solid rgba(226, 184, 107, 0.58)'
+                            : activeProbe.passed === false
+                              ? '1px solid rgba(244, 63, 94, 0.48)'
+                              : '1px solid rgba(103, 232, 249, 0.36)',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 7,
+                      }}
+                    >
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 6,
+                          flexWrap: 'wrap',
+                        }}
+                      >
+                        <strong style={{ fontSize: 12, color: '#7DD3FC', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                          <Shield size={12} />
+                          <span>
+                            {activeProbe.flaggedFastGuess
+                              ? '闪电秒选核验 · 为什么选它？'
+                              : '真懂原理速证 · 为什么选它？'}
+                          </span>
+                        </strong>
+                        {activeProbe.passed === true && (
+                          <span
+                            id="reasoning-probe-verified"
+                            className="tag"
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: 4,
+                              background: 'rgba(226, 184, 107, 0.18)',
+                              color: '#E2B86B',
+                              border: '1px solid rgba(226, 184, 107, 0.48)',
+                              fontWeight: 800,
+                            }}
+                          >
+                            <CheckCircle2 size={11} />
+                            <span>真懂认证 Lv.3</span>
+                          </span>
+                        )}
+                      </div>
+
+                      <div style={{ fontSize: 12, color: '#F8FAFC', fontWeight: 700 }}>
+                        {activeProbe.probe.questionPrompt}
+                      </div>
+
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                        {activeProbe.probe.options.map((optText, pIdx) => {
+                          const answered = activeProbe.chosenIdx !== null;
+                          const isCorrectOpt = answered && pIdx === activeProbe.probe.correctIndex;
+                          const isWrongPicked =
+                            answered &&
+                            activeProbe.chosenIdx === pIdx &&
+                            pIdx !== activeProbe.probe.correctIndex;
+                          return (
+                            <button
+                              key={`${activeProbe.probe.id}-${pIdx}`}
+                              id={`btn-ammo-probe-opt-${pIdx}`}
+                              type="button"
+                              disabled={answered}
+                              className={`btn btn-sm ${
+                                isCorrectOpt ? 'btn-emerald' : 'btn-secondary'
+                              }`}
+                              style={{
+                                justifyContent: 'flex-start',
+                                textAlign: 'left',
+                                whiteSpace: 'normal',
+                                lineHeight: 1.35,
+                                padding: '6px 10px',
+                                borderColor: isWrongPicked ? '#FB7185' : undefined,
+                              }}
+                              onClick={() => handleSelectProbeOption(pIdx)}
+                            >
+                              <span style={{ fontFamily: 'var(--font-mono)', opacity: 0.72, marginRight: 6 }}>
+                                {pIdx + 1}.
+                              </span>
+                              <span>{optText}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      {activeProbe.passed === false && (
+                        <div style={{ fontSize: 11.5, color: '#FDE68A', lineHeight: 1.4 }}>
+                          原理提示：{activeProbe.probe.explanation}
+                          {activeProbe.twinAppended
+                            ? '（已自动追加 1 道换壳实证弹验证真掌握）'
+                            : ''}
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
               )}
             </>

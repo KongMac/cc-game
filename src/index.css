@@ -11858,6 +11858,196 @@ h1, h2, h3, h4 {
 }
 
 /* ==========================================================================
+   === v23: Classified Secret Gems CAD Blueprint + 1-Tap Reasoning Probe + True Mastery Audit ===
+   Deep Obsidian CAD Blueprint (#111827) · Zero Mobile Blur · Exact stageGap=4px & mpHudRows=1!
+   ========================================================================== */
+
+/* 1. 7-Gem Classified Secret Archive Grid (#gem-secret-grid) & CAD Wireframe Silhouette (.gem-card--classified) */
+#gem-secret-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.gem-card--classified {
+  position: relative;
+  background:
+    linear-gradient(rgba(125, 211, 252, 0.045) 1px, transparent 1px) 0 0 / 16px 16px,
+    linear-gradient(90deg, rgba(125, 211, 252, 0.045) 1px, transparent 1px) 0 0 / 16px 16px,
+    linear-gradient(176deg, #0E1522 0%, #080C14 100%) !important;
+  border: 1px dashed rgba(148, 175, 212, 0.34) !important;
+  border-top: 2px solid rgba(148, 175, 212, 0.48) !important;
+  box-shadow: inset 0 1px 0 rgba(186, 210, 238, 0.08) !important;
+  color: #9AA6B8;
+}
+
+.gem-card--classified::before {
+  content: '';
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 8px;
+  height: 8px;
+  border-top: 1.5px solid rgba(125, 211, 252, 0.55);
+  border-right: 1.5px solid rgba(125, 211, 252, 0.55);
+  pointer-events: none;
+}
+
+.gem-card--classified:hover {
+  border-color: rgba(226, 184, 107, 0.56) !important;
+}
+
+[id^="btn-gem-unlock-secret-"] {
+  min-height: 36px;
+  width: 100%;
+  box-sizing: border-box;
+  font-family: var(--font-hud);
+  font-size: 11.5px;
+  font-weight: 800;
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+/* 2. 1-Tap Principle Verification Cards (#reasoning-probe-card & #grammar-reasoning-probe) */
+#reasoning-probe-card,
+#grammar-reasoning-probe {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 13px 15px;
+  border-radius: 12px;
+  background: linear-gradient(176deg, rgba(20, 29, 44, 0.96) 0%, rgba(11, 16, 25, 0.98) 100%);
+  border: 1px solid rgba(226, 184, 107, 0.44);
+  border-left: 3.5px solid var(--v13-gold);
+  box-shadow: var(--v13-specular), 0 10px 26px rgba(0, 0, 0, 0.45);
+  color: var(--v13-ink);
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+#reasoning-probe-verified {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: rgba(16, 185, 129, 0.14);
+  border: 1px solid rgba(52, 211, 153, 0.48);
+  color: #A7F3D0;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+/* 3. Post-Mission Authenticity Credibility Card & Secret Gem Teaser */
+#unit-mission-authenticity-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: linear-gradient(176deg, rgba(16, 24, 38, 0.96) 0%, rgba(10, 14, 22, 0.98) 100%);
+  border: 1px solid rgba(56, 189, 248, 0.34);
+  border-left: 3.5px solid #38BDF8;
+  box-shadow: var(--v13-specular);
+  color: var(--v13-ink);
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+#unit-mission-secret-gem-teaser {
+  padding: 8px 11px;
+  border-radius: 9px;
+  background: rgba(14, 34, 52, 0.72);
+  border: 1px dashed rgba(125, 211, 252, 0.42);
+  color: #BAE6FD;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.45;
+  box-sizing: border-box;
+  max-width: 100%;
+}
+
+/* 4. Compact 4-Angle Cognitive Pill Inside #lobby-range-drill-bar (Zero Height Growth, ovX=false!) */
+.range-drill-angle-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: rgba(56, 189, 248, 0.14);
+  border: 1px solid rgba(56, 189, 248, 0.40);
+  color: #BAE6FD;
+  font-family: var(--font-hud);
+  font-size: 10.5px;
+  font-weight: 800;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+/* 5. Parent Dashboard Deep True-Mastery X-Ray Audit & Secret Gem Decryption Grid */
+#parent-true-mastery-audit-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+#parent-fragile-concepts-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+#parent-secret-gem-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+@media (max-width: 900px) {
+  #gem-secret-grid,
+  #parent-secret-gem-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 768px) {
+  #reasoning-probe-card,
+  #grammar-reasoning-probe,
+  #unit-mission-authenticity-card {
+    padding: 11px 12px;
+    gap: 8px;
+  }
+
+  .range-drill-angle-pill {
+    padding: 2px 6px;
+    font-size: 10px;
+  }
+}
+
+@media (max-width: 560px) {
+  #gem-secret-grid,
+  #parent-secret-gem-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  #gem-secret-grid > :last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+}
+
+/* ==========================================================================
    === STARLIGHT ATELIER (Girls' Universe) ===
    《星穹手账 · 梦想咖啡与时尚学院》 Scoped Twilight-Plum + Lavender-Rose + Champagne Gold Theme
    100% Scoped under .starlight-app / [data-universe="starlight"] — Zero Conflict w/ Tactical Universe!
@@ -13651,6 +13841,15 @@ h1, h2, h3, h4 {
   background: #FFF8EB;
   border-color: #B68236;
   color: #7C4D12;
+}
+
+.starlight-app #grammar-reasoning-probe,
+.grammar-lab-shell.is-starlight #grammar-reasoning-probe {
+  background: linear-gradient(175deg, #FFFDFB 0%, #FAF2EC 100%);
+  border-color: rgba(198, 138, 154, 0.42);
+  border-left-color: #C86382;
+  box-shadow: 0 8px 22px rgba(74, 42, 66, 0.10);
+  color: #2B1E34;
 }
 
 /* ==========================================================================

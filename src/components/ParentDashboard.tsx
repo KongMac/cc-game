@@ -79,7 +79,12 @@ import {
   setParentPrioritySlot,
   type LoadoutSlotId,
 } from '../data/tacticalLoadoutEngine';
-import { GEM_ORDER, GEM_SPECS, getGemSummary } from '../data/gemRewardEngine';
+import {
+  BASE_GEM_ORDER,
+  GEM_SPECS,
+  SECRET_GEM_ORDER,
+  getGemSummary,
+} from '../data/gemRewardEngine';
 import { getTechUnlockSummary } from '../data/tacticalTechUnlockEngine';
 import {
   UNIT_MISSION_TIME_LIMIT_OPTIONS,
@@ -102,6 +107,7 @@ import {
   getListeningAnalyticsSummary,
   getTransferMasterySummary,
 } from '../utils/antiMemorizeEngine';
+import { getDeepMasteryAuditSummary } from '../utils/deepMasteryEngine';
 import {
   computeVocabTransferBreakdown,
   estimateExamScore,
@@ -306,6 +312,7 @@ const DIM_LABELS: Record<SkillDimension, string> = {
 
 const PARENT_SECTION_ANCHORS: { id: string; label: string }[] = [
   { id: 'parent-overview-panel', label: '学情总览' },
+  { id: 'parent-true-mastery-audit-card', label: '真懂体检' },
   { id: 'parent-unit-exam-tracker-card', label: '期末与功能解锁' },
   { id: 'parent-balance-radar-card', label: '防偏科雷达' },
   { id: 'parent-transfer-mastery-card', label: '防背题真掌握' },
@@ -517,6 +524,10 @@ export function ParentDashboard({
   );
   const gemSummary = useMemo(
     () => getGemSummary(resolvedAccountId),
+    [resolvedAccountId]
+  );
+  const deepMasteryAudit = useMemo(
+    () => getDeepMasteryAuditSummary(resolvedAccountId),
     [resolvedAccountId]
   );
   const lsSummary = useMemo(
@@ -2075,7 +2086,7 @@ export function ParentDashboard({
           </div>
         </div>
 
-        {/* v22c Apple Pro Precision-Engineering Titanium Gem Distribution (Strictly Non-Vocab Drop!) */}
+        {/* v23 Apple Pro 12-Gem Precision-Engineering Titanium Vault Distribution (5 Base + 7 Hidden Secret) */}
         <div
           id="parent-gem-vault-strip"
           style={{
@@ -2089,7 +2100,7 @@ export function ParentDashboard({
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
               <span style={{ fontSize: 12.8, fontWeight: 700, color: '#F4F6FA' }}>
-                精工钛金宝石获取分布 · 严格零单词掉落
+                12 枚精工钛金宝石解密总览 · 严格零单词掉落
               </span>
               <span
                 className="tag"
@@ -2099,6 +2110,18 @@ export function ParentDashboard({
                   background: 'rgba(56, 189, 248, 0.12)',
                   border: '1px solid rgba(56, 189, 248, 0.34)',
                   color: '#7DD3FC',
+                }}
+              >
+                5 常规 + {gemSummary.unlockedSecretCount}/{gemSummary.totalSecretCount} 绝密总攻隐藏宝石
+              </span>
+              <span
+                className="tag"
+                style={{
+                  fontSize: 10.8,
+                  fontFamily: 'var(--font-mono)',
+                  background: 'rgba(45, 212, 138, 0.12)',
+                  border: '1px solid rgba(45, 212, 138, 0.34)',
+                  color: '#2DD48A',
                 }}
               >
                 当前持有 {gemSummary.totalCount} 颗 · 累计获取 {gemSummary.totalEarned} 颗
@@ -2118,10 +2141,11 @@ export function ParentDashboard({
               </span>
             </div>
             <span style={{ fontSize: 11.2, color: '#9AA6B8' }}>
-              仅语法 / 听力 / 阅读 / 写作 / 单元六幕总攻掉落
+              常规 5 枚仅非单词项目掉落 · 7 枚绝密棱晶需收复战区六幕总攻解密
             </span>
           </div>
 
+          {/* 5 Base Non-Vocab Gems */}
           <div
             style={{
               display: 'grid',
@@ -2129,7 +2153,7 @@ export function ParentDashboard({
               gap: 8,
             }}
           >
-            {GEM_ORDER.map((gemId) => {
+            {BASE_GEM_ORDER.map((gemId) => {
               const spec = GEM_SPECS[gemId];
               const count = gemSummary.balances[gemId] || 0;
               return (
@@ -2193,6 +2217,444 @@ export function ParentDashboard({
               );
             })}
           </div>
+
+          {/* 7 Hidden Secret Total-Assault Gems */}
+          <div
+            id="parent-secret-gem-grid"
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(156px, 1fr))',
+              gap: 8,
+            }}
+          >
+            {SECRET_GEM_ORDER.map((gemId) => {
+              const spec = GEM_SPECS[gemId];
+              const unlocked = gemSummary.unlockedSecretGemIds.includes(gemId);
+              const count = gemSummary.balances[gemId] || 0;
+              return (
+                <div
+                  key={`parent-secret-gem-${gemId}`}
+                  className="panel-inset"
+                  style={{
+                    padding: '8px 10px',
+                    background: unlocked ? '#0C1018' : '#090D14',
+                    border: unlocked
+                      ? `1px solid ${spec.accentHex}55`
+                      : '1px dashed rgba(148, 163, 184, 0.22)',
+                    borderRadius: 10,
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 8,
+                    opacity: unlocked ? 1 : 0.78,
+                  }}
+                >
+                  {unlocked ? (
+                    <img
+                      src={spec.image}
+                      alt={spec.name}
+                      loading="lazy"
+                      width={30}
+                      height={30}
+                      style={{
+                        width: 30,
+                        height: 30,
+                        borderRadius: 7,
+                        objectFit: 'cover',
+                        flexShrink: 0,
+                        border: `1px solid ${spec.accentHex}55`,
+                        background: '#080B10',
+                      }}
+                    />
+                  ) : (
+                    <div
+                      style={{
+                        width: 30,
+                        height: 30,
+                        borderRadius: 7,
+                        flexShrink: 0,
+                        background: '#111827',
+                        border: '1px dashed rgba(148, 163, 184, 0.32)',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        fontFamily: 'var(--font-mono)',
+                        fontSize: 10,
+                        fontWeight: 800,
+                        color: '#647287',
+                      }}
+                    >
+                      ?
+                    </div>
+                  )}
+                  <div style={{ minWidth: 0, flex: 1 }}>
+                    <div
+                      style={{
+                        fontSize: 11.5,
+                        fontWeight: 700,
+                        color: unlocked ? '#F4F6FA' : '#94A3B8',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      {unlocked ? spec.name : '密档封存'}
+                    </div>
+                    <div style={{ fontSize: 10, color: '#647287', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                      {unlocked
+                        ? `${spec.rarityLabel} · 已解密`
+                        : `${spec.rarityLabel} · 需通关 ${spec.requiredUnitClears} 个单元总攻`}
+                    </div>
+                  </div>
+                  <span
+                    style={{
+                      fontFamily: 'var(--font-mono)',
+                      fontSize: unlocked ? 14 : 10.5,
+                      fontWeight: 800,
+                      color: unlocked ? spec.accentHex : '#647287',
+                      whiteSpace: 'nowrap',
+                      flexShrink: 0,
+                      padding: unlocked ? undefined : '2px 6px',
+                      borderRadius: unlocked ? undefined : 5,
+                      background: unlocked ? undefined : 'rgba(148, 163, 184, 0.1)',
+                      border: unlocked ? undefined : '1px solid rgba(148, 163, 184, 0.22)',
+                    }}
+                  >
+                    {unlocked ? count : '未解密'}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </section>
+
+      {/* Flagship v23: Executive X-Ray Anti-Memorization & True-Mastery Deep Audit Card */}
+      <section
+        id="parent-true-mastery-audit-card"
+        className="panel"
+        style={{
+          background: '#10151E',
+          border: '1px solid rgba(255, 255, 255, 0.08)',
+          padding: '20px 22px',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 16,
+        }}
+      >
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'flex-start',
+            justifyContent: 'space-between',
+            gap: 12,
+            flexWrap: 'wrap',
+          }}
+        >
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <IconShield size={17} color="#2DD48A" />
+              <h3 style={{ fontSize: 16.5, color: '#F4F6FA' }}>
+                防背答案 · 真懂核验深度体检报告
+              </h3>
+              <span
+                className="tag"
+                style={{
+                  fontSize: 11,
+                  fontFamily: 'var(--font-mono)',
+                  background: 'rgba(45, 212, 138, 0.14)',
+                  border: '1px solid rgba(45, 212, 138, 0.36)',
+                  color: '#2DD48A',
+                }}
+              >
+                真懂认证率 {deepMasteryAudit.trueMasteryPct}%（共核验 {deepMasteryAudit.totalTracked} 项）
+              </span>
+              {deepMasteryAudit.fastGuessFlags > 0 && (
+                <span
+                  className="tag"
+                  style={{
+                    fontSize: 11,
+                    fontFamily: 'var(--font-mono)',
+                    background: 'rgba(245, 158, 11, 0.14)',
+                    border: '1px solid rgba(245, 158, 11, 0.38)',
+                    color: '#FDE68A',
+                  }}
+                >
+                  闪电秒选预警 {deepMasteryAudit.fastGuessFlags} 次
+                </span>
+              )}
+            </div>
+            <p style={{ margin: 0, fontSize: 12.5, color: '#9AA6B8' }}>
+              通过作答耗时监测（防 &lt;1.5s 蒙选）、1 键「为什么选它」原理速证与同源换壳变式复测，透视孩子究竟是“真学会规则”还是“死记选项位置”。
+            </p>
+          </div>
+        </div>
+
+        {/* 3-Gate Stacked Mastery Bar (Lv.3 True Mastered vs Lv.2 Transfer vs Lv.1 Surface) */}
+        {(() => {
+          const denom = Math.max(
+            1,
+            deepMasteryAudit.lv3TrueMasteredCount +
+              deepMasteryAudit.lv2TransferCount +
+              deepMasteryAudit.lv1SurfaceCount
+          );
+          const pctLv3 = Math.round((deepMasteryAudit.lv3TrueMasteredCount / denom) * 100);
+          const pctLv2 = Math.round((deepMasteryAudit.lv2TransferCount / denom) * 100);
+          const pctLv1 = Math.max(0, 100 - pctLv3 - pctLv2);
+          return (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
+              <div
+                style={{
+                  height: 9,
+                  borderRadius: 999,
+                  background: '#080B10',
+                  border: '1px solid rgba(255, 255, 255, 0.06)',
+                  overflow: 'hidden',
+                  display: 'flex',
+                }}
+              >
+                {deepMasteryAudit.lv3TrueMasteredCount > 0 && (
+                  <div style={{ width: `${pctLv3}%`, background: '#2DD48A', height: '100%' }} />
+                )}
+                {deepMasteryAudit.lv2TransferCount > 0 && (
+                  <div style={{ width: `${pctLv2}%`, background: '#38BDF8', height: '100%' }} />
+                )}
+                {deepMasteryAudit.lv1SurfaceCount > 0 && (
+                  <div style={{ width: `${pctLv1}%`, background: '#F59E0B', height: '100%' }} />
+                )}
+              </div>
+
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))',
+                  gap: 10,
+                }}
+              >
+                <div
+                  id="parent-audit-lv3-count"
+                  className="panel-inset"
+                  style={{
+                    padding: '11px 14px',
+                    background: '#0C1018',
+                    border: '1px solid rgba(45, 212, 138, 0.3)',
+                    borderRadius: 10,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 4,
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: '#9AA6B8' }}>
+                    <span style={{ width: 7, height: 7, borderRadius: '50%', background: '#2DD48A' }} />
+                    <span>真懂认证 Lv.3</span>
+                  </div>
+                  <div style={{ fontFamily: 'var(--font-mono)', fontSize: 25, fontWeight: 700, fontVariantNumeric: 'tabular-nums', color: '#2DD48A', lineHeight: 1.15 }}>
+                    {deepMasteryAudit.lv3TrueMasteredCount}
+                    <span style={{ fontSize: 12, color: '#647287', fontWeight: 500 }}> 项</span>
+                  </div>
+                  <span style={{ fontSize: 11, color: '#647287' }}>跨题型 + 原理/换壳实证全通</span>
+                </div>
+
+                <div
+                  id="parent-audit-lv2-count"
+                  className="panel-inset"
+                  style={{
+                    padding: '11px 14px',
+                    background: '#0C1018',
+                    border: '1px solid rgba(56, 189, 248, 0.24)',
+                    borderRadius: 10,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 4,
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: '#9AA6B8' }}>
+                    <span style={{ width: 7, height: 7, borderRadius: '50%', background: '#38BDF8' }} />
+                    <span>换壳迁移 Lv.2</span>
+                  </div>
+                  <div style={{ fontFamily: 'var(--font-mono)', fontSize: 25, fontWeight: 700, fontVariantNumeric: 'tabular-nums', color: '#7DD3FC', lineHeight: 1.15 }}>
+                    {deepMasteryAudit.lv2TransferCount}
+                    <span style={{ fontSize: 12, color: '#647287', fontWeight: 500 }}> 项</span>
+                  </div>
+                  <span style={{ fontSize: 11, color: '#647287' }}>已过跨模态或换壳变式复验</span>
+                </div>
+
+                <div
+                  id="parent-audit-lv1-count"
+                  className="panel-inset"
+                  style={{
+                    padding: '11px 14px',
+                    background: '#0C1018',
+                    border: '1px solid rgba(245, 158, 11, 0.26)',
+                    borderRadius: 10,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 4,
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: '#9AA6B8' }}>
+                    <span style={{ width: 7, height: 7, borderRadius: '50%', background: '#F59E0B' }} />
+                    <span>仅浅层记答案 Lv.1</span>
+                  </div>
+                  <div style={{ fontFamily: 'var(--font-mono)', fontSize: 25, fontWeight: 700, fontVariantNumeric: 'tabular-nums', color: '#FDE68A', lineHeight: 1.15 }}>
+                    {deepMasteryAudit.lv1SurfaceCount}
+                    <span style={{ fontSize: 12, color: '#647287', fontWeight: 500 }}> 项</span>
+                  </div>
+                  <span style={{ fontSize: 11, color: '#647287' }}>单次选对，待原理与换壳二次验证</span>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
+
+        {/* 3-Column X-Ray Verification Metrics */}
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(195px, 1fr))',
+            gap: 10,
+          }}
+        >
+          <div
+            className="panel-inset"
+            style={{
+              padding: '11px 14px',
+              background: '#0C1018',
+              border: '1px solid rgba(255, 255, 255, 0.07)',
+              borderRadius: 10,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 4,
+            }}
+          >
+            <span style={{ fontSize: 12, color: '#9AA6B8' }}>原理速证正确率（为什么选它）</span>
+            <div style={{ fontFamily: 'var(--font-mono)', fontSize: 22, fontWeight: 700, fontVariantNumeric: 'tabular-nums', color: '#F4F6FA' }}>
+              {deepMasteryAudit.reasoningAccuracyPct}%
+              <span style={{ fontSize: 12, color: '#647287', fontWeight: 500 }}>
+                {' '}· {deepMasteryAudit.reasoningPasses}/{deepMasteryAudit.reasoningTotal}
+              </span>
+            </div>
+          </div>
+
+          <div
+            className="panel-inset"
+            style={{
+              padding: '11px 14px',
+              background: '#0C1018',
+              border: '1px solid rgba(255, 255, 255, 0.07)',
+              borderRadius: 10,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 4,
+            }}
+          >
+            <span style={{ fontSize: 12, color: '#9AA6B8' }}>换壳迁移通过率（新语境新词干）</span>
+            <div style={{ fontFamily: 'var(--font-mono)', fontSize: 22, fontWeight: 700, fontVariantNumeric: 'tabular-nums', color: '#7DD3FC' }}>
+              {deepMasteryAudit.isomorphicTransferPct}%
+              <span style={{ fontSize: 12, color: '#647287', fontWeight: 500 }}>
+                {' '}· {deepMasteryAudit.isomorphicPasses}/{deepMasteryAudit.isomorphicTotal}
+              </span>
+            </div>
+          </div>
+
+          <div
+            className="panel-inset"
+            style={{
+              padding: '11px 14px',
+              background: '#0C1018',
+              border:
+                deepMasteryAudit.fastGuessFlags > 0
+                  ? '1px solid rgba(245, 158, 11, 0.34)'
+                  : '1px solid rgba(255, 255, 255, 0.07)',
+              borderRadius: 10,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 4,
+            }}
+          >
+            <span style={{ fontSize: 12, color: '#9AA6B8' }}>闪电秒选防蒙预警（&lt;1.5s）</span>
+            <div
+              style={{
+                fontFamily: 'var(--font-mono)',
+                fontSize: 22,
+                fontWeight: 700,
+                fontVariantNumeric: 'tabular-nums',
+                color: deepMasteryAudit.fastGuessFlags > 0 ? '#FDE68A' : '#2DD48A',
+              }}
+            >
+              {deepMasteryAudit.fastGuessFlags}
+              <span style={{ fontSize: 12, color: '#647287', fontWeight: 500 }}> 次</span>
+            </div>
+          </div>
+        </div>
+
+        {/* Flagged Fragile / Fake-Mastery Concepts List */}
+        <div
+          id="parent-fragile-concepts-list"
+          style={{
+            padding: '12px 14px',
+            borderRadius: 10,
+            background: '#0C1018',
+            border:
+              deepMasteryAudit.fragileConcepts.length > 0
+                ? '1px solid rgba(251, 113, 133, 0.32)'
+                : '1px solid rgba(45, 212, 138, 0.25)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 8,
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6 }}>
+            <strong
+              style={{
+                fontSize: 12.6,
+                color: deepMasteryAudit.fragileConcepts.length > 0 ? '#FDA4AF' : '#2DD48A',
+              }}
+            >
+              {deepMasteryAudit.fragileConcepts.length > 0
+                ? `表面选对但换壳/原理未过 · 假掌握预警清单（${deepMasteryAudit.fragileConcepts.length} 项）`
+                : '假掌握风险清零：目前未发现“蒙对选项但原理不通”的脆弱知识点'}
+            </strong>
+            <span style={{ fontSize: 11, color: '#647287' }}>
+              系统已自动安排同源换壳新题复测
+            </span>
+          </div>
+          {deepMasteryAudit.fragileConcepts.length > 0 && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              {deepMasteryAudit.fragileConcepts.slice(0, 6).map((fc) => (
+                <div
+                  key={fc.key}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    flexWrap: 'wrap',
+                    gap: 6,
+                    padding: '7px 10px',
+                    borderRadius: 8,
+                    background: '#111827',
+                    border: '1px solid rgba(251, 113, 133, 0.2)',
+                    fontSize: 12,
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                    <strong style={{ color: '#F4F6FA' }}>{fc.label}</strong>
+                    <span style={{ color: '#FDA4AF' }}>{fc.reason}</span>
+                  </div>
+                  <span
+                    className="tag"
+                    style={{
+                      fontSize: 10.5,
+                      fontFamily: 'var(--font-mono)',
+                      background: 'rgba(245, 158, 11, 0.14)',
+                      color: '#FDE68A',
+                    }}
+                  >
+                    当前 Lv.{fc.level}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       </section>
 

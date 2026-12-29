@@ -11,6 +11,7 @@ import {
   Volume2,
   X,
 } from 'lucide-react';
+import { getNextLockedSecretGem } from '../data/gemRewardEngine';
 import { getListeningAudioEntry } from '../data/listeningAudioManifest';
 import { SECTORS } from '../data/sectors';
 import { loadUnitMissionTimeLimitMin } from '../data/unitMissionConfig';
@@ -33,6 +34,7 @@ import {
   recordListeningAttempt,
   type ListeningAnalyticsType,
 } from '../utils/antiMemorizeEngine';
+import { recordTrueMasteryEvidence } from '../utils/deepMasteryEngine';
 import {
   isWeChatMpLearningMode,
   sanitizeTacticalCopyForMp,
@@ -343,6 +345,20 @@ function UnitFullMissionModalInner({
   const [reviewPlayingItemId, setReviewPlayingItemId] = useState<string | null>(null);
   const [reviewActiveTurnIdx, setReviewActiveTurnIdx] = useState<number>(-1);
   const [reviewLoopTarget, setReviewLoopTarget] = useState<{ itemId: string; turnIdx: number } | null>(null);
+  const [authenticityReport, setAuthenticityReport] = useState<{
+    credibilityPct: number;
+    fastGuessCount: number;
+    totalChecked: number;
+    variantLabel: string;
+  } | null>(null);
+
+  const itemResponseMsRef = useRef<Record<string, number>>({});
+  const lastActionAtRef = useRef<number>(0);
+
+  const nextLockedSecret = useMemo(() => {
+    void overviewNonce;
+    return getNextLockedSecretGem(accountId);
+  }, [accountId, overviewNonce]);
 
   const chimeTimerRef = useRef<number | null>(null);
   const clearAllMissionAudio = useCallback(() => {
@@ -461,6 +477,43 @@ function UnitFullMissionModalInner({
         }
       }
 
+      // v23 Anti-Memorization True Mastery Audit across all answered items
+      let fastGuessCount = 0;
+      let totalChecked = 0;
+      for (const sec of activePaper.sections) {
+        const isSpeedSensitive =
+          sec.key === 'grammar' || sec.key === 'cloze' || sec.key === 'reading';
+        for (const item of sec.items) {
+          const chosen = finalAnswers[item.id];
+          if (typeof chosen !== 'number') continue;
+          totalChecked += 1;
+          const isCorrect = chosen === item.answerIndex;
+          const ms = itemResponseMsRef.current[item.id];
+          const fastGuessFlag =
+            isSpeedSensitive && typeof ms === 'number' && ms > 0 && ms < 1500;
+          if (fastGuessFlag) fastGuessCount += 1;
+          recordTrueMasteryEvidence(accountId, {
+            conceptKey: `${activePaper.sectorId}:${sec.key}:${item.id}`,
+            conceptLabel: `${activePaper.sectorId} · ${sec.titleChild} #${item.indexInPaper}`,
+            modality: 'unit_exam',
+            isCorrect,
+            responseMs: ms,
+            fastGuessFlag,
+          });
+        }
+      }
+      const fastRatio = totalChecked > 0 ? fastGuessCount / totalChecked : 0;
+      const credibilityPct = Math.max(
+        20,
+        Math.min(100, Math.round((1 - fastRatio * 0.85) * 100))
+      );
+      setAuthenticityReport({
+        credibilityPct,
+        fastGuessCount,
+        totalChecked,
+        variantLabel: activePaper.variantLabel,
+      });
+
       // Push wrong items to Shadow Bounty Board if callback provided
       if (onRecordWrongBounties && graded.wrongItems.length > 0) {
         const bounties: Omit<WrongBounty, 'id' | 'createdAt' | 'defeated'>[] =
@@ -574,7 +627,10 @@ function UnitFullMissionModalInner({
   const startFreshMission = useCallback(
     (sectorId: SectorId, nextNonce?: number) => {
       SFX.click();
-      stopSpeech();
+      clearAllMissionAudio();
+      itemResponseMsRef.current = {};
+      lastActionAtRef.current = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      setAuthenticityReport(null);
       const useNonce = nextNonce ?? sessionNonce + 1;
       setSessionNonce(useNonce);
       clearUnitMissionDraft(accountId, sectorId);
@@ -601,13 +657,16 @@ function UnitFullMissionModalInner({
         runnerScrollRef.current?.scrollTo({ top: 0, behavior: 'auto' });
       }, 0);
     },
-    [accountId, sessionNonce, resolvedTimeLimitSec, persistCurrentDraft]
+    [accountId, clearAllMissionAudio, sessionNonce, resolvedTimeLimitSec, persistCurrentDraft]
   );
 
   const resumeSavedDraft = useCallback(
     (draft: UnitMissionDraft) => {
       SFX.click();
       stopSpeech();
+      itemResponseMsRef.current = {};
+      lastActionAtRef.current = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      setAuthenticityReport(null);
       const savedCounts =
         (draft as UnitMissionDraft & { audioPlayCounts?: Record<string, number> })
           .audioPlayCounts || {};
@@ -720,6 +779,12 @@ function UnitFullMissionModalInner({
   const handleSelectOption = useCallback(
     (itemId: string, optionIdx: number) => {
       SFX.click();
+      const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      if (lastActionAtRef.current > 0 && itemResponseMsRef.current[itemId] === undefined) {
+        const delta = Math.max(100, Math.round(now - lastActionAtRef.current));
+        itemResponseMsRef.current[itemId] = delta;
+      }
+      lastActionAtRef.current = now;
       setAnswers((prev) => {
         const next = { ...prev, [itemId]: optionIdx };
         persistCurrentDraft(
@@ -759,7 +824,8 @@ function UnitFullMissionModalInner({
       if (!paperRef.current) return;
       const clamped = Math.max(0, Math.min(paperRef.current.sections.length - 1, nextIdx));
       SFX.click();
-      stopSpeech();
+      clearAllMissionAudio();
+      lastActionAtRef.current = typeof performance !== 'undefined' ? performance.now() : Date.now();
       setCurrentSectionIdx(clamped);
       persistCurrentDraft(
         paperRef.current,
@@ -770,7 +836,7 @@ function UnitFullMissionModalInner({
       );
       runnerScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
     },
-    [persistCurrentDraft]
+    [clearAllMissionAudio, persistCurrentDraft]
   );
 
   const handleJumpToQuestion = useCallback(
@@ -1268,7 +1334,7 @@ function UnitFullMissionModalInner({
                   ))}
                 </div>
 
-                {/* High-Value Clear Reward Preview Banner */}
+                {/* High-Value Clear Reward Preview Banner + Next Hidden Secret Gem Teaser */}
                 <div
                   id="unit-mission-reward-preview"
                   style={{
@@ -1278,21 +1344,59 @@ function UnitFullMissionModalInner({
                     border: '1px solid rgba(226, 184, 107, 0.34)',
                     borderLeft: '3px solid #E2B86B',
                     display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    flexWrap: 'wrap',
-                    gap: '8px',
+                    flexDirection: 'column',
+                    gap: '6px',
                   }}
                 >
-                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: '7px', fontSize: '12.5px', fontWeight: 800, color: '#F0CF8E' }}>
-                    <IconTrophy size={15} color="#E2B86B" />
-                    <span>
-                      达标 {passThresholdPct} 分必得：+500 {mpLearning ? '星辉积分' : '星币'} · 星穹密匙 ×2 · 单元收复王牌勋章 · 解锁下一战区
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      flexWrap: 'wrap',
+                      gap: '8px',
+                    }}
+                  >
+                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: '7px', fontSize: '12.5px', fontWeight: 800, color: '#F0CF8E' }}>
+                      <IconTrophy size={15} color="#E2B86B" />
+                      <span>
+                        达标 {passThresholdPct} 分必得：+500 {mpLearning ? '星辉积分' : '星币'} · 星穹密匙 ×2 · 单元收复王牌勋章 · 解锁下一战区
+                      </span>
+                    </div>
+                    <span style={{ fontSize: '11px', color: '#CBD5E1', fontFamily: 'var(--font-mono)' }}>
+                      按序自第 1 幕声呐截听开打
                     </span>
                   </div>
-                  <span style={{ fontSize: '11px', color: '#CBD5E1', fontFamily: 'var(--font-mono)' }}>
-                    按序自第 1 幕声呐截听开打
-                  </span>
+                  {nextLockedSecret && (
+                    <div
+                      id="unit-mission-secret-gem-teaser"
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        flexWrap: 'wrap',
+                        gap: '6px',
+                        paddingTop: '6px',
+                        borderTop: '1px solid rgba(226, 184, 107, 0.2)',
+                        fontSize: '12px',
+                        color: '#7DD3FC',
+                        fontWeight: 700,
+                      }}
+                    >
+                      <span>
+                        绝密棱晶解密进度：达标可推进解密「{mpLearning ? nextLockedSecret.spec.mpName : nextLockedSecret.spec.name}」· 需累计收复 {nextLockedSecret.neededClears} 个战区（当前 {nextLockedSecret.currentClears}/{nextLockedSecret.neededClears}）
+                      </span>
+                      <span
+                        style={{
+                          fontFamily: 'var(--font-mono)',
+                          fontSize: '11px',
+                          color: '#F0CF8E',
+                        }}
+                      >
+                        {nextLockedSecret.spec.rarityLabel}
+                      </span>
+                    </div>
+                  )}
                 </div>
 
                 {/* 6-Phase Structure Chips */}
@@ -2811,6 +2915,74 @@ function UnitFullMissionModalInner({
                   );
                 })}
               </div>
+
+              {/* v23 Anti-Memorization True Mastery Authenticity Audit Card */}
+              {authenticityReport && (
+                <div
+                  id="unit-mission-authenticity-card"
+                  style={{
+                    padding: '13px 15px',
+                    borderRadius: '11px',
+                    background: '#10151E',
+                    border:
+                      authenticityReport.fastGuessCount > 0
+                        ? '1px solid rgba(245, 158, 11, 0.42)'
+                        : '1px solid rgba(45, 212, 138, 0.36)',
+                    borderLeft:
+                      authenticityReport.fastGuessCount > 0
+                        ? '3.5px solid #F59E0B'
+                        : '3.5px solid #2DD48A',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '8px',
+                  }}
+                >
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      flexWrap: 'wrap',
+                      gap: '8px',
+                    }}
+                  >
+                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: '7px' }}>
+                      <IconShield
+                        size={15}
+                        color={authenticityReport.fastGuessCount > 0 ? '#F59E0B' : '#2DD48A'}
+                      />
+                      <strong style={{ fontSize: '13.5px', color: '#F4F6FA' }}>
+                        防背答案 · 真懂深度鉴定
+                      </strong>
+                      <span
+                        className="tag"
+                        style={{
+                          fontFamily: 'var(--font-mono)',
+                          fontSize: '10.8px',
+                          background: 'rgba(56, 189, 248, 0.12)',
+                          border: '1px solid rgba(56, 189, 248, 0.32)',
+                          color: '#7DD3FC',
+                        }}
+                      >
+                        动态防背变式 {safeText(authenticityReport.variantLabel)}
+                      </span>
+                    </div>
+                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: '10px', fontFamily: 'var(--font-mono)', fontSize: '12.5px', fontWeight: 800 }}>
+                      <span style={{ color: authenticityReport.credibilityPct >= 85 ? '#2DD48A' : '#FDE68A' }}>
+                        真懂可信度 {authenticityReport.credibilityPct}%
+                      </span>
+                      <span style={{ color: authenticityReport.fastGuessCount > 0 ? '#FDA4AF' : '#94A3B8' }}>
+                        闪电秒选存疑 {authenticityReport.fastGuessCount} 题
+                      </span>
+                    </div>
+                  </div>
+                  <div style={{ fontSize: '12px', color: '#9AA6B8', lineHeight: 1.55 }}>
+                    {authenticityReport.fastGuessCount === 0
+                      ? `本轮已核验 ${authenticityReport.totalChecked} 个节点，作答节奏稳健且均为动态变式出题，全部纳入真懂等级证据档案！`
+                      : `检测到 ${authenticityReport.fastGuessCount} 个语法/完阅节点作答耗时不足 1.5 秒，已标记至真懂体检档案并在下轮优先推送同源换壳新题复验。`}
+                  </div>
+                </div>
+              )}
 
               {/* Expandable Question-by-Question Debrief */}
               <div

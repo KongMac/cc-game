@@ -119,6 +119,7 @@ import {
   getGachaCardById,
   type TacticalGachaState,
 } from '../data/tacticalGachaCards';
+import { getNextLockedSecretGem } from '../data/gemRewardEngine';
 import {
   getTechUnlockSummary,
   getUnitCampaignFunnelState,
@@ -152,6 +153,7 @@ import type {
 import {
   PRODUCTIVE_VOCAB_MODALITIES,
   VOCAB_MODALITY_LABELS,
+  buildCleanContextBlank,
   buildIsomorphicVocabRetest,
   buildTransferVocabQuestion,
   pickSmartVocabDistractors,
@@ -161,6 +163,10 @@ import {
   shuffleOptionsBalanced,
   type TransferVocabQuestion,
 } from '../utils/antiMemorizeEngine';
+import {
+  getConceptMasteryLevel,
+  recordTrueMasteryEvidence,
+} from '../utils/deepMasteryEngine';
 import {
   LOADOUT_SLOT_META,
   LOADOUT_SLOT_ORDER,
@@ -562,6 +568,63 @@ function pickDefaultStageForSector(
   return firstUncleared ? firstUncleared.stage : 5;
 }
 
+type LobbyDrillAngle = 'zh2en' | 'audio_only' | 'context_cloze' | 'en_def';
+
+const LOBBY_RANGE_ANGLES: readonly LobbyDrillAngle[] = [
+  'zh2en',
+  'audio_only',
+  'context_cloze',
+  'en_def',
+];
+
+const LOBBY_ANGLE_META: Record<LobbyDrillAngle, { shortLabel: string; accent: string }> = {
+  zh2en: { shortLabel: '释义', accent: '#E2B86B' },
+  audio_only: { shortLabel: '盲听', accent: '#67E8F9' },
+  context_cloze: { shortLabel: '语境', accent: '#34D399' },
+  en_def: { shortLabel: '迁移', accent: '#C084FC' },
+};
+
+function buildCleanEnDefClue(word: VocabWord): string {
+  const escaped = word.word.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const rawTip = (word.tip || '').trim();
+  const sanitized = rawTip
+    .replace(new RegExp(`\\b${escaped}[a-z]*\\b`, 'gi'), '___')
+    .replace(/考试|试卷|测验|成绩单|中考|高考|期末|必考|高频考点|考点/g, '高频')
+    .replace(/[（(][^）)]*___[^）)]*[）)]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  if (sanitized.length >= 4 && !sanitized.toLowerCase().includes(word.word.toLowerCase())) {
+    const clean = sanitized.length > 26 ? `${sanitized.slice(0, 25)}…` : sanitized;
+    return `${word.pos} · ${clean}`;
+  }
+  const exZh = (word.exampleZh || '').trim();
+  if (exZh.length >= 4) {
+    const shortEx = exZh.length > 18 ? `${exZh.slice(0, 17)}…` : exZh;
+    return `${word.pos} · 语境线索「${shortEx}」`;
+  }
+  return `${word.pos} · 锁定同义核心词靶`;
+}
+
+function buildLobbyAnglePrompt(
+  word: VocabWord,
+  angle: LobbyDrillAngle,
+  mpLearning: boolean,
+  seed?: number
+): string {
+  if (angle === 'audio_only') {
+    return mpLearning ? '盲听语音 · 锁定对应词靶' : '盲听语音 · 命中对应词靶';
+  }
+  if (angle === 'context_cloze') {
+    const cleanBlank = buildCleanContextBlank(word, seed);
+    return `语境：${cleanBlank.sentence}`;
+  }
+  if (angle === 'en_def') {
+    return buildCleanEnDefClue(word);
+  }
+  return mpLearning ? `锁定「${word.zh}」` : `命中「${word.zh}」`;
+}
+
 export function WordBreakthrough({
   accountId,
   state,
@@ -615,7 +678,7 @@ export function WordBreakthrough({
   const [squadTitle, setSquadTitle] = useState('第 1 关 · 先遣侦察');
   const [isBossRun, setIsBossRun] = useState(false);
 
-  // v22 Live Home 3D Range Learning Drill, Magazine Ammo & Tech Unlock Tree state
+  // v22/v23 Live Home 3D Range 4-Angle Learning Drill, Magazine Ammo & Tech Unlock Tree state
   const [lobbyAmmo, setLobbyAmmo] = useState<number>(6);
   const [lobbyOvercharge, setLobbyOvercharge] = useState<boolean>(false);
   const [lobbyDrillStreak, setLobbyDrillStreak] = useState<number>(0);
@@ -623,8 +686,12 @@ export function WordBreakthrough({
   const [showTechTreeModal, setShowTechTreeModal] = useState<boolean>(false);
   const [techTick, setTechTick] = useState<number>(0);
   const lobbyDrillTimerRef = useRef<number | null>(null);
+  const lobbyDrillShownAtRef = useRef<number>(0);
   const [lobbyDrillRound, setLobbyDrillRound] = useState<{
     scopeKey: string;
+    angle: LobbyDrillAngle;
+    angleStep: number;
+    promptText: string;
     targetWord: VocabWord;
     options: VocabWord[];
     correctIdx: number;
@@ -2954,6 +3021,11 @@ export function WordBreakthrough({
     return getUnitMissionDraftStatus(accountId, sector);
   }, [accountId, sector, techRefreshKey]);
 
+  const nextSecretGem = useMemo(() => {
+    void techRefreshKey;
+    return getNextLockedSecretGem(accountId);
+  }, [accountId, techRefreshKey]);
+
   const launchUnitMission = useCallback(
     (targetSector: SectorId = sector) => {
       SFX.click();
@@ -2992,7 +3064,12 @@ export function WordBreakthrough({
   const lobbyScopeKey = `${accountId}:${sector}:${curriculum.edition}:${curriculum.currentGrade}:${curriculum.currentSemester}`;
 
   const buildNextLobbyDrillRound = useCallback(
-    (avoidWordId?: string, avoidCorrectIdx?: number, deterministicSeed?: number) => {
+    (
+      avoidWordId?: string,
+      avoidCorrectIdx?: number,
+      angleStep = 0,
+      deterministicSeed?: number
+    ) => {
       const srcPool = unitWords.length >= 4 ? unitWords : activeVocabPool;
       const pool = srcPool.length >= 4 ? srcPool : VOCAB_LIST;
       const unmastered = pool.filter(
@@ -3006,8 +3083,12 @@ export function WordBreakthrough({
           ? Math.abs(deterministicSeed) % pickPool.length
           : Math.floor(Math.random() * pickPool.length);
       const targetWord = pickPool[pickIdx] || pool[0];
+      const safeStep = ((angleStep % LOBBY_RANGE_ANGLES.length) + LOBBY_RANGE_ANGLES.length) % LOBBY_RANGE_ANGLES.length;
+      const angle = LOBBY_RANGE_ANGLES[safeStep];
+      const distractorModality: VocabModality =
+        angle === 'audio_only' ? 'audio_only' : angle === 'context_cloze' ? 'context_cloze' : 'zh2en';
       const distractors = pickSmartVocabDistractors(targetWord, pool, 3, {
-        modality: 'zh2en',
+        modality: distractorModality,
         fallbackPool: activeVocabPool,
         seed: deterministicSeed,
       });
@@ -3015,12 +3096,15 @@ export function WordBreakthrough({
       const sh = shuffleOptionsBalanced(
         rawOptions.map((w) => w.word),
         0,
-        `lobby-range:${sector}:${targetWord.id}`,
+        `lobby-range:${sector}:${targetWord.id}:${angle}`,
         { avoidAnswerIndex: avoidCorrectIdx, seed: deterministicSeed }
       );
       const options = sh.originalOptionOrder.map((origIdx) => rawOptions[origIdx] || targetWord);
       return {
         scopeKey: lobbyScopeKey,
+        angle,
+        angleStep: safeStep,
+        promptText: buildLobbyAnglePrompt(targetWord, angle, mpLearning, deterministicSeed),
         targetWord,
         options,
         correctIdx: sh.answerIndex,
@@ -3029,7 +3113,7 @@ export function WordBreakthrough({
         feedback: null,
       };
     },
-    [activeVocabPool, lobbyScopeKey, sector, state.vocabMastery, unitWords]
+    [activeVocabPool, lobbyScopeKey, mpLearning, sector, state.vocabMastery, unitWords]
   );
 
   const defaultLobbyDrillRound = useMemo(() => {
@@ -3037,13 +3121,43 @@ export function WordBreakthrough({
     for (let i = 0; i < lobbyScopeKey.length; i += 1) {
       h = (h * 31 + lobbyScopeKey.charCodeAt(i)) | 0;
     }
-    return buildNextLobbyDrillRound(undefined, undefined, Math.abs(h) + 7);
+    return buildNextLobbyDrillRound(undefined, undefined, 0, Math.abs(h) + 7);
   }, [buildNextLobbyDrillRound, lobbyScopeKey]);
 
   const activeLobbyDrillRound =
     lobbyDrillRound && lobbyDrillRound.scopeKey === lobbyScopeKey
       ? lobbyDrillRound
       : defaultLobbyDrillRound;
+
+  const activeWordMasteryLv = useMemo(() => {
+    void techRefreshKey;
+    if (!activeLobbyDrillRound) return 0;
+    return getConceptMasteryLevel(accountId, `vocab:${activeLobbyDrillRound.targetWord.id}`);
+  }, [accountId, activeLobbyDrillRound, techRefreshKey]);
+
+  // Track exact question presentation timestamp (for responseMs audit) & auto-speak on blind audio_only rounds
+  const activeLobbyWordId = activeLobbyDrillRound?.targetWord.id || '';
+  const activeLobbyWordText = activeLobbyDrillRound?.targetWord.word || '';
+  const activeLobbyAngle = activeLobbyDrillRound?.angle;
+  const activeLobbyFeedback = activeLobbyDrillRound?.feedback ?? null;
+
+  useEffect(() => {
+    if (phase !== 'map' || showArsenal || !activeLobbyWordId) return;
+    if (activeLobbyFeedback !== null) return;
+    lobbyDrillShownAtRef.current =
+      typeof performance !== 'undefined' ? performance.now() : Date.now();
+    if (activeLobbyAngle === 'audio_only' && activeLobbyWordText) {
+      speakEnglish(activeLobbyWordText, state.speechRate);
+    }
+  }, [
+    phase,
+    showArsenal,
+    activeLobbyWordId,
+    activeLobbyWordText,
+    activeLobbyAngle,
+    activeLobbyFeedback,
+    state.speechRate,
+  ]);
 
   useEffect(() => {
     return () => {
@@ -3126,6 +3240,12 @@ export function WordBreakthrough({
         return;
       }
 
+      const nowTs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      const responseMs =
+        lobbyDrillShownAtRef.current > 0
+          ? Math.max(0, Math.round(nowTs - lobbyDrillShownAtRef.current))
+          : 2000;
+
       const nextAmmo = Math.max(0, lobbyAmmo - 1);
       setLobbyAmmo(nextAmmo);
       if (nextAmmo === 0) {
@@ -3134,6 +3254,23 @@ export function WordBreakthrough({
 
       const target = round.targetWord;
       const isHit = idx === round.correctIdx;
+      const nextAngleStep = (round.angleStep + 1) % LOBBY_RANGE_ANGLES.length;
+      const recordModality: VocabModality =
+        round.angle === 'audio_only'
+          ? 'audio_only'
+          : round.angle === 'context_cloze'
+            ? 'context_cloze'
+            : 'zh2en';
+
+      // Log 4-angle True Mastery cognitive transfer evidence with exact reaction latency
+      recordTrueMasteryEvidence(accountId, {
+        conceptKey: `vocab:${target.id}`,
+        conceptLabel: target.word,
+        modality: round.angle,
+        isCorrect: isHit,
+        responseMs,
+      });
+      setTechTick((n) => n + 1);
 
       if (isHit) {
         const nextStreak = lobbyDrillStreak + 1;
@@ -3151,7 +3288,7 @@ export function WordBreakthrough({
           correct: true,
           vocabId: target.id,
           vocabMode: 'recognition',
-          vocabModality: 'zh2en',
+          vocabModality: recordModality,
           coinsBonus: totalCoins,
         });
 
@@ -3179,7 +3316,9 @@ export function WordBreakthrough({
         }
         lobbyDrillTimerRef.current = window.setTimeout(() => {
           lobbyDrillTimerRef.current = null;
-          setLobbyDrillRound(buildNextLobbyDrillRound(target.id, round.correctIdx));
+          setLobbyDrillRound(
+            buildNextLobbyDrillRound(target.id, round.correctIdx, nextAngleStep)
+          );
         }, 650);
       } else {
         SFX.damage();
@@ -3190,7 +3329,7 @@ export function WordBreakthrough({
           correct: false,
           vocabId: target.id,
           vocabMode: 'recognition',
-          vocabModality: 'zh2en',
+          vocabModality: recordModality,
           coinsBonus: 0,
         });
 
@@ -3205,11 +3344,14 @@ export function WordBreakthrough({
         }
         lobbyDrillTimerRef.current = window.setTimeout(() => {
           lobbyDrillTimerRef.current = null;
-          setLobbyDrillRound(buildNextLobbyDrillRound(target.id, round.correctIdx));
+          setLobbyDrillRound(
+            buildNextLobbyDrillRound(target.id, round.correctIdx, nextAngleStep)
+          );
         }, 950);
       }
     },
     [
+      accountId,
       activeLobbyDrillRound,
       buildNextLobbyDrillRound,
       lobbyAmmo,
@@ -3656,9 +3798,9 @@ export function WordBreakthrough({
             </div>
           </div>
 
-          {/* v22 LIVE HOME 3D RANGE LEARNING DRILL RIBBON + MAGAZINE AMMO + TECH TREE */}
+          {/* v23 LIVE HOME 3D RANGE 4-ANGLE LEARNING DRILL RIBBON + MAGAZINE AMMO + TECH TREE */}
           {isLobbyRangeActive && activeLobbyDrillRound && (
-            <div id="lobby-range-drill-bar" role="region" aria-label="3D 实弹靶场词汇训练条">
+            <div id="lobby-range-drill-bar" role="region" aria-label="3D 实弹靶场四维防背训练条">
               <div
                 style={{
                   display: 'inline-flex',
@@ -3668,27 +3810,43 @@ export function WordBreakthrough({
                   flexShrink: 0,
                 }}
               >
+                <span
+                  className="range-drill-angle-pill"
+                  data-angle={activeLobbyDrillRound.angle}
+                  style={{
+                    borderColor: `${LOBBY_ANGLE_META[activeLobbyDrillRound.angle].accent}55`,
+                    color: LOBBY_ANGLE_META[activeLobbyDrillRound.angle].accent,
+                  }}
+                  title="4 维防背轮换（释义 / 盲听 / 语境 / 迁移）与真懂掌握等级"
+                >
+                  {LOBBY_ANGLE_META[activeLobbyDrillRound.angle].shortLabel} · Lv.{activeWordMasteryLv}
+                </span>
                 <Crosshair size={13} style={{ color: '#E2B86B', flexShrink: 0 }} />
                 <span
+                  title={
+                    activeLobbyDrillRound.feedback || activeLobbyDrillRound.promptText
+                  }
                   style={{
                     fontWeight: 800,
                     color: '#F4F6FA',
                     whiteSpace: 'nowrap',
                     overflow: 'hidden',
                     textOverflow: 'ellipsis',
-                    maxWidth: 210,
+                    maxWidth: 230,
                   }}
                 >
                   {activeLobbyDrillRound.feedback
                     ? activeLobbyDrillRound.feedback
-                    : mpLearning
-                      ? `锁定「${activeLobbyDrillRound.targetWord.zh}」`
-                      : `命中「${activeLobbyDrillRound.targetWord.zh}」`}
+                    : activeLobbyDrillRound.promptText}
                 </span>
                 <button
                   type="button"
                   aria-label="播放目标单词读音"
-                  title="播放读音提示"
+                  title={
+                    activeLobbyDrillRound.angle === 'audio_only'
+                      ? '重播盲听语音'
+                      : '播放读音提示'
+                  }
                   style={{
                     display: 'inline-flex',
                     alignItems: 'center',
@@ -3696,9 +3854,16 @@ export function WordBreakthrough({
                     width: 24,
                     height: 24,
                     borderRadius: 6,
-                    border: '1px solid rgba(255, 255, 255, 0.14)',
-                    background: 'rgba(255, 255, 255, 0.06)',
-                    color: '#E2B86B',
+                    border:
+                      activeLobbyDrillRound.angle === 'audio_only'
+                        ? '1px solid rgba(103, 232, 249, 0.45)'
+                        : '1px solid rgba(255, 255, 255, 0.14)',
+                    background:
+                      activeLobbyDrillRound.angle === 'audio_only'
+                        ? 'rgba(103, 232, 249, 0.12)'
+                        : 'rgba(255, 255, 255, 0.06)',
+                    color:
+                      activeLobbyDrillRound.angle === 'audio_only' ? '#67E8F9' : '#E2B86B',
                     cursor: 'pointer',
                     flexShrink: 0,
                     padding: 0,
@@ -3806,7 +3971,7 @@ export function WordBreakthrough({
           {/* SLEEK FLAGSHIP LOBBY LAUNCH BAR + UNIT FINAL-ASSAULT FUNNEL + 4-SLOT LOADOUT STRIP */}
           {phase === 'map' && !showArsenal && (
             <div className="range3d-lobby-dock lobby-dock-v18">
-              {/* v22 Unmissable Single-Strip Unit 6-Act Total Assault Funnel Banner */}
+              {/* v22/v23 Unmissable Single-Strip Unit 6-Act Total Assault Funnel Banner */}
               <div id="lobby-unit-mission-banner" role="region" aria-label="当前单元六幕总攻引导条">
                 <div
                   style={{
@@ -3858,6 +4023,8 @@ export function WordBreakthrough({
                       <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
                         <Check size={11} /> 已收复 {unitFunnel.bestScore}分
                       </span>
+                    ) : nextSecretGem ? (
+                      `解密「${mpLearning ? nextSecretGem.spec.mpName : nextSecretGem.spec.name}」`
                     ) : (
                       `冲 ${unitPassThresholdPct} 分领金箱+解锁下一单元`
                     )}

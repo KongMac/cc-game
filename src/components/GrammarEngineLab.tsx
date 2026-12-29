@@ -44,6 +44,13 @@ import {
   shuffleOptionsBalanced,
   type ShuffledChoiceQuestion,
 } from '../utils/antiMemorizeEngine';
+import {
+  buildReasoningProbe,
+  evaluateAnswerAuthenticity,
+  recordTrueMasteryEvidence,
+  type ReasoningProbeSpec,
+  type TrueMasteryLevel,
+} from '../utils/deepMasteryEngine';
 import { SFX, speakEnglish, stopSpeech } from '../utils/sound';
 import {
   IconBolt,
@@ -343,6 +350,15 @@ export function GrammarEngineLab({
   const [surgeryPickedFix, setSurgeryPickedFix] = useState<number | null>(null);
   const [surgerySavedFlag, setSurgerySavedFlag] = useState<boolean>(false);
 
+  // v23 Anti-Memorization responseMs & 1-Tap Reasoning Probe state
+  const questionShownAtRef = useRef<number>(0);
+  const [reasoningProbe, setReasoningProbe] = useState<ReasoningProbeSpec | null>(null);
+  const [reasoningPicked, setReasoningPicked] = useState<number | null>(null);
+  const [reasoningFastFlag, setReasoningFastFlag] = useState<boolean>(false);
+  const [reasoningReasonBanner, setReasoningReasonBanner] = useState<string>('');
+  const [reasoningAwardedLevel, setReasoningAwardedLevel] = useState<TrueMasteryLevel | null>(null);
+  const [reasoningAppendedTwin, setReasoningAppendedTwin] = useState<boolean>(false);
+
   // End-of-drill isomorphic recheck queue
   const [recheckQueue, setRecheckQueue] = useState<WorkshopDrillItem[]>([]);
   const [recheckIdx, setRecheckIdx] = useState(0);
@@ -367,6 +383,13 @@ export function GrammarEngineLab({
     setSurgeryPickedFix(null);
     setSurgerySavedFlag(false);
     setShowQuickFormula(false);
+    setReasoningProbe(null);
+    setReasoningPicked(null);
+    setReasoningFastFlag(false);
+    setReasoningReasonBanner('');
+    setReasoningAwardedLevel(null);
+    setReasoningAppendedTwin(false);
+    questionShownAtRef.current = typeof performance !== 'undefined' ? performance.now() : Date.now();
   }, []);
 
   const filteredModules = useMemo(() => {
@@ -703,7 +726,7 @@ export function GrammarEngineLab({
     [accountId, qIdx, sessionItems.length, stage, synthesizeFreshTwinForItem]
   );
 
-  // ---------- HANDLER 1: CHOICE ITEM (Items 1-3 Signal Discrimination + Item 8 Transfer) ----------
+  // ---------- HANDLER 1: CHOICE ITEM (Items 1-3 Signal Discrimination + Item 8 Transfer + v23 Reasoning Probe) ----------
   const handleSelectChoiceOption = useCallback(
     (optIdx: number) => {
       if (!activeModule || !activeItem || activeItem.kind !== 'choice' || pickedOpt !== null) return;
@@ -714,12 +737,34 @@ export function GrammarEngineLab({
       const filledSentence = buildFilledSentence(q.prompt, correctText);
       const isRecheck = stage === 'recheck';
       const ruleId = q.ruleId || `${activeModule.id}:${q.id}`;
+      const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      const responseMs =
+        questionShownAtRef.current > 0
+          ? Math.max(120, Math.round(now - questionShownAtRef.current))
+          : 2600;
 
       recordGrammarRecognitionAttempt(accountId, {
         moduleId: activeModule.id,
         ruleId,
         correct: isCorrect,
       });
+
+      const verdict = evaluateAnswerAuthenticity({
+        accountId,
+        conceptKey: ruleId,
+        conceptLabel: `${activeModule.title} · ${q.ruleHint}`,
+        promptLength: q.prompt.length,
+        responseMs,
+        chosenIndex: optIdx,
+        isCorrect,
+        modality: activeItem.isIsomorphicRetest ? 'isomorphic_twin' : 'grammar_choice',
+      });
+
+      const shouldTriggerProbe =
+        isCorrect &&
+        (verdict.requireReasoningProbe ||
+          (!isRecheck && qIdx === 0) ||
+          activeItem.stepTag.includes('换壳终检'));
 
       if (isCorrect) {
         SFX.hit(Math.min(5, firstPassCorrect + 2));
@@ -735,9 +780,48 @@ export function GrammarEngineLab({
           fingerprint: q.fingerprint || q.id,
           isIsomorphicRetest: isRecheck || Boolean(activeItem.isIsomorphicRetest),
         });
+        if (shouldTriggerProbe) {
+          const probe = buildReasoningProbe({
+            conceptKey: ruleId,
+            conceptLabel: activeModule.title,
+            ruleHint: `${q.ruleHint} ${activeModule.formula}`,
+            correctAnswer: correctText,
+            category: 'grammar',
+            seed: Date.now() + qIdx * 37,
+          });
+          setReasoningProbe(probe);
+          setReasoningPicked(null);
+          setReasoningFastFlag(verdict.flag === 'fast_guess');
+          setReasoningReasonBanner(
+            verdict.flag === 'fast_guess'
+              ? verdict.reasonText || '作答极快！1 键原理速证确认你是真懂而非蒙中：'
+              : '1 键「真懂原理速证」· 点选正确判断依据即刻晋升真懂等级：'
+          );
+          setReasoningAwardedLevel(null);
+          setReasoningAppendedTwin(false);
+        } else {
+          const ev = recordTrueMasteryEvidence(accountId, {
+            conceptKey: ruleId,
+            conceptLabel: activeModule.title,
+            modality: activeItem.isIsomorphicRetest ? 'isomorphic_twin' : 'grammar_choice',
+            isCorrect: true,
+            responseMs,
+            isIsomorphicTwin: Boolean(activeItem.isIsomorphicRetest),
+            fastGuessFlag: verdict.flag === 'fast_guess',
+          });
+          setReasoningAwardedLevel(ev.level);
+        }
         speakEnglish(filledSentence, speechRate);
       } else {
         SFX.ricochet();
+        recordTrueMasteryEvidence(accountId, {
+          conceptKey: ruleId,
+          conceptLabel: activeModule.title,
+          modality: activeItem.isIsomorphicRetest ? 'isomorphic_twin' : 'grammar_choice',
+          isCorrect: false,
+          responseMs,
+          fastGuessFlag: verdict.flag === 'fast_guess',
+        });
         if (!isRecheck && !activeItem.isIsomorphicRetest) {
           setWrongIds((prev) => (prev.includes(activeItem.id) ? prev : [...prev, activeItem.id]));
         }
@@ -778,8 +862,80 @@ export function GrammarEngineLab({
       firstPassCorrect,
       onRecordAnswer,
       pickedOpt,
+      qIdx,
       scheduleIsomorphicRetest,
       speechRate,
+      stage,
+    ]
+  );
+
+  const handleSelectReasoningProbeOption = useCallback(
+    (probeOptIdx: number) => {
+      if (!activeModule || !activeItem || activeItem.kind !== 'choice' || !reasoningProbe || reasoningPicked !== null) {
+        return;
+      }
+      const q = activeItem.question;
+      const ruleId = q.ruleId || `${activeModule.id}:${q.id}`;
+      const passed = probeOptIdx === reasoningProbe.correctIndex;
+      setReasoningPicked(probeOptIdx);
+
+      const ev = recordTrueMasteryEvidence(accountId, {
+        conceptKey: ruleId,
+        conceptLabel: activeModule.title,
+        modality: activeItem.isIsomorphicRetest ? 'isomorphic_twin' : 'grammar_choice',
+        isCorrect: true,
+        reasoningPassed: passed,
+        isIsomorphicTwin: Boolean(activeItem.isIsomorphicRetest),
+        fastGuessFlag: reasoningFastFlag,
+      });
+      setReasoningAwardedLevel(ev.level);
+
+      if (passed) {
+        SFX.hit(5);
+      } else {
+        SFX.ricochet();
+        // Reasoning probe failed -> dynamically synthesize a fresh unseen parametric mutated twin!
+        const altFormat: GrammarFormatMode =
+          q.formatMode === 'mini_dialogue' ? 'polarity_flip' : 'mini_dialogue';
+        const freshBatch = synthesizeParametricGrammarBatch(activeModule.id, 1, {
+          excludeFingerprints: usedFingerprintsRef.current,
+          preferFormat: altFormat,
+          seed: (Date.now() ^ (sessionNonceRef.current * 7919)) >>> 0,
+        });
+        if (freshBatch[0]) {
+          usedFingerprintsRef.current.add(freshBatch[0].fingerprint);
+          recordDynamicMutationServed(accountId, 1);
+          const adapted = adaptParametricToActiveQuestion(freshBatch[0], true);
+          const twinItem: WorkshopDrillItem = {
+            kind: 'choice',
+            id: `${adapted.id}-probe-twin`,
+            stepTag: '换壳实证复检',
+            question: adapted,
+            isIsomorphicRetest: true,
+          };
+          if (stage === 'drill') {
+            const insertAt = Math.min(sessionItems.length, qIdx + 2);
+            setSessionItems((prev) => {
+              const next = [...prev];
+              next.splice(insertAt, 0, twinItem);
+              return next;
+            });
+          } else {
+            setRecheckQueue((prev) => [...prev, twinItem]);
+          }
+          setReasoningAppendedTwin(true);
+        }
+      }
+    },
+    [
+      accountId,
+      activeItem,
+      activeModule,
+      qIdx,
+      reasoningFastFlag,
+      reasoningPicked,
+      reasoningProbe,
+      sessionItems.length,
       stage,
     ]
   );
@@ -828,6 +984,13 @@ export function GrammarEngineLab({
       ruleId: data.ruleId,
       taskType: 'sentence_build',
       correct: exactMatch,
+    });
+    recordTrueMasteryEvidence(accountId, {
+      conceptKey: data.ruleId || `${activeModule.id}:${data.id}`,
+      conceptLabel: `${activeModule.title} · ${data.ruleLabel}`,
+      modality: 'tap_build',
+      isCorrect: exactMatch,
+      isIsomorphicTwin: Boolean(activeItem.isIsomorphicRetest),
     });
 
     if (exactMatch) {
@@ -920,6 +1083,13 @@ export function GrammarEngineLab({
         taskType: 'sentence_surgery',
         correct: fixCorrect,
       });
+      recordTrueMasteryEvidence(accountId, {
+        conceptKey: data.ruleId || `${activeModule.id}:${data.id}`,
+        conceptLabel: `${activeModule.title} · ${data.ruleLabel}`,
+        modality: 'sentence_surgery',
+        isCorrect: fixCorrect,
+        isIsomorphicTwin: Boolean(activeItem.isIsomorphicRetest),
+      });
 
       if (fixCorrect) {
         SFX.hit(5);
@@ -977,10 +1147,14 @@ export function GrammarEngineLab({
 
   const isCurrentItemSettled = useMemo(() => {
     if (!activeItem) return false;
-    if (activeItem.kind === 'choice') return pickedOpt !== null;
+    if (activeItem.kind === 'choice') {
+      if (pickedOpt === null) return false;
+      if (reasoningProbe && reasoningPicked === null) return false;
+      return true;
+    }
     if (activeItem.kind === 'sentence_build') return buildSubmitted;
     return surgeryPickedFix !== null;
-  }, [activeItem, buildSubmitted, pickedOpt, surgeryPickedFix]);
+  }, [activeItem, buildSubmitted, pickedOpt, reasoningPicked, reasoningProbe, surgeryPickedFix]);
 
   const isCurrentItemPassed = useMemo(() => {
     if (!activeItem || !isCurrentItemSettled) return false;
@@ -2163,15 +2337,121 @@ export function GrammarEngineLab({
                     {activeQ.explanation}
                   </div>
 
+                  {/* v23 1-Tap「真懂原理速证」Inline Probe (#grammar-reasoning-probe) */}
+                  {reasoningProbe && (
+                    <div
+                      id="grammar-reasoning-probe"
+                      style={{
+                        padding: '12px 13px',
+                        borderRadius: 10,
+                        background: theme.inset,
+                        border: `1px solid ${reasoningFastFlag ? theme.warnRim : theme.accentRim}`,
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 8,
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6 }}>
+                        <strong style={{ fontSize: 12.8, color: reasoningFastFlag ? theme.warnColor : theme.accentGold }}>
+                          {reasoningReasonBanner}
+                        </strong>
+                        {reasoningPicked !== null && reasoningAwardedLevel !== null && (
+                          <span
+                            className="tag"
+                            style={{
+                              fontSize: 11,
+                              fontFamily: 'var(--font-mono)',
+                              background:
+                                reasoningPicked === reasoningProbe.correctIndex
+                                  ? theme.okBg
+                                  : theme.warnBg,
+                              color:
+                                reasoningPicked === reasoningProbe.correctIndex
+                                  ? theme.okColor
+                                  : theme.warnColor,
+                              fontWeight: 800,
+                            }}
+                          >
+                            {reasoningPicked === reasoningProbe.correctIndex
+                              ? `真懂认证 Lv.${reasoningAwardedLevel}`
+                              : '已触发换壳实证'}
+                          </span>
+                        )}
+                      </div>
+                      <div style={{ fontSize: 13.5, fontWeight: 700, color: theme.ink }}>
+                        {reasoningProbe.questionPrompt}
+                      </div>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                        {reasoningProbe.options.map((pOpt, pIdx) => {
+                          const answeredProbe = reasoningPicked !== null;
+                          const isRightOpt = pIdx === reasoningProbe.correctIndex;
+                          const isPickedOpt = pIdx === reasoningPicked;
+                          return (
+                            <button
+                              key={`probe-opt-${pIdx}`}
+                              id={`grammar-probe-opt-${pIdx}`}
+                              type="button"
+                              disabled={answeredProbe}
+                              onClick={() => handleSelectReasoningProbeOption(pIdx)}
+                              style={{
+                                minHeight: 38,
+                                padding: '7px 11px',
+                                borderRadius: 8,
+                                textAlign: 'left',
+                                fontSize: 12.8,
+                                fontWeight: 600,
+                                cursor: answeredProbe ? 'default' : 'pointer',
+                                background:
+                                  answeredProbe && isRightOpt
+                                    ? theme.okBg
+                                    : answeredProbe && isPickedOpt
+                                      ? theme.warnBg
+                                      : theme.surface,
+                                border:
+                                  answeredProbe && isRightOpt
+                                    ? `1.5px solid ${theme.okColor}`
+                                    : answeredProbe && isPickedOpt
+                                      ? `1.5px solid ${theme.warnColor}`
+                                      : `1px solid ${theme.rim}`,
+                                color: theme.ink,
+                              }}
+                            >
+                              {pIdx + 1}. {pOpt}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      {reasoningPicked !== null && (
+                        <div
+                          style={{
+                            fontSize: 12.4,
+                            color:
+                              reasoningPicked === reasoningProbe.correctIndex
+                                ? theme.okColor
+                                : theme.warnColor,
+                            lineHeight: 1.5,
+                          }}
+                        >
+                          {reasoningPicked === reasoningProbe.correctIndex
+                            ? `原理核验通过！${reasoningProbe.explanation}`
+                            : `疑似记住选项，换个新场景验证一下！${reasoningProbe.explanation}${reasoningAppendedTwin ? '（已自动追加 1 题全新同源换壳复检）' : ''}`}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
                   <div style={{ display: 'flex', justifyContent: 'flex-end', paddingTop: 2 }}>
                     <button
                       id="btn-grammar-next-q"
                       type="button"
                       className="btn btn-primary"
+                      disabled={Boolean(reasoningProbe && reasoningPicked === null)}
                       style={{ minHeight: 44, padding: '8px 20px', fontWeight: 800 }}
                       onClick={handleAdvanceActiveItem}
                     >
-                      {nextCtaLabel}
+                      {reasoningProbe && reasoningPicked === null
+                        ? '请先完成上方 1 键原理速证'
+                        : nextCtaLabel}
                     </button>
                   </div>
                 </div>

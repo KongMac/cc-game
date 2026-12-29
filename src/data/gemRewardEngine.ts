@@ -1,26 +1,40 @@
 /**
- * v22c Apple Pro / Precision-Engineering Frosted-Glass & Brushed-Titanium Gem Reward Engine
+ * v23 Apple Pro / Precision-Engineering 12-Gem Frosted-Glass & Brushed-Titanium Reward Engine
  * (`src/data/gemRewardEngine.ts`)
  *
- * STRICT ANTI-VOCAB-BIAS ARCHITECTURE:
+ * STRICT ANTI-VOCAB-BIAS + SEALED SECRET-ARCHIVE ARCHITECTURE:
  *   - Pure vocabulary drills earn Star Coins & Ammo ONLY — NEVER Gems!
- *   - Gems drop EXCLUSIVELY from non-vocabulary mastery activities:
+ *   - Base 5 Gems drop EXCLUSIVELY from non-vocabulary mastery activities:
  *       1. Grammar Workshop (`grammar`)       -> Emerald Syntax Prism (`emerald`)
  *       2. Listening Studio (`listening`)     -> Sapphire Sonar Octahedron (`sapphire`)
  *       3. Reading / Cloze (`reading`)        -> Amber Optic Interlock (`amber`)
  *       4. Guided Writing (`writing`)         -> Coral Telegraph Prism (`coral`)
  *       5. 6-Act Unit Assault (`unit_exam`)   -> Tianshu Core Icosahedron (`core`) + Full Prism Jackpot!
- *   - 4-Prism Resonance (`2` each of emerald/sapphire/amber/coral) also synthesizes `+1` Tianshu Core!
- *   - Gems redeem directly for flagship 3D gear, weapon upgrades, skins, charms, and keys.
+ *   - 7 Initially HIDDEN/SEALED Secret Gems (`prism_violet`..`prism_aurora`) decrypt ONLY as the
+ *     student clears Unit 6-Act Total Assault Missions (`1, 2, 3, 4, 5, 6, 8` sectors or `3` 95+ Ace clears!).
+ *   - 11-Item Equipment Exchange turns earned non-vocab & secret gems into top-tier 3D gear!
  *
- * Persisted per-account under `apex_gem_vault_v22_<accountId>` (synced via `accountVault.ts`).
+ * Persisted per-account under `apex_gem_vault_v22_<accountId>` (backward-compatible with v22c saves).
  * Strict Invariants:
- *   - `'test'` demo seeds `{ emerald: 4, sapphire: 3, amber: 3, coral: 2, core: 1 }` (`totalEarned: 13`)
- *   - `'cc'`, `'aaa'`, and all fresh accounts start strictly at all zeros (`0`)
+ *   - `'test'` demo seeds `U1, U2` cleared (`2/7` secret decrypted, `5/7` sealed, `16` gems total)
+ *   - `'cc'`, `'aaa'`, and all fresh accounts start strictly at `0` gems & `0/7` secret unlocked
  *   - Zero system emojis, zero child-facing banned exam words, zero third-party IP
  */
 
-export type GemTypeId = 'emerald' | 'sapphire' | 'amber' | 'coral' | 'core';
+import type { SectorId } from '../types/game';
+
+export type BaseGemTypeId = 'emerald' | 'sapphire' | 'amber' | 'coral' | 'core';
+
+export type SecretGemTypeId =
+  | 'prism_violet'
+  | 'prism_gold'
+  | 'prism_obsidian'
+  | 'prism_rose'
+  | 'prism_jade'
+  | 'prism_platinum'
+  | 'prism_aurora';
+
+export type GemTypeId = BaseGemTypeId | SecretGemTypeId;
 
 export type NonVocabGemSource = 'grammar' | 'listening' | 'reading' | 'writing' | 'unit_exam';
 
@@ -31,7 +45,11 @@ export type GemExchangeEffectType =
   | 'delta_skin'
   | 'weapon_charm'
   | 'unlock_weapon'
-  | 'mythic_excalibur';
+  | 'mythic_excalibur'
+  | 'secret_rifle'
+  | 'solar_upgrade'
+  | 'obsidian_bundle'
+  | 'aurora_mythic_set';
 
 export interface GemSpec {
   id: GemTypeId;
@@ -45,6 +63,12 @@ export interface GemSpec {
   mpSourceLabel: string;
   sourceRoute: 'grammar' | 'listening' | 'reading' | 'writing' | 'unit_exam';
   description: string;
+  tier: 'base' | 'secret';
+  requiredUnitClears: number;
+  requiredAceUnits?: number;
+  rarityLabel: string;
+  unlockHint: string;
+  mpUnlockHint: string;
 }
 
 export interface GemBalance {
@@ -53,6 +77,13 @@ export interface GemBalance {
   amber: number;
   coral: number;
   core: number;
+  prism_violet: number;
+  prism_gold: number;
+  prism_obsidian: number;
+  prism_rose: number;
+  prism_jade: number;
+  prism_platinum: number;
+  prism_aurora: number;
 }
 
 export interface GemExchangeItemSpec {
@@ -73,19 +104,43 @@ export interface GemVaultData {
   totalEarned: number;
   totalRedeemedCount: number;
   redeemedItemIds: string[];
+  clearedUnitSectors: SectorId[];
+  aceUnitSectors: SectorId[];
+  unlockedSecretGemIds: GemTypeId[];
   recentLog: Array<{ at: number; type: 'earn' | 'redeem' | 'synth'; label: string }>;
+}
+
+export interface NextLockedSecretGemInfo {
+  spec: GemSpec;
+  currentClears: number;
+  neededClears: number;
 }
 
 export const GEM_STORAGE_PREFIX = 'apex_gem_vault_v22_';
 
 export const GEM_MATRIX_IMAGE = './assets/gems/gem_prism_matrix.webp';
 
-export const GEM_ORDER: readonly GemTypeId[] = [
+export const BASE_GEM_ORDER = [
   'emerald',
   'sapphire',
   'amber',
   'coral',
   'core',
+] as const;
+
+export const SECRET_GEM_ORDER = [
+  'prism_violet',
+  'prism_gold',
+  'prism_obsidian',
+  'prism_rose',
+  'prism_jade',
+  'prism_platinum',
+  'prism_aurora',
+] as const;
+
+export const GEM_ORDER: readonly GemTypeId[] = [
+  ...BASE_GEM_ORDER,
+  ...SECRET_GEM_ORDER,
 ] as const;
 
 export const CORE_SYNTH_COST: Readonly<Partial<GemBalance>> = {
@@ -95,7 +150,11 @@ export const CORE_SYNTH_COST: Readonly<Partial<GemBalance>> = {
   coral: 2,
 } as const;
 
+const VALID_SECTORS = new Set<string>(['G7', 'U1', 'U2', 'U3', 'U4', 'U5', 'U6', 'U7', 'U8']);
+const SECRET_GEM_SET = new Set<string>(SECRET_GEM_ORDER);
+
 export const GEM_SPECS: Record<GemTypeId, GemSpec> = {
+  // ==================== 5 BASE NON-VOCABULARY GEMS ====================
   emerald: {
     id: 'emerald',
     name: '翠棱语法晶',
@@ -108,6 +167,11 @@ export const GEM_SPECS: Record<GemTypeId, GemSpec> = {
     mpSourceLabel: '句法构装工坊 · 拼句与修复',
     sourceRoute: 'grammar',
     description: '由语法工坊与句法重构专属产出，磨砂翡翠棱体封存严密句型逻辑。',
+    tier: 'base',
+    requiredUnitClears: 0,
+    rarityLabel: '精工棱晶',
+    unlockHint: '完成语法构装、拼句或修复训练即刻获取',
+    mpUnlockHint: '完成句法构装、拼句或修复训练即刻获取',
   },
   sapphire: {
     id: 'sapphire',
@@ -121,6 +185,11 @@ export const GEM_SPECS: Record<GemTypeId, GemSpec> = {
     mpSourceLabel: '声呐四步精听 · 信号词抓听',
     sourceRoute: 'listening',
     description: '由真人神经语音精听与信号词抓捕产出，钛环声波折射精准听辨力。',
+    tier: 'base',
+    requiredUnitClears: 0,
+    rarityLabel: '精工棱晶',
+    unlockHint: '完成声呐精听或信号词抓听训练即刻获取',
+    mpUnlockHint: '完成声呐精听或信号词抓听训练即刻获取',
   },
   amber: {
     id: 'amber',
@@ -134,6 +203,11 @@ export const GEM_SPECS: Record<GemTypeId, GemSpec> = {
     mpSourceLabel: '语篇密文 · 双篇信息研判',
     sourceRoute: 'reading',
     description: '由完形密文与深度阅读理解产出，双棱咬合映射上下文推理准度。',
+    tier: 'base',
+    requiredUnitClears: 0,
+    rarityLabel: '精工棱晶',
+    unlockHint: '完成完形密文或双篇情报研判即刻获取',
+    mpUnlockHint: '完成语篇密文或双篇信息研判即刻获取',
   },
   coral: {
     id: 'coral',
@@ -147,6 +221,11 @@ export const GEM_SPECS: Record<GemTypeId, GemSpec> = {
     mpSourceLabel: '五句成文 · 星际电报表达',
     sourceRoute: 'writing',
     description: '由五句引导成文与地道表达产出，珊瑚三棱与黄铜微调刻度凝聚输出实力。',
+    tier: 'base',
+    requiredUnitClears: 0,
+    rarityLabel: '精工棱晶',
+    unlockHint: '完成五句成文或战地电报训练即刻获取',
+    mpUnlockHint: '完成五句成文或星际电报训练即刻获取',
   },
   core: {
     id: 'core',
@@ -160,6 +239,140 @@ export const GEM_SPECS: Record<GemTypeId, GemSpec> = {
     mpSourceLabel: '六幕单元全通 · 四晶共鸣合成',
     sourceRoute: 'unit_exam',
     description: '最高阶二十面体冰蓝星核，仅通过六幕单元总攻达标或四色棱晶共鸣合成。',
+    tier: 'base',
+    requiredUnitClears: 0,
+    rarityLabel: '核心结晶',
+    unlockHint: '达标通关六幕单元总攻或消耗四色棱晶各 2 枚合成',
+    mpUnlockHint: '达标通关六幕单元行动或消耗四色棱晶各 2 枚合成',
+  },
+
+  // ==================== 7 HIDDEN / SEALED SECRET GEMS (UNIT ASSAULT ONLY) ====================
+  prism_violet: {
+    id: 'prism_violet',
+    name: '星渊紫晶棱',
+    mpName: '星渊紫棱晶',
+    enSubtitle: 'NEBULA VIOLET TITANIUM PRISM',
+    accentHex: '#A855F7',
+    image: './assets/gems/gem_prism_violet.webp',
+    source: 'unit_exam',
+    sourceLabel: '首战收复 · 六幕单元总攻密档',
+    mpSourceLabel: '首战收复 · 六幕单元行动密档',
+    sourceRoute: 'unit_exam',
+    description: '封存于首座战区总攻金库的紫曜磨砂棱晶，记录首次全六幕胜利坐标。',
+    tier: 'secret',
+    requiredUnitClears: 1,
+    rarityLabel: '绝密',
+    unlockHint: '完成任意 1 个战区「六幕总攻行动」达标解密',
+    mpUnlockHint: '完成任意 1 个星区「六幕完整行动」达标解密',
+  },
+  prism_gold: {
+    id: 'prism_gold',
+    name: '日冕曜金体',
+    mpName: '日冕曜金晶',
+    enSubtitle: 'SOLAR CROWN TITANIUM OCTAHEDRON',
+    accentHex: '#EAB308',
+    image: './assets/gems/gem_prism_gold.webp',
+    source: 'unit_exam',
+    sourceLabel: '双区收复 · 六幕单元总攻密档',
+    mpSourceLabel: '双区收复 · 六幕单元行动密档',
+    sourceRoute: 'unit_exam',
+    description: '双战区收复后方能启封的日冕曜金八面体，内置拉丝钛金光圈环。',
+    tier: 'secret',
+    requiredUnitClears: 2,
+    rarityLabel: '绝密',
+    unlockHint: '累计收复 2 个战区「六幕总攻行动」解密',
+    mpUnlockHint: '累计收复 2 个星区「六幕完整行动」解密',
+  },
+  prism_obsidian: {
+    id: 'prism_obsidian',
+    name: '玄曜黑钛核',
+    mpName: '玄曜黑钛晶',
+    enSubtitle: 'OBSIDIAN CARBON CORE MATRIX',
+    accentHex: '#94A3B8',
+    image: './assets/gems/gem_prism_obsidian.webp',
+    source: 'unit_exam',
+    sourceLabel: '三区收复 · 六幕单元总攻密档',
+    mpSourceLabel: '三区收复 · 六幕单元行动密档',
+    sourceRoute: 'unit_exam',
+    description: '航天级哑光玄黑玻璃与精密钛骨融合，仅授予三区总攻突破者。',
+    tier: 'secret',
+    requiredUnitClears: 3,
+    rarityLabel: '稀世',
+    unlockHint: '累计收复 3 个战区「六幕总攻行动」解密',
+    mpUnlockHint: '累计收复 3 个星区「六幕完整行动」解密',
+  },
+  prism_rose: {
+    id: 'prism_rose',
+    name: '蔷薇晶镜簇',
+    mpName: '蔷薇微光簇',
+    enSubtitle: 'ROSE QUARTZ OPTICAL CLUSTER',
+    accentHex: '#F472B6',
+    image: './assets/gems/gem_prism_rose.webp',
+    source: 'unit_exam',
+    sourceLabel: '半程收复 · 六幕单元总攻密档',
+    mpSourceLabel: '半程收复 · 六幕单元行动密档',
+    sourceRoute: 'unit_exam',
+    description: '半程四大战区全线达标方能解密的玫瑰石英光簇，铭刻稳健积累。',
+    tier: 'secret',
+    requiredUnitClears: 4,
+    rarityLabel: '稀世',
+    unlockHint: '累计收复 4 个战区「六幕总攻行动」解密',
+    mpUnlockHint: '累计收复 4 个星区「六幕完整行动」解密',
+  },
+  prism_jade: {
+    id: 'prism_jade',
+    name: '苍翠玉髓塔',
+    mpName: '苍翠星髓塔',
+    enSubtitle: 'IMPERIAL JADE PRECISION SPIRE',
+    accentHex: '#14B8A6',
+    image: './assets/gems/gem_prism_jade.webp',
+    source: 'unit_exam',
+    sourceLabel: '五区收复 · 六幕单元总攻密档',
+    mpSourceLabel: '五区收复 · 六幕单元行动密档',
+    sourceRoute: 'unit_exam',
+    description: '五座战区收复后现身的苍翠玉髓阶梯尖塔，见证听读写全面均衡。',
+    tier: 'secret',
+    requiredUnitClears: 5,
+    rarityLabel: '传说',
+    unlockHint: '累计收复 5 个战区「六幕总攻行动」解密',
+    mpUnlockHint: '累计收复 5 个星区「六幕完整行动」解密',
+  },
+  prism_platinum: {
+    id: 'prism_platinum',
+    name: '铂穹镜面锥',
+    mpName: '铂穹折射锥',
+    enSubtitle: 'PLATINUM DOME SPECULAR CONE',
+    accentHex: '#E2E8F0',
+    image: './assets/gems/gem_prism_platinum.webp',
+    source: 'unit_exam',
+    sourceLabel: '六区收复 · 六幕单元总攻密档',
+    mpSourceLabel: '六区收复 · 六幕单元行动密档',
+    sourceRoute: 'unit_exam',
+    description: '六大战区收复解锁的镜面铂金折射锥，象征全册冲刺前的王牌锋芒。',
+    tier: 'secret',
+    requiredUnitClears: 6,
+    rarityLabel: '传说',
+    unlockHint: '累计收复 6 个战区「六幕总攻行动」解密',
+    mpUnlockHint: '累计收复 6 个星区「六幕完整行动」解密',
+  },
+  prism_aurora: {
+    id: 'prism_aurora',
+    name: '极光终焉棱',
+    mpName: '极光终焉晶',
+    enSubtitle: 'AURORA APEX CHROMATIC PRISM',
+    accentHex: '#38BDF8',
+    image: './assets/gems/gem_prism_aurora.webp',
+    source: 'unit_exam',
+    sourceLabel: '全图收复 / 三冠王牌 · 终极密档',
+    mpSourceLabel: '全区收复 / 三冠王牌 · 终极密档',
+    sourceRoute: 'unit_exam',
+    description: '折射全光谱极光的终极多面棱体，仅授予收复全部 8 个战区或三夺 95+ 王牌的指挥官。',
+    tier: 'secret',
+    requiredUnitClears: 8,
+    requiredAceUnits: 3,
+    rarityLabel: '神话',
+    unlockHint: '收复 8 个战区总攻（或累计 3 次 95+ 分王牌收复）解密',
+    mpUnlockHint: '收复 8 个星区行动（或累计 3 次 95+ 分王牌收复）解密',
   },
 };
 
@@ -248,16 +461,65 @@ export const GEM_EXCHANGE_CATALOG: readonly GemExchangeItemSpec[] = [
     badge: '终极殿堂',
     repeatable: false,
   },
+  // ==================== 4 SECRET-GEM MYTHIC EXCHANGE ITEMS ====================
+  {
+    id: 'gem_ex_secret_rifle',
+    name: '星渊紫晶 · 绝密武装直解',
+    mpName: '星渊紫晶 · 绝密解码器直解',
+    subtitle: '凭绝密紫晶直解高阶主战枪械并附赠 +1 阶精铸强化',
+    mpSubtitle: '凭绝密紫晶直解高阶星能解码器并附赠 +1 阶超频增幅',
+    effectType: 'secret_rifle',
+    cost: { prism_violet: 2, emerald: 2 },
+    accentHex: '#A855F7',
+    badge: '绝密武装',
+    repeatable: true,
+  },
+  {
+    id: 'gem_ex_solar_upgrade',
+    name: '日冕曜金 · 双阶超频精铸',
+    mpName: '日冕曜金 · 双阶星能超频',
+    subtitle: '以曜金与紫晶驱动连升 +2 阶主战装备火力，横扫沙箱 BOSS',
+    mpSubtitle: '以曜金与紫晶驱动连升 +2 阶星能解码器解析倍率',
+    effectType: 'solar_upgrade',
+    cost: { prism_gold: 1, prism_violet: 1, amber: 2 },
+    accentHex: '#EAB308',
+    badge: '曜金超频',
+    repeatable: true,
+  },
+  {
+    id: 'gem_ex_obsidian_bundle',
+    name: '玄曜黑钛 · 指挥官重装补给包',
+    mpName: '玄曜黑钛 · 指挥官星域礼匣',
+    subtitle: '含星穹密匙 ×4 + 全套战术道具 ×4 + 60 行动燃料',
+    mpSubtitle: '含星穹密匙 ×4 + 全套星能模组 ×4 + 60 星域能源',
+    effectType: 'obsidian_bundle',
+    cost: { prism_obsidian: 1, prism_rose: 1, core: 1 },
+    accentHex: '#94A3B8',
+    badge: '黑钛重装',
+    repeatable: true,
+  },
+  {
+    id: 'gem_ex_aurora_mythic',
+    name: '极光穹顶 · 神话全套终极典藏',
+    mpName: '极光穹顶 · 星域神话典藏套',
+    subtitle: '汇聚苍翠、铂穹与极光三大秘晶，一键解锁传说涂装 + 挂件 + 密匙 ×6',
+    mpSubtitle: '汇聚苍翠、铂穹与极光三大秘晶，一键解锁终极外观 + 挂饰 + 密匙 ×6',
+    effectType: 'aurora_mythic_set',
+    cost: { prism_jade: 1, prism_platinum: 1, prism_aurora: 1, core: 2 },
+    accentHex: '#38BDF8',
+    badge: '极光神话',
+    repeatable: false,
+  },
 ] as const;
 
-const SOURCE_TO_GEM: Record<Exclude<NonVocabGemSource, 'unit_exam'>, GemTypeId> = {
+const SOURCE_TO_GEM: Record<Exclude<NonVocabGemSource, 'unit_exam'>, BaseGemTypeId> = {
   grammar: 'emerald',
   listening: 'sapphire',
   reading: 'amber',
   writing: 'coral',
 };
 
-const MAX_RECENT_LOG = 24;
+const MAX_RECENT_LOG = 32;
 
 function sanitizeAccountId(accountId: string): string {
   return (accountId || 'default').trim().toLowerCase() || 'default';
@@ -268,7 +530,20 @@ function storageKeyFor(accountId: string): string {
 }
 
 function emptyBalance(): GemBalance {
-  return { emerald: 0, sapphire: 0, amber: 0, coral: 0, core: 0 };
+  return {
+    emerald: 0,
+    sapphire: 0,
+    amber: 0,
+    coral: 0,
+    core: 0,
+    prism_violet: 0,
+    prism_gold: 0,
+    prism_obsidian: 0,
+    prism_rose: 0,
+    prism_jade: 0,
+    prism_platinum: 0,
+    prism_aurora: 0,
+  };
 }
 
 function sanitizeBalance(raw: Partial<GemBalance> | null | undefined): GemBalance {
@@ -278,29 +553,114 @@ function sanitizeBalance(raw: Partial<GemBalance> | null | undefined): GemBalanc
     amber: Math.max(0, Math.floor(Number(raw?.amber) || 0)),
     coral: Math.max(0, Math.floor(Number(raw?.coral) || 0)),
     core: Math.max(0, Math.floor(Number(raw?.core) || 0)),
+    prism_violet: Math.max(0, Math.floor(Number(raw?.prism_violet) || 0)),
+    prism_gold: Math.max(0, Math.floor(Number(raw?.prism_gold) || 0)),
+    prism_obsidian: Math.max(0, Math.floor(Number(raw?.prism_obsidian) || 0)),
+    prism_rose: Math.max(0, Math.floor(Number(raw?.prism_rose) || 0)),
+    prism_jade: Math.max(0, Math.floor(Number(raw?.prism_jade) || 0)),
+    prism_platinum: Math.max(0, Math.floor(Number(raw?.prism_platinum) || 0)),
+    prism_aurora: Math.max(0, Math.floor(Number(raw?.prism_aurora) || 0)),
   };
+}
+
+function sanitizeSectors(raw: unknown): SectorId[] {
+  if (!Array.isArray(raw)) return [];
+  const out: SectorId[] = [];
+  const seen = new Set<string>();
+  for (const s of raw) {
+    if (typeof s !== 'string') continue;
+    const up = s.trim().toUpperCase();
+    if (VALID_SECTORS.has(up) && !seen.has(up)) {
+      seen.add(up);
+      out.push(up as SectorId);
+    }
+  }
+  return out;
+}
+
+function sanitizeSecretIds(raw: unknown): GemTypeId[] {
+  if (!Array.isArray(raw)) return [];
+  const out: GemTypeId[] = [];
+  const seen = new Set<string>();
+  for (const id of raw) {
+    if (typeof id === 'string' && SECRET_GEM_SET.has(id) && !seen.has(id)) {
+      seen.add(id);
+      out.push(id as GemTypeId);
+    }
+  }
+  return out;
+}
+
+function computeEligibleSecretIds(
+  clearedUnitSectors: readonly SectorId[],
+  aceUnitSectors: readonly SectorId[],
+  existingUnlocked: readonly GemTypeId[]
+): { allUnlocked: GemTypeId[]; newlyDecrypted: GemSpec[] } {
+  const prevSet = new Set<GemTypeId>(existingUnlocked);
+  const nextSet = new Set<GemTypeId>(existingUnlocked);
+  const newlyDecrypted: GemSpec[] = [];
+  const clearCount = clearedUnitSectors.length;
+  const aceCount = aceUnitSectors.length;
+
+  for (const id of SECRET_GEM_ORDER) {
+    const spec = GEM_SPECS[id];
+    const meetsClears = clearCount >= spec.requiredUnitClears;
+    const meetsAce =
+      typeof spec.requiredAceUnits === 'number' && aceCount >= spec.requiredAceUnits;
+    if (meetsClears || meetsAce) {
+      if (!prevSet.has(id)) {
+        newlyDecrypted.push(spec);
+      }
+      nextSet.add(id);
+    }
+  }
+
+  const allUnlocked = SECRET_GEM_ORDER.filter((id) => nextSet.has(id));
+  return { allUnlocked, newlyDecrypted };
 }
 
 function createInitialGemVault(accountId: string): GemVaultData {
   const safeId = sanitizeAccountId(accountId);
+  // Strict isolation: 'test' seeds 2/7 secret gems decrypted + 5/7 visibly SEALED (total 16 gems)
   if (safeId === 'test') {
     const now = Date.now();
     return {
-      balances: { emerald: 4, sapphire: 3, amber: 3, coral: 2, core: 1 },
-      totalEarned: 13,
+      balances: {
+        emerald: 4,
+        sapphire: 3,
+        amber: 3,
+        coral: 2,
+        core: 1,
+        prism_violet: 2,
+        prism_gold: 1,
+        prism_obsidian: 0,
+        prism_rose: 0,
+        prism_jade: 0,
+        prism_platinum: 0,
+        prism_aurora: 0,
+      },
+      totalEarned: 16,
       totalRedeemedCount: 0,
       redeemedItemIds: [],
+      clearedUnitSectors: ['U1', 'U2'],
+      aceUnitSectors: ['U1'],
+      unlockedSecretGemIds: ['prism_violet', 'prism_gold'],
       recentLog: [
+        { at: now - 1_800_000, type: 'earn', label: '解密绝密宝石 · 日冕曜金体 (+1)' },
         { at: now - 3_600_000, type: 'earn', label: '六幕单元总攻通关 · +1 天枢核心冰晶' },
         { at: now - 7_200_000, type: 'earn', label: '语法构装工坊 · +2 翠棱语法晶' },
       ],
     };
   }
+  // 'cc', 'aaa', and all fresh accounts start strictly at 0 gems & 0/7 secret unlocked!
   return {
     balances: emptyBalance(),
     totalEarned: 0,
     totalRedeemedCount: 0,
     redeemedItemIds: [],
+    clearedUnitSectors: [],
+    aceUnitSectors: [],
+    unlockedSecretGemIds: [],
     recentLog: [],
   };
 }
@@ -324,6 +684,15 @@ export function loadGemVault(accountId: string): GemVaultData {
         )
       : [];
 
+    const clearedUnitSectors = sanitizeSectors(parsed.clearedUnitSectors);
+    const aceUnitSectors = sanitizeSectors(parsed.aceUnitSectors);
+    const parsedSecrets = sanitizeSecretIds(parsed.unlockedSecretGemIds);
+    const { allUnlocked } = computeEligibleSecretIds(
+      clearedUnitSectors,
+      aceUnitSectors,
+      parsedSecrets
+    );
+
     const recentLog = Array.isArray(parsed.recentLog)
       ? parsed.recentLog
           .filter(
@@ -341,6 +710,9 @@ export function loadGemVault(accountId: string): GemVaultData {
       totalEarned: Math.max(0, Math.floor(Number(parsed.totalEarned) || 0)),
       totalRedeemedCount: Math.max(0, Math.floor(Number(parsed.totalRedeemedCount) || 0)),
       redeemedItemIds,
+      clearedUnitSectors,
+      aceUnitSectors,
+      unlockedSecretGemIds: allUnlocked,
       recentLog,
     };
   } catch {
@@ -351,17 +723,99 @@ export function loadGemVault(accountId: string): GemVaultData {
 export function saveGemVault(accountId: string, data: GemVaultData): void {
   try {
     if (typeof window === 'undefined' || !window.localStorage) return;
+    const clearedUnitSectors = sanitizeSectors(data.clearedUnitSectors);
+    const aceUnitSectors = sanitizeSectors(data.aceUnitSectors);
+    const { allUnlocked } = computeEligibleSecretIds(
+      clearedUnitSectors,
+      aceUnitSectors,
+      sanitizeSecretIds(data.unlockedSecretGemIds)
+    );
     const clean: GemVaultData = {
       balances: sanitizeBalance(data.balances),
       totalEarned: Math.max(0, Math.floor(data.totalEarned || 0)),
       totalRedeemedCount: Math.max(0, Math.floor(data.totalRedeemedCount || 0)),
       redeemedItemIds: Array.from(new Set(data.redeemedItemIds || [])),
+      clearedUnitSectors,
+      aceUnitSectors,
+      unlockedSecretGemIds: allUnlocked,
       recentLog: (data.recentLog || []).slice(0, MAX_RECENT_LOG),
     };
     window.localStorage.setItem(storageKeyFor(accountId), JSON.stringify(clean));
   } catch {
     // Ignore storage quota or private-mode restrictions cleanly
   }
+}
+
+export function isGemUnlocked(gemId: GemTypeId, vault: GemVaultData): boolean {
+  const spec = GEM_SPECS[gemId];
+  if (!spec) return false;
+  if (spec.tier === 'base') return true;
+  if (vault.unlockedSecretGemIds.includes(gemId)) return true;
+  if (vault.clearedUnitSectors.length >= spec.requiredUnitClears) return true;
+  if (
+    typeof spec.requiredAceUnits === 'number' &&
+    vault.aceUnitSectors.length >= spec.requiredAceUnits
+  ) {
+    return true;
+  }
+  return false;
+}
+
+export function syncGemUnlocksFromUnitClears(
+  accountId: string,
+  clearedSectors: SectorId[],
+  aceSectors: SectorId[] = []
+): { vault: GemVaultData; newlyDecrypted: GemSpec[] } {
+  const prev = loadGemVault(accountId);
+  const mergedCleared = sanitizeSectors([...prev.clearedUnitSectors, ...clearedSectors]);
+  const mergedAce = sanitizeSectors([...prev.aceUnitSectors, ...aceSectors]);
+  const { allUnlocked, newlyDecrypted } = computeEligibleSecretIds(
+    mergedCleared,
+    mergedAce,
+    prev.unlockedSecretGemIds
+  );
+
+  const changed =
+    newlyDecrypted.length > 0 ||
+    mergedCleared.length !== prev.clearedUnitSectors.length ||
+    mergedAce.length !== prev.aceUnitSectors.length;
+
+  if (!changed) {
+    return { vault: prev, newlyDecrypted: [] };
+  }
+
+  const now = Date.now();
+  const decryptLogs = newlyDecrypted.map((spec) => ({
+    at: now,
+    type: 'earn' as const,
+    label: `密档解密 · ${spec.name}`,
+  }));
+
+  const nextVault: GemVaultData = {
+    ...prev,
+    clearedUnitSectors: mergedCleared,
+    aceUnitSectors: mergedAce,
+    unlockedSecretGemIds: allUnlocked,
+    recentLog: [...decryptLogs, ...prev.recentLog].slice(0, MAX_RECENT_LOG),
+  };
+  saveGemVault(accountId, nextVault);
+  return { vault: nextVault, newlyDecrypted };
+}
+
+export function getNextLockedSecretGem(accountId: string): NextLockedSecretGemInfo | null {
+  const vault = loadGemVault(accountId);
+  const currentClears = vault.clearedUnitSectors.length;
+  for (const id of SECRET_GEM_ORDER) {
+    if (!isGemUnlocked(id, vault)) {
+      const spec = GEM_SPECS[id];
+      return {
+        spec,
+        currentClears,
+        neededClears: spec.requiredUnitClears,
+      };
+    }
+  }
+  return null;
 }
 
 export function canAffordGemCost(balances: GemBalance, cost: Partial<GemBalance>): boolean {
@@ -382,10 +836,30 @@ export function getGemSummary(accountId: string): {
   redeemedItemIds: string[];
   canSynthesizeCore: boolean;
   recentLog: GemVaultData['recentLog'];
+  unlockedSecretGemIds: GemTypeId[];
+  unlockedSecretCount: number;
+  totalSecretCount: number;
+  clearedUnitCount: number;
+  nextLockedSecret: NextLockedSecretGemInfo | null;
 } {
   const vault = loadGemVault(accountId);
   const b = vault.balances;
-  const totalCount = b.emerald + b.sapphire + b.amber + b.coral + b.core;
+  const totalCount = GEM_ORDER.reduce((sum, id) => sum + (b[id] || 0), 0);
+  const unlockedSecretGemIds = SECRET_GEM_ORDER.filter((id) => isGemUnlocked(id, vault));
+  const currentClears = vault.clearedUnitSectors.length;
+  let nextLockedSecret: NextLockedSecretGemInfo | null = null;
+  for (const id of SECRET_GEM_ORDER) {
+    if (!isGemUnlocked(id, vault)) {
+      const spec = GEM_SPECS[id];
+      nextLockedSecret = {
+        spec,
+        currentClears,
+        neededClears: spec.requiredUnitClears,
+      };
+      break;
+    }
+  }
+
   return {
     balances: { ...b },
     totalCount,
@@ -394,44 +868,89 @@ export function getGemSummary(accountId: string): {
     redeemedItemIds: [...vault.redeemedItemIds],
     canSynthesizeCore: canAffordGemCost(b, CORE_SYNTH_COST),
     recentLog: [...vault.recentLog],
+    unlockedSecretGemIds,
+    unlockedSecretCount: unlockedSecretGemIds.length,
+    totalSecretCount: SECRET_GEM_ORDER.length,
+    clearedUnitCount: currentClears,
+    nextLockedSecret,
   };
 }
 
 /**
  * Awards frosted-glass & titanium gems STRICTLY from non-vocabulary learning sources.
  * Pure vocabulary actions are excluded at the TypeScript type boundary (`NonVocabGemSource`).
+ * Passing a Unit 6-Act Total Assault (`source === 'unit_exam'` & `isUnitPassJackpot`) also
+ * decrypts eligible hidden Secret Gems and awards `+1` of each newly decrypted secret gem!
  */
 export function awardNonVocabGem(
   accountId: string,
   source: NonVocabGemSource,
-  opts?: { count?: number; isUnitPassJackpot?: boolean }
+  opts?: {
+    count?: number;
+    isUnitPassJackpot?: boolean;
+    sectorId?: SectorId;
+    scorePct?: number;
+    trueMasteryBonus?: boolean;
+  }
 ): {
   awarded: Partial<GemBalance>;
   totalAdded: number;
   primarySpec: GemSpec;
   vault: GemVaultData;
+  newlyDecrypted: GemSpec[];
 } {
   const prev = loadGemVault(accountId);
   const nextBalances: GemBalance = { ...prev.balances };
   const awarded: Partial<GemBalance> = {};
+  let nextCleared = [...prev.clearedUnitSectors];
+  let nextAce = [...prev.aceUnitSectors];
+  let nextUnlockedSecrets = [...prev.unlockedSecretGemIds];
+  let newlyDecrypted: GemSpec[] = [];
   let primarySpec: GemSpec;
   let logLabel: string;
 
   if (source === 'unit_exam' && opts?.isUnitPassJackpot) {
-    awarded.core = 1;
+    if (opts.sectorId && VALID_SECTORS.has(opts.sectorId)) {
+      nextCleared = sanitizeSectors([...nextCleared, opts.sectorId]);
+      if ((opts.scorePct ?? 0) >= 95) {
+        nextAce = sanitizeSectors([...nextAce, opts.sectorId]);
+      }
+    }
+    const sync = computeEligibleSecretIds(nextCleared, nextAce, nextUnlockedSecrets);
+    nextUnlockedSecrets = sync.allUnlocked;
+    newlyDecrypted = sync.newlyDecrypted;
+
+    awarded.core = 1 + (opts.trueMasteryBonus ? 1 : 0);
     awarded.emerald = 2;
     awarded.sapphire = 2;
     awarded.amber = 2;
     awarded.coral = 2;
-    nextBalances.core += 1;
+    nextBalances.core += awarded.core;
     nextBalances.emerald += 2;
     nextBalances.sapphire += 2;
     nextBalances.amber += 2;
     nextBalances.coral += 2;
-    primarySpec = GEM_SPECS.core;
-    logLabel = '六幕单元总攻达标 · +1 天枢核心冰晶 + 四色棱晶各 2 枚';
+
+    if (newlyDecrypted.length > 0) {
+      for (const sec of newlyDecrypted) {
+        awarded[sec.id] = (awarded[sec.id] || 0) + 1;
+        nextBalances[sec.id] += 1;
+      }
+      primarySpec = newlyDecrypted[newlyDecrypted.length - 1];
+      logLabel = `六幕单元总攻达标 · 解密「${primarySpec.name}」+ 天枢冰晶与四色棱晶`;
+    } else {
+      // Repeat clear bonus: +1 of the highest unlocked secret gem if at least 1 is decrypted
+      if (nextUnlockedSecrets.length > 0) {
+        const highestSecret = nextUnlockedSecrets[nextUnlockedSecrets.length - 1];
+        awarded[highestSecret] = (awarded[highestSecret] || 0) + 1;
+        nextBalances[highestSecret] += 1;
+      }
+      primarySpec = GEM_SPECS.core;
+      logLabel = '六幕单元总攻达标 · +1 天枢核心冰晶 + 四色棱晶各 2 枚';
+    }
   } else {
-    const safeCount = Math.max(1, Math.min(20, Math.floor(opts?.count ?? 1)));
+    const safeCount =
+      Math.max(1, Math.min(20, Math.floor(opts?.count ?? 1))) + (opts?.trueMasteryBonus ? 1 : 0);
     const gemId: GemTypeId = source === 'unit_exam' ? 'core' : SOURCE_TO_GEM[source];
     awarded[gemId] = safeCount;
     nextBalances[gemId] += safeCount;
@@ -446,6 +965,9 @@ export function awardNonVocabGem(
     totalEarned: prev.totalEarned + totalAdded,
     totalRedeemedCount: prev.totalRedeemedCount,
     redeemedItemIds: [...prev.redeemedItemIds],
+    clearedUnitSectors: nextCleared,
+    aceUnitSectors: nextAce,
+    unlockedSecretGemIds: nextUnlockedSecrets,
     recentLog: [
       { at: Date.now(), type: 'earn' as const, label: logLabel },
       ...prev.recentLog,
@@ -453,7 +975,7 @@ export function awardNonVocabGem(
   };
 
   saveGemVault(accountId, nextVault);
-  return { awarded, totalAdded, primarySpec, vault: nextVault };
+  return { awarded, totalAdded, primarySpec, vault: nextVault, newlyDecrypted };
 }
 
 /**
@@ -472,7 +994,7 @@ export function redeemGemItem(
     return { ok: false, reason: '该传说典藏装备已收入囊中，无需重复兑换', item, vault: prev };
   }
   if (!canAffordGemCost(prev.balances, item.cost)) {
-    return { ok: false, reason: '所需钛金宝石不足，完成语法/听力/阅读/写作任务即可获取', item, vault: prev };
+    return { ok: false, reason: '所需钛金宝石不足，完成语法/听力/阅读/写作或六幕总攻即可获取', item, vault: prev };
   }
 
   const nextBalances: GemBalance = { ...prev.balances };
@@ -490,6 +1012,9 @@ export function redeemGemItem(
     totalEarned: prev.totalEarned,
     totalRedeemedCount: prev.totalRedeemedCount + 1,
     redeemedItemIds: nextRedeemedIds,
+    clearedUnitSectors: [...prev.clearedUnitSectors],
+    aceUnitSectors: [...prev.aceUnitSectors],
+    unlockedSecretGemIds: [...prev.unlockedSecretGemIds],
     recentLog: [
       { at: Date.now(), type: 'redeem' as const, label: `兑换装备 · ${item.name}` },
       ...prev.recentLog,
@@ -519,6 +1044,7 @@ export function synthesizeCoreGem(accountId: string): {
   }
 
   const nextBalances: GemBalance = {
+    ...prev.balances,
     emerald: prev.balances.emerald - 2,
     sapphire: prev.balances.sapphire - 2,
     amber: prev.balances.amber - 2,
@@ -531,6 +1057,9 @@ export function synthesizeCoreGem(accountId: string): {
     totalEarned: prev.totalEarned + 1,
     totalRedeemedCount: prev.totalRedeemedCount,
     redeemedItemIds: [...prev.redeemedItemIds],
+    clearedUnitSectors: [...prev.clearedUnitSectors],
+    aceUnitSectors: [...prev.aceUnitSectors],
+    unlockedSecretGemIds: [...prev.unlockedSecretGemIds],
     recentLog: [
       { at: Date.now(), type: 'synth' as const, label: '四晶共鸣合成 · +1 天枢核心冰晶' },
       ...prev.recentLog,

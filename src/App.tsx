@@ -93,6 +93,7 @@ import {
   awardNonVocabGem,
   getGemSummary,
   redeemGemItem,
+  syncGemUnlocksFromUnitClears,
   synthesizeCoreGem,
   type GemExchangeItemSpec,
   type NonVocabGemSource,
@@ -616,23 +617,68 @@ export function App() {
   const grantNonVocabGems = useCallback(
     (
       source: NonVocabGemSource,
-      opts?: { count?: number; isUnitPassJackpot?: boolean; silentToast?: boolean }
+      opts?: {
+        count?: number;
+        isUnitPassJackpot?: boolean;
+        sectorId?: SectorId;
+        scorePct?: number;
+        silentToast?: boolean;
+      }
     ) => {
-      if (!accountId) return;
-      const res = awardNonVocabGem(accountId, source, opts);
+      if (!accountId) return null;
+      const res = awardNonVocabGem(accountId, source, {
+        count: opts?.count,
+        isUnitPassJackpot: opts?.isUnitPassJackpot,
+        sectorId: opts?.sectorId,
+        scorePct: opts?.scorePct,
+      });
       setGemVaultTick((t) => t + 1);
       SFX.gemDrop();
-      if (!opts?.silentToast && res.totalAdded > 0) {
-        const gemName = isWeChatMpLearningMode() ? res.primarySpec.mpName : res.primarySpec.name;
+      const mpMode = isWeChatMpLearningMode();
+      if (res.newlyDecrypted.length > 0) {
+        const names = res.newlyDecrypted
+          .map((spec) => (mpMode ? spec.mpName : spec.name))
+          .join('、');
+        showToast(`绝密宝石已解密：${names}（+1 已入库，可前往宝石库兑换传奇装备！）`);
+      } else if (!opts?.silentToast && res.totalAdded > 0) {
+        const gemName = mpMode ? res.primarySpec.mpName : res.primarySpec.name;
         showToast(
           opts?.isUnitPassJackpot
             ? '六幕总攻宝石大奖！天枢核心冰晶 +1 · 四维钛金棱镜各 +2'
             : `非单词专项奖励：${gemName} +${res.totalAdded}`
         );
       }
+      return res;
     },
     [accountId, showToast]
   );
+
+  // Retroactively decrypt hidden secret gems from previously cleared / ace units in tournamentState
+  useEffect(() => {
+    if (!accountId) return;
+    const validSectors = new Set<string>(['G7', 'U1', 'U2', 'U3', 'U4', 'U5', 'U6', 'U7', 'U8']);
+    const passThreshold = tournamentState.examConfig.passScoreThreshold || 90;
+    const clearedSectors: SectorId[] = [];
+    const aceSectors: SectorId[] = [];
+    for (const [uid, rec] of Object.entries(tournamentState.unitExamRecords || {})) {
+      if (!validSectors.has(uid) || !rec) continue;
+      if (rec.bestScore >= passThreshold || rec.passed) {
+        clearedSectors.push(uid as SectorId);
+      }
+      if (rec.bestScore >= 95) {
+        aceSectors.push(uid as SectorId);
+      }
+    }
+    if (clearedSectors.length === 0 && aceSectors.length === 0) return;
+    const synced = syncGemUnlocksFromUnitClears(accountId, clearedSectors, aceSectors);
+    if (synced.newlyDecrypted.length > 0) {
+      const tid = window.setTimeout(() => {
+        setGemVaultTick((t) => t + 1);
+      }, 0);
+      return () => window.clearTimeout(tid);
+    }
+    return undefined;
+  }, [accountId, tournamentState]);
 
   const handleRedeemGemItem = useCallback(
     (item: GemExchangeItemSpec): { ok: boolean; message: string } => {
@@ -770,6 +816,110 @@ export function App() {
             equippedSkin: targetId,
           }));
           rewardMessage = `神话终极涂装「${spec?.name || '圣光剑影'}」已永久解锁并装配！`;
+          break;
+        }
+        case 'secret_rifle': {
+          const lockedHighTier =
+            TACTICAL_WEAPONS.find(
+              (w) =>
+                !state.unlockedGear.includes(w.id) &&
+                (w.rarity === 'mythic' || w.rarity === 'legendary' || w.rarity === 'epic')
+            ) || TACTICAL_WEAPONS.find((w) => !state.unlockedGear.includes(w.id));
+          if (lockedHighTier) {
+            setState((prev) => ({
+              ...prev,
+              unlockedGear: prev.unlockedGear.includes(lockedHighTier.id)
+                ? prev.unlockedGear
+                : [...prev.unlockedGear, lockedHighTier.id],
+              equippedGear: { ...prev.equippedGear, weapon: lockedHighTier.id },
+              weaponLevels: {
+                ...prev.weaponLevels,
+                [lockedHighTier.id]: Math.max(prev.weaponLevels[lockedHighTier.id] || 1, 2),
+              },
+            }));
+            rewardMessage = mpMode
+              ? `绝密高阶星能器「${lockedHighTier.name}」已解锁并装配！`
+              : `绝密传奇名枪「${lockedHighTier.name}」已解锁并装配！`;
+          } else {
+            setState((prev) => ({
+              ...prev,
+              havocCoins: prev.havocCoins + 1200,
+              weaponLevels: {
+                ...prev.weaponLevels,
+                [prev.equippedGear.weapon]: Math.min(10, (prev.weaponLevels[prev.equippedGear.weapon] || 1) + 2),
+              },
+            }));
+            rewardMessage = '全高阶武器已齐备，当前主武跃升 +2 级并赠 +1,200 星盾币！';
+          }
+          break;
+        }
+        case 'solar_upgrade': {
+          const wpId = state.equippedGear.weapon;
+          const curLv = state.weaponLevels[wpId] || 1;
+          const nextLv = Math.min(10, curLv + 2);
+          setState((prev) => ({
+            ...prev,
+            weaponLevels: {
+              ...prev.weaponLevels,
+              [prev.equippedGear.weapon]: Math.min(10, (prev.weaponLevels[prev.equippedGear.weapon] || 1) + 2),
+            },
+          }));
+          rewardMessage = mpMode
+            ? `日冕超频成功！当前星能器跃升至 Lv.${nextLv}！`
+            : `日冕超频强铸成功！当前主武器直冲 Lv.${nextLv}（+2 级）！`;
+          break;
+        }
+        case 'obsidian_bundle': {
+          const nextSkin =
+            DELTA_SKINS.find(
+              (s) =>
+                s.id !== 'default' &&
+                s.id !== 'excalibur_angel' &&
+                s.id !== 'excalibur_demon' &&
+                !cosmetics.unlockedSkins.includes(s.id)
+            ) || DELTA_SKINS.find((s) => s.id !== 'default' && !cosmetics.unlockedSkins.includes(s.id));
+          const nextCharm = WEAPON_CHARMS.find(
+            (c) => c.id !== 'none' && !cosmetics.unlockedCharms.includes(c.id)
+          );
+          setCosmetics((prev) => ({
+            ...prev,
+            unlockedSkins:
+              nextSkin && !prev.unlockedSkins.includes(nextSkin.id)
+                ? [...prev.unlockedSkins, nextSkin.id]
+                : prev.unlockedSkins,
+            equippedSkin: nextSkin ? nextSkin.id : prev.equippedSkin,
+            unlockedCharms:
+              nextCharm && !prev.unlockedCharms.includes(nextCharm.id)
+                ? [...prev.unlockedCharms, nextCharm.id]
+                : prev.unlockedCharms,
+            equippedCharm: nextCharm ? nextCharm.id : prev.equippedCharm,
+          }));
+          if (!nextSkin && !nextCharm) {
+            setState((prev) => ({ ...prev, havocCoins: prev.havocCoins + 1200 }));
+            rewardMessage = '全套高阶涂装与挂件已集齐，自动折返 +1,200 星盾币！';
+          } else {
+            const parts = [
+              nextSkin ? `涂装「${nextSkin.name}」` : null,
+              nextCharm ? `3D 挂件「${nextCharm.name}」` : null,
+            ].filter(Boolean);
+            rewardMessage = `黑曜绝密双装已解锁并装配：${parts.join(' + ')}！`;
+          }
+          break;
+        }
+        case 'aurora_mythic_set': {
+          const targetId: DeltaSkinId = cosmetics.unlockedSkins.includes('excalibur_angel')
+            ? 'excalibur_demon'
+            : 'excalibur_angel';
+          const spec = DELTA_SKINS.find((s) => s.id === targetId);
+          setCosmetics((prev) => ({
+            ...prev,
+            unlockedSkins: prev.unlockedSkins.includes(targetId)
+              ? prev.unlockedSkins
+              : [...prev.unlockedSkins, targetId],
+            equippedSkin: targetId,
+          }));
+          const keysGranted = awardMissionGachaKey(3, `极光终极套装 · ${item.name}`);
+          rewardMessage = `极光星冕神话套装已装配！「${spec?.name || '圣光剑影'}」+ 星穹密匙 +${keysGranted || 3}！`;
           break;
         }
       }
@@ -1756,10 +1906,17 @@ export function App() {
       if (record.passed) {
         SFX.extractSuccess();
         triggerTechUnlock('unit_exam');
-        grantNonVocabGems('unit_exam', { isUnitPassJackpot: true, silentToast: true });
-        showToast(
-          `${record.sectorId} 完整战役达标 (${record.score}/100)！+${totalCoinsAwarded.toLocaleString()} 币 · 天枢冰晶 +1 & 四维宝石各 +2${keyBonus > 0 ? ` · 星穹密匙 +${keyBonus}` : ''}${chestMsg}`
-        );
+        const gemRes = grantNonVocabGems('unit_exam', {
+          isUnitPassJackpot: true,
+          sectorId: record.sectorId,
+          scorePct: record.score,
+          silentToast: true,
+        });
+        if (!gemRes || gemRes.newlyDecrypted.length === 0) {
+          showToast(
+            `${record.sectorId} 完整战役达标 (${record.score}/100)！+${totalCoinsAwarded.toLocaleString()} 币 · 天枢冰晶 +1 & 四维宝石各 +2${keyBonus > 0 ? ` · 星穹密匙 +${keyBonus}` : ''}${chestMsg}`
+          );
+        }
       } else {
         showToast(
           `${record.sectorId} 完整战役结算 (${record.score}/100) · 错题已收录复盘，换新变式卷再冲达标线！`

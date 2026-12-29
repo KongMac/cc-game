@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowRight,
   CheckCircle2,
@@ -39,6 +39,13 @@ import {
 } from '../engine/parametricGrammarEngine';
 import type { SectorId } from '../types/game';
 import { recordDynamicMutationServed, shuffleOptionsBalanced } from '../utils/antiMemorizeEngine';
+import {
+  buildReasoningProbe,
+  evaluateAnswerAuthenticity,
+  recordTrueMasteryEvidence,
+  type DeepMasteryModality,
+  type ReasoningProbeSpec,
+} from '../utils/deepMasteryEngine';
 import { isWeChatMpLearningMode } from '../utils/mpCompliance';
 import { SFX, playListeningTrack, speakEnglish, stopSpeech } from '../utils/sound';
 
@@ -58,12 +65,14 @@ type QuickChargeItem =
       id: string;
       badge: string;
       task: ParametricSentenceBuildItem;
+      isIsomorphicTwin?: boolean;
     }
   | {
       kind: 'sentence_surgery';
       id: string;
       badge: string;
       task: ParametricSentenceSurgeryItem;
+      isIsomorphicTwin?: boolean;
     }
   | {
       kind: 'choice';
@@ -75,6 +84,10 @@ type QuickChargeItem =
       answerIndex: number;
       explanation: string;
       speakAfterText?: string;
+      conceptKey?: string;
+      conceptLabel?: string;
+      ruleHint?: string;
+      isIsomorphicTwin?: boolean;
     }
   | {
       kind: 'signal_catcher';
@@ -83,6 +96,7 @@ type QuickChargeItem =
       drill: SignalCatcherDrill;
       options: [string, string, string, string];
       answerIndex: number;
+      isIsomorphicTwin?: boolean;
     };
 
 interface ChinglishPair {
@@ -363,6 +377,124 @@ function buildQuickChargeItems(
   return items;
 }
 
+function buildQuickChargeIsomorphicTwin(
+  accountId: string,
+  slotId: LoadoutSlotId,
+  unitId: SectorId,
+  gradeBand: GradeBand,
+  nonce: number
+): QuickChargeItem {
+  const seed = ((Date.now() & 0xffffff) + nonce * 131) >>> 0;
+  const moduleId = resolveModuleIdForUnit(unitId);
+
+  if (slotId === 'barrel_grammar') {
+    const q = synthesizeParametricGrammarQuestion(moduleId, {
+      preferFormat: nonce % 2 === 0 ? 'mini_dialogue' : 'error_spot',
+      seed,
+    });
+    const balanced = shuffleOptionsBalanced(q.options, q.answerIndex, `qc-twin-g:${q.ruleId}:${nonce}`);
+    recordDynamicMutationServed(accountId, 1);
+    return {
+      kind: 'choice',
+      id: `qc-twin-${q.id}-${nonce}`,
+      badge: '换壳实证题 · 同考点新情景验证',
+      prompt: q.prompt,
+      subPrompt: `换壳检验：${q.ruleLabel}`,
+      options: balanced.options,
+      answerIndex: balanced.answerIndex,
+      explanation: q.explanation,
+      conceptKey: `grammar:${q.ruleId}`,
+      conceptLabel: q.ruleLabel,
+      ruleHint: `${q.ruleLabel} ${q.explanation}`,
+      isIsomorphicTwin: true,
+    };
+  }
+
+  if (slotId === 'radar_listening') {
+    const pool = SIGNAL_CATCHER_DRILLS.filter((d) => d.gradeBand === gradeBand);
+    const effective = pool.length > 0 ? pool : SIGNAL_CATCHER_DRILLS;
+    const drill = effective[seed % effective.length];
+    const balanced = shuffleOptionsBalanced(
+      drill.signalChoices,
+      drill.correctIndex,
+      `qc-twin-sig:${drill.id}:${nonce}`
+    );
+    recordDynamicMutationServed(accountId, 1);
+    return {
+      kind: 'signal_catcher',
+      id: `qc-twin-sig-${drill.id}-${nonce}`,
+      badge: `换壳实证抓听 · ${drill.trapLabel}`,
+      drill,
+      options: balanced.options,
+      answerIndex: balanced.answerIndex,
+      isIsomorphicTwin: true,
+    };
+  }
+
+  if (slotId === 'optic_reading') {
+    const passage =
+      CLOZE_PASSAGES.find((p) => p.sector !== unitId) || CLOZE_PASSAGES[0];
+    const blank = passage.blanks[seed % passage.blanks.length];
+    const balanced = shuffleOptionsBalanced(
+      blank.options,
+      blank.answerIndex,
+      `qc-twin-cl:${passage.id}:${blank.index}:${nonce}`
+    );
+    recordDynamicMutationServed(accountId, 1);
+    return {
+      kind: 'choice',
+      id: `qc-twin-cl-${passage.id}-${blank.index}-${nonce}`,
+      badge: '换壳实证题 · 语境迁移判读',
+      prompt: extractClozeSentenceWindow(passage.template, blank.index),
+      subPrompt: `线索定位：${blank.clueText}`,
+      options: balanced.options,
+      answerIndex: balanced.answerIndex,
+      explanation: blank.explanation,
+      conceptKey: `reading:${passage.id}:${blank.index}`,
+      conceptLabel: `${passage.title.slice(0, 8)} 语境推演`,
+      ruleHint: blank.explanation,
+      isIsomorphicTwin: true,
+    };
+  }
+
+  const pair = CHINGLISH_UPGRADE_BANK[seed % CHINGLISH_UPGRADE_BANK.length];
+  const balanced = shuffleOptionsBalanced(
+    [pair.idiomatic, pair.chinglish, pair.distractors[0], pair.distractors[1]],
+    0,
+    `qc-twin-wr:${nonce}`
+  );
+  recordDynamicMutationServed(accountId, 1);
+  return {
+    kind: 'choice',
+    id: `qc-twin-wr-${seed}-${nonce}`,
+    badge: '换壳实证题 · 地道句式再验',
+    prompt: `选出最地道的英文表达：「${pair.zhIntent}」`,
+    subPrompt: '换壳迁移验证：排除中式直译干扰项',
+    options: balanced.options,
+    answerIndex: balanced.answerIndex,
+    explanation: `${pair.tip} 标准句：${pair.idiomatic}`,
+    speakAfterText: pair.idiomatic,
+    conceptKey: `writing:chinglish:${seed % CHINGLISH_UPGRADE_BANK.length}`,
+    conceptLabel: '地道表达升格',
+    ruleHint: pair.tip,
+    isIsomorphicTwin: true,
+  };
+}
+
+interface ActiveReasoningProbeState {
+  probe: ReasoningProbeSpec;
+  conceptKey: string;
+  conceptLabel: string;
+  modality: DeepMasteryModality;
+  responseMs: number;
+  flaggedFastGuess: boolean;
+  reasonText?: string;
+  isIsomorphicTwin?: boolean;
+  chosenIdx: number | null;
+  passed: boolean | null;
+  twinAppended?: boolean;
+}
+
 export function QuickChargeModal({
   accountId,
   slotId,
@@ -376,19 +508,22 @@ export function QuickChargeModal({
   const meta = LOADOUT_SLOT_META[slotId];
   const slotDisplayName = mpLearning ? meta.mpName : meta.name;
 
-  const items = useMemo(
-    () => buildQuickChargeItems(accountId, slotId, unitId, gradeBand),
-    [accountId, slotId, unitId, gradeBand]
+  const [items, setItems] = useState<QuickChargeItem[]>(() =>
+    buildQuickChargeItems(accountId, slotId, unitId, gradeBand)
   );
-
   const [stepIdx, setStepIdx] = useState(0);
   const [correctCount, setCorrectCount] = useState(0);
+  const [twinsAddedCount, setTwinsAddedCount] = useState(0);
   const [feedback, setFeedback] = useState<null | {
     ok: boolean;
     message: string;
     detail: string;
     chosenIdx?: number;
   }>(null);
+  const [activeProbe, setActiveProbe] = useState<ActiveReasoningProbeState | null>(null);
+
+  // Per-question response timing ref (stamped in effect for React Compiler purity)
+  const questionStartedAtRef = useRef<number>(0);
 
   // Sentence Build interactive tray state
   const [pickedChunks, setPickedChunks] = useState<SentenceChunkOption[]>([]);
@@ -408,6 +543,22 @@ export function QuickChargeModal({
     0.75,
     Math.min(1.18, speechRate || getRecommendedSpeedForGradeBand(gradeBand))
   );
+
+  useEffect(() => {
+    questionStartedAtRef.current =
+      typeof performance !== 'undefined' ? performance.now() : Date.now();
+  }, [stepIdx]);
+
+  const getElapsedMs = () => {
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const start = questionStartedAtRef.current || now;
+    return Math.max(120, Math.round(now - start));
+  };
+
+  const resetQuestionTimer = () => {
+    questionStartedAtRef.current =
+      typeof performance !== 'undefined' ? performance.now() : Date.now();
+  };
 
   const playSignalDrillAudio = useCallback(
     (drill: SignalCatcherDrill) => {
@@ -462,10 +613,123 @@ export function QuickChargeModal({
     }
     setStepIdx(nextIdx);
     setFeedback(null);
+    setActiveProbe(null);
     setPickedChunks([]);
     setSurgeryBugFound(false);
     setSurgeryWrongTokenIdx(null);
+    resetQuestionTimer();
   }, [stepIdx, items.length, finishCharge, correctCount]);
+
+  const evaluateAndMaybeProbe = (params: {
+    conceptKey: string;
+    conceptLabel: string;
+    promptLength: number;
+    chosenIndex: number;
+    isCorrect: boolean;
+    modality: DeepMasteryModality;
+    correctAnswer: string;
+    ruleHint: string;
+    category: 'grammar' | 'vocab' | 'reading' | 'listening';
+    isIsomorphicTwin?: boolean;
+  }) => {
+    const responseMs = getElapsedMs();
+    const verdict = evaluateAnswerAuthenticity({
+      accountId,
+      conceptKey: params.conceptKey,
+      conceptLabel: params.conceptLabel,
+      promptLength: params.promptLength,
+      responseMs,
+      chosenIndex: params.chosenIndex,
+      isCorrect: params.isCorrect,
+      modality: params.modality,
+    });
+
+    const isKeyGrammarOrReadingStep =
+      (slotId === 'barrel_grammar' || slotId === 'optic_reading') &&
+      stepIdx === 2 &&
+      !params.isIsomorphicTwin;
+
+    if (params.isCorrect && (verdict.requireReasoningProbe || isKeyGrammarOrReadingStep)) {
+      const probe = buildReasoningProbe({
+        conceptKey: params.conceptKey,
+        conceptLabel: params.conceptLabel,
+        ruleHint: params.ruleHint,
+        correctAnswer: params.correctAnswer,
+        category: params.category,
+        seed: (Date.now() & 0xffff) + stepIdx * 31,
+      });
+      setActiveProbe({
+        probe,
+        conceptKey: params.conceptKey,
+        conceptLabel: params.conceptLabel,
+        modality: params.modality,
+        responseMs,
+        flaggedFastGuess: verdict.flag === 'fast_guess',
+        reasonText: verdict.reasonText,
+        isIsomorphicTwin: params.isIsomorphicTwin,
+        chosenIdx: null,
+        passed: null,
+      });
+      return;
+    }
+
+    recordTrueMasteryEvidence(accountId, {
+      conceptKey: params.conceptKey,
+      conceptLabel: params.conceptLabel,
+      modality: params.isIsomorphicTwin ? 'isomorphic_twin' : params.modality,
+      isCorrect: params.isCorrect,
+      responseMs,
+      isIsomorphicTwin: params.isIsomorphicTwin,
+      fastGuessFlag: verdict.flag === 'fast_guess',
+    });
+  };
+
+  const handleSelectProbeOption = (optIdx: number) => {
+    if (!activeProbe || activeProbe.chosenIdx !== null) return;
+    const passed = optIdx === activeProbe.probe.correctIndex;
+
+    recordTrueMasteryEvidence(accountId, {
+      conceptKey: activeProbe.conceptKey,
+      conceptLabel: activeProbe.conceptLabel,
+      modality: activeProbe.isIsomorphicTwin ? 'isomorphic_twin' : activeProbe.modality,
+      isCorrect: true,
+      responseMs: activeProbe.responseMs,
+      reasoningPassed: passed,
+      isIsomorphicTwin: activeProbe.isIsomorphicTwin,
+      fastGuessFlag: !passed || activeProbe.flaggedFastGuess,
+    });
+
+    let twinAppended = false;
+    if (passed) {
+      SFX.hit(5);
+    } else {
+      SFX.ricochet();
+      if (twinsAddedCount < 2) {
+        const nextTwinNonce = twinsAddedCount + 1;
+        const twinItem = buildQuickChargeIsomorphicTwin(
+          accountId,
+          slotId,
+          unitId,
+          gradeBand,
+          nextTwinNonce
+        );
+        setItems((prev) => [...prev, twinItem]);
+        setTwinsAddedCount(nextTwinNonce);
+        twinAppended = true;
+      }
+    }
+
+    setActiveProbe((prev) =>
+      prev
+        ? {
+            ...prev,
+            chosenIdx: optIdx,
+            passed,
+            twinAppended,
+          }
+        : null
+    );
+  };
 
   const handleChoiceSelect = (idx: number) => {
     if (!currentItem || feedback) return;
@@ -493,6 +757,18 @@ export function QuickChargeModal({
           : `干扰项误导！正确信号词：${currentItem.options[currentItem.answerIndex]}`,
         detail: `${currentItem.drill.trapExplainZh}${tipText ? ` ｜ 连读弱读：${tipText}` : ''}`,
       });
+      evaluateAndMaybeProbe({
+        conceptKey: `listening:${currentItem.drill.id}`,
+        conceptLabel: currentItem.drill.trapLabel,
+        promptLength: currentItem.drill.blankSentenceEn.length,
+        chosenIndex: idx,
+        isCorrect: ok,
+        modality: 'audio_only',
+        correctAnswer: currentItem.options[currentItem.answerIndex],
+        ruleHint: `${currentItem.drill.trapLabel} ${currentItem.drill.trapExplainZh}`,
+        category: 'listening',
+        isIsomorphicTwin: currentItem.isIsomorphicTwin,
+      });
     } else {
       if (currentItem.speakAfterText) {
         speakEnglish(currentItem.speakAfterText, effectiveAudioRate);
@@ -504,6 +780,26 @@ export function QuickChargeModal({
           ? '充能校验通过！'
           : `正确答案：${currentItem.options[currentItem.answerIndex]}`,
         detail: currentItem.explanation,
+      });
+      const cat: 'grammar' | 'reading' =
+        slotId === 'optic_reading' ? 'reading' : 'grammar';
+      const mod: DeepMasteryModality =
+        slotId === 'optic_reading'
+          ? 'reading_choice'
+          : slotId === 'core_writing'
+            ? 'writing_output'
+            : 'grammar_choice';
+      evaluateAndMaybeProbe({
+        conceptKey: currentItem.conceptKey || `${slotId}:${currentItem.id}`,
+        conceptLabel: currentItem.conceptLabel || currentItem.badge,
+        promptLength: currentItem.prompt.length,
+        chosenIndex: idx,
+        isCorrect: ok,
+        modality: mod,
+        correctAnswer: currentItem.options[currentItem.answerIndex],
+        ruleHint: currentItem.ruleHint || currentItem.explanation,
+        category: cat,
+        isIsomorphicTwin: currentItem.isIsomorphicTwin,
       });
     }
   };
@@ -549,6 +845,19 @@ export function QuickChargeModal({
         detail: `${task.explanation}（意群断句：${task.chunkedSlashSentence}）`,
       });
     }
+
+    evaluateAndMaybeProbe({
+      conceptKey: `grammar:${task.ruleId}`,
+      conceptLabel: task.ruleLabel,
+      promptLength: task.zhCue.length + task.targetSentence.length,
+      chosenIndex: exactMatch ? 0 : 1,
+      isCorrect: exactMatch,
+      modality: 'tap_build',
+      correctAnswer: task.targetSentence,
+      ruleHint: `${task.ruleLabel} ${task.explanation}`,
+      category: 'grammar',
+      isIsomorphicTwin: currentItem.isIsomorphicTwin,
+    });
   };
 
   const handleTapSurgeryToken = (tokenIdx: number) => {
@@ -582,6 +891,19 @@ export function QuickChargeModal({
         ? `病句微创修复成功：${task.fixedSentence}`
         : `应修复为「${task.fixChoices[task.correctFixIndex]}」→ ${task.fixedSentence}`,
       detail: task.explanation,
+    });
+
+    evaluateAndMaybeProbe({
+      conceptKey: `grammar:${task.ruleId}`,
+      conceptLabel: task.ruleLabel,
+      promptLength: task.fixedSentence.length,
+      chosenIndex: fixIdx,
+      isCorrect: ok,
+      modality: 'sentence_surgery',
+      correctAnswer: task.fixChoices[task.correctFixIndex],
+      ruleHint: `${task.ruleLabel} ${task.explanation}`,
+      category: 'grammar',
+      isIsomorphicTwin: currentItem.isIsomorphicTwin,
     });
   };
 
@@ -1070,7 +1392,7 @@ export function QuickChargeModal({
                 </div>
               )}
 
-              {/* Feedback & Next Button */}
+              {/* Feedback, Inline 1-Tap Reasoning Probe & Next Button */}
               {feedback && (
                 <div
                   className="panel-inset"
@@ -1090,14 +1412,129 @@ export function QuickChargeModal({
                   <div style={{ fontSize: 12, color: '#cbd5e1', lineHeight: 1.45 }}>
                     {feedback.detail}
                   </div>
+
+                  {/* v23 1-Tap「真懂原理速证 · 为什么选它？」Inline Probe */}
+                  {activeProbe && (
+                    <div
+                      id="reasoning-probe-card"
+                      style={{
+                        padding: '10px 12px',
+                        borderRadius: 10,
+                        background: '#0F1522',
+                        border:
+                          activeProbe.passed === true
+                            ? '1px solid rgba(226, 184, 107, 0.58)'
+                            : activeProbe.passed === false
+                              ? '1px solid rgba(244, 63, 94, 0.48)'
+                              : '1px solid rgba(103, 232, 249, 0.36)',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 8,
+                      }}
+                    >
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 8,
+                          flexWrap: 'wrap',
+                        }}
+                      >
+                        <strong style={{ fontSize: 12.5, color: '#7DD3FC', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                          <Shield size={13} />
+                          <span>
+                            {activeProbe.flaggedFastGuess
+                              ? '闪电秒选核验 · 为什么选它？'
+                              : '真懂原理速证 · 为什么选它？'}
+                          </span>
+                        </strong>
+                        {activeProbe.passed === true && (
+                          <span
+                            id="reasoning-probe-verified"
+                            className="tag"
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: 4,
+                              background: 'rgba(226, 184, 107, 0.18)',
+                              color: '#E2B86B',
+                              border: '1px solid rgba(226, 184, 107, 0.48)',
+                              fontWeight: 800,
+                            }}
+                          >
+                            <CheckCircle2 size={11} />
+                            <span>真懂认证 Lv.3</span>
+                          </span>
+                        )}
+                      </div>
+
+                      <div style={{ fontSize: 12.5, color: '#F8FAFC', fontWeight: 700 }}>
+                        {activeProbe.probe.questionPrompt}
+                      </div>
+
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                        {activeProbe.probe.options.map((optText, pIdx) => {
+                          const answered = activeProbe.chosenIdx !== null;
+                          const isCorrectOpt = answered && pIdx === activeProbe.probe.correctIndex;
+                          const isWrongPicked =
+                            answered &&
+                            activeProbe.chosenIdx === pIdx &&
+                            pIdx !== activeProbe.probe.correctIndex;
+                          return (
+                            <button
+                              key={`${activeProbe.probe.id}-${pIdx}`}
+                              id={`btn-probe-opt-${pIdx}`}
+                              type="button"
+                              disabled={answered}
+                              className={`btn btn-sm ${
+                                isCorrectOpt ? 'btn-emerald' : 'btn-secondary'
+                              }`}
+                              style={{
+                                justifyContent: 'flex-start',
+                                textAlign: 'left',
+                                whiteSpace: 'normal',
+                                lineHeight: 1.38,
+                                padding: '7px 10px',
+                                borderColor: isWrongPicked ? '#FB7185' : undefined,
+                              }}
+                              onClick={() => handleSelectProbeOption(pIdx)}
+                            >
+                              <span style={{ fontFamily: 'var(--font-mono)', opacity: 0.72, marginRight: 6 }}>
+                                {pIdx + 1}.
+                              </span>
+                              <span>{optText}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      {activeProbe.passed === false && (
+                        <div style={{ fontSize: 11.5, color: '#FDE68A', lineHeight: 1.45 }}>
+                          原理提示：{activeProbe.probe.explanation}
+                          {activeProbe.twinAppended
+                            ? '（疑似凭印象速选，已自动追加 1 道「换壳实证题」确认真掌握）'
+                            : ''}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
                   <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
                     <button
                       id="btn-qc-next"
                       type="button"
+                      disabled={Boolean(activeProbe && activeProbe.chosenIdx === null)}
                       className="btn btn-primary btn-sm"
                       onClick={advanceStep}
                     >
-                      <span>{stepIdx + 1 >= items.length ? '完成充能并装配配件' : '下一题'}</span>
+                      <span>
+                        {activeProbe && activeProbe.chosenIdx === null
+                          ? '请先完成上方 1 秒原理速证'
+                          : stepIdx + 1 >= items.length
+                            ? '完成充能并装配配件'
+                            : '下一题'}
+                      </span>
                       <ArrowRight size={14} />
                     </button>
                   </div>
