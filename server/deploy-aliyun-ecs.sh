@@ -4,6 +4,10 @@ set -euo pipefail
 cd "$(dirname "$0")"
 domain=ccgame.bykong.top
 base=/opt/cc-game
+if [[ -L "$base/web/current" && -n "${1:-}" ]]; then
+  echo "Static publishing is managed by ccgame-web.timer. Push main to update the site." >&2
+  exit 2
+fi
 conf=/etc/nginx/conf.d/ccgame.conf
 unit=/etc/systemd/system/ccgame.service
 test "$(id -u)" = 0

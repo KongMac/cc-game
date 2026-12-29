@@ -21,6 +21,8 @@ test('Same-prefix accounts, locally stored credentials and drafts are isolated',
   assert.equal(keyMatchesAccount('apex_unit_mission_draft_v1_小星_07_U2', id), true);
   assert.equal(keyMatchesAccount('apex_unit_mission_draft_v1_小星_07_U2', '小星'), false);
   assert.equal(keyMatchesAccount('apex_gem_vault_v22_小星_07', '小星'), false);
+  assert.equal(keyMatchesAccount('apex_anticheat_v24_' + id, id), true);
+  assert.equal(keyMatchesAccount('apex_anticheat_v24_' + id, '小星'), false);
   assert.equal(keyMatchesAccount('apex_account_auth_v1_' + id, id), false);
 });
 
