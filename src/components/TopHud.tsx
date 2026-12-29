@@ -2,7 +2,9 @@ import { useEffect, useState } from 'react';
 import {
   Coins,
   LogOut,
+  Maximize2,
   Menu,
+  Minimize2,
   Settings,
   Volume2,
   VolumeX,
@@ -10,6 +12,11 @@ import {
 } from 'lucide-react';
 import { getPlatformBadgeLabel, isWeChatMiniProgram } from '../platform/platformBridge';
 import type { NavTab, PlayerState } from '../types/game';
+import {
+  isInFullscreen,
+  subscribeFullscreenChange,
+  toggleFullscreen,
+} from '../utils/fullscreenHelper';
 import { isWeChatMpFreeReviewMode, isWeChatMpLearningMode } from '../utils/mpCompliance';
 import { getTodayKey } from '../utils/storage';
 import {
@@ -21,6 +28,7 @@ import {
   IconGlobe,
   IconHeadphones,
   IconKey,
+  IconOrbCore,
   IconPen,
   IconShield,
   IconStarlight,
@@ -93,12 +101,15 @@ export function TopHud({
   const mpFreeReview = isWeChatMpFreeReviewMode();
 
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState<boolean>(() => isInFullscreen());
   const [isWideDesktop, setIsWideDesktop] = useState<boolean>(() =>
     matchMediaSafe('(min-width: 1200px)', true)
   );
   const [isMobileViewport, setIsMobileViewport] = useState<boolean>(() =>
     matchMediaSafe('(max-width: 768px)', false)
   );
+
+  useEffect(() => subscribeFullscreenChange(setIsFullscreen), []);
 
   useEffect(() => {
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
@@ -174,6 +185,12 @@ export function TopHud({
         { id: 'writing', label: '战地电报', shortLabel: '电报', icon: IconPen },
         { id: 'bounty', label: '悬赏档案', shortLabel: '档案', icon: IconShield, badge: pendingBounties },
       ];
+
+  const desktopNavItems = [
+    ...navItems.slice(0, 5),
+    { id: 'math' as NavTab, label: '数理文史', shortLabel: '全科', icon: IconOrbCore },
+    navItems[5],
+  ];
 
   const compactCoins =
     state.havocCoins >= 10000
@@ -253,7 +270,7 @@ export function TopHud({
           </div>
 
           <nav className="hud-nav" aria-label="主导航">
-            {navItems.map((item) => {
+            {desktopNavItems.map((item) => {
               const Icon = item.icon;
               return (
                 <button
@@ -417,6 +434,21 @@ export function TopHud({
             <span className="hud-v-divider" aria-hidden="true" />
 
             <div className="hud-icon-rail">
+              {!isMobileViewport && !inWeChatMp && (
+                <button
+                  id="btn-hud-fullscreen"
+                  type="button"
+                  className={`hud-fullscreen-btn ${isFullscreen ? 'is-active' : ''}`}
+                  onClick={() => {
+                    void toggleFullscreen();
+                  }}
+                  title={isFullscreen ? '退出全屏 (Esc)' : '一键全屏沉浸模式'}
+                  aria-label={isFullscreen ? '退出全屏' : '进入全屏'}
+                >
+                  {isFullscreen ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+                </button>
+              )}
+
               <button
                 id="btn-parent-panel"
                 type="button"
@@ -505,6 +537,41 @@ export function TopHud({
                 gap: 3,
               }}
             >
+              {isMobileViewport && (
+                <button
+                  id="menu-btn-math-academy"
+                  type="button"
+                  role="menuitem"
+                  className="hud-more-item"
+                  onClick={() => handleSelectNav('math')}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 10,
+                    width: '100%',
+                    minHeight: 42,
+                    padding: '8px 11px',
+                    borderRadius: 8,
+                    background: 'rgba(56, 189, 248, 0.12)',
+                    border: '1px solid rgba(56, 189, 248, 0.28)',
+                    color: '#e0f2fe',
+                    fontSize: 13,
+                    fontWeight: 700,
+                    textAlign: 'left',
+                    cursor: 'pointer',
+                  }}
+                >
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                    <IconOrbCore size={15} color="#38bdf8" />
+                    <span>全科进阶 · 数理文史</span>
+                  </span>
+                  <span style={{ fontSize: 10.5, color: '#7dd3fc', opacity: 0.9 }}>
+                    90+ 宝石
+                  </span>
+                </button>
+              )}
+
               {!isWideDesktop && onSwitchToStarlight && (
                 <button
                   id="btn-switch-to-starlight"

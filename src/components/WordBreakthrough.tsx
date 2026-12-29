@@ -20,6 +20,8 @@ import {
   History,
   ListChecks,
   Lock,
+  Maximize2,
+  Minimize2,
   Package,
   Palette,
   Plane,
@@ -55,10 +57,13 @@ import {
 } from '../data/campaignSystem';
 import {
   DELTA_MAPS,
+  DELTA_VEHICLES,
   DELTA_WEATHERS,
   getDeltaMapSpec,
+  getDeltaVehicleSpec,
   getDeltaWeatherSpec,
   type BattlefieldEnvPrefs,
+  type WorldUnlockCertKey,
 } from '../data/battlefieldMaps';
 import {
   DELTA_MISSION_MODES,
@@ -119,7 +124,11 @@ import {
   getGachaCardById,
   type TacticalGachaState,
 } from '../data/tacticalGachaCards';
-import { getNextLockedSecretGem } from '../data/gemRewardEngine';
+import {
+  getGemSummary,
+  getNextLockedSecretGem,
+  spendGemsForWorldAsset,
+} from '../data/gemRewardEngine';
 import {
   getTechUnlockSummary,
   getUnitCampaignFunnelState,
@@ -151,6 +160,11 @@ import type {
   WrongBounty,
 } from '../types/game';
 import {
+  loadMasteryCertRecord,
+  unlockWorldAssetInRecord,
+  type MasteryCertificationRecord,
+} from '../utils/antiCheatMasteryEngine';
+import {
   PRODUCTIVE_VOCAB_MODALITIES,
   VOCAB_MODALITY_LABELS,
   buildCleanContextBlank,
@@ -168,6 +182,11 @@ import {
   recordTrueMasteryEvidence,
 } from '../utils/deepMasteryEngine';
 import {
+  isInFullscreen,
+  subscribeFullscreenChange,
+  toggleFullscreen,
+} from '../utils/fullscreenHelper';
+import {
   LOADOUT_SLOT_META,
   LOADOUT_SLOT_ORDER,
   claimAllDimAceKey,
@@ -181,7 +200,7 @@ import {
   isWeChatMpLearningMode,
   sanitizeTacticalCopyForMp,
 } from '../utils/mpCompliance';
-import { SFX, speakEnglish, speakWordEnZh } from '../utils/sound';
+import { SFX, speakEnglish, speakWordEnZh, stopSpeech } from '../utils/sound';
 import { getTodayKey } from '../utils/storage';
 import { splitSyllables } from '../utils/syllables';
 import type { AmmoReloadResult } from './AmmoReloadModal';
@@ -625,6 +644,41 @@ function buildLobbyAnglePrompt(
   return mpLearning ? `锁定「${word.zh}」` : `命中「${word.zh}」`;
 }
 
+const WORLD_CERT_META: Record<
+  WorldUnlockCertKey,
+  { label: string; targetTab: NavTab; actionLabel: string }
+> = {
+  reading_90: { label: '英语阅读 90+ 认证', targetTab: 'raid', actionLabel: '去密文突围冲 90+' },
+  listening_90: { label: '英语听力 90+ 认证', targetTab: 'ops', actionLabel: '去声呐破译冲 90+' },
+  writing_90: { label: '英语写作 90+ 认证', targetTab: 'writing', actionLabel: '去战地电报冲 90+' },
+  math_90: { label: '数学 90+ 认证', targetTab: 'math', actionLabel: '去全科数理冲 90+' },
+  physics_90: { label: '物理 90+ 认证', targetTab: 'math', actionLabel: '去全科物理冲 90+' },
+  chinese_90: { label: '语文 90+ 认证', targetTab: 'math', actionLabel: '去全科语文冲 90+' },
+  history_90: { label: '历史 90+ 认证', targetTab: 'math', actionLabel: '去全科历史冲 90+' },
+};
+
+function isWorldCertSatisfied(
+  certKey: WorldUnlockCertKey,
+  rec: MasteryCertificationRecord
+): boolean {
+  switch (certKey) {
+    case 'reading_90':
+      return rec.reading90Count > 0 || rec.bestReadingScore >= 90;
+    case 'listening_90':
+      return rec.listening90Count > 0 || rec.bestListeningScore >= 90;
+    case 'writing_90':
+      return rec.writing90Count > 0 || rec.bestWritingScore >= 90;
+    case 'math_90':
+      return rec.math90Count > 0 || rec.bestMathScore >= 90;
+    case 'physics_90':
+      return rec.physics90Count > 0 || rec.bestPhysicsScore >= 90;
+    case 'chinese_90':
+      return rec.chinese90Count > 0 || rec.bestChineseScore >= 90;
+    case 'history_90':
+      return rec.history90Count > 0 || rec.bestHistoryScore >= 90;
+  }
+}
+
 export function WordBreakthrough({
   accountId,
   state,
@@ -714,10 +768,34 @@ export function WordBreakthrough({
   const [showDailyPlanModal, setShowDailyPlanModal] = useState(false);
   const [dismissedDailyPlanTrigger, setDismissedDailyPlanTrigger] = useState(0);
   const [showEnvModal, setShowEnvModal] = useState(false);
+  const [envUnlockTick, setEnvUnlockTick] = useState(0);
+  const [envModalNotice, setEnvModalNotice] = useState<{
+    ok: boolean;
+    text: string;
+    actionLabel?: string;
+    actionKind?: 'gem_vault' | NavTab;
+  } | null>(null);
+  const rangeStageShellRef = useRef<HTMLElement | null>(null);
+  const [isStageFullscreen, setIsStageFullscreen] = useState<boolean>(() => isInFullscreen());
   const [showTournamentModal, setShowTournamentModal] = useState(false);
   const [showGachaModal, setShowGachaModal] = useState(false);
   const [dismissedGachaTrigger, setDismissedGachaTrigger] = useState(0);
   const [gadgetDockTab, setGadgetDockTab] = useState<null | 'gadgets' | 'study' | 'parent_drops'>(null);
+
+  useEffect(() => subscribeFullscreenChange(setIsStageFullscreen), []);
+
+  // Stop any lingering TTS speech when leaving lobby range or unmounting WordBreakthrough
+  useEffect(() => {
+    if (phase !== 'map') {
+      stopSpeech();
+    }
+  }, [phase]);
+
+  useEffect(() => {
+    return () => {
+      stopSpeech();
+    };
+  }, []);
 
   const isDailyPlanOpen =
     showDailyPlanModal ||
@@ -2189,6 +2267,7 @@ export function WordBreakthrough({
       });
 
       const advanceSnipeNow = () => {
+        stopSpeech();
         const nextIdx = snipeIdx + 1;
         const nextItem = nextQueue[nextIdx];
         if (!nextItem) {
@@ -2567,6 +2646,7 @@ export function WordBreakthrough({
     });
 
     const advanceContextNow = () => {
+      stopSpeech();
       const nextIdx = contextIdx + 1;
       const nextItem = nextQueue[nextIdx];
       if (!nextItem) {
@@ -2858,6 +2938,17 @@ export function WordBreakthrough({
   const stageTheme = STAGE_WAR_MACHINE_THEMES[activeStage];
   const curMapSpec = getDeltaMapSpec(envPrefs.mapId);
   const curWeatherSpec = getDeltaWeatherSpec(envPrefs.weatherId);
+  const curVehicleSpec = getDeltaVehicleSpec(envPrefs.vehicleId);
+  const envMasteryRecord = useMemo(() => {
+    void showEnvModal;
+    void envUnlockTick;
+    return loadMasteryCertRecord(accountId);
+  }, [accountId, showEnvModal, envUnlockTick]);
+  const envGemTotal = useMemo(() => {
+    void showEnvModal;
+    void envUnlockTick;
+    return getGemSummary(accountId).totalCount;
+  }, [accountId, showEnvModal, envUnlockTick]);
   const filteredArmoryWeapons = useMemo(
     () =>
       weaponCategoryFilter === 'all'
@@ -3272,7 +3363,16 @@ export function WordBreakthrough({
       });
       setTechTick((n) => n + 1);
 
+      emitRangeShot(idx, isHit, {
+        headshot: isHit && isHeadshot,
+        revealCorrectLane: isHit ? undefined : round.correctIdx,
+      });
+
       if (isHit) {
+        setLobbyHits((h) => h + 1);
+        if (isHeadshot) {
+          setLobbyHeadshots((hs) => hs + 1);
+        }
         const nextStreak = lobbyDrillStreak + 1;
         setLobbyDrillStreak(nextStreak);
         SFX.hit(Math.min(8, nextStreak));
@@ -3316,10 +3416,11 @@ export function WordBreakthrough({
         }
         lobbyDrillTimerRef.current = window.setTimeout(() => {
           lobbyDrillTimerRef.current = null;
+          stopSpeech();
           setLobbyDrillRound(
             buildNextLobbyDrillRound(target.id, round.correctIdx, nextAngleStep)
           );
-        }, 650);
+        }, 1050);
       } else {
         SFX.damage();
         setLobbyDrillStreak(0);
@@ -3344,16 +3445,18 @@ export function WordBreakthrough({
         }
         lobbyDrillTimerRef.current = window.setTimeout(() => {
           lobbyDrillTimerRef.current = null;
+          stopSpeech();
           setLobbyDrillRound(
             buildNextLobbyDrillRound(target.id, round.correctIdx, nextAngleStep)
           );
-        }, 950);
+        }, 1150);
       }
     },
     [
       accountId,
       activeLobbyDrillRound,
       buildNextLobbyDrillRound,
+      emitRangeShot,
       lobbyAmmo,
       lobbyDrillStreak,
       lobbyOvercharge,
@@ -3495,6 +3598,7 @@ export function WordBreakthrough({
       ) : (
         /* ==================== PERSISTENT FULL-SIZE 3D WEBGL MULTI-MODE STAGE ==================== */
         <section
+          ref={rangeStageShellRef}
           className={`range3d-stage-shell ${phase !== 'map' ? 'combat-tall' : ''}`}
           data-phase={phase}
           data-arsenal={showArsenal ? '1' : '0'}
@@ -3517,6 +3621,7 @@ export function WordBreakthrough({
               loadoutLevels={loadoutBonuses.levels}
               mapId={envPrefs.mapId}
               weatherId={envPrefs.weatherId}
+              vehicleId={envPrefs?.vehicleId}
               mode={range3DMode}
               gameMode={gameMode === 'roam' ? 'range' : gameMode}
               targetLabels={isLobbyRangeActive ? lobbyTargetLabels : active3DTargets}
@@ -3795,6 +3900,20 @@ export function WordBreakthrough({
                   <RotateCcw size={13} /> 撤出
                 </button>
               )}
+
+              <button
+                id="btn-range3d-fullscreen"
+                type="button"
+                className={`range3d-fullscreen-btn ${isStageFullscreen ? 'is-active' : ''}`}
+                onClick={() => {
+                  SFX.click();
+                  void toggleFullscreen(rangeStageShellRef.current);
+                }}
+                title={isStageFullscreen ? '退出 3D 全屏 (Esc)' : '3D 靶场全屏沉浸模式'}
+                aria-label={isStageFullscreen ? '退出 3D 全屏' : '进入 3D 全屏'}
+              >
+                {isStageFullscreen ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+              </button>
             </div>
           </div>
 
@@ -6619,132 +6738,473 @@ export function WordBreakthrough({
         )}
       </Suspense>
 
-      {/* ==================== 5 MAPS × 5 WEATHERS BATTLEFIELD ENVIRONMENT MODAL ==================== */}
-      {showEnvModal && (
-        <div className="wpicker-backdrop" onClick={() => setShowEnvModal(false)}>
+      {/* ==================== 8 MAPS × 8 WEATHERS × 6 VEHICLES BATTLEFIELD ENVIRONMENT MODAL ==================== */}
+      {showEnvModal && (() => {
+        const unlockedMapSet = new Set(envMasteryRecord.unlockedMapIds);
+        const unlockedWeatherSet = new Set(envMasteryRecord.unlockedWeatherIds);
+        const unlockedVehicleSet = new Set(envMasteryRecord.unlockedVehicleIds);
+
+        const tryUnlockAsset = (
+          kind: 'map' | 'weather' | 'vehicle',
+          assetId: string,
+          assetName: string,
+          requiredCerts: WorldUnlockCertKey[],
+          gemCost: number
+        ) => {
+          const missingCerts = requiredCerts.filter((c) => !isWorldCertSatisfied(c, envMasteryRecord));
+          if (missingCerts.length > 0) {
+            SFX.damage();
+            const firstMissing = WORLD_CERT_META[missingCerts[0]];
+            const missingLabels = missingCerts.map((c) => WORLD_CERT_META[c].label).join(' + ');
+            setEnvModalNotice({
+              ok: false,
+              text: `解锁「${assetName}」需先达成：${missingLabels}（并消耗 ${gemCost} 颗宝石）`,
+              actionLabel: firstMissing.actionLabel,
+              actionKind: firstMissing.targetTab,
+            });
+            return;
+          }
+          const spendRes = spendGemsForWorldAsset(accountId, gemCost, assetName);
+          if (!spendRes.ok) {
+            SFX.damage();
+            setEnvModalNotice({
+              ok: false,
+              text: spendRes.reason || `宝石不足（需要 ${gemCost} 颗，当前 ${envGemTotal} 颗）`,
+              actionLabel: '打开精工宝石库',
+              actionKind: 'gem_vault',
+            });
+            return;
+          }
+          unlockWorldAssetInRecord(accountId, kind, assetId);
+          SFX.extractSuccess();
+          setEnvUnlockTick((t) => t + 1);
+          if (kind === 'map') {
+            const spec = getDeltaMapSpec(assetId);
+            onUpdateEnvPrefs({
+              ...envPrefs,
+              mapId: spec.id,
+              weatherId: unlockedWeatherSet.has(spec.defaultWeather)
+                ? spec.defaultWeather
+                : envPrefs.weatherId,
+            });
+          } else if (kind === 'weather') {
+            const spec = getDeltaWeatherSpec(assetId);
+            onUpdateEnvPrefs({ ...envPrefs, weatherId: spec.id });
+          } else {
+            const spec = getDeltaVehicleSpec(assetId);
+            onUpdateEnvPrefs({ ...envPrefs, vehicleId: spec.id });
+          }
+          setEnvModalNotice({
+            ok: true,
+            text: `已解锁并立即部署「${assetName}」！`,
+          });
+        };
+
+        return (
           <div
-            id="env-picker-modal"
-            className="wpicker-modal"
-            style={{ maxWidth: 640 }}
-            onClick={(e) => e.stopPropagation()}
+            className="wpicker-backdrop"
+            onClick={() => {
+              setEnvModalNotice(null);
+              setShowEnvModal(false);
+            }}
           >
-            <div className="wpicker-header">
-              <div>
-                <strong style={{ fontSize: 16, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                  <IconGlobe size={15} />
-                  <span>战区地图与动态天气配置 · {curMapSpec.name}（{curWeatherSpec.name}）</span>
-                </strong>
-                <div style={{ fontSize: 12, color: '#94a3b8', marginTop: 2 }}>
-                  切换 5 张苍穹经典战区与 5 种动态光影天气 · 当前战区战术难度：
-                  {combatDifficulty === 'relaxed'
-                    ? '轻松护航'
-                    : combatDifficulty === 'standard'
-                      ? '标准战术'
-                      : '硬核摸金'}
+            <div
+              id="env-picker-modal"
+              className="wpicker-modal"
+              style={{ maxWidth: 720 }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="wpicker-header">
+                <div>
+                  <strong style={{ fontSize: 16, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                    <IconGlobe size={15} />
+                    <span>
+                      战区地图 · 动态天气 · 3D 载具 · {curMapSpec.name}（{curWeatherSpec.name}
+                      {curVehicleSpec.id !== 'none' ? ` / ${curVehicleSpec.name}` : ''}）
+                    </span>
+                  </strong>
+                  <div style={{ fontSize: 12, color: '#94a3b8', marginTop: 2, display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                    <span>
+                      8 张 3D 战区 · 8 种动态天气 · 6 款 3D 战术载具 · 当前难度：
+                      {combatDifficulty === 'relaxed'
+                        ? '轻松护航'
+                        : combatDifficulty === 'standard'
+                          ? '标准战术'
+                          : '硬核摸金'}
+                    </span>
+                    <span
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 4,
+                        color: '#7dd3fc',
+                        fontFamily: 'var(--font-mono)',
+                        fontWeight: 700,
+                      }}
+                    >
+                      <IconDiamond size={11} color="#7dd3fc" />
+                      可用宝石 {envGemTotal}
+                    </span>
+                  </div>
                 </div>
-              </div>
-              <button
-                id="btn-close-env-modal"
-                type="button"
-                className="hud-icon-btn"
-                onClick={() => setShowEnvModal(false)}
-                aria-label="关闭地图天气设置"
-              >
-                <X size={16} />
-              </button>
-            </div>
-
-            <div style={{ padding: '12px 16px 16px', display: 'flex', flexDirection: 'column', gap: 14, overflowY: 'auto', maxHeight: '72vh' }}>
-              <div>
-                <div style={{ fontSize: 12.5, fontWeight: 700, color: '#cbd5e1', marginBottom: 8 }}>
-                  选择战区地图（5 张经典实景地图）
-                </div>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(175px, 1fr))', gap: 8 }}>
-                  {DELTA_MAPS.map((m) => {
-                    const active = envPrefs.mapId === m.id;
-                    return (
-                      <button
-                        key={m.id}
-                        id={`btn-map-${m.id}`}
-                        type="button"
-                        className="panel-inset"
-                        style={{
-                          textAlign: 'left',
-                          cursor: 'pointer',
-                          padding: '10px 11px',
-                          borderColor: active ? m.badgeColor : 'rgba(148,163,184,0.22)',
-                          background: active ? `${m.badgeColor}20` : 'rgba(15,23,36,0.75)',
-                        }}
-                        onClick={() => {
-                          SFX.weaponInspectClick();
-                          onUpdateEnvPrefs({ mapId: m.id, weatherId: m.defaultWeather });
-                        }}
-                      >
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-                          <strong style={{ fontSize: 13.5, color: active ? m.badgeColor : '#f8fafc' }}>
-                            {m.icon} {m.name}
-                          </strong>
-                          <span style={{ fontSize: 10, fontFamily: 'var(--font-mono)', color: '#94a3b8' }}>
-                            {m.code}
-                          </span>
-                        </div>
-                        <div style={{ fontSize: 11.5, color: '#cbd5e1', marginTop: 3 }}>
-                          {m.subtitle}
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div>
-                <div style={{ fontSize: 12.5, fontWeight: 700, color: '#cbd5e1', marginBottom: 8 }}>
-                  选择动态天气与时段（5 种实景光影粒子）
-                </div>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(112px, 1fr))', gap: 7 }}>
-                  {DELTA_WEATHERS.map((w) => {
-                    const active = envPrefs.weatherId === w.id;
-                    return (
-                      <button
-                        key={w.id}
-                        id={`btn-weather-${w.id}`}
-                        type="button"
-                        className="panel-inset"
-                        style={{
-                          textAlign: 'center',
-                          cursor: 'pointer',
-                          padding: '9px 8px',
-                          borderColor: active ? '#38bdf8' : 'rgba(148,163,184,0.22)',
-                          background: active ? 'rgba(56,189,248,0.18)' : 'rgba(15,23,36,0.75)',
-                        }}
-                        onClick={() => {
-                          SFX.click();
-                          onUpdateEnvPrefs({ ...envPrefs, weatherId: w.id });
-                        }}
-                      >
-                        <div style={{ fontSize: 18 }}>{w.icon}</div>
-                        <div style={{ fontSize: 12, fontWeight: 700, color: active ? '#7dd3fc' : '#f8fafc', marginTop: 2 }}>
-                          {w.name}
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
                 <button
+                  id="btn-close-env-modal"
                   type="button"
-                  className="btn btn-primary btn-sm"
-                  onClick={() => setShowEnvModal(false)}
+                  className="hud-icon-btn"
+                  onClick={() => {
+                    setEnvModalNotice(null);
+                    setShowEnvModal(false);
+                  }}
+                  aria-label="关闭地图天气与载具设置"
                 >
-                  <Check size={14} /> 确认战区与天气
+                  <X size={16} />
                 </button>
+              </div>
+
+              <div style={{ padding: '12px 16px 16px', display: 'flex', flexDirection: 'column', gap: 14, overflowY: 'auto', maxHeight: '76vh' }}>
+                {envModalNotice && (
+                  <div
+                    className="panel-inset"
+                    style={{
+                      padding: '9px 12px',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 10,
+                      flexWrap: 'wrap',
+                      borderColor: envModalNotice.ok
+                        ? 'rgba(45, 212, 138, 0.45)'
+                        : 'rgba(245, 158, 11, 0.45)',
+                      background: envModalNotice.ok
+                        ? 'rgba(45, 212, 138, 0.12)'
+                        : 'rgba(245, 158, 11, 0.12)',
+                      color: envModalNotice.ok ? '#a7f3d0' : '#fde68a',
+                      fontSize: 12,
+                      fontWeight: 600,
+                    }}
+                  >
+                    <span>{envModalNotice.text}</span>
+                    {envModalNotice.actionLabel && envModalNotice.actionKind && (
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        style={{ minHeight: 28, padding: '3px 10px', fontSize: 11.5 }}
+                        onClick={() => {
+                          const target = envModalNotice.actionKind;
+                          setEnvModalNotice(null);
+                          setShowEnvModal(false);
+                          if (target === 'gem_vault') {
+                            window.dispatchEvent(new CustomEvent('apex-open-gem-vault'));
+                          } else if (target) {
+                            onNavigateTab(target);
+                          }
+                        }}
+                      >
+                        {envModalNotice.actionLabel}
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {/* Section 1: 8 Maps */}
+                <div>
+                  <div style={{ fontSize: 12.5, fontWeight: 700, color: '#cbd5e1', marginBottom: 8 }}>
+                    选择 3D 战区地图（{DELTA_MAPS.length} 张实景战区 · 含海岛/雨林/雪地）
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(160px, 1fr))', gap: 8 }}>
+                    {DELTA_MAPS.map((m) => {
+                      const unlocked = unlockedMapSet.has(m.id) || m.unlockRule.gemCost === 0;
+                      const active = unlocked && envPrefs.mapId === m.id;
+                      const certsMet = m.unlockRule.requiredCerts.every((c) =>
+                        isWorldCertSatisfied(c, envMasteryRecord)
+                      );
+                      const canUnlockNow = !unlocked && certsMet && envGemTotal >= m.unlockRule.gemCost;
+                      return (
+                        <button
+                          key={m.id}
+                          id={`btn-map-${m.id}`}
+                          type="button"
+                          className="panel-inset"
+                          style={{
+                            textAlign: 'left',
+                            cursor: 'pointer',
+                            padding: '9px 10px',
+                            borderColor: active
+                              ? m.badgeColor
+                              : canUnlockNow
+                                ? 'rgba(45, 212, 138, 0.55)'
+                                : 'rgba(148,163,184,0.22)',
+                            background: active
+                              ? `${m.badgeColor}20`
+                              : unlocked
+                                ? 'rgba(15,23,36,0.75)'
+                                : 'rgba(11,17,27,0.68)',
+                            opacity: unlocked || canUnlockNow ? 1 : 0.84,
+                          }}
+                          onClick={() => {
+                            if (unlocked) {
+                              SFX.weaponInspectClick();
+                              setEnvModalNotice(null);
+                              onUpdateEnvPrefs({
+                                ...envPrefs,
+                                mapId: m.id,
+                                weatherId: unlockedWeatherSet.has(m.defaultWeather)
+                                  ? m.defaultWeather
+                                  : envPrefs.weatherId,
+                              });
+                            } else {
+                              tryUnlockAsset(
+                                'map',
+                                m.id,
+                                m.name,
+                                m.unlockRule.requiredCerts,
+                                m.unlockRule.gemCost
+                              );
+                            }
+                          }}
+                        >
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                            <strong style={{ fontSize: 13, color: active ? m.badgeColor : '#f8fafc' }}>
+                              {m.name}
+                            </strong>
+                            <span style={{ fontSize: 10, fontFamily: 'var(--font-mono)', color: unlocked ? '#94a3b8' : canUnlockNow ? '#34d399' : '#f59e0b', display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                              {!unlocked && <Lock size={10} />}
+                              {m.code}
+                            </span>
+                          </div>
+                          <div style={{ fontSize: 11, color: '#cbd5e1', marginTop: 3 }}>
+                            {m.subtitle}
+                          </div>
+                          {!unlocked && (
+                            <div
+                              style={{
+                                marginTop: 6,
+                                paddingTop: 5,
+                                borderTop: '1px solid rgba(148,163,184,0.14)',
+                                fontSize: 10.5,
+                                color: canUnlockNow ? '#34d399' : '#fbbf24',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'space-between',
+                                gap: 4,
+                              }}
+                            >
+                              <span>{canUnlockNow ? '点击立即解锁' : m.unlockRule.unlockHint}</span>
+                              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2, fontFamily: 'var(--font-mono)', fontWeight: 700, flexShrink: 0 }}>
+                                <IconDiamond size={10} color="#7dd3fc" />
+                                {m.unlockRule.gemCost}
+                              </span>
+                            </div>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Section 2: 8 Weathers */}
+                <div>
+                  <div style={{ fontSize: 12.5, fontWeight: 700, color: '#cbd5e1', marginBottom: 8 }}>
+                    选择动态天气与时段（{DELTA_WEATHERS.length} 种实景光影粒子）
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(145px, 1fr))', gap: 7 }}>
+                    {DELTA_WEATHERS.map((w) => {
+                      const unlocked = unlockedWeatherSet.has(w.id) || w.unlockRule.gemCost === 0;
+                      const active = unlocked && envPrefs.weatherId === w.id;
+                      const certsMet = w.unlockRule.requiredCerts.every((c) =>
+                        isWorldCertSatisfied(c, envMasteryRecord)
+                      );
+                      const canUnlockNow = !unlocked && certsMet && envGemTotal >= w.unlockRule.gemCost;
+                      return (
+                        <button
+                          key={w.id}
+                          id={`btn-weather-${w.id}`}
+                          type="button"
+                          className="panel-inset"
+                          style={{
+                            textAlign: 'left',
+                            cursor: 'pointer',
+                            padding: '8px 10px',
+                            borderColor: active
+                              ? '#38bdf8'
+                              : canUnlockNow
+                                ? 'rgba(45, 212, 138, 0.55)'
+                                : 'rgba(148,163,184,0.22)',
+                            background: active
+                              ? 'rgba(56,189,248,0.18)'
+                              : unlocked
+                                ? 'rgba(15,23,36,0.75)'
+                                : 'rgba(11,17,27,0.68)',
+                            opacity: unlocked || canUnlockNow ? 1 : 0.84,
+                          }}
+                          onClick={() => {
+                            if (unlocked) {
+                              SFX.click();
+                              setEnvModalNotice(null);
+                              onUpdateEnvPrefs({ ...envPrefs, weatherId: w.id });
+                            } else {
+                              tryUnlockAsset(
+                                'weather',
+                                w.id,
+                                w.name,
+                                w.unlockRule.requiredCerts,
+                                w.unlockRule.gemCost
+                              );
+                            }
+                          }}
+                        >
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 4 }}>
+                            <strong style={{ fontSize: 12.5, color: active ? '#7dd3fc' : '#f8fafc' }}>
+                              {w.name}
+                            </strong>
+                            <span style={{ fontSize: 10, fontFamily: 'var(--font-mono)', color: unlocked ? '#94a3b8' : canUnlockNow ? '#34d399' : '#f59e0b', display: 'inline-flex', alignItems: 'center', gap: 2 }}>
+                              {!unlocked && <Lock size={10} />}
+                              {w.icon}
+                            </span>
+                          </div>
+                          {!unlocked && (
+                            <div
+                              style={{
+                                marginTop: 5,
+                                fontSize: 10,
+                                color: canUnlockNow ? '#34d399' : '#fbbf24',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'space-between',
+                                gap: 4,
+                              }}
+                            >
+                              <span>{canUnlockNow ? '点击解锁' : w.unlockRule.unlockHint}</span>
+                              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2, fontFamily: 'var(--font-mono)', fontWeight: 700, flexShrink: 0 }}>
+                                <IconDiamond size={10} color="#7dd3fc" />
+                                {w.unlockRule.gemCost}
+                              </span>
+                            </div>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Section 3: 6 Tactical 3D Vehicles */}
+                <div>
+                  <div style={{ fontSize: 12.5, fontWeight: 700, color: '#cbd5e1', marginBottom: 8 }}>
+                    选择 3D 停机坪展示载具（{DELTA_VEHICLES.length} 款战术载具 · 实时渲染于靶场右侧）
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(160px, 1fr))', gap: 8 }}>
+                    {DELTA_VEHICLES.map((v) => {
+                      const unlocked = unlockedVehicleSet.has(v.id) || v.unlockRule.gemCost === 0;
+                      const active = unlocked && (envPrefs.vehicleId || 'none') === v.id;
+                      const certsMet = v.unlockRule.requiredCerts.every((c) =>
+                        isWorldCertSatisfied(c, envMasteryRecord)
+                      );
+                      const canUnlockNow = !unlocked && certsMet && envGemTotal >= v.unlockRule.gemCost;
+                      return (
+                        <button
+                          key={v.id}
+                          id={`btn-vehicle-${v.id}`}
+                          type="button"
+                          className="panel-inset"
+                          style={{
+                            textAlign: 'left',
+                            cursor: 'pointer',
+                            padding: '9px 10px',
+                            borderColor: active
+                              ? v.badgeColor
+                              : canUnlockNow
+                                ? 'rgba(45, 212, 138, 0.55)'
+                                : 'rgba(148,163,184,0.22)',
+                            background: active
+                              ? `${v.badgeColor}20`
+                              : unlocked
+                                ? 'rgba(15,23,36,0.75)'
+                                : 'rgba(11,17,27,0.68)',
+                            opacity: unlocked || canUnlockNow ? 1 : 0.84,
+                          }}
+                          onClick={() => {
+                            if (unlocked) {
+                              SFX.weaponInspectClick();
+                              setEnvModalNotice(null);
+                              onUpdateEnvPrefs({ ...envPrefs, vehicleId: v.id });
+                            } else {
+                              tryUnlockAsset(
+                                'vehicle',
+                                v.id,
+                                v.name,
+                                v.unlockRule.requiredCerts,
+                                v.unlockRule.gemCost
+                              );
+                            }
+                          }}
+                        >
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                            <strong style={{ fontSize: 13, color: active ? v.badgeColor : '#f8fafc' }}>
+                              {v.name}
+                            </strong>
+                            <span style={{ fontSize: 10, fontFamily: 'var(--font-mono)', color: unlocked ? '#94a3b8' : canUnlockNow ? '#34d399' : '#f59e0b', display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                              {!unlocked && <Lock size={10} />}
+                              {v.code}
+                            </span>
+                          </div>
+                          <div style={{ fontSize: 11, color: '#cbd5e1', marginTop: 3 }}>
+                            {v.subtitle}
+                          </div>
+                          {!unlocked && (
+                            <div
+                              style={{
+                                marginTop: 6,
+                                paddingTop: 5,
+                                borderTop: '1px solid rgba(148,163,184,0.14)',
+                                fontSize: 10.5,
+                                color: canUnlockNow ? '#34d399' : '#fbbf24',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'space-between',
+                                gap: 4,
+                              }}
+                            >
+                              <span>{canUnlockNow ? '点击立即解锁' : v.unlockRule.unlockHint}</span>
+                              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2, fontFamily: 'var(--font-mono)', fontWeight: 700, flexShrink: 0 }}>
+                                <IconDiamond size={10} color="#7dd3fc" />
+                                {v.unlockRule.gemCost}
+                              </span>
+                            </div>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => {
+                      setEnvModalNotice(null);
+                      setShowEnvModal(false);
+                      window.dispatchEvent(new CustomEvent('apex-open-gem-vault'));
+                    }}
+                  >
+                    <IconDiamond size={13} color="#7dd3fc" /> 前往宝石库查看 90+ 认证
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={() => {
+                      setEnvModalNotice(null);
+                      setShowEnvModal(false);
+                    }}
+                  >
+                    <Check size={14} /> 确认战区与载具
+                  </button>
+                </div>
               </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* ==================== COMPACT MODE & STAGE SELECTOR SHEET ==================== */}
       {showModeStageSheet && (

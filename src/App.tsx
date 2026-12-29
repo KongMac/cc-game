@@ -61,6 +61,9 @@ import {
   loadBattlefieldEnvPrefs,
   saveBattlefieldEnvPrefs,
   type BattlefieldEnvPrefs,
+  type DeltaMapId,
+  type DeltaVehicleId,
+  type DeltaWeatherId,
 } from './data/battlefieldMaps';
 import { computeRangePowerTier, getSkinSpec } from './data/rangePowerUtils';
 import {
@@ -91,6 +94,7 @@ import type { UnitMissionGradeResult } from './data/unitFullMissionEngine';
 import { loadUnitMissionTimeLimitMin } from './data/unitMissionConfig';
 import {
   awardNonVocabGem,
+  awardSubjectGem,
   getGemSummary,
   redeemGemItem,
   syncGemUnlocksFromUnitClears,
@@ -102,6 +106,7 @@ import {
   recordTechLearningUnlock,
   type TacticalTechSkillKey,
 } from './data/tacticalTechUnlockEngine';
+import { recordMasteryAttempt } from './utils/antiCheatMasteryEngine';
 import { scheduleSmartChunkPrefetch } from './utils/chunkPrefetch';
 import {
   computeSafeCampaignCoins,
@@ -374,6 +379,13 @@ export function App() {
   const subscriptionRef = useRef<ParentSubscriptionState>(subscriptionState);
   const isSessionActiveRef = useRef<boolean>(true);
   const opsBonusHistoryRef = useRef<Record<string, number[]>>({});
+  const skillSessionStatsRef = useRef<{
+    listening: { correct: number; total: number };
+    reading: { correct: number; total: number };
+  }>({
+    listening: { correct: 0, total: 0 },
+    reading: { correct: 0, total: 0 },
+  });
 
   useEffect(() => {
     inActiveCombatRef.current = inActiveCombat;
@@ -1265,8 +1277,7 @@ export function App() {
       setBountySubView('base');
       setActiveTab('bounty');
     } else if (tab === 'math') {
-      setBountySubView('math');
-      setActiveTab('bounty');
+      setActiveTab('math');
     } else {
       if (tab === 'bounty') setBountySubView('bounty');
       setActiveTab(tab);
@@ -1353,6 +1364,49 @@ export function App() {
     const today = getTodayKey();
     if (accountId) {
       recordDailySkillActivity(accountId, payload.dimension, 1);
+      if (payload.dimension === 'listening') {
+        const st = skillSessionStatsRef.current.listening;
+        st.total += 1;
+        if (payload.correct) st.correct += 1;
+        const pct = st.total > 0 ? Math.round((st.correct / st.total) * 100) : 0;
+        const isListeningSetPass = payload.correct && (payload.coinsBonus ?? 0) >= 180;
+        if (isListeningSetPass || (st.total >= 5 && pct >= 90)) {
+          const score = isListeningSetPass ? Math.max(90, pct || 95) : pct;
+          const certRes = recordMasteryAttempt(accountId, {
+            category: 'listening_90',
+            score,
+            integrityPassed: true,
+          });
+          st.correct = 0;
+          st.total = 0;
+          if (certRes.certified90) {
+            setGemVaultTick((t) => t + 1);
+          }
+        } else if (st.total >= 10) {
+          st.correct = 0;
+          st.total = 0;
+        }
+      } else if (payload.dimension === 'reading' || payload.dimension === 'cloze') {
+        const st = skillSessionStatsRef.current.reading;
+        st.total += 1;
+        if (payload.correct) st.correct += 1;
+        const pct = st.total > 0 ? Math.round((st.correct / st.total) * 100) : 0;
+        if (st.total >= 5 && pct >= 90) {
+          const certRes = recordMasteryAttempt(accountId, {
+            category: 'reading_90',
+            score: pct,
+            integrityPassed: true,
+          });
+          st.correct = 0;
+          st.total = 0;
+          if (certRes.certified90) {
+            setGemVaultTick((t) => t + 1);
+          }
+        } else if (st.total >= 10) {
+          st.correct = 0;
+          st.total = 0;
+        }
+      }
       if (payload.correct) {
         if (payload.dimension === 'listening') {
           triggerTechUnlock('listening');
@@ -1454,6 +1508,17 @@ export function App() {
       };
       return next;
     });
+
+    if (accountId) {
+      const certRes = recordMasteryAttempt(accountId, {
+        category: 'reading_90',
+        score: payload.accuracyPct,
+        integrityPassed: true,
+      });
+      if (certRes.certified90) {
+        setGemVaultTick((t) => t + 1);
+      }
+    }
 
     triggerTechUnlock('reading');
     grantNonVocabGems('reading', { count: 2, silentToast: true });
@@ -2781,9 +2846,43 @@ export function App() {
         {activeTab === 'writing' && (
           <WritingStudio
             key={activeSector}
+            accountId={accountId}
             state={state}
             initialSector={activeSector}
             onSaveEssay={handleSaveEssay}
+            onWritingCertified90={(score) => {
+              grantNonVocabGems('writing', { count: 2, scorePct: score, silentToast: true });
+              setGemVaultTick((t) => t + 1);
+              showToast(`英语写作 90+ 原创认证达成（${score} 分）！精工宝石 +2 已入库`);
+            }}
+          />
+        )}
+
+        {activeTab === 'math' && (
+          <MathPreview
+            accountId={accountId}
+            onEarnMathReward={(coins) => {
+              const safeCoins = Math.min(Math.max(0, coins), 300);
+              if (safeCoins > 0) {
+                setState((prev) => ({ ...prev, havocCoins: prev.havocCoins + safeCoins }));
+              }
+            }}
+            onSubjectCertified90={(subject, score) => {
+              const res = awardSubjectGem(accountId, subject, score);
+              setGemVaultTick((t) => t + 1);
+              SFX.gemDrop();
+              const subjectLabel =
+                subject === 'math'
+                  ? '数学'
+                  : subject === 'physics'
+                    ? '物理'
+                    : subject === 'chinese'
+                      ? '语文'
+                      : '历史';
+              showToast(
+                `${subjectLabel} 90+ 认证达成（${score} 分）！+${res.totalAdded} 枚精工宝石已入库`
+              );
+            }}
           />
         )}
 
@@ -2809,7 +2908,7 @@ export function App() {
                 className={`btn btn-sm ${bountySubView === 'math' ? 'btn-primary' : 'btn-secondary'}`}
                 onClick={() => setBountySubView('math')}
               >
-                弹道数理解算
+                数理文史 · 全科闯关
               </button>
               <button
                 type="button"
@@ -2837,11 +2936,28 @@ export function App() {
             )}
             {bountySubView === 'math' && (
               <MathPreview
+                accountId={accountId}
                 onEarnMathReward={(coins) => {
                   const safeCoins = Math.min(Math.max(0, coins), 300);
                   if (safeCoins > 0) {
                     setState((prev) => ({ ...prev, havocCoins: prev.havocCoins + safeCoins }));
                   }
+                }}
+                onSubjectCertified90={(subject, score) => {
+                  const res = awardSubjectGem(accountId, subject, score);
+                  setGemVaultTick((t) => t + 1);
+                  SFX.gemDrop();
+                  const subjectLabel =
+                    subject === 'math'
+                      ? '数学'
+                      : subject === 'physics'
+                        ? '物理'
+                        : subject === 'chinese'
+                          ? '语文'
+                          : '历史';
+                  showToast(
+                    `${subjectLabel} 90+ 认证达成（${score} 分）！+${res.totalAdded} 枚精工宝石已入库`
+                  );
                 }}
               />
             )}
@@ -2959,6 +3075,17 @@ export function App() {
                 onClose={() => setShowGemVault(false)}
                 onRedeemItem={handleRedeemGemItem}
                 onSynthesizeCore={handleSynthesizeCore}
+                onWorldAssetUnlocked={(kind, assetId) => {
+                  setEnvPrefs((prev) => ({
+                    ...prev,
+                    ...(kind === 'map'
+                      ? { mapId: assetId as DeltaMapId }
+                      : kind === 'weather'
+                        ? { weatherId: assetId as DeltaWeatherId }
+                        : { vehicleId: assetId as DeltaVehicleId }),
+                  }));
+                  setGemVaultTick((t) => t + 1);
+                }}
                 onNavigateNonVocab={(route) => {
                   setShowGemVault(false);
                   if (route === 'grammar') {
