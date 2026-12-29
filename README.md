@@ -28,9 +28,9 @@
 
 ## 在线体验与快速账号
 
-- **在线访问**：`https://kongmac.github.io/cc-game/`
-- **直达女生宇宙**：`https://kongmac.github.io/cc-game/?universe=starlight`
-- **直达男生战术宇宙**：`https://kongmac.github.io/cc-game/?universe=tactical`
+- **在线访问**：`https://ccgame.bykong.top/`
+- **直达女生宇宙**：`https://ccgame.bykong.top/?universe=starlight`
+- **直达男生战术宇宙**：`https://ccgame.bykong.top/?universe=tactical`
 - **正式学习账号** 在 [CC-Game](https://ccgame.bykong.top/) 注册，用户名加密码，密码无法找回。换设备登录同步存档。
 - **本机开荒体验号** 为 `cc`，体验密码 `888888`
 - **全功能演示账号**：账号 `test` / 密码 `123456`（或直链 `?account=test`）
