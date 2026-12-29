@@ -2714,7 +2714,7 @@ export function matchRegionCurriculum(
   };
 }
 
-function normalizeProfile(raw: Partial<StudentRegionStudyProfile> | null | undefined): StudentRegionStudyProfile {
+export function normalizeProfile(raw: Partial<StudentRegionStudyProfile> | null | undefined): StudentRegionStudyProfile {
   const city =
     CHINA_CITY_REGIONS.find((c) => c.id === raw?.cityId) ??
     CHINA_CITY_REGIONS.find((c) => c.id === DEFAULT_REGION_PROFILE.cityId) ??

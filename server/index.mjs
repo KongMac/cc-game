@@ -1,6 +1,6 @@
 // ============================================================================
-// APEX CLOUD VAULT — Zero-Dependency Node 22 + SQLite Auth & Save Sync Server
-// Designed for Aliyun ECS (Docker + Caddy auto-HTTPS) & WeChat Mini-Program
+// APEX CLOUD VAULT — Zero-Dependency Node 22.13+ + SQLite Auth & Save Sync Server
+// Designed for Aliyun ECS behind a local reverse proxy
 // ============================================================================
 
 import http from 'node:http';
@@ -9,52 +9,20 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
-const PORT = Number(process.env.PORT || 8787);
-const HOST = process.env.HOST || '0.0.0.0';
+import { keyMatchesAccount, validUsername, validPassword } from './vaultKeys.mjs';
+import { promisify } from 'node:util';
+
+const PORT = Number(process.env.PORT || 18787);
+const HOST = process.env.HOST || '127.0.0.1';
 const DATA_DIR = path.resolve(process.env.DATA_DIR || './data');
 const DB_PATH = path.join(DATA_DIR, 'vault.db');
-const SECRET_PATH = path.join(DATA_DIR, '.jwt_secret');
-const MAX_BODY_BYTES = 2 * 1024 * 1024; // 2 MB max snapshot
-const TOKEN_TTL_SECONDS = 30 * 24 * 3600; // 30 days
-const PARENT_RESET_CODE = (process.env.PARENT_RESET_CODE || '').trim();
+const MAX_BODY_BYTES = 2 * 1024 * 1024;
+const SESSION_TTL = 30 * 24 * 3600 * 1000;
+const ALLOWED_ORIGINS = new Set((process.env.CORS_ORIGINS ||
+  'https://ccgame.bykong.top,https://kongmac.github.io').split(',').map(s => s.trim()));
 
-const DEFAULT_CORS_ORIGINS = [
-  'https://kongmac.github.io',
-  'http://localhost:5173',
-  'http://localhost:4173',
-  'http://127.0.0.1:5173',
-  'http://127.0.0.1:4173',
-];
-
-const EXTRA_CORS_ORIGINS = (process.env.CORS_ORIGINS || '')
-  .split(',')
-  .map((s) => s.trim())
-  .filter(Boolean);
-
-const ALLOWED_ORIGINS = new Set([...DEFAULT_CORS_ORIGINS, ...EXTRA_CORS_ORIGINS]);
-
-// Ensure persistent data directory exists
+process.umask(0o077);
 fs.mkdirSync(DATA_DIR, { recursive: true });
-
-// Load or auto-generate persistent 256-bit JWT HMAC secret
-function loadJwtSecret() {
-  if (process.env.JWT_SECRET && process.env.JWT_SECRET.trim().length >= 16) {
-    return process.env.JWT_SECRET.trim();
-  }
-  if (fs.existsSync(SECRET_PATH)) {
-    const existing = fs.readFileSync(SECRET_PATH, 'utf8').trim();
-    if (existing.length >= 16) return existing;
-  }
-  const generated = crypto.randomBytes(32).toString('hex');
-  fs.writeFileSync(SECRET_PATH, generated, { mode: 0o600 });
-  return generated;
-}
-
-const JWT_SECRET = loadJwtSecret();
-
-// ============================================================================
-// SQLITE DATABASE (WAL MODE + REVISION HISTORY FOR DISASTER RECOVERY)
-// ============================================================================
 
 const db = new DatabaseSync(DB_PATH);
 db.exec(`
@@ -66,13 +34,17 @@ db.exec(`
     account_id TEXT PRIMARY KEY,
     pass_salt TEXT NOT NULL,
     pass_hash TEXT NOT NULL,
-    parent_pin_salt TEXT,
-    parent_pin_hash TEXT,
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL,
     last_login_at INTEGER NOT NULL
   );
 
+  CREATE TABLE IF NOT EXISTS sessions (
+    digest TEXT PRIMARY KEY,
+    account_id TEXT NOT NULL REFERENCES users(account_id) ON DELETE CASCADE,
+    expires_at INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS sessions_acc ON sessions(account_id);
   CREATE TABLE IF NOT EXISTS vaults (
     account_id TEXT PRIMARY KEY REFERENCES users(account_id) ON DELETE CASCADE,
     revision INTEGER NOT NULL DEFAULT 1,
@@ -97,8 +69,8 @@ db.exec(`
 
 const stmtGetUser = db.prepare('SELECT * FROM users WHERE account_id = ?');
 const stmtInsertUser = db.prepare(`
-  INSERT INTO users (account_id, pass_salt, pass_hash, parent_pin_salt, parent_pin_hash, created_at, updated_at, last_login_at)
-  VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+  INSERT INTO users (account_id, pass_salt, pass_hash, created_at, updated_at, last_login_at)
+  VALUES (?, ?, ?, ?, ?, ?)
 `);
 const stmtUpdateUserLogin = db.prepare('UPDATE users SET last_login_at = ? WHERE account_id = ?');
 const stmtUpdateUserPass = db.prepare(
@@ -128,83 +100,43 @@ const stmtPruneHistory = db.prepare(`
 `);
 
 // ============================================================================
-// CRYPTO HELPERS (SCRYPT PASSWORD HASHING + HS256 JWT)
-// ============================================================================
+// Only digests of the random session identifiers are persisted.
+const derive = promisify(crypto.scrypt);
+const digest = value => crypto.createHash('sha256').update(value).digest('hex');
+const findSession = db.prepare('SELECT account_id FROM sessions WHERE digest = ? AND expires_at > ?');
+const removeSession = db.prepare('DELETE FROM sessions WHERE digest = ?');
+const removeOtherSessions = db.prepare('DELETE FROM sessions WHERE account_id = ? AND digest != ?');
 
-function normalizeAccountId(raw) {
-  return String(raw || '')
-    .trim()
-    .toLowerCase();
+function issueSession(accountId) {
+  const token = crypto.randomBytes(32).toString('base64url');
+  const expiresAt = Date.now() + SESSION_TTL;
+  db.prepare('DELETE FROM sessions WHERE expires_at <= ?').run(Date.now());
+  db.prepare('INSERT INTO sessions VALUES (?, ?, ?)').run(digest(token), accountId, expiresAt);
+  return { token, expiresAt };
 }
 
-function isValidAccountId(accountId) {
-  return /^[a-z0-9_\u4e00-\u9fa5-]{1,24}$/i.test(accountId);
-}
-
-function hashSecret(secret, saltHex) {
-  const salt = saltHex || crypto.randomBytes(16).toString('hex');
-  const derived = crypto.scryptSync(secret, salt, 32).toString('hex');
-  return { salt, hash: derived };
-}
-
-function verifySecret(secret, saltHex, expectedHex) {
-  if (!secret || !saltHex || !expectedHex) return false;
-  const derived = crypto.scryptSync(secret, saltHex, 32);
-  const expected = Buffer.from(expectedHex, 'hex');
-  if (derived.length !== expected.length) return false;
-  return crypto.timingSafeEqual(derived, expected);
-}
-
-function base64UrlEncode(input) {
-  const buf = typeof input === 'string' ? Buffer.from(input, 'utf8') : input;
-  return buf.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
-}
-
-function base64UrlDecode(str) {
-  const padded = str.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((str.length + 3) % 4);
-  return Buffer.from(padded, 'base64').toString('utf8');
-}
-
-function signJwt(payload) {
-  const header = base64UrlEncode(JSON.stringify({ alg: 'HS256', typ: 'JWT' }));
-  const now = Math.floor(Date.now() / 1000);
-  const body = base64UrlEncode(
-    JSON.stringify({
-      ...payload,
-      iat: now,
-      exp: now + TOKEN_TTL_SECONDS,
-    })
-  );
-  const sig = crypto
-    .createHmac('sha256', JWT_SECRET)
-    .update(`${header}.${body}`)
-    .digest();
-  return `${header}.${body}.${base64UrlEncode(sig)}`;
-}
-
-function verifyJwt(token) {
-  if (!token || typeof token !== 'string') return null;
-  const parts = token.split('.');
-  if (parts.length !== 3) return null;
-  const [header, body, sigB64] = parts;
-  const expectedSig = base64UrlEncode(
-    crypto.createHmac('sha256', JWT_SECRET).update(`${header}.${body}`).digest()
-  );
-  const a = Buffer.from(sigB64);
-  const b = Buffer.from(expectedSig);
-  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+function transaction(update) {
+  db.exec('BEGIN IMMEDIATE');
   try {
-    const payload = JSON.parse(base64UrlDecode(body));
-    const now = Math.floor(Date.now() / 1000);
-    if (typeof payload.exp !== 'number' || payload.exp < now) return null;
-    if (typeof payload.sub !== 'string' || !payload.sub) return null;
-    return payload;
-  } catch {
-    return null;
+    const result = update();
+    db.exec('COMMIT');
+    return result;
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
   }
 }
 
-// ============================================================================
+async function hashSecret(secret, salt = crypto.randomBytes(16).toString('hex')) {
+  const hash = await derive(secret, salt, 32, { N: 32768, r: 8, p: 3, maxmem: 64 * 1024 * 1024 });
+  return { salt, hash: hash.toString('hex') };
+}
+
+async function verifySecret(secret, user) {
+  const result = await hashSecret(secret, user?.pass_salt);
+  return !!user && crypto.timingSafeEqual(Buffer.from(result.hash, 'hex'), Buffer.from(user.pass_hash, 'hex'));
+}
+
 // SIMPLE PER-IP RATE LIMITING (AUTH BRUTE-FORCE PROTECTION)
 // ============================================================================
 
@@ -234,20 +166,16 @@ setInterval(() => {
 // ============================================================================
 
 function getClientIp(req) {
-  const fwd = req.headers['x-forwarded-for'];
-  if (typeof fwd === 'string' && fwd.trim()) {
-    return fwd.split(',')[0].trim();
-  }
-  return req.socket.remoteAddress || 'unknown';
+  const client = req.socket.remoteAddress;
+  if (process.env.TRUST_PROXY === '1' && req.headers['x-real-ip']) return req.headers['x-real-ip'];
+  return client;
 }
 
 function setCorsHeaders(req, res) {
   const origin = req.headers.origin;
-  if (origin && (ALLOWED_ORIGINS.has(origin) || process.env.CORS_ALLOW_ALL === 'true')) {
+  if (ALLOWED_ORIGINS.has(origin)) {
     res.setHeader('Access-Control-Allow-Origin', origin);
     res.setHeader('Vary', 'Origin');
-  } else if (!origin) {
-    res.setHeader('Access-Control-Allow-Origin', '*');
   }
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
@@ -271,7 +199,7 @@ function readJsonBody(req) {
       total += chunk.length;
       if (total > MAX_BODY_BYTES) {
         reject(Object.assign(new Error('Payload too large'), { statusCode: 413 }));
-        req.destroy();
+        req.resume();
         return;
       }
       chunks.push(chunk);
@@ -282,7 +210,9 @@ function readJsonBody(req) {
         return;
       }
       try {
-        resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+        const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+        if (!body || typeof body !== 'object' || Array.isArray(body)) throw new Error();
+        resolve(body);
       } catch {
         reject(Object.assign(new Error('Invalid JSON'), { statusCode: 400 }));
       }
@@ -291,31 +221,18 @@ function readJsonBody(req) {
   });
 }
 
-function getAuthAccount(req) {
-  const authHeader = req.headers.authorization || '';
-  if (!authHeader.startsWith('Bearer ')) return null;
-  const payload = verifyJwt(authHeader.slice(7).trim());
-  return payload ? payload.sub : null;
-}
-
-function validateSnapshotObject(snapshot, expectedAccountId) {
-  if (!snapshot || typeof snapshot !== 'object') {
-    return '缺少有效的档案快照对象';
+function validSnapshot(snapshot, accountId) {
+  if (!snapshot || snapshot.format !== 'apex-account-vault' || snapshot.version !== 1 ||
+      snapshot.accountId !== accountId || !snapshot.entries || typeof snapshot.entries !== 'object' ||
+      Array.isArray(snapshot.entries) || !Number.isSafeInteger(snapshot.exportedAt)) return false;
+  const keys = Object.keys(snapshot.entries).sort();
+  if (!keys.length || keys.length !== snapshot.keyCount) return false;
+  const parts = ['v1:' + accountId];
+  for (const key of keys) {
+    if (!keyMatchesAccount(key, accountId) || typeof snapshot.entries[key] !== 'string') return false;
+    parts.push(key + '=' + snapshot.entries[key]);
   }
-  if (snapshot.format !== 'apex-account-vault' || snapshot.version !== 1) {
-    return '不支持的档案格式版本';
-  }
-  const snapAcc = normalizeAccountId(snapshot.accountId);
-  if (snapAcc !== expectedAccountId) {
-    return '档案账号与当前登录账号不匹配';
-  }
-  if (typeof snapshot.checksum !== 'string' || snapshot.checksum.length < 16) {
-    return '档案缺少有效校验码';
-  }
-  if (!snapshot.entries || typeof snapshot.entries !== 'object') {
-    return '档案缺少键值条目';
-  }
-  return null;
+  return digest(parts.join('\n')).slice(0, 16) === snapshot.checksum;
 }
 
 function saveVaultSnapshot(accountId, snapshot, clientUpdatedAt) {
@@ -323,7 +240,10 @@ function saveVaultSnapshot(accountId, snapshot, clientUpdatedAt) {
   const existing = stmtGetVault.get(accountId);
   const nextRevision = existing ? Number(existing.revision) + 1 : 1;
   const keyCount = Object.keys(snapshot.entries || {}).length;
-  const snapshotJson = JSON.stringify(snapshot);
+  const snapshotJson = JSON.stringify({
+    format: snapshot.format, version: snapshot.version, accountId,
+    exportedAt: snapshot.exportedAt, keyCount, checksum: snapshot.checksum, entries: snapshot.entries,
+  });
   const safeClientTs = Number.isFinite(Number(clientUpdatedAt)) ? Number(clientUpdatedAt) : now;
 
   if (existing && existing.checksum !== snapshot.checksum) {
@@ -355,250 +275,113 @@ function saveVaultSnapshot(accountId, snapshot, clientUpdatedAt) {
 // ============================================================================
 
 async function handleRequest(req, res) {
-  const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
-  const pathname = url.pathname.replace(/\/+$/, '') || '/';
-  const method = req.method || 'GET';
-
-  if (method === 'OPTIONS') {
+  const route = req.method + ' ' + new URL(req.url, 'http://localhost').pathname;
+  const respond = (status, data) => sendJson(req, res, status, data);
+  const fail = (status, error) => respond(status, { ok: false, error });
+  if (req.headers.origin && !ALLOWED_ORIGINS.has(req.headers.origin)) return fail(403, '来源不允许');
+  if (req.method === 'OPTIONS') {
     setCorsHeaders(req, res);
     res.writeHead(204);
-    res.end();
-    return;
+    return res.end();
   }
-
-  // 1. Health check
-  if (method === 'GET' && pathname === '/api/health') {
-    return sendJson(req, res, 200, {
-      ok: true,
-      service: 'apex-cloud-vault',
-      version: 1,
-      db: 'sqlite',
-      serverTime: Date.now(),
-    });
-  }
-
-  // 2. Register
-  if (method === 'POST' && pathname === '/api/auth/register') {
-    const ip = getClientIp(req);
-    if (!checkRateLimit(ip, 'register', 20, 10 * 60 * 1000)) {
-      return sendJson(req, res, 429, { ok: false, error: '操作过于频繁，请稍后再试' });
+  if (route === 'GET /api/health') return respond(200, { ok: true, service: 'apex-cloud-vault', version: 2 });
+  const register = route === 'POST /api/auth/register';
+  const login = route === 'POST /api/auth/login';
+  const change = route === 'POST /api/auth/change-password';
+  const push = route === 'PUT /api/vault/push';
+  const pull = route === 'GET /api/vault/pull';
+  const logout = route === 'POST /api/auth/logout';
+  if (!(register || login || change || push || pull || logout)) return fail(404, 'Not Found');
+  if (register || login || change) {
+    if (!checkRateLimit(getClientIp(req), route, register ? 12 : 40, 600000)) {
+      return fail(429, '操作过于频繁，请稍后重试');
     }
+  }
+  if (req.method !== 'GET' && !logout && !/^application\/json(?:;|$)/i.test(req.headers['content-type'] || '')) {
+    return fail(415, '请使用 JSON');
+  }
+
+  if (register || login) {
     const body = await readJsonBody(req);
-    const accountId = normalizeAccountId(body.accountId);
-    const passcode = String(body.passcode || '').trim();
-    const parentPin = String(body.parentPin || '').trim();
-
-    if (!isValidAccountId(accountId)) {
-      return sendJson(req, res, 400, { ok: false, error: '账号名需为 1–24 位字母、数字、中文或下划线' });
+    const accountId = typeof body.accountId === 'string' ? body.accountId.trim().toLowerCase() : '';
+    const { passcode, snapshot } = body;
+    const fields = register ? ['accountId', 'passcode', 'snapshot'] : ['accountId', 'passcode'];
+    if (!validUsername(accountId) || Object.keys(body).some(key => !fields.includes(key))) {
+      return fail(400, '请使用有效的游戏用户名和密码');
     }
-    if (passcode.length < 4 || passcode.length > 32) {
-      return sendJson(req, res, 400, { ok: false, error: '密码长度需在 4–32 位之间' });
-    }
-
-    const existing = stmtGetUser.get(accountId);
-    if (existing) {
-      return sendJson(req, res, 409, { ok: false, error: '该账号已在云端注册，请直接登录或换一个代号' });
-    }
-
-    const now = Date.now();
-    const passRecord = hashSecret(passcode);
-    const pinRecord = parentPin.length >= 4 ? hashSecret(parentPin) : { salt: null, hash: null };
-    stmtInsertUser.run(
-      accountId,
-      passRecord.salt,
-      passRecord.hash,
-      pinRecord.salt,
-      pinRecord.hash,
-      now,
-      now,
-      now
-    );
-
-    let vaultMeta = { revision: 0, serverUpdatedAt: now, keyCount: 0 };
-    if (body.snapshot) {
-      const snapErr = validateSnapshotObject(body.snapshot, accountId);
-      if (!snapErr) {
-        vaultMeta = saveVaultSnapshot(accountId, body.snapshot, body.snapshot.exportedAt || now);
-      }
-    }
-
-    const token = signJwt({ sub: accountId });
-    return sendJson(req, res, 201, {
-      ok: true,
-      accountId,
-      token,
-      expiresAt: now + TOKEN_TTL_SECONDS * 1000,
-      revision: vaultMeta.revision,
-      serverUpdatedAt: vaultMeta.serverUpdatedAt,
-    });
-  }
-
-  // 3. Login
-  if (method === 'POST' && pathname === '/api/auth/login') {
-    const ip = getClientIp(req);
-    if (!checkRateLimit(ip, 'login', 40, 10 * 60 * 1000)) {
-      return sendJson(req, res, 429, { ok: false, error: '登录尝试次数过多，请 10 分钟后再试' });
-    }
-    const body = await readJsonBody(req);
-    const accountId = normalizeAccountId(body.accountId);
-    const passcode = String(body.passcode || '').trim();
-
-    if (!accountId || !passcode) {
-      return sendJson(req, res, 400, { ok: false, error: '请输入账号和密码' });
-    }
-
-    const user = stmtGetUser.get(accountId);
-    if (!user) {
-      return sendJson(req, res, 404, { ok: false, code: 'ACCOUNT_NOT_FOUND', error: '云端未找到该账号，请先注册或核对账号名' });
-    }
-
-    if (!verifySecret(passcode, user.pass_salt, user.pass_hash)) {
-      return sendJson(req, res, 401, { ok: false, code: 'WRONG_PASSCODE', error: '云端密码不正确，请重试或由家长重置' });
-    }
-
-    const now = Date.now();
-    stmtUpdateUserLogin.run(now, accountId);
-    const vault = stmtGetVault.get(accountId);
-    const token = signJwt({ sub: accountId });
-
-    return sendJson(req, res, 200, {
-      ok: true,
-      accountId,
-      token,
-      expiresAt: now + TOKEN_TTL_SECONDS * 1000,
-      hasSnapshot: Boolean(vault),
-      revision: vault ? Number(vault.revision) : 0,
-      serverUpdatedAt: vault ? Number(vault.server_updated_at) : 0,
-      snapshotKeyCount: vault ? Number(vault.key_count) : 0,
-    });
-  }
-
-  // 4. Change password (authenticated)
-  if (method === 'POST' && pathname === '/api/auth/change-password') {
-    const accountId = getAuthAccount(req);
-    if (!accountId) {
-      return sendJson(req, res, 401, { ok: false, error: '登录状态已过期，请重新登录' });
-    }
-    const body = await readJsonBody(req);
-    const currentPasscode = String(body.currentPasscode || '').trim();
-    const newPasscode = String(body.newPasscode || '').trim();
-
-    if (newPasscode.length < 4 || newPasscode.length > 32) {
-      return sendJson(req, res, 400, { ok: false, error: '新密码长度需在 4–32 位之间' });
-    }
-
-    const user = stmtGetUser.get(accountId);
-    if (!user || !verifySecret(currentPasscode, user.pass_salt, user.pass_hash)) {
-      return sendJson(req, res, 401, { ok: false, error: '当前密码验证失败' });
-    }
-
-    const nextPass = hashSecret(newPasscode);
-    stmtUpdateUserPass.run(nextPass.salt, nextPass.hash, Date.now(), accountId);
-    return sendJson(req, res, 200, { ok: true, accountId });
-  }
-
-  // 5. Parent reset password (uses server PARENT_RESET_CODE or account's parentPin)
-  if (method === 'POST' && pathname === '/api/auth/parent-reset-password') {
-    const ip = getClientIp(req);
-    if (!checkRateLimit(ip, 'reset', 15, 10 * 60 * 1000)) {
-      return sendJson(req, res, 429, { ok: false, error: '重置请求过于频繁，请稍后再试' });
-    }
-    const body = await readJsonBody(req);
-    const accountId = normalizeAccountId(body.accountId);
-    const resetCode = String(body.parentResetCode || '').trim();
-    const newPasscode = String(body.newPasscode || '').trim();
-
-    if (!accountId || !resetCode) {
-      return sendJson(req, res, 400, { ok: false, error: '请输入账号和家长重置口令' });
-    }
-    if (newPasscode.length < 4 || newPasscode.length > 32) {
-      return sendJson(req, res, 400, { ok: false, error: '新密码长度需在 4–32 位之间' });
-    }
-
-    const user = stmtGetUser.get(accountId);
-    if (!user) {
-      return sendJson(req, res, 404, { ok: false, error: '云端未找到该账号' });
-    }
-
-    const matchesServerCode =
-      PARENT_RESET_CODE.length >= 4 &&
-      resetCode.length === PARENT_RESET_CODE.length &&
-      crypto.timingSafeEqual(Buffer.from(resetCode), Buffer.from(PARENT_RESET_CODE));
-    const matchesUserPin =
-      user.parent_pin_salt &&
-      user.parent_pin_hash &&
-      verifySecret(resetCode, user.parent_pin_salt, user.parent_pin_hash);
-
-    if (!matchesServerCode && !matchesUserPin) {
-      return sendJson(req, res, 403, { ok: false, error: '家长重置口令不正确' });
-    }
-
-    const nextPass = hashSecret(newPasscode);
-    stmtUpdateUserPass.run(nextPass.salt, nextPass.hash, Date.now(), accountId);
-    const token = signJwt({ sub: accountId });
-    return sendJson(req, res, 200, {
-      ok: true,
-      accountId,
-      token,
-      expiresAt: Date.now() + TOKEN_TTL_SECONDS * 1000,
-    });
-  }
-
-  // 6. Pull latest cloud vault snapshot
-  if (method === 'GET' && pathname === '/api/vault/pull') {
-    const accountId = getAuthAccount(req);
-    if (!accountId) {
-      return sendJson(req, res, 401, { ok: false, error: '登录状态已过期，请重新登录' });
-    }
-    const vault = stmtGetVault.get(accountId);
-    if (!vault) {
-      return sendJson(req, res, 200, {
-        ok: true,
-        accountId,
-        hasSnapshot: false,
-        revision: 0,
-        snapshot: null,
+    if (!validPassword(passcode)) return fail(400, '请输入 8–64 位密码');
+    if (register) {
+      if (snapshot !== undefined && !validSnapshot(snapshot, accountId)) return fail(400, '初始存档无效');
+      const { salt, hash } = await hashSecret(passcode);
+      const now = Date.now();
+      const created = transaction(() => {
+        if (stmtGetUser.get(accountId)) return null;
+        stmtInsertUser.run(accountId, salt, hash, now, now, now);
+        const key = 'apex_universe_pref_v1_' + accountId;
+        const initial = snapshot ?? {
+          format: 'apex-account-vault', version: 1, accountId, exportedAt: now, keyCount: 1,
+          entries: { [key]: 'tactical' },
+          checksum: digest('v1:' + accountId + '\n' + key + '=tactical').slice(0, 16),
+        };
+        const meta = saveVaultSnapshot(accountId, initial, initial.exportedAt);
+        return { ...issueSession(accountId), ...meta };
       });
+      if (!created) return fail(409, '用户名已被使用，请登录或换一个名字');
+      return respond(201, { ok: true, accountId, ...created });
     }
-
-    return sendJson(req, res, 200, {
-      ok: true,
-      accountId,
-      hasSnapshot: true,
-      revision: Number(vault.revision),
-      checksum: vault.checksum,
-      keyCount: Number(vault.key_count),
-      clientUpdatedAt: Number(vault.client_updated_at),
-      serverUpdatedAt: Number(vault.server_updated_at),
-      snapshot: JSON.parse(vault.snapshot_json),
-    });
+    const user = stmtGetUser.get(accountId);
+    if (!await verifySecret(passcode, user) || stmtGetUser.get(accountId)?.pass_hash !== user.pass_hash) {
+      return fail(401, '用户名或密码不正确，请核对或先注册');
+    }
+    stmtUpdateUserLogin.run(Date.now(), accountId);
+    return respond(200, { ok: true, accountId, ...issueSession(accountId) });
   }
 
-  // 7. Push latest vault snapshot to cloud
-  if (method === 'PUT' && pathname === '/api/vault/push') {
-    const accountId = getAuthAccount(req);
-    if (!accountId) {
-      return sendJson(req, res, 401, { ok: false, error: '登录状态已过期，请重新登录' });
+  const bearer = /^Bearer ([A-Za-z0-9_-]{43})$/.exec(req.headers.authorization || '');
+  const session = bearer && digest(bearer[1]);
+  const accountId = session && findSession.get(session, Date.now())?.account_id;
+  if (!accountId) return fail(401, '登录已过期，请重新登录');
+  if (logout) {
+    removeSession.run(session);
+    return respond(200, { ok: true });
+  }
+  if (change) {
+    const { currentPasscode, newPasscode } = await readJsonBody(req);
+    if (!validPassword(newPasscode)) return fail(400, '新密码需为 8–64 位');
+    const user = stmtGetUser.get(accountId);
+    if (!validPassword(currentPasscode) || !await verifySecret(currentPasscode, user)) {
+      return fail(403, '当前密码不正确');
     }
-    const body = await readJsonBody(req);
-    const snapshot = body.snapshot;
-    const snapErr = validateSnapshotObject(snapshot, accountId);
-    if (snapErr) {
-      return sendJson(req, res, 400, { ok: false, error: snapErr });
+    const next = await hashSecret(newPasscode);
+    if (!findSession.get(session, Date.now()) || stmtGetUser.get(accountId).pass_hash !== user.pass_hash) {
+      return fail(401, '请重新登录');
     }
-
-    const saved = saveVaultSnapshot(accountId, snapshot, body.clientUpdatedAt || snapshot.exportedAt);
-    return sendJson(req, res, 200, {
-      ok: true,
-      accountId,
-      revision: saved.revision,
-      serverUpdatedAt: saved.serverUpdatedAt,
-      keyCount: saved.keyCount,
-      checksum: snapshot.checksum,
+    transaction(() => {
+      stmtUpdateUserPass.run(next.salt, next.hash, Date.now(), accountId);
+      removeOtherSessions.run(accountId, session);
+    });
+    return respond(200, { ok: true });
+  }
+  if (pull) {
+    const vault = stmtGetVault.get(accountId);
+    return respond(200, {
+      ok: true, accountId, revision: vault?.revision ?? 0,
+      snapshot: vault ? JSON.parse(vault.snapshot_json) : null,
+      serverUpdatedAt: vault?.server_updated_at ?? 0,
     });
   }
-
-  return sendJson(req, res, 404, { ok: false, error: 'Not Found' });
+  const { snapshot, baseRevision } = await readJsonBody(req);
+  if (!findSession.get(session, Date.now())) return fail(401, '请重新登录');
+  if (!validSnapshot(snapshot, accountId)) return fail(400, '存档账号或内容不正确');
+  const vault = stmtGetVault.get(accountId);
+  if (vault && snapshot.checksum === vault.checksum) {
+    return respond(200, { ok: true, revision: vault.revision, serverUpdatedAt: vault.server_updated_at });
+  }
+  if (baseRevision !== (vault?.revision ?? 0)) {
+    return fail(409, '其他设备有更新，请从家长终端拉取最新存档');
+  }
+  const saved = transaction(() => saveVaultSnapshot(accountId, snapshot, snapshot.exportedAt));
+  return respond(200, { ok: true, ...saved });
 }
 
 const server = http.createServer((req, res) => {
@@ -612,5 +395,5 @@ const server = http.createServer((req, res) => {
 });
 
 server.listen(PORT, HOST, () => {
-  console.log(`[apex-cloud-vault] listening on http://${HOST}:${PORT} (db: ${DB_PATH})`);
+  console.log(`[apex-cloud-vault] listening on http://${HOST}:${server.address().port} (db: ${DB_PATH})`);
 });

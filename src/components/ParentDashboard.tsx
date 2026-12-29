@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Bot,
@@ -96,20 +96,16 @@ import type { AiSettings, PlayerState, SectorId, SkillDimension } from '../types
 import {
   exportAccountSnapshotJson,
   exportAccountSyncCode,
-  hasAccountPasscode,
   importAccountSnapshot,
   listAllAccountStorageEntries,
   mirrorAccountToIndexedDB,
-  registerAccountPasscode,
 } from '../utils/accountVault';
 import {
-  checkCloudHealth,
+  cloudChangePassword,
   cloudPullAndRestore,
   cloudPushSnapshot,
   formatSyncTimeLabel,
-  getCloudApiBase,
   loadCloudSession,
-  setCloudApiBase,
 } from '../utils/cloudVaultSync';
 import {
   getAntiMemorizeStats,
@@ -605,7 +601,7 @@ export function ParentDashboard({
   const [passcodeSaving, setPasscodeSaving] = useState(false);
 
   // Aliyun ECS Cloud Sync panel state
-  const [cloudApiInput, setCloudApiInput] = useState<string>(() => getCloudApiBase());
+  const [currentPasscode, setCurrentPasscode] = useState('');
   const [cloudBusy, setCloudBusy] = useState(false);
   const [cloudMsg, setCloudMsg] = useState('');
   const [cloudErr, setCloudErr] = useState('');
@@ -615,35 +611,17 @@ export function ParentDashboard({
     return loadCloudSession(resolvedAccountId);
   }, [resolvedAccountId, vaultRev]);
 
-  const handleTestAndSaveCloudApi = async () => {
-    setCloudBusy(true);
-    setCloudMsg('');
-    setCloudErr('');
-    const trimmed = cloudApiInput.trim();
-    if (!trimmed) {
-      setCloudApiBase('');
-      setCloudMsg('已清空云端地址，切换为纯本地离线模式');
-      setCloudBusy(false);
-      setVaultRev((r) => r + 1);
-      return;
-    }
-    const health = await checkCloudHealth(trimmed);
-    setCloudBusy(false);
-    if (!health.ok) {
-      setCloudErr(health.error || '无法连接到阿里云 ECS 服务器');
-      return;
-    }
-    const saved = setCloudApiBase(trimmed);
-    setCloudApiInput(saved);
-    setCloudMsg(`已绑定阿里云 ECS（${health.latencyMs}ms）：${saved}`);
-    setVaultRev((r) => r + 1);
-  };
+  useEffect(() => {
+    const refresh = () => setVaultRev(v => v + 1);
+    window.addEventListener('ccgame-sync', refresh);
+    return () => window.removeEventListener('ccgame-sync', refresh);
+  }, []);
 
   const handleManualCloudPush = async () => {
     setCloudBusy(true);
     setCloudMsg('');
     setCloudErr('');
-    const res = await cloudPushSnapshot(resolvedAccountId, true);
+    const res = await cloudPushSnapshot(resolvedAccountId);
     setCloudBusy(false);
     if (!res.ok) {
       setCloudErr(res.error || '尚未登录云端会话，请退出后用账号密码登录一次即可开启同步');
@@ -654,6 +632,7 @@ export function ParentDashboard({
   };
 
   const handleManualCloudPull = async () => {
+    if (!window.confirm('拉取云端进度将替换本机进度并刷新。是否继续？')) return;
     setCloudBusy(true);
     setCloudMsg('');
     setCloudErr('');
@@ -667,14 +646,9 @@ export function ParentDashboard({
       setCloudMsg('云端暂无历史档案，可先点击「立即上传到云端」');
       return;
     }
-    setCloudMsg(`已从阿里云拉取并恢复 ${res.restoredKeys || 0} 项数据，刷新页面后立即生效`);
-    setVaultRev((r) => r + 1);
+    window.location.reload();
   };
 
-  const accountHasPasscode = useMemo(() => {
-    void vaultRev;
-    return hasAccountPasscode(resolvedAccountId);
-  }, [resolvedAccountId, vaultRev]);
 
   const vaultKeyCount = useMemo(() => {
     void vaultRev;
@@ -711,7 +685,7 @@ export function ParentDashboard({
       if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
         await navigator.clipboard.writeText(code);
         setVaultStatusMsg(
-          `跨设备同步码已复制（${code.length} 字符，带 SHA-256 防篡改校验）！可在新设备登录页一键粘贴恢复。`
+          `跨设备同步码已复制（${code.length} 字符，含存档校验码）！可在新设备登录同一账号后在家长终端恢复。`
         );
       } else {
         setVaultStatusMsg('已生成跨设备同步码，请在下方文本框内全选复制。');
@@ -740,12 +714,19 @@ export function ParentDashboard({
       setVaultErrorMsg('请先粘贴 APEX-SYNC-v1 同步码或上传备份 JSON 文件。');
       return;
     }
-    const res = importAccountSnapshot(raw);
+    const res = importAccountSnapshot(raw, resolvedAccountId);
     if (!res.ok || !res.accountId) {
       setVaultErrorMsg(res.error || '备份校验失败，请确认内容完整未被截断。');
       return;
     }
     await mirrorAccountToIndexedDB(res.accountId);
+    if (cloudSession) {
+      const uploaded = await cloudPushSnapshot(resolvedAccountId);
+      if (!uploaded.ok) {
+        setVaultErrorMsg(uploaded.error || '存档上传失败');
+        return;
+      }
+    }
     setVaultRestoreAccount(res.accountId);
     setVaultImportText('');
     setVaultRev((v) => v + 1);
@@ -768,25 +749,27 @@ export function ParentDashboard({
   const handleSaveAccountPasscode = async () => {
     setVaultErrorMsg('');
     setVaultStatusMsg('');
-    const clean = newPasscode.trim();
-    if (clean.length < 4 || clean.length > 16) {
-      setVaultErrorMsg('登录安全密码需为 4–16 位字母、数字或字符。');
+    const clean = newPasscode;
+    if (!currentPasscode || clean.length < 8 || clean.length > 64 || !clean.trim()) {
+      setVaultErrorMsg('请输入当前密码，并设置 8–64 位新密码。');
       return;
     }
-    if (clean !== confirmPasscode.trim()) {
+    if (clean !== confirmPasscode) {
       setVaultErrorMsg('两次输入的密码不一致，请核对后重试。');
       return;
     }
     setPasscodeSaving(true);
     try {
-      await registerAccountPasscode(resolvedAccountId, clean);
-      await mirrorAccountToIndexedDB(resolvedAccountId);
+      const result = await cloudChangePassword(resolvedAccountId, currentPasscode, clean);
+      if (!result.ok) {
+        setVaultErrorMsg(result.error || '修改失败');
+        return;
+      }
+      setCurrentPasscode('');
       setNewPasscode('');
       setConfirmPasscode('');
       setVaultRev((v) => v + 1);
-      setVaultStatusMsg(
-        `账号「${resolvedAccountId}」已启用本地加盐 SHA-256 安全密码，并已写入 IndexedDB 容灾镜像！`
-      );
+      setVaultStatusMsg('密码已修改。其他设备需用新密码登录。');
     } catch {
       setVaultErrorMsg('设置安全密码失败，请稍后重试。');
     } finally {
@@ -3023,41 +3006,10 @@ export function ParentDashboard({
               >
                 当前账号：{resolvedAccountId}
               </span>
-              <span
-                id="parent-cloud-sync-status"
-                className="tag"
-                style={{
-                  fontSize: 11,
-                  background: getCloudApiBase()
-                    ? 'rgba(45, 212, 138, 0.14)'
-                    : 'rgba(148, 163, 184, 0.14)',
-                  border: getCloudApiBase()
-                    ? '1px solid rgba(45, 212, 138, 0.36)'
-                    : '1px solid rgba(148, 163, 184, 0.32)',
-                  color: getCloudApiBase() ? '#6EE7B7' : '#CBD5E1',
-                }}
-              >
-                {getCloudApiBase()
-                  ? cloudSession?.lastSyncedAt
-                    ? `阿里云已同步 · ${formatSyncTimeLabel(cloudSession.lastSyncedAt)}`
-                    : '阿里云已绑定'
-                  : '纯本地模式'}
-              </span>
-              <span
-                id="parent-vault-passcode-status"
-                className="tag"
-                style={{
-                  fontSize: 11,
-                  background: accountHasPasscode
-                    ? 'rgba(45, 212, 138, 0.14)'
-                    : 'rgba(245, 158, 11, 0.14)',
-                  border: accountHasPasscode
-                    ? '1px solid rgba(45, 212, 138, 0.36)'
-                    : '1px solid rgba(245, 158, 11, 0.38)',
-                  color: accountHasPasscode ? '#2DD48A' : '#FDE68A',
-                }}
-              >
-                {accountHasPasscode ? '已启用 SHA-256 加密密码' : '旧号未设密（建议补充安全密码）'}
+              <span className="tag" id="parent-cloud-sync-status">
+                {cloudSession?.lastSyncedAt
+                  ? '上次云同步 · ' + formatSyncTimeLabel(cloudSession.lastSyncedAt)
+                  : '未连接云端'}
               </span>
               <span
                 className="tag"
@@ -3078,7 +3030,7 @@ export function ParentDashboard({
           </div>
         </div>
 
-        {/* Aliyun ECS Cloud Sync Configuration & Manual Sync Strip */}
+        {cloudSession && (
         <div
           id="parent-cloud-ecs-panel"
           style={{
@@ -3093,7 +3045,7 @@ export function ParentDashboard({
         >
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
             <strong style={{ fontSize: 13, color: '#E2E8F0' }}>
-              阿里云 ECS 云端自动同步（跨设备实时存档 + 断网本地兜底）
+              云端存档 · 联网自动同步
             </strong>
             {cloudSession?.lastRevision ? (
               <span style={{ fontSize: 11.5, fontFamily: 'var(--font-mono)', color: '#6EE7B7' }}>
@@ -3103,33 +3055,11 @@ export function ParentDashboard({
           </div>
 
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-            <input
-              id="input-parent-cloud-api"
-              type="url"
-              className="tactical-input"
-              style={{ flex: '1 1 240px', minWidth: 200 }}
-              placeholder="填入阿里云 ECS 域名，例如 https://api.yourdomain.com"
-              value={cloudApiInput}
-              onChange={(e) => {
-                setCloudApiInput(e.target.value);
-                setCloudErr('');
-                setCloudMsg('');
-              }}
-            />
-            <button
-              id="btn-parent-cloud-save"
-              type="button"
-              className="btn btn-primary btn-sm"
-              disabled={cloudBusy}
-              onClick={handleTestAndSaveCloudApi}
-            >
-              {cloudBusy ? '检测中...' : '测试并绑定'}
-            </button>
             <button
               id="btn-parent-cloud-push"
               type="button"
               className="btn btn-outline-gold btn-sm"
-              disabled={cloudBusy || !getCloudApiBase()}
+              disabled={cloudBusy}
               onClick={handleManualCloudPush}
             >
               立即上传云端
@@ -3138,7 +3068,7 @@ export function ParentDashboard({
               id="btn-parent-cloud-pull"
               type="button"
               className="btn btn-secondary btn-sm"
-              disabled={cloudBusy || !getCloudApiBase()}
+              disabled={cloudBusy}
               onClick={handleManualCloudPull}
             >
               从云端拉取
@@ -3156,7 +3086,7 @@ export function ParentDashboard({
             </div>
           )}
         </div>
-
+        )}
         {/* 1-Click Export / Copy Sync Code / Mirror Action Row */}
         <div
           className="vault-action-row"
@@ -3194,7 +3124,7 @@ export function ParentDashboard({
         {syncCodePreview && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
             <span style={{ fontSize: 11.5, color: '#9AA6B8' }}>
-              跨设备同步码（可发送给微信/备忘录，在新设备登录页一键粘贴恢复）：
+              跨设备同步码（请在新设备登录同一账号后，在家长终端导入）：
             </span>
             <textarea
               readOnly
@@ -3303,7 +3233,7 @@ export function ParentDashboard({
             </div>
           </div>
 
-          {/* Right: Set or Update Account Passcode */}
+          {cloudSession && (
           <div
             className="panel-inset"
             style={{
@@ -3317,16 +3247,19 @@ export function ParentDashboard({
             }}
           >
             <strong style={{ fontSize: 13, color: '#F4F6FA' }}>
-              {accountHasPasscode ? '修改当前账号登录安全密码' : '为当前账号设置登录安全密码'}
+              修改登录密码
             </strong>
+            <input type="password" id="vault-current-passcode" className="tactical-input"
+              value={currentPasscode} onChange={e => setCurrentPasscode(e.target.value)}
+              autoComplete="current-password" placeholder="当前密码" maxLength={64} />
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8 }}>
               <input
                 id="vault-new-passcode"
                 type="password"
                 value={newPasscode}
                 onChange={(e) => setNewPasscode(e.target.value)}
-                placeholder="新密码（4–16位）"
-                maxLength={16}
+                placeholder="新密码（8–64位）"
+                maxLength={64}
                 style={{
                   minHeight: 38,
                   padding: '6px 10px',
@@ -3343,7 +3276,7 @@ export function ParentDashboard({
                 value={confirmPasscode}
                 onChange={(e) => setConfirmPasscode(e.target.value)}
                 placeholder="再次确认新密码"
-                maxLength={16}
+                maxLength={64}
                 style={{
                   minHeight: 38,
                   padding: '6px 10px',
@@ -3357,7 +3290,7 @@ export function ParentDashboard({
             </div>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
               <span style={{ fontSize: 11.2, color: '#647287' }}>
-                仅保存加盐 SHA-256 摘要，零明文存储
+                密码无法找回，请妥善保存
               </span>
               <button
                 id="btn-update-account-passcode"
@@ -3367,10 +3300,11 @@ export function ParentDashboard({
                 disabled={passcodeSaving}
                 onClick={() => void handleSaveAccountPasscode()}
               >
-                {passcodeSaving ? '加密保存中...' : accountHasPasscode ? '更新安全密码' : '启用安全密码'}
+                {passcodeSaving ? '加密保存中...' : '更新密码'}
               </button>
             </div>
           </div>
+          )}
         </div>
 
         {vaultStatusMsg && (

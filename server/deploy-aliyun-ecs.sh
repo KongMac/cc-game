@@ -1,90 +1,58 @@
 #!/usr/bin/env bash
+# Run on this installation only, from a verified checkout. Optional argument is the built site directory.
 set -euo pipefail
-
-# ============================================================================
-# 阿里云 ECS 一键部署脚本 — Apex Cloud Vault (登录鉴权 + 学习档案云同步 + 自动 HTTPS)
-# 用法示例：
-#   bash deploy-aliyun-ecs.sh --domain api.yourdomain.com --reset-code 2026
-# ============================================================================
-
-DOMAIN=""
-RESET_CODE="2026"
-CORS_ORIGINS="https://kongmac.github.io"
-
-while [[ $# -gt 0 ]]; do
-  case "$1" in
-    --domain)
-      DOMAIN="${2:-}"
-      shift 2
-      ;;
-    --reset-code)
-      RESET_CODE="${2:-2026}"
-      shift 2
-      ;;
-    --cors)
-      CORS_ORIGINS="${2:-https://kongmac.github.io}"
-      shift 2
-      ;;
-    *)
-      shift
-      ;;
-  esac
-done
-
-if [[ -z "$DOMAIN" ]]; then
-  read -r -p "请输入已解析到本台 ECS 的域名（例如 api.example.com）: " DOMAIN
+cd "$(dirname "$0")"
+domain=ccgame.bykong.top
+base=/opt/cc-game
+conf=/etc/nginx/conf.d/ccgame.conf
+unit=/etc/systemd/system/ccgame.service
+test "$(id -u)" = 0
+test -s /etc/letsencrypt/live/$domain/fullchain.pem
+/usr/bin/node -e "require('node:sqlite')"
+nginx -t
+if [[ -e "$conf" ]]; then grep -Fq "server_name $domain;" "$conf"; fi
+if [[ -e "$unit" ]]; then grep -Fq "WorkingDirectory=$base/api" "$unit"; fi
+if ! systemctl is-active --quiet ccgame; then test -z "$(ss -H -lnt 'sport = :18787')"; fi
+if [[ -d "$base" ]]; then test -f "$base/.ccgame"; fi
+install -d -m755 "$base"
+touch "$base/.ccgame"
+release=$(mktemp -d "$base/release.XXXXXXXX")
+chmod 755 "$release"
+install -m644 index.mjs vaultKeys.mjs "$release/"
+if [[ -n "${1:-}" ]]; then
+  test -f "$1/index.html" && test -d "$1/assets" || exit 2
+  test -z "$(find "$1" -type l -print -quit)"
+  mkdir "$release/site"
+  cp -R "$1/." "$release/site/"
 fi
-
-DOMAIN="${DOMAIN#https://}"
-DOMAIN="${DOMAIN#http://}"
-DOMAIN="${DOMAIN%%/*}"
-
-if [[ -z "$DOMAIN" ]]; then
-  echo "错误：域名不能为空"
+old=$(readlink "$base/api" || true)
+if [[ -e "$conf" ]]; then cp "$conf" "$release/previous.conf"; fi
+if [[ -e "$unit" ]]; then cp "$unit" "$release/previous.service"; fi
+rollback() {
+  trap - ERR
+  if [[ -e "$release/previous.conf" ]]; then cp "$release/previous.conf" "$conf"; else rm -f "$conf"; fi
+  if [[ -L "$base/api" && -n "$old" ]]; then
+    ln -sfnT "$old" "$base/api"
+    cp "$release/previous.service" "$unit"
+    systemctl daemon-reload
+    systemctl restart ccgame
+  else
+    systemctl disable --now ccgame || true
+  fi
+  nginx -t && systemctl reload nginx
   exit 1
-fi
-
-if ! command -v docker >/dev/null 2>&1; then
-  echo "[1/4] 正在安装 Docker..."
-  curl -fsSL https://get.docker.com | sh
-  systemctl enable --now docker || true
-else
-  echo "[1/4] 已检测到 Docker: $(docker --version)"
-fi
-
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-cd "$SCRIPT_DIR"
-
-if [[ -f .env ]]; then
-  echo "[2/4] 保留已有 .env 密钥，更新域名为 $DOMAIN"
-  grep -v '^DOMAIN=' .env > .env.tmp || true
-  echo "DOMAIN=${DOMAIN}" >> .env.tmp
-  mv .env.tmp .env
-else
-  echo "[2/4] 生成随机 JWT_SECRET 并写入 .env..."
-  JWT_SECRET="$(openssl rand -hex 32 2>/dev/null || head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')"
-  cat > .env <<EOF
-DOMAIN=${DOMAIN}
-JWT_SECRET=${JWT_SECRET}
-PARENT_RESET_CODE=${RESET_CODE}
-CORS_ORIGINS=${CORS_ORIGINS}
-EOF
-  chmod 600 .env
-fi
-
-echo "[3/4] 启动后端 API + Caddy 自动 HTTPS..."
-docker compose up -d --build
-
-echo "[4/4] 等待证书签发并检查健康状态..."
-sleep 5
-if curl -fsS "https://${DOMAIN}/api/health" 2>/dev/null; then
-  echo ""
-  echo "============================================================"
-  echo "部署成功！云端同步地址：https://${DOMAIN}"
-  echo "在游戏里打开一次下方链接即可自动绑定云端同步："
-  echo "  https://kongmac.github.io/cc-game/?api=https://${DOMAIN}"
-  echo "============================================================"
-else
-  echo "提示：HTTPS 证书可能仍在签发中（需 10–30 秒，请确认阿里云安全组已放行 80 和 443 端口）。"
-  echo "稍后可手动验证：curl https://${DOMAIN}/api/health"
-fi
+}
+trap rollback ERR
+ln -sfnT "$release" "$base/api"
+install -m644 ccgame.service "$unit"
+systemctl daemon-reload
+systemctl enable ccgame
+systemctl restart ccgame
+curl -fsS --retry 5 --retry-delay 1 --retry-connrefused http://127.0.0.1:18787/api/health
+install -m644 ccgame.conf "$conf"
+nginx -t
+systemctl reload nginx
+sleep 1
+curl -fsS --resolve "$domain:443:127.0.0.1" "https://$domain/api/health"
+if [[ -d "$release/site" ]]; then ln -sfnT "$release/site" "$base/site"; fi
+echo "Deployed $release"

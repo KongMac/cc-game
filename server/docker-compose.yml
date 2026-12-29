@@ -5,10 +5,9 @@ services:
     restart: unless-stopped
     environment:
       - PORT=8787
+      - TRUST_PROXY=1
       - DATA_DIR=/data
-      - JWT_SECRET=${JWT_SECRET}
-      - PARENT_RESET_CODE=${PARENT_RESET_CODE:-2026}
-      - CORS_ORIGINS=${CORS_ORIGINS:-https://kongmac.github.io}
+      - CORS_ORIGINS=${CORS_ORIGINS:-https://kongmac.github.io,https://${DOMAIN}}
     volumes:
       - ./data:/data
     expose:
