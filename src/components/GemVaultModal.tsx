@@ -359,12 +359,12 @@ export function GemVaultModal({
             style={{
               width: 112,
               height: 112,
-              borderRadius: 6,
+              borderRadius: 12,
               padding: 6,
               background:
-                'radial-gradient(circle at 50% 45%, rgba(226, 169, 59, 0.08), rgba(10, 14, 20, 0.98) 74%)',
-              border: '1px solid rgba(203, 213, 225, 0.14)',
-              boxShadow: 'inset 0 1px 0 rgba(255, 255, 255, 0.07)',
+                'radial-gradient(circle at 50% 45%, rgba(234, 180, 77, 0.10), rgba(9, 14, 23, 0.96) 76%)',
+              border: '1px solid rgba(196, 214, 240, 0.12)',
+              boxShadow: 'inset 0 1px 0 rgba(255, 255, 255, 0.08)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
@@ -380,7 +380,7 @@ export function GemVaultModal({
                 width: '100%',
                 height: '100%',
                 objectFit: 'contain',
-                borderRadius: 4,
+                borderRadius: 8,
                 display: 'block',
               }}
             />
@@ -392,12 +392,12 @@ export function GemVaultModal({
                 display: 'inline-flex',
                 alignItems: 'center',
                 gap: 6,
-                fontSize: 12,
+                fontSize: 12.5,
                 fontWeight: 600,
-                color: '#CBD5E1',
+                color: '#C6D4E6',
               }}
             >
-              <Shield size={13} style={{ color: '#E2A93B', flexShrink: 0 }} />
+              <Shield size={13} style={{ color: '#EAB44D', flexShrink: 0 }} />
               <span>
                 {mpLearning
                   ? '非单词训练专属产出 · 四晶共鸣合成天枢冰晶'
@@ -414,18 +414,18 @@ export function GemVaultModal({
             >
               <div
                 style={{
-                  padding: '8px 10px',
-                  borderRadius: 5,
-                  background: '#0D121A',
-                  border: '1px solid rgba(203, 213, 225, 0.11)',
+                  padding: '9px 11px',
+                  borderRadius: 10,
+                  background: 'rgba(7, 11, 19, 0.62)',
+                  border: '1px solid rgba(196, 214, 240, 0.06)',
                 }}
               >
-                <div style={{ fontSize: 10.5, color: '#8A99AE' }}>当前持有</div>
+                <div style={{ fontSize: 11, color: '#8497B0' }}>当前持有</div>
                 <strong
                   style={{
-                    fontSize: 17,
+                    fontSize: 18,
                     fontFamily: 'var(--font-mono)',
-                    color: '#EEF2F7',
+                    color: '#F2F6FC',
                     lineHeight: 1.25,
                   }}
                 >
@@ -434,18 +434,18 @@ export function GemVaultModal({
               </div>
               <div
                 style={{
-                  padding: '8px 10px',
-                  borderRadius: 5,
-                  background: '#0D121A',
-                  border: '1px solid rgba(226, 169, 59, 0.24)',
+                  padding: '9px 11px',
+                  borderRadius: 10,
+                  background: 'rgba(234, 180, 77, 0.065)',
+                  border: '1px solid rgba(234, 180, 77, 0.16)',
                 }}
               >
-                <div style={{ fontSize: 10.5, color: '#C9B387' }}>绝密解密</div>
+                <div style={{ fontSize: 11, color: '#D4BE94' }}>绝密解密</div>
                 <strong
                   style={{
-                    fontSize: 17,
+                    fontSize: 18,
                     fontFamily: 'var(--font-mono)',
-                    color: '#E2A93B',
+                    color: '#F7D88B',
                     lineHeight: 1.25,
                   }}
                 >
@@ -454,18 +454,18 @@ export function GemVaultModal({
               </div>
               <div
                 style={{
-                  padding: '8px 10px',
-                  borderRadius: 5,
-                  background: '#0D121A',
-                  border: '1px solid rgba(203, 213, 225, 0.11)',
+                  padding: '9px 11px',
+                  borderRadius: 10,
+                  background: 'rgba(7, 11, 19, 0.62)',
+                  border: '1px solid rgba(196, 214, 240, 0.06)',
                 }}
               >
-                <div style={{ fontSize: 10.5, color: '#8A99AE' }}>累计斩获</div>
+                <div style={{ fontSize: 11, color: '#8497B0' }}>累计斩获</div>
                 <strong
                   style={{
-                    fontSize: 17,
+                    fontSize: 18,
                     fontFamily: 'var(--font-mono)',
-                    color: '#EEF2F7',
+                    color: '#F2F6FC',
                     lineHeight: 1.25,
                   }}
                 >
@@ -474,18 +474,18 @@ export function GemVaultModal({
               </div>
               <div
                 style={{
-                  padding: '8px 10px',
-                  borderRadius: 5,
-                  background: '#0D121A',
-                  border: '1px solid rgba(203, 213, 225, 0.11)',
+                  padding: '9px 11px',
+                  borderRadius: 10,
+                  background: 'rgba(7, 11, 19, 0.62)',
+                  border: '1px solid rgba(196, 214, 240, 0.06)',
                 }}
               >
-                <div style={{ fontSize: 10.5, color: '#8A99AE' }}>已兑装备</div>
+                <div style={{ fontSize: 11, color: '#8497B0' }}>已兑装备</div>
                 <strong
                   style={{
-                    fontSize: 17,
+                    fontSize: 18,
                     fontFamily: 'var(--font-mono)',
-                    color: '#2EC486',
+                    color: '#34D399',
                     lineHeight: 1.25,
                   }}
                 >
@@ -508,7 +508,7 @@ export function GemVaultModal({
                 <Sparkles size={13} />
                 <span>四晶共鸣 · 合成天枢核心冰晶</span>
               </button>
-              <span style={{ fontSize: 11.5, color: '#8A99AE' }}>
+              <span style={{ fontSize: 11.5, color: '#94A8C0' }}>
                 {summary.nextLockedSecret
                   ? `下一绝密解密：已收复 ${summary.nextLockedSecret.currentClears}/${summary.nextLockedSecret.neededClears} 个战区`
                   : '全部 7 枚绝密总攻棱晶已解密'}
@@ -526,13 +526,13 @@ export function GemVaultModal({
               alignItems: 'center',
               gap: 8,
               padding: '9px 12px',
-              borderRadius: 6,
+              borderRadius: 10,
               background: feedback.ok
-                ? 'rgba(46, 196, 134, 0.11)'
-                : 'rgba(229, 72, 93, 0.11)',
+                ? 'rgba(52, 211, 153, 0.12)'
+                : 'rgba(240, 92, 114, 0.12)',
               border: feedback.ok
-                ? '1px solid rgba(46, 196, 134, 0.36)'
-                : '1px solid rgba(229, 72, 93, 0.36)',
+                ? '1px solid rgba(52, 211, 153, 0.30)'
+                : '1px solid rgba(240, 92, 114, 0.30)',
               color: feedback.ok ? '#A7F3D0' : '#FECDD3',
               fontSize: 12.5,
               fontWeight: 700,
@@ -544,7 +544,7 @@ export function GemVaultModal({
         )}
 
         {/* ==================== SECTION A: 5 BASE NON-VOCAB GEMS ==================== */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
           <div
             style={{
               display: 'inline-flex',
@@ -552,10 +552,10 @@ export function GemVaultModal({
               gap: 6,
               fontSize: 12.5,
               fontWeight: 800,
-              color: '#CBD5E1',
+              color: '#C6D4E6',
             }}
           >
-            <Layers size={13} style={{ color: '#E2A93B' }} />
+            <Layers size={13} style={{ color: '#EAB44D' }} />
             <span>常规五维钛金磨砂棱晶 · 仅限非单词项目掉落</span>
           </div>
 
@@ -585,7 +585,7 @@ export function GemVaultModal({
                         fontFamily: 'var(--font-mono)',
                         fontWeight: 700,
                         letterSpacing: '0.03em',
-                        color: '#9AA9BC',
+                        color: '#8FA3BC',
                         lineHeight: 1.25,
                       }}
                     >
@@ -596,13 +596,13 @@ export function GemVaultModal({
                         fontFamily: 'var(--font-mono)',
                         fontWeight: 800,
                         fontSize: 11.5,
-                        padding: '1px 6px',
-                        borderRadius: 4,
-                        background: '#0A0E14',
-                        color: count > 0 ? '#E2A93B' : '#64748B',
+                        padding: '1px 7px',
+                        borderRadius: 6,
+                        background: count > 0 ? 'rgba(234, 180, 77, 0.14)' : 'rgba(7, 11, 19, 0.65)',
+                        color: count > 0 ? '#F7D88B' : '#7E91AA',
                         border: count > 0
-                          ? '1px solid rgba(226, 169, 59, 0.36)'
-                          : '1px solid rgba(203, 213, 225, 0.14)',
+                          ? '1px solid rgba(234, 180, 77, 0.28)'
+                          : '1px solid rgba(196, 214, 240, 0.08)',
                         flexShrink: 0,
                       }}
                     >
@@ -615,7 +615,7 @@ export function GemVaultModal({
                     alt={displayName}
                     width={128}
                     height={128}
-                    loading="lazy"
+                    decoding="async"
                   />
 
                   <div style={{ minWidth: 0 }}>

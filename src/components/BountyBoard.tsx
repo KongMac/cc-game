@@ -750,7 +750,7 @@ export function BountyBoard({ state, onDefeatBounty, onFinishPromoExam }: Bounty
           </button>
         </div>
 
-        <div style={{ display: 'flex', gap: 8, overflowX: 'auto', paddingBottom: 4, marginTop: 10 }}>
+        <div style={{ display: 'flex', gap: 9, overflowX: 'auto', paddingBottom: 4, marginTop: 12 }}>
           {RANK_LADDER.map((tier, idx) => {
             const reached = idx <= state.rankIndex;
             const current = idx === state.rankIndex;
@@ -759,16 +759,22 @@ export function BountyBoard({ state, onDefeatBounty, onFinishPromoExam }: Bounty
                 key={tier.enName}
                 className="panel-inset"
                 style={{
-                  minWidth: 125,
+                  minWidth: 130,
                   textAlign: 'center',
-                  borderColor: current ? 'var(--v13-gold, #E2B86B)' : 'rgba(255, 255, 255, 0.08)',
-                  background: current ? 'rgba(226, 184, 107, 0.09)' : 'rgba(255, 255, 255, 0.025)',
-                  opacity: reached ? 1 : 0.45,
+                  borderRadius: 11,
+                  borderColor: current ? 'rgba(234, 180, 77, 0.36)' : 'rgba(196, 214, 240, 0.065)',
+                  background: current
+                    ? 'linear-gradient(180deg, rgba(234, 180, 77, 0.15) 0%, rgba(234, 180, 77, 0.06) 100%)'
+                    : 'rgba(7, 11, 19, 0.56)',
+                  boxShadow: current
+                    ? 'inset 0 1px 0 rgba(247, 216, 139, 0.24), 0 6px 18px rgba(2, 6, 14, 0.30)'
+                    : 'inset 0 1px 3px rgba(0, 0, 0, 0.28)',
+                  opacity: reached ? 1 : 0.62,
                 }}
               >
-                <div style={{ fontFamily: 'var(--font-mono)', fontSize: 11, color: current ? '#E2B86B' : '#9AA6B8' }}>{tier.enName}</div>
-                <div style={{ fontWeight: 700, fontSize: 14, color: current ? '#F4F6FA' : '#CBD4E1' }}>{tier.name}</div>
-                <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                <div style={{ fontFamily: 'var(--font-mono)', fontSize: 10.5, fontWeight: 700, letterSpacing: '0.06em', color: current ? '#F7D88B' : '#8EA2BC' }}>{tier.enName}</div>
+                <div style={{ fontWeight: 800, fontSize: 14.5, marginTop: 2, color: current ? '#F6F9FF' : '#CBD8E8' }}>{tier.name}</div>
+                <div style={{ fontSize: 11, marginTop: 2, color: current ? '#D6C29A' : '#7F92AB' }}>
                   {current ? `${state.rankStars} 星冲分中` : reached ? '已登顶' : '待解锁'}
                 </div>
               </div>

@@ -841,11 +841,12 @@ export function RaidMission({
         <section
           id="raid-unit-100-banner"
           style={{
-            padding: '18px 20px',
-            borderRadius: 14,
-            background: 'linear-gradient(155deg, #131A27 0%, #0C1018 100%)',
-            border: '1px solid rgba(226, 184, 107, 0.34)',
-            boxShadow: 'inset 0 1px 0 rgba(255, 245, 215, 0.14)',
+            padding: '20px 22px 20px 24px',
+            borderRadius: 16,
+            background:
+              'linear-gradient(180deg, rgba(234, 180, 77, 0) 10%, rgba(234, 180, 77, 0.94) 24%, rgba(234, 180, 77, 0.94) 76%, rgba(234, 180, 77, 0) 90%) 0 50% / 3px 100% no-repeat, linear-gradient(168deg, #182336 0%, #111927 100%)',
+            border: '1px solid rgba(196, 214, 240, 0.12)',
+            boxShadow: 'inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 16px 38px rgba(2, 6, 14, 0.42)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
@@ -858,9 +859,9 @@ export function RaidMission({
               <span
                 className="tag"
                 style={{
-                  background: 'rgba(226, 184, 107, 0.14)',
-                  border: '1px solid rgba(226, 184, 107, 0.36)',
-                  color: '#F0CF8E',
+                  background: 'rgba(234, 180, 77, 0.14)',
+                  border: '1px solid rgba(234, 180, 77, 0.24)',
+                  color: '#F7D88B',
                   fontWeight: 800,
                 }}
               >
@@ -870,9 +871,9 @@ export function RaidMission({
                 className="tag"
                 style={{
                   fontFamily: 'var(--font-mono)',
-                  background: 'rgba(255, 255, 255, 0.05)',
-                  border: '1px solid rgba(255, 255, 255, 0.10)',
-                  color: '#CBD4E1',
+                  background: 'rgba(196, 214, 240, 0.06)',
+                  border: '1px solid rgba(196, 214, 240, 0.09)',
+                  color: '#C6D4E6',
                 }}
               >
                 <Clock size={11} /> 限时 {unitTimeLimitMin} 分钟 · 声呐限听 2 遍 · 到时自动锁定
@@ -886,25 +887,25 @@ export function RaidMission({
                 <span
                   className="tag"
                   style={{
-                    background: 'rgba(56, 189, 248, 0.12)',
-                    border: '1px solid rgba(56, 189, 248, 0.34)',
-                    color: '#7dd3fc',
+                    background: 'rgba(92, 164, 246, 0.14)',
+                    border: '1px solid rgba(92, 164, 246, 0.26)',
+                    color: '#93C5FD',
                   }}
                 >
                   发现未完断点 · 可继续上次行动
                 </span>
               )}
             </div>
-            <h2 style={{ fontSize: 19, margin: 0, color: '#F4F6FA', letterSpacing: '-0.01em' }}>
+            <h2 style={{ fontSize: 19.5, margin: 0, color: '#F2F6FC', letterSpacing: '-0.01em' }}>
               {sectorInfo.unitLabel} · {sectorInfo.tacticalName}（100 分整套行动）
             </h2>
-            <div style={{ fontSize: 12.8, color: '#9AA6B8', lineHeight: 1.5 }}>
+            <div style={{ fontSize: 13, color: '#A8B9CF', lineHeight: 1.54 }}>
               覆盖声呐截听(18) + 语法破阵(20) + 密文补全(16) + 情报研判双篇(24) + 语篇构装(12) + 战地电报(10)，每次发起自动启用反背变式与选项洗牌；当前已通关{' '}
-              <strong style={{ color: '#E2B86B', fontFamily: 'var(--font-mono)' }}>
+              <strong style={{ color: '#F7D88B', fontFamily: 'var(--font-mono)' }}>
                 {unitOverview.clearedUnits}/{unitOverview.totalUnits}
               </strong>{' '}
               个单元，本单元最高{' '}
-              <strong style={{ color: '#F4F6FA', fontFamily: 'var(--font-mono)' }}>
+              <strong style={{ color: '#F2F6FC', fontFamily: 'var(--font-mono)' }}>
                 {activeUnitStat?.bestScore || 0}/100
               </strong>
               。
@@ -934,7 +935,7 @@ export function RaidMission({
             justifyContent: 'space-between',
             flexWrap: 'wrap',
             gap: 12,
-            borderBottom: '1px solid rgba(255, 255, 255, 0.07)',
+            borderBottom: '1px solid rgba(196, 214, 240, 0.085)',
             paddingBottom: 14,
           }}
         >
@@ -942,15 +943,15 @@ export function RaidMission({
             <span
               className="tag"
               style={{
-                background: 'rgba(255, 255, 255, 0.04)',
-                border: '1px solid rgba(255, 255, 255, 0.09)',
-                color: '#9AA6B8',
+                background: 'rgba(196, 214, 240, 0.06)',
+                border: '1px solid rgba(196, 214, 240, 0.09)',
+                color: '#A8B9CF',
                 marginBottom: 6,
               }}
             >
               战前整备 · APEX EXTRACTION BRIEFING
             </span>
-            <h1 style={{ fontSize: 22, marginTop: 4, color: '#F4F6FA', letterSpacing: '-0.01em' }}>
+            <h1 style={{ fontSize: 22, marginTop: 4, color: '#F2F6FC', letterSpacing: '-0.01em' }}>
               选择突围战区并检查战术配装
             </h1>
           </div>
@@ -980,6 +981,24 @@ export function RaidMission({
           {SECTORS.map((sec) => {
             const prog = state.sectorProgress[sec.id];
             const active = sec.id === selectedSector;
+            const tierStyle =
+              sec.difficulty === 3
+                ? {
+                    background: 'rgba(240, 92, 114, 0.14)',
+                    border: '1px solid rgba(240, 92, 114, 0.28)',
+                    color: '#FDA4AF',
+                  }
+                : sec.difficulty === 2
+                  ? {
+                      background: 'rgba(245, 158, 75, 0.14)',
+                      border: '1px solid rgba(245, 158, 75, 0.28)',
+                      color: '#FDBA74',
+                    }
+                  : {
+                      background: 'rgba(92, 164, 246, 0.14)',
+                      border: '1px solid rgba(92, 164, 246, 0.26)',
+                      color: '#93C5FD',
+                    };
             return (
               <button
                 key={sec.id}
@@ -989,13 +1008,15 @@ export function RaidMission({
                 style={
                   active
                     ? {
-                        borderColor: 'var(--v13-gold, #E2B86B)',
-                        background: 'rgba(226, 184, 107, 0.09)',
-                        boxShadow: 'inset 0 1px 0 rgba(255, 245, 215, 0.18), 0 8px 24px rgba(0, 0, 0, 0.34)',
+                        borderColor: 'rgba(234, 180, 77, 0.34)',
+                        background:
+                          'linear-gradient(180deg, rgba(234, 180, 77, 0) 10%, rgba(234, 180, 77, 0.94) 24%, rgba(234, 180, 77, 0.94) 76%, rgba(234, 180, 77, 0) 90%) 0 50% / 3px 100% no-repeat, linear-gradient(180deg, #1E2A40 0%, #162033 100%)',
+                        boxShadow: 'inset 0 1px 0 rgba(247, 216, 139, 0.20), 0 12px 28px rgba(2, 6, 14, 0.38)',
                       }
                     : {
-                        borderColor: 'rgba(255, 255, 255, 0.07)',
-                        background: '#10151E',
+                        borderColor: 'rgba(196, 214, 240, 0.095)',
+                        background: 'linear-gradient(180deg, #162031 0%, #111927 100%)',
+                        boxShadow: 'inset 0 1px 0 rgba(255, 255, 255, 0.06)',
                       }
                 }
                 onClick={() => {
@@ -1004,44 +1025,29 @@ export function RaidMission({
                 }}
               >
                 <div className="sector-code-row">
-                  <span className="sector-code" style={{ color: active ? '#F0CF8E' : '#9AA6B8' }}>
+                  <span className="sector-code" style={{ color: active ? '#F7D88B' : '#9EB1C9' }}>
                     {sec.code} · {sec.unitLabel}
                   </span>
-                  <span
-                    className="tag"
-                    style={
-                      active
-                        ? {
-                            background: 'rgba(226, 184, 107, 0.14)',
-                            border: '1px solid rgba(226, 184, 107, 0.35)',
-                            color: '#F0CF8E',
-                          }
-                        : {
-                            background: 'rgba(255, 255, 255, 0.04)',
-                            border: '1px solid rgba(255, 255, 255, 0.08)',
-                            color: '#9AA6B8',
-                          }
-                    }
-                  >
+                  <span className="tag" style={tierStyle}>
                     {sec.difficulty === 3 ? '绝密红区' : sec.difficulty === 2 ? '高危橙区' : '常规蓝区'}
                   </span>
                 </div>
-                <div style={{ fontWeight: 700, fontSize: 15.5, color: active ? '#F4F6FA' : '#CBD4E1' }}>
+                <div style={{ fontWeight: 700, fontSize: 15.5, color: active ? '#F6F9FF' : '#DCE6F3' }}>
                   {sec.titleEn}
                 </div>
-                <div style={{ fontSize: 12.5, color: '#9AA6B8' }}>{sec.grammarTopic}</div>
+                <div style={{ fontSize: 12.5, color: '#9EB1C9' }}>{sec.grammarTopic}</div>
                 <div
                   style={{
                     display: 'flex',
                     justifyContent: 'space-between',
                     fontSize: 11.5,
-                    color: '#647287',
+                    color: '#7E91AA',
                     marginTop: 6,
                     fontFamily: 'var(--font-mono)',
                   }}
                 >
                   <span>已撤离：{prog.raidsCleared} 次</span>
-                  <span style={{ color: active ? '#E2B86B' : '#9AA6B8' }}>最高命中：{prog.bestScore}%</span>
+                  <span style={{ color: active ? '#F7D88B' : '#A8B9CF' }}>最高命中：{prog.bestScore}%</span>
                 </div>
               </button>
             );

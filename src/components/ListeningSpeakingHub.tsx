@@ -2144,7 +2144,10 @@ export function ListeningSpeakingHub({
                           <span className="tag" style={{ fontSize: 10.5 }}>
                             {stageMeta.shortLabel} · {typeMeta.label}
                           </span>
-                          <span className="listen-neural-badge" style={{ fontSize: 10 }}>
+                          <span
+                            className={`listen-neural-badge ${ann.accent === 'UK' ? 'is-uk' : 'is-us'}`}
+                            style={{ fontSize: 10.5 }}
+                          >
                             {ann.accent === 'UK' ? '英音 UK' : '美音 US'}
                           </span>
                           {cleared ? (
@@ -2156,13 +2159,13 @@ export function ListeningSpeakingHub({
                               最佳 {rec.bestScorePct}%
                             </span>
                           ) : (
-                            <span style={{ fontSize: 11, color: '#647287' }}>待首通</span>
+                            <span style={{ fontSize: 11, color: '#8295AE' }}>待首通</span>
                           )}
                         </div>
-                        <strong style={{ fontSize: 14.5, color: '#F4F6FA' }}>
+                        <strong style={{ fontSize: 15, color: '#F2F6FC' }}>
                           {safeCopy(pack.title)}
                         </strong>
-                        <p style={{ fontSize: 12, color: '#9AA6B8', margin: 0, lineHeight: 1.45 }}>
+                        <p style={{ fontSize: 12.2, color: '#A8B9CF', margin: 0, lineHeight: 1.48 }}>
                           {safeCopy(pack.subtitle)}
                         </p>
                       </div>

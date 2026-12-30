@@ -522,63 +522,65 @@ export function WritingStudio({
 
         <div
           style={{
-            padding: '12px 15px',
-            borderRadius: 10,
-            background: '#10151E',
-            border: '1px solid rgba(255, 255, 255, 0.07)',
-            borderLeft: '3px solid #E2B86B',
+            padding: '13px 16px 13px 18px',
+            borderRadius: 12,
+            background:
+              'linear-gradient(180deg, rgba(234, 180, 77, 0) 12%, rgba(234, 180, 77, 0.92) 26%, rgba(234, 180, 77, 0.92) 74%, rgba(234, 180, 77, 0) 88%) 0 50% / 3px 100% no-repeat, linear-gradient(180deg, #162032 0%, #111927 100%)',
+            border: '1px solid rgba(196, 214, 240, 0.095)',
+            boxShadow: 'inset 0 1px 0 rgba(255, 255, 255, 0.06)',
             fontSize: 13.8,
-            color: '#CBD4E1',
-            lineHeight: 1.55,
+            color: '#C6D4E6',
+            lineHeight: 1.58,
           }}
         >
-          <strong style={{ color: '#E2B86B', marginRight: 6 }}>前线发报简报</strong>
+          <strong style={{ color: '#F7D88B', marginRight: 7 }}>前线发报简报</strong>
           {mission.examPromptZh}
         </div>
       </div>
 
       {/* STAGE 1: SENTENCE BUILDER PUZZLES */}
       {subStage === 'puzzle' && currentPuzzle && (
-        <div className="panel" style={{ padding: '20px 22px', display: 'flex', flexDirection: 'column', gap: 16 }}>
+        <div className="panel" style={{ padding: '22px 24px', display: 'flex', flexDirection: 'column', gap: 16 }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
             <span
               className="tag"
               style={{
-                background: 'rgba(226, 184, 107, 0.11)',
-                border: '1px solid rgba(226, 184, 107, 0.28)',
-                color: '#F0CF8E',
+                background: 'rgba(234, 180, 77, 0.13)',
+                border: '1px solid rgba(234, 180, 77, 0.24)',
+                color: '#F7D88B',
               }}
             >
               热身组装 · 拼出 3 条王牌暗号 ({puzzleIdx + 1}/{mission.puzzles.length})
             </span>
-            <span style={{ fontSize: 12.5, color: '#9AA6B8' }}>
+            <span style={{ fontSize: 12.5, color: '#9EB1C9' }}>
               按顺序点击下方英文语块组装暗号
             </span>
           </div>
 
-          <div style={{ fontSize: 18, fontWeight: 700, color: '#F4F6FA', lineHeight: 1.5 }}>
+          <div style={{ fontSize: 18.5, fontWeight: 700, color: '#F2F6FC', lineHeight: 1.5 }}>
             {currentPuzzle.zhPrompt}
           </div>
 
           <div
             className="panel-inset"
             style={{
-              minHeight: 74,
+              minHeight: 76,
               padding: '14px 16px',
               display: 'flex',
               flexWrap: 'wrap',
               gap: 8,
               alignItems: 'center',
+              borderStyle: selectedIndices.length === 0 ? 'dashed' : 'solid',
               borderColor:
                 puzzleStatus === 'correct'
-                  ? 'var(--accent-emerald)'
+                  ? 'rgba(52, 211, 153, 0.56)'
                   : puzzleStatus === 'wrong'
-                    ? 'var(--accent-amber)'
-                    : 'rgba(255, 255, 255, 0.10)',
+                    ? 'rgba(245, 158, 75, 0.56)'
+                    : 'rgba(196, 214, 240, 0.16)',
             }}
           >
             {selectedIndices.length === 0 ? (
-              <span style={{ color: '#647287', fontSize: 13.8 }}>
+              <span style={{ color: '#7F92AB', fontSize: 13.8 }}>
                 点击下方语块依次填入（点击已选语块可撤回）
               </span>
             ) : (

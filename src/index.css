@@ -5,49 +5,53 @@
    ========================================================================== */
 
 :root {
-  /* === 1. AAA Matte Tungsten-Obsidian Surfaces === */
-  --bg-base: #0b0f15;
-  --bg-inset: #0a0e14;
-  --bg-surface: #121720;
-  --bg-elevated: #19202c;
-  --bg-panel-hover: #212a3a;
-  --bg-glass: rgba(11, 15, 21, 0.84);
-  --bg-glass-strong: rgba(12, 16, 23, 0.94);
-  --bg-glass-hud: rgba(10, 14, 20, 0.88);
+  /* === 1. Precision Dark-Titanium Multi-Tier Surfaces (v26) === */
+  --bg-base: #090e17;
+  --bg-inset: #070b13;
+  --bg-surface: #131c2b;
+  --bg-elevated: #1c273b;
+  --bg-panel-hover: #25334c;
+  --bg-glass: rgba(12, 18, 29, 0.86);
+  --bg-glass-strong: rgba(12, 18, 29, 0.95);
+  --bg-glass-hud: rgba(12, 18, 29, 0.88);
 
-  /* === 2. Structural Borders & Metallic Chamfer Rim === */
-  --border-hairline: rgba(203, 213, 225, 0.11);
-  --border-strong: rgba(203, 213, 225, 0.20);
-  --border-metallic: rgba(255, 255, 255, 0.14);
+  /* === 2. Whisper-Quiet Structural Borders & Specular Rim === */
+  --border-hairline: rgba(196, 214, 240, 0.095);
+  --border-strong: rgba(196, 214, 240, 0.20);
+  --border-metallic: rgba(255, 255, 255, 0.12);
 
-  /* === 3. High-Precision Neutral Ink Hierarchy === */
-  --text-primary: #eef2f7;
-  --text-secondary: #9aa9bc;
-  --text-muted: #6b7b90;
-  --text-ipa: #cbd5e1;
+  /* === 3. High-Legibility Neutral Ink Hierarchy (WCAG AA+) === */
+  --text-primary: #f2f6fc;
+  --text-secondary: #b4c3d8;
+  --text-muted: #7f92ab;
+  --text-ipa: #d5e0ee;
 
-  /* === 4. Restrained 2-Accent Tactical Palette (Gold + Emerald) === */
-  --accent-amber: #e2a93b;
-  --accent-amber-bright: #f3ca6b;
-  --accent-amber-dim: rgba(226, 169, 59, 0.15);
-  --accent-emerald: #2ec486;
-  --accent-emerald-dim: rgba(46, 196, 134, 0.14);
-  --accent-teal: #2ec486;
-  --accent-teal-dim: rgba(46, 196, 134, 0.14);
-  --accent-crimson: #e5485d;
-  --accent-crimson-dim: rgba(229, 72, 93, 0.16);
-  --accent-cyan: #94a3b8;
-  --accent-cyan-dim: rgba(148, 163, 184, 0.14);
-  --accent-orange: #e2a93b;
-  --accent-amethyst: #94a3b8;
+  /* === 4. Disciplined Semantic Palette (Brushed Gold + Steel Blue + Jade + Crimson) === */
+  --accent-amber: #eab44d;
+  --accent-amber-bright: #f7d88b;
+  --accent-amber-dim: rgba(234, 180, 77, 0.14);
+  --accent-emerald: #34d399;
+  --accent-emerald-dim: rgba(52, 211, 153, 0.13);
+  --accent-teal: #34d399;
+  --accent-teal-dim: rgba(52, 211, 153, 0.13);
+  --accent-steel: #5ca4f6;
+  --accent-steel-dim: rgba(92, 164, 246, 0.13);
+  --accent-coral: #f59e4b;
+  --accent-coral-dim: rgba(245, 158, 75, 0.14);
+  --accent-crimson: #f05c72;
+  --accent-crimson-dim: rgba(240, 92, 114, 0.15);
+  --accent-cyan: #7cb4f8;
+  --accent-cyan-dim: rgba(92, 164, 246, 0.13);
+  --accent-orange: #f59e4b;
+  --accent-amethyst: #94a9c8;
 
   /* === 5. 6-Skill Daily Ring Semantic Colors === */
-  --skill-vocab: #38bdf8;
-  --skill-grammar: #e5a93c;
-  --skill-listening: #2dd48a;
-  --skill-cloze: #fb923c;
-  --skill-reading: #7dd3fc;
-  --skill-writing: #fb7185;
+  --skill-vocab: #5ca4f6;
+  --skill-grammar: #eab44d;
+  --skill-listening: #34d399;
+  --skill-cloze: #f59e4b;
+  --skill-reading: #7cb4f8;
+  --skill-writing: #f05c72;
 
   /* === 6. China/WeChat-Resilient Typography Stacks === */
   --font-hud: 'Chakra Petch', 'DIN Alternate', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', sans-serif;
@@ -55,18 +59,19 @@
   --font-body: 'Inter', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Noto Sans SC', -apple-system, BlinkMacSystemFont, 'Microsoft YaHei', sans-serif;
   --font-ipa: 'Charis SIL', 'Lucida Sans Unicode', 'Segoe UI', 'Noto Sans', 'Inter', -apple-system, sans-serif;
 
-  /* === 7. Elevation, Radii & Chamfer Geometry === */
-  --radius-sm: 7px;
-  --radius-md: 11px;
-  --radius-lg: 15px;
-  --chamfer-sm: 6px;
-  --chamfer-md: 10px;
+  /* === 7. Precision Elevation, Unified Radii & Tactile Shadows === */
+  --radius-xs: 6px;
+  --radius-sm: 9px;
+  --radius-md: 13px;
+  --radius-lg: 17px;
+  --chamfer-sm: 8px;
+  --chamfer-md: 12px;
 
-  --shadow-card: 0 12px 30px rgba(4, 8, 16, 0.46), inset 0 1px 0 rgba(255, 255, 255, 0.06);
-  --shadow-drawer: 0 -10px 36px rgba(4, 8, 16, 0.62), inset 0 1px 0 rgba(226, 238, 255, 0.10);
-  --shadow-btn: 0 4px 12px rgba(4, 8, 16, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.18);
-  --shadow-tactile-amber: 0 3px 0 #9a6712, 0 8px 18px rgba(229, 169, 60, 0.28);
-  --shadow-tactile-emerald: 0 3px 0 #147a4b, 0 8px 18px rgba(45, 212, 138, 0.25);
+  --shadow-card: 0 14px 36px rgba(3, 7, 15, 0.44), inset 0 1px 0 rgba(255, 255, 255, 0.065);
+  --shadow-drawer: 0 -12px 40px rgba(3, 7, 15, 0.64), inset 0 1px 0 rgba(226, 238, 255, 0.10);
+  --shadow-btn: 0 3px 10px rgba(3, 7, 15, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  --shadow-tactile-amber: 0 2px 0 rgba(132, 84, 12, 0.68), 0 8px 20px rgba(234, 180, 77, 0.24);
+  --shadow-tactile-emerald: 0 2px 0 rgba(17, 110, 71, 0.65), 0 8px 20px rgba(52, 211, 153, 0.22);
 
   /* === 8. WeChat Mini-Program & Mobile Safe-Area Variables === */
   --safe-top: env(safe-area-inset-top, 0px);
@@ -91,11 +96,11 @@ body {
   padding: 0;
   min-height: 100%;
   background-color: var(--bg-base);
-  /* Calm dark blue-slate depth without harsh pure black OLED halation */
+  /* Rich dark-titanium atmospheric canvas with subtle depth (no harsh pitch-black void) */
   background-image:
-    radial-gradient(ellipse 85% 45% at 50% -12%, rgba(56, 189, 248, 0.08), transparent 65%),
-    radial-gradient(ellipse 65% 40% at 92% 12%, rgba(229, 169, 60, 0.06), transparent 62%),
-    linear-gradient(180deg, #101826 0%, #0c121c 100%);
+    radial-gradient(ellipse 80% 42% at 50% -10%, rgba(92, 164, 246, 0.085), transparent 64%),
+    radial-gradient(ellipse 58% 36% at 90% 8%, rgba(234, 180, 77, 0.05), transparent 60%),
+    linear-gradient(180deg, #0d1422 0%, #090e17 100%);
   color: var(--text-primary);
   font-family: var(--font-body);
   font-size: 15px;
@@ -104,6 +109,26 @@ body {
   overflow-x: hidden;
   overscroll-behavior: none;
   -webkit-tap-highlight-color: transparent;
+  scrollbar-color: rgba(148, 169, 200, 0.24) transparent;
+  scrollbar-width: thin;
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 169, 200, 0.22);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 169, 200, 0.38);
 }
 
 button,
@@ -120,16 +145,25 @@ button {
   background: none;
 }
 
+button:focus-visible,
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible,
+[tabindex]:focus-visible {
+  outline: 2px solid rgba(234, 180, 77, 0.62);
+  outline-offset: 2px;
+}
+
 button:disabled {
-  opacity: 0.45;
+  opacity: 0.48;
   cursor: not-allowed;
 }
 
 h1, h2, h3, h4 {
   margin: 0;
   font-family: var(--font-hud);
-  letter-spacing: 0.02em;
-  line-height: 1.2;
+  letter-spacing: 0.015em;
+  line-height: 1.24;
 }
 
 /* ==================== Layout Shell ==================== */
@@ -3500,7 +3534,7 @@ h1, h2, h3, h4 {
 }
 
 .roam3d-quiz-card.tier-zh2en {
-  border-color: rgba(168, 85, 247, 0.75);
+  border-color: rgba(92, 164, 246, 0.56);
 }
 
 .roam3d-quiz-card.tier-spell {
@@ -3979,8 +4013,8 @@ h1, h2, h3, h4 {
 }
 
 .roam3d-quiz-card.supply-gear {
-  border-color: rgba(192, 132, 252, 0.85);
-  box-shadow: 0 22px 54px rgba(0, 0, 0, 0.72), 0 0 24px rgba(168, 85, 247, 0.2);
+  border-color: rgba(52, 211, 153, 0.56);
+  box-shadow: 0 22px 54px rgba(0, 0, 0, 0.72), 0 0 20px rgba(52, 211, 153, 0.16);
 }
 
 .roam3d-quiz-card.supply-shield_breaker {
@@ -4470,10 +4504,10 @@ h1, h2, h3, h4 {
 }
 
 .rarity-epic {
-  --rarity-color: #c084fc;
-  --rarity-border: rgba(192, 132, 252, 0.48);
-  --rarity-bg: linear-gradient(155deg, rgba(48, 26, 76, 0.52), rgba(15, 22, 36, 0.94));
-  --rarity-glow: 0 0 14px rgba(192, 132, 252, 0.30);
+  --rarity-color: #34d399;
+  --rarity-border: rgba(52, 211, 153, 0.42);
+  --rarity-bg: linear-gradient(155deg, rgba(16, 62, 50, 0.52), rgba(15, 22, 36, 0.94));
+  --rarity-glow: 0 0 14px rgba(52, 211, 153, 0.22);
 }
 
 .rarity-legendary {
@@ -7225,9 +7259,9 @@ h1, h2, h3, h4 {
 }
 
 .gacha-shard-chip {
-  background: rgba(192, 132, 252, 0.16);
-  border: 1px solid rgba(192, 132, 252, 0.48);
-  color: #e9d5ff;
+  background: rgba(92, 164, 246, 0.14);
+  border: 1px solid rgba(92, 164, 246, 0.36);
+  color: #bfdbfe;
 }
 
 .gacha-earn-chips {
@@ -7243,7 +7277,7 @@ h1, h2, h3, h4 {
   padding: 4px 9px;
   border-radius: 99px;
   background: rgba(15, 24, 38, 0.90);
-  border: 1px solid rgba(56, 189, 248, 0.30);
+  border: 1px solid rgba(92, 164, 246, 0.28);
   color: #bae6fd;
   font-size: 11.5px;
   font-weight: 700;
@@ -7253,12 +7287,12 @@ h1, h2, h3, h4 {
 .gacha-stage {
   position: relative;
   min-height: 280px;
-  border-radius: 12px;
+  border-radius: 13px;
   padding: 16px 12px;
   background:
-    radial-gradient(ellipse 68% 58% at 50% 42%, rgba(56, 189, 248, 0.12), transparent 68%),
+    radial-gradient(ellipse 68% 58% at 50% 42%, rgba(92, 164, 246, 0.11), transparent 68%),
     linear-gradient(180deg, #0b1220 0%, #0e1729 55%, #090e19 100%);
-  border: 1px solid rgba(148, 175, 212, 0.22);
+  border: 1px solid rgba(196, 214, 240, 0.14);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -7275,19 +7309,19 @@ h1, h2, h3, h4 {
   width: 180px;
   margin-left: -90px;
   pointer-events: none;
-  background: linear-gradient(180deg, rgba(56, 189, 248, 0.55) 0%, rgba(56, 189, 248, 0.12) 68%, transparent 100%);
+  background: linear-gradient(180deg, rgba(92, 164, 246, 0.55) 0%, rgba(92, 164, 246, 0.12) 68%, transparent 100%);
   transform-origin: center top;
   animation: gachaBeamRise 0.55s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
-.gacha-stage-beam.beam-R  { background: linear-gradient(180deg, rgba(56, 189, 248, 0.62) 0%, rgba(56, 189, 248, 0.12) 72%, transparent 100%); }
-.gacha-stage-beam.beam-SR { background: linear-gradient(180deg, rgba(192, 132, 252, 0.68) 0%, rgba(168, 85, 247, 0.14) 72%, transparent 100%); }
-.gacha-stage-beam.beam-SSR { background: linear-gradient(180deg, rgba(250, 204, 21, 0.78) 0%, rgba(245, 158, 11, 0.18) 74%, transparent 100%); }
-.gacha-stage-beam.beam-UR { background: linear-gradient(180deg, rgba(244, 63, 94, 0.82) 0%, rgba(245, 158, 11, 0.22) 75%, transparent 100%); }
+.gacha-stage-beam.beam-R  { background: linear-gradient(180deg, rgba(92, 164, 246, 0.58) 0%, rgba(92, 164, 246, 0.12) 72%, transparent 100%); }
+.gacha-stage-beam.beam-SR { background: linear-gradient(180deg, rgba(52, 211, 153, 0.62) 0%, rgba(52, 211, 153, 0.14) 72%, transparent 100%); }
+.gacha-stage-beam.beam-SSR { background: linear-gradient(180deg, rgba(247, 216, 139, 0.76) 0%, rgba(234, 180, 77, 0.18) 74%, transparent 100%); }
+.gacha-stage-beam.beam-UR { background: linear-gradient(180deg, rgba(240, 92, 114, 0.80) 0%, rgba(234, 180, 77, 0.22) 75%, transparent 100%); }
 .gacha-stage-beam.beam-EX {
   width: 240px;
   margin-left: -120px;
-  background: linear-gradient(180deg, rgba(254, 240, 138, 0.88) 0%, rgba(244, 114, 182, 0.42) 38%, rgba(56, 189, 248, 0.24) 74%, transparent 100%);
+  background: linear-gradient(180deg, rgba(254, 240, 138, 0.88) 0%, rgba(245, 158, 75, 0.42) 38%, rgba(92, 164, 246, 0.24) 74%, transparent 100%);
 }
 
 .gacha-reveal-grid {
@@ -7347,23 +7381,23 @@ h1, h2, h3, h4 {
   pointer-events: none;
   background:
     radial-gradient(circle at var(--gx, 50%) var(--gy, 40%), rgba(255, 255, 255, 0.28), transparent 48%),
-    linear-gradient(112deg, transparent 34%, rgba(254, 249, 195, 0.24) 48%, rgba(125, 211, 252, 0.22) 54%, transparent 66%);
+    linear-gradient(112deg, transparent 34%, rgba(254, 249, 195, 0.24) 48%, rgba(147, 197, 253, 0.22) 54%, transparent 66%);
   transform: translateX(-70%) rotate(18deg);
   will-change: transform;
   opacity: 0.72;
 }
 
-/* 5 Rarity Frames (R -> SR -> SSR -> UR -> EX Holographic Rainbow-Gold) */
+/* 5 Rarity Frames (R Steel -> SR Jade -> SSR Brushed Gold -> UR Crimson -> EX Champagne) */
 .gacha-rarity-R {
-  border: 1.5px solid rgba(56, 189, 248, 0.62);
-  background: linear-gradient(160deg, rgba(16, 48, 78, 0.92) 0%, #0d1524 100%);
-  box-shadow: 0 8px 22px rgba(56, 189, 248, 0.22), inset 0 1px 0 rgba(186, 230, 253, 0.30);
+  border: 1.5px solid rgba(92, 164, 246, 0.54);
+  background: linear-gradient(160deg, rgba(16, 44, 74, 0.92) 0%, #0d1524 100%);
+  box-shadow: 0 8px 22px rgba(92, 164, 246, 0.18), inset 0 1px 0 rgba(191, 219, 254, 0.26);
 }
 
 .gacha-rarity-SR {
-  border: 1.5px solid rgba(192, 132, 252, 0.72);
-  background: linear-gradient(160deg, rgba(58, 28, 96, 0.94) 0%, #101428 100%);
-  box-shadow: 0 10px 26px rgba(192, 132, 252, 0.30), inset 0 1px 0 rgba(233, 213, 255, 0.34);
+  border: 1.5px solid rgba(52, 211, 153, 0.58);
+  background: linear-gradient(160deg, rgba(14, 58, 48, 0.94) 0%, #0f1924 100%);
+  box-shadow: 0 10px 26px rgba(52, 211, 153, 0.22), inset 0 1px 0 rgba(167, 243, 208, 0.30);
 }
 
 .gacha-rarity-SSR {
@@ -7390,10 +7424,10 @@ h1, h2, h3, h4 {
 }
 
 .gacha-rarity-EX {
-  border: 2px solid rgba(254, 240, 138, 0.96);
+  border: 2px solid rgba(247, 216, 139, 0.92);
   background:
-    linear-gradient(135deg, rgba(254, 240, 138, 0.28) 0%, rgba(244, 114, 182, 0.26) 32%, rgba(56, 189, 248, 0.26) 66%, rgba(192, 132, 252, 0.28) 100%),
-    linear-gradient(170deg, #1a1834 0%, #0d1222 100%);
+    linear-gradient(135deg, rgba(254, 240, 138, 0.24) 0%, rgba(245, 158, 75, 0.22) 32%, rgba(92, 164, 246, 0.24) 66%, rgba(52, 211, 153, 0.24) 100%),
+    linear-gradient(170deg, #1a2438 0%, #0d1422 100%);
   box-shadow:
     0 16px 42px rgba(250, 204, 21, 0.44),
     0 0 26px rgba(244, 114, 182, 0.34),
@@ -14888,143 +14922,135 @@ html.is-app-fullscreen .tactical-range-shell {
 }
 
 /* ==========================================================================
-   === v25: AUTHENTIC AAA GAME UI SYSTEM (Delta Force × Valorant × Apple Pro) ===
-   Tungsten-Obsidian Matte Surfaces (#0b0f15 / #121720 / #19202c)
-   Restrained 2-Accent Hierarchy: Brushed Gold (#E2A93B) + Tactical Emerald (#2EC486)
-   Zero Purple-on-Dark · Zero Rainbow Borders · Zero Grid Lines · Zero New Mobile Blur
+   === v26: PRECISION TITANIUM & BRUSHED GOLD AAA UI/UE SYSTEM ===
+   Multi-Tier Elevated Dark-Titanium Surfaces (#090e17 -> #131c2b -> #1c273b)
+   Whisper-Quiet Hairline Borders + Specular Top-Edge Light Catch (Zero Wireframe Clutter)
+   Balanced Semantic Accents: Brushed Gold (#EAB44D) · Steel Blue (#5CA4F6) · Jade (#34D399) · Crimson (#F05C72)
+   Unified Precision Radii (6/9/13/17px) · Zero Purple-on-Dark · Zero Mobile Blur
    ========================================================================== */
 
 :root {
-  --aaa-base: #0b0f15;
-  --aaa-surface: #121720;
-  --aaa-elevated: #19202c;
-  --aaa-inset: #0a0e14;
-  --aaa-border: rgba(203, 213, 225, 0.12);
-  --aaa-border-strong: rgba(203, 213, 225, 0.22);
-  --aaa-specular: inset 0 1px 0 rgba(255, 255, 255, 0.07);
-  --aaa-gold: #e2a93b;
-  --aaa-gold-hi: #f3ca6b;
-  --aaa-gold-lo: #b67e1c;
-  --aaa-emerald: #2ec486;
-  --aaa-crimson: #e5485d;
-  --aaa-ink: #eef2f7;
-  --aaa-ink-2: #cbd5e1;
-  --aaa-ink-muted: #8a99ae;
-  --aaa-champagne-bg: rgba(244, 219, 198, 0.10);
-  --aaa-champagne-rim: rgba(244, 219, 198, 0.28);
-  --aaa-champagne-ink: #f3dec8;
+  --aaa-base: #090e17;
+  --aaa-surface: #131c2b;
+  --aaa-elevated: #1c273b;
+  --aaa-hover: #25334c;
+  --aaa-inset: rgba(7, 11, 19, 0.62);
+  --aaa-border: rgba(196, 214, 240, 0.095);
+  --aaa-border-strong: rgba(196, 214, 240, 0.20);
+  --aaa-border-subtle: rgba(196, 214, 240, 0.055);
+  --aaa-specular: inset 0 1px 0 rgba(255, 255, 255, 0.075);
+  --aaa-specular-strong: inset 0 1px 0 rgba(255, 255, 255, 0.13);
+  --aaa-gold: #eab44d;
+  --aaa-gold-hi: #f7d88b;
+  --aaa-gold-lo: #c48921;
+  --aaa-gold-soft: rgba(234, 180, 77, 0.13);
+  --aaa-gold-rim: rgba(234, 180, 77, 0.30);
+  --aaa-steel: #5ca4f6;
+  --aaa-steel-hi: #93c5fd;
+  --aaa-steel-soft: rgba(92, 164, 246, 0.13);
+  --aaa-steel-rim: rgba(92, 164, 246, 0.28);
+  --aaa-emerald: #34d399;
+  --aaa-emerald-hi: #86efac;
+  --aaa-emerald-soft: rgba(52, 211, 153, 0.13);
+  --aaa-coral: #f59e4b;
+  --aaa-coral-soft: rgba(245, 158, 75, 0.14);
+  --aaa-crimson: #f05c72;
+  --aaa-crimson-soft: rgba(240, 92, 114, 0.14);
+  --aaa-ink: #f2f6fc;
+  --aaa-ink-2: #c6d4e6;
+  --aaa-ink-muted: #8497b0;
+  --aaa-champagne-bg: rgba(246, 224, 206, 0.08);
+  --aaa-champagne-rim: rgba(246, 224, 206, 0.22);
+  --aaa-champagne-ink: #f5e3d1;
+  --aaa-ease: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-/* 1. Cohesive Tungsten-Obsidian Surface & Precision Geometry (Scoped Away from Starlight/Global) */
+/* 1. Cohesive Multi-Tier Titanium Surfaces & Unified Precision Geometry (Scoped Away from Starlight/Global) */
 .app-shell:not(.starlight-app):not(.global-app) {
   --bg-base: var(--aaa-base);
   --bg-surface: var(--aaa-surface);
   --bg-elevated: var(--aaa-elevated);
-  --bg-inset: var(--aaa-inset);
+  --bg-inset: #070b13;
   --border-hairline: var(--aaa-border);
   --border-strong: var(--aaa-border-strong);
   --text-primary: var(--aaa-ink);
-  --text-secondary: var(--aaa-ink-muted);
+  --text-secondary: var(--aaa-ink-2);
+  --text-muted: var(--aaa-ink-muted);
   --accent-amber: var(--aaa-gold);
   --accent-emerald: var(--aaa-emerald);
-  --radius-sm: 4px;
-  --radius-md: 6px;
-  --radius-lg: 8px;
+  --v13-canvas: var(--aaa-base);
+  --v13-surface: var(--aaa-surface);
+  --v13-elevated: var(--aaa-elevated);
+  --v13-inset: #070b13;
+  --v13-rim: var(--aaa-border);
+  --v13-rim-strong: var(--aaa-border-strong);
+  --v13-gold: var(--aaa-gold);
+  --v13-gold-hi: var(--aaa-gold-hi);
+  --v13-gold-soft: var(--aaa-gold-soft);
+  --v13-gold-rim: var(--aaa-gold-rim);
+  --v13-ink: var(--aaa-ink);
+  --v13-ink-2: var(--aaa-ink-2);
+  --v13-ink-3: var(--aaa-ink-muted);
+  --radius-sm: 9px;
+  --radius-md: 13px;
+  --radius-lg: 17px;
   background-color: var(--aaa-base);
-  background-image: radial-gradient(ellipse 68% 30% at 50% -10%, rgba(226, 169, 59, 0.045), transparent 62%);
+  background-image:
+    radial-gradient(ellipse 76% 36% at 50% -10%, rgba(92, 164, 246, 0.085), transparent 62%),
+    radial-gradient(ellipse 52% 28% at 88% 4%, rgba(234, 180, 77, 0.045), transparent 58%);
 }
 
 .app-shell:not(.starlight-app):not(.global-app) .panel {
-  background: linear-gradient(180deg, #151b26 0%, #10151d 100%);
+  background: linear-gradient(180deg, #172133 0%, #111927 100%);
   border: 1px solid var(--aaa-border);
-  border-radius: 6px;
-  box-shadow: var(--aaa-specular), 0 14px 36px rgba(0, 0, 0, 0.44);
+  border-radius: 15px;
+  box-shadow: var(--aaa-specular), 0 16px 40px rgba(2, 6, 14, 0.42);
 }
 
+/* De-wireframed Recessed Wells: tonal depth replaces noisy inner borders */
 .app-shell:not(.starlight-app):not(.global-app) .panel-inset {
-  background: var(--aaa-inset);
-  border: 1px solid var(--aaa-border);
-  border-radius: 5px;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  background: rgba(7, 11, 19, 0.56);
+  border: 1px solid var(--aaa-border-subtle);
+  border-radius: 11px;
+  box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.34);
 }
 
 .app-shell:not(.starlight-app):not(.global-app) .btn,
 .login-gate-shell .btn {
-  border-radius: 5px;
+  border-radius: 10px;
+  transition:
+    transform 0.14s var(--aaa-ease),
+    background 0.16s var(--aaa-ease),
+    border-color 0.16s var(--aaa-ease),
+    color 0.16s var(--aaa-ease),
+    box-shadow 0.16s var(--aaa-ease),
+    filter 0.16s var(--aaa-ease);
 }
 
-.app-shell:not(.starlight-app):not(.global-app) .btn-secondary,
-.login-gate-shell .btn-secondary {
-  background: #171e2a;
-  color: var(--aaa-ink-2);
-  border: 1px solid rgba(203, 213, 225, 0.16);
-  box-shadow: var(--aaa-specular);
-}
-
-.app-shell:not(.starlight-app):not(.global-app) .btn-secondary:hover:not(:disabled),
-.login-gate-shell .btn-secondary:hover:not(:disabled) {
-  background: #1e2736;
-  border-color: rgba(203, 213, 225, 0.28);
-  color: #ffffff;
-}
-
-.app-shell:not(.starlight-app):not(.global-app) .btn-emerald,
-.login-gate-shell .btn-emerald {
-  background: linear-gradient(180deg, #34cf90 0%, #229e6b 100%);
-  color: #07150f;
-  border: 1px solid rgba(110, 231, 183, 0.45);
-}
-
-.app-shell:not(.starlight-app):not(.global-app) .option-btn {
-  border-radius: 5px;
-  background: #111620;
-  border: 1px solid rgba(203, 213, 225, 0.14);
-  box-shadow: var(--aaa-specular);
-}
-
-.app-shell:not(.starlight-app):not(.global-app) .option-btn:hover:not(:disabled) {
-  background: #18202e;
-  border-color: rgba(226, 169, 59, 0.52);
-}
-
-.app-shell:not(.starlight-app):not(.global-app) .option-btn.correct {
-  background: rgba(46, 196, 134, 0.14);
-  border-color: var(--aaa-emerald);
-  color: #e6fff3;
-}
-
-.app-shell:not(.starlight-app):not(.global-app) .option-btn.wrong {
-  background: rgba(229, 72, 93, 0.14);
-  border-color: var(--aaa-crimson);
-  color: #ffe2e6;
-}
-
-.app-shell:not(.starlight-app):not(.global-app) .option-key {
-  border-radius: 4px;
-  background: #0a0e14;
-  border: 1px solid rgba(203, 213, 225, 0.16);
-  color: var(--aaa-gold);
-}
-
-/* Tactile Chamfered Brushed-Gold Primary Deploy / Launch CTA */
+.app-shell:not(.starlight-app):not(.global-app) .btn-primary,
+.login-gate-shell .btn-primary,
 .btn-deploy-aaa,
 .btn-launch-aaa,
 #btn-start-mission,
 #btn-wb-random-5,
 .dock-deploy-cta {
-  clip-path: polygon(0 7px, 7px 0, 100% 0, 100% calc(100% - 7px), calc(100% - 7px) 100%, 0 100%);
-  border-radius: 0 !important;
-  background: linear-gradient(180deg, #f2c96b 0%, #e2a93b 54%, #ba821d 100%) !important;
-  border: 1px solid rgba(255, 240, 196, 0.48) !important;
-  color: #0b0f15 !important;
+  clip-path: none !important;
+  border-radius: 10px !important;
+  background: linear-gradient(180deg, #f6d584 0%, #e5ac3f 56%, #c88d22 100%) !important;
+  border: 1px solid rgba(255, 244, 206, 0.42) !important;
+  color: #0b1019 !important;
   font-family: var(--font-hud);
-  font-weight: 900;
-  letter-spacing: 0.05em;
-  text-shadow: 0 1px 0 rgba(255, 248, 220, 0.34);
-  box-shadow: inset 0 1px 0 rgba(255, 250, 232, 0.52), 0 8px 22px rgba(226, 169, 59, 0.28);
-  transition: transform 0.12s ease, filter 0.14s ease, box-shadow 0.14s ease;
+  font-weight: 800;
+  letter-spacing: 0.035em;
+  text-shadow: 0 1px 0 rgba(255, 250, 232, 0.32);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 252, 240, 0.58),
+    0 2px 0 rgba(128, 82, 10, 0.62),
+    0 8px 22px rgba(229, 172, 63, 0.22);
 }
 
+.app-shell:not(.starlight-app):not(.global-app) .btn-primary:hover:not(:disabled),
+.login-gate-shell .btn-primary:hover:not(:disabled),
 .btn-deploy-aaa:hover:not(:disabled),
 .btn-launch-aaa:hover:not(:disabled),
 #btn-start-mission:hover:not(:disabled),
@@ -15032,28 +15058,170 @@ html.is-app-fullscreen .tactical-range-shell {
 .dock-deploy-cta:hover:not(:disabled) {
   filter: brightness(1.06);
   transform: translateY(-1px);
-  box-shadow: inset 0 1px 0 rgba(255, 252, 240, 0.62), 0 10px 26px rgba(226, 169, 59, 0.36);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 253, 245, 0.68),
+    0 3px 0 rgba(128, 82, 10, 0.62),
+    0 12px 28px rgba(229, 172, 63, 0.30);
 }
 
+.app-shell:not(.starlight-app):not(.global-app) .btn-primary:active:not(:disabled),
+.login-gate-shell .btn-primary:active:not(:disabled),
 .btn-deploy-aaa:active:not(:disabled),
 .btn-launch-aaa:active:not(:disabled),
 #btn-start-mission:active:not(:disabled),
 #btn-wb-random-5:active:not(:disabled),
 .dock-deploy-cta:active:not(:disabled) {
   transform: translateY(1px) scale(0.985);
-  filter: brightness(0.99);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 250, 232, 0.42),
+    0 1px 0 rgba(128, 82, 10, 0.62),
+    0 4px 12px rgba(229, 172, 63, 0.18);
 }
 
-/* 2. TopHud Precision Metallic Telemetry Polish (Zero Mobile MP Regressions) */
+/* Crisp Neutral Disabled State for Primary CTAs (never muddy dark-olive yellow!) */
+.app-shell:not(.starlight-app):not(.global-app) .btn-primary:disabled,
+.login-gate-shell .btn-primary:disabled,
+.btn-deploy-aaa:disabled,
+.btn-launch-aaa:disabled {
+  background: linear-gradient(180deg, #1d2738 0%, #161f2e 100%) !important;
+  border-color: rgba(196, 214, 240, 0.10) !important;
+  color: #7c90aa !important;
+  text-shadow: none !important;
+  box-shadow: none !important;
+  opacity: 0.72 !important;
+  filter: none !important;
+}
+
+.app-shell:not(.starlight-app):not(.global-app) .btn-secondary,
+.login-gate-shell .btn-secondary {
+  background: linear-gradient(180deg, #1f2b3f 0%, #172132 100%);
+  color: var(--aaa-ink);
+  border: 1px solid rgba(196, 214, 240, 0.15);
+  box-shadow: var(--aaa-specular), 0 2px 8px rgba(2, 6, 14, 0.28);
+}
+
+.app-shell:not(.starlight-app):not(.global-app) .btn-secondary:hover:not(:disabled),
+.login-gate-shell .btn-secondary:hover:not(:disabled) {
+  background: linear-gradient(180deg, #27364f 0%, #1d293e 100%);
+  border-color: rgba(196, 214, 240, 0.28);
+  color: #ffffff;
+  transform: translateY(-1px);
+}
+
+.app-shell:not(.starlight-app):not(.global-app) .btn-outline-gold,
+.login-gate-shell .btn-outline-gold {
+  background: linear-gradient(180deg, rgba(234, 180, 77, 0.15) 0%, rgba(234, 180, 77, 0.08) 100%);
+  color: var(--aaa-gold-hi);
+  border: 1px solid rgba(234, 180, 77, 0.30);
+  box-shadow: inset 0 1px 0 rgba(247, 216, 139, 0.18);
+  border-radius: 10px;
+}
+
+.app-shell:not(.starlight-app):not(.global-app) .btn-outline-gold:hover:not(:disabled),
+.login-gate-shell .btn-outline-gold:hover:not(:disabled) {
+  background: linear-gradient(180deg, rgba(234, 180, 77, 0.22) 0%, rgba(234, 180, 77, 0.12) 100%);
+  border-color: rgba(247, 216, 139, 0.48);
+  color: #fff6db;
+  transform: translateY(-1px);
+}
+
+.app-shell:not(.starlight-app):not(.global-app) .btn-emerald,
+.login-gate-shell .btn-emerald {
+  background: linear-gradient(180deg, #42de9f 0%, #24ad75 100%);
+  color: #06160f;
+  border: 1px solid rgba(134, 239, 172, 0.42);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.40), 0 6px 18px rgba(52, 211, 153, 0.22);
+}
+
+/* Tactile Option Cards & Keycap Badges */
+.app-shell:not(.starlight-app):not(.global-app) .option-btn,
+.app-shell:not(.starlight-app):not(.global-app) .v13-option-btn {
+  border-radius: 11px;
+  background: linear-gradient(180deg, #182334 0%, #131c2b 100%);
+  border: 1px solid rgba(196, 214, 240, 0.11);
+  box-shadow: var(--aaa-specular), 0 4px 12px rgba(2, 6, 14, 0.24);
+  color: var(--aaa-ink);
+  transition:
+    background 0.15s var(--aaa-ease),
+    border-color 0.15s var(--aaa-ease),
+    transform 0.12s var(--aaa-ease),
+    box-shadow 0.15s var(--aaa-ease);
+}
+
+.app-shell:not(.starlight-app):not(.global-app) .option-btn:hover:not(:disabled),
+.app-shell:not(.starlight-app):not(.global-app) .v13-option-btn:hover:not(:disabled) {
+  background: linear-gradient(180deg, #212f46 0%, #192437 100%);
+  border-color: rgba(234, 180, 77, 0.36);
+  transform: translateY(-1px);
+  box-shadow: inset 0 1px 0 rgba(247, 216, 139, 0.16), 0 8px 20px rgba(2, 6, 14, 0.34);
+}
+
+.app-shell:not(.starlight-app):not(.global-app) .option-btn.correct,
+.app-shell:not(.starlight-app):not(.global-app) .v13-option-btn.correct {
+  background: linear-gradient(180deg, rgba(52, 211, 153, 0.18) 0%, rgba(52, 211, 153, 0.10) 100%);
+  border-color: rgba(52, 211, 153, 0.56);
+  color: #e6fff3;
+}
+
+.app-shell:not(.starlight-app):not(.global-app) .option-btn.wrong,
+.app-shell:not(.starlight-app):not(.global-app) .v13-option-btn.wrong {
+  background: linear-gradient(180deg, rgba(240, 92, 114, 0.18) 0%, rgba(240, 92, 114, 0.10) 100%);
+  border-color: rgba(240, 92, 114, 0.56);
+  color: #ffe4e9;
+}
+
+.app-shell:not(.starlight-app):not(.global-app) .option-key,
+.app-shell:not(.starlight-app):not(.global-app) .opt-keycap {
+  border-radius: 7px;
+  background: rgba(8, 13, 22, 0.82);
+  border: 1px solid rgba(196, 214, 240, 0.14);
+  color: var(--aaa-gold-hi);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+/* Refined Borderless Semantic Status Tags */
+.app-shell:not(.starlight-app):not(.global-app) .tag {
+  border-radius: 7px;
+  padding: 3px 9px;
+  background: rgba(196, 214, 240, 0.08);
+  border: 1px solid rgba(196, 214, 240, 0.08);
+  color: var(--aaa-ink-2);
+}
+
+.app-shell:not(.starlight-app):not(.global-app) .tag-amber {
+  background: var(--aaa-gold-soft);
+  border-color: rgba(234, 180, 77, 0.22);
+  color: var(--aaa-gold-hi);
+}
+
+.app-shell:not(.starlight-app):not(.global-app) .tag-emerald {
+  background: var(--aaa-emerald-soft);
+  border-color: rgba(52, 211, 153, 0.22);
+  color: var(--aaa-emerald-hi);
+}
+
+.app-shell:not(.starlight-app):not(.global-app) .tag-crimson {
+  background: var(--aaa-crimson-soft);
+  border-color: rgba(240, 92, 114, 0.24);
+  color: #fda4af;
+}
+
+.app-shell:not(.starlight-app):not(.global-app) .tag-cyan {
+  background: var(--aaa-steel-soft);
+  border-color: rgba(92, 164, 246, 0.22);
+  color: var(--aaa-steel-hi);
+}
+
+/* 2. TopHud Precision Titanium Bar (Clean Active Indicator — Zero Yellow Box Outline!) */
 .app-shell:not(.starlight-app):not(.global-app) .top-hud {
-  background: linear-gradient(180deg, rgba(16, 21, 30, 0.98) 0%, rgba(11, 15, 21, 0.99) 100%);
-  border-bottom: 1px solid rgba(203, 213, 225, 0.11);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 8px 24px rgba(0, 0, 0, 0.45);
+  background: linear-gradient(180deg, rgba(16, 23, 35, 0.96) 0%, rgba(10, 15, 24, 0.98) 100%);
+  border-bottom: 1px solid rgba(196, 214, 240, 0.09);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.055), 0 8px 28px rgba(2, 6, 14, 0.44);
 }
 
 .app-shell:not(.starlight-app):not(.global-app) .brand-emblem {
-  border-radius: 5px;
-  border-color: rgba(203, 213, 225, 0.22);
+  border-radius: 9px;
+  border-color: rgba(196, 214, 240, 0.20);
 }
 
 .app-shell:not(.starlight-app):not(.global-app) .brand-sub {
@@ -15061,44 +15229,59 @@ html.is-app-fullscreen .tactical-range-shell {
   letter-spacing: 0.07em;
 }
 
+.app-shell:not(.starlight-app):not(.global-app) .hud-nav {
+  background: transparent;
+  border: none;
+  padding: 2px;
+  gap: 3px;
+}
+
 .app-shell:not(.starlight-app):not(.global-app) .hud-nav-btn {
-  border-radius: 4px;
+  position: relative;
+  border-radius: 9px;
+  border: 1px solid transparent !important;
   color: var(--aaa-ink-muted);
   font-weight: 700;
-  padding: 7px 11px;
-  letter-spacing: 0.03em;
+  padding: 7px 12px;
+  letter-spacing: 0.02em;
+  transition: background 0.15s var(--aaa-ease), color 0.15s var(--aaa-ease);
 }
 
 .app-shell:not(.starlight-app):not(.global-app) .hud-nav-btn:hover {
   color: var(--aaa-ink);
-  background: rgba(255, 255, 255, 0.045);
+  background: rgba(196, 214, 240, 0.065);
 }
 
 .app-shell:not(.starlight-app):not(.global-app) .hud-nav-btn.active {
-  background: rgba(226, 169, 59, 0.09);
+  background: rgba(255, 255, 255, 0.075);
+  border-color: rgba(196, 214, 240, 0.11) !important;
   color: var(--aaa-gold-hi);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.09);
 }
 
 .app-shell:not(.starlight-app):not(.global-app) .hud-nav-btn.active::after {
-  left: 12%;
-  right: 12%;
+  content: '';
+  position: absolute;
+  left: 22%;
+  right: 22%;
+  bottom: 0;
   height: 2px;
-  border-radius: 0;
-  background: var(--aaa-gold);
+  border-radius: 999px;
+  background: linear-gradient(90deg, transparent, var(--aaa-gold) 25%, var(--aaa-gold-hi) 50%, var(--aaa-gold) 75%, transparent);
 }
 
 .app-shell:not(.starlight-app):not(.global-app) .hud-stat-chip,
 .app-shell:not(.starlight-app):not(.global-app) #btn-top-gem-vault {
-  border-radius: 5px;
-  background: #141a24;
-  border: 1px solid rgba(203, 213, 225, 0.14);
+  border-radius: 9px;
+  background: rgba(22, 31, 47, 0.86);
+  border: 1px solid rgba(196, 214, 240, 0.12);
   box-shadow: var(--aaa-specular);
   color: var(--aaa-ink-2);
 }
 
 .app-shell:not(.starlight-app):not(.global-app) #btn-top-gem-vault:hover {
-  background: #1a2230;
-  border-color: rgba(226, 169, 59, 0.42);
+  background: rgba(31, 43, 64, 0.96);
+  border-color: rgba(234, 180, 77, 0.36);
   color: #ffffff;
 }
 
@@ -15107,31 +15290,38 @@ html.is-app-fullscreen .tactical-range-shell {
 }
 
 .app-shell:not(.starlight-app):not(.global-app) .hud-icon-rail {
-  border-radius: 5px;
-  background: #141a24;
-  border: 1px solid rgba(203, 213, 225, 0.14);
+  border-radius: 9px;
+  background: rgba(22, 31, 47, 0.86);
+  border: 1px solid rgba(196, 214, 240, 0.12);
   box-shadow: var(--aaa-specular);
+  overflow: hidden;
 }
 
 .app-shell:not(.starlight-app):not(.global-app) .hud-icon-rail .hud-icon-btn:hover,
 .app-shell:not(.starlight-app):not(.global-app) .hud-fullscreen-btn:hover {
-  background: rgba(226, 169, 59, 0.10);
+  background: rgba(196, 214, 240, 0.09);
   color: var(--aaa-ink);
 }
 
 .app-shell:not(.starlight-app):not(.global-app) .hud-fullscreen-btn {
   border-radius: 0;
   border: none;
-  border-right: 1px solid rgba(203, 213, 225, 0.12);
+  border-right: 1px solid rgba(196, 214, 240, 0.10);
   background: transparent;
 }
 
 .app-shell:not(.starlight-app):not(.global-app) .hud-fullscreen-btn.is-active {
-  background: rgba(226, 169, 59, 0.14);
-  color: var(--aaa-gold);
+  background: rgba(234, 180, 77, 0.14);
+  color: var(--aaa-gold-hi);
 }
 
 /* 3. Hero 3D Range Target Briefing HUD (#lobby-range-drill-bar.range-mission-hud) */
+.range3d-stage-shell {
+  border-radius: 16px;
+  border: 1px solid rgba(196, 214, 240, 0.12);
+  box-shadow: 0 22px 54px rgba(2, 6, 14, 0.56);
+}
+
 #lobby-range-drill-bar,
 #lobby-range-drill-bar.range-mission-hud {
   position: absolute;
@@ -15146,49 +15336,54 @@ html.is-app-fullscreen .tactical-range-shell {
   flex-direction: column;
   align-items: stretch;
   justify-content: flex-start;
-  gap: 7px;
-  padding: 9px 14px 11px;
-  border-radius: 5px;
-  background: rgba(10, 14, 20, 0.88);
-  border: 1px solid rgba(203, 213, 225, 0.16);
-  border-left: 1px solid rgba(203, 213, 225, 0.16);
-  border-top: 2px solid var(--aaa-gold);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 14px 36px rgba(0, 0, 0, 0.56);
+  gap: 8px;
+  padding: 10px 16px 12px;
+  border-radius: 14px;
+  background: linear-gradient(180deg, rgba(16, 23, 36, 0.88) 0%, rgba(10, 15, 24, 0.92) 100%);
+  border: 1px solid rgba(206, 222, 246, 0.14);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.11),
+    0 16px 42px rgba(2, 6, 14, 0.56);
   color: var(--aaa-ink);
-  overflow: visible;
+  overflow: hidden;
   contain: layout style;
 }
 
-#lobby-range-drill-bar.range-mission-hud::before,
-#lobby-range-drill-bar.range-mission-hud::after {
+/* Precision Centered Champagne Light Catch (replaces boxy yellow perimeter outline + L-brackets) */
+#lobby-range-drill-bar.range-mission-hud::before {
   content: '';
   position: absolute;
-  bottom: -1px;
-  width: 9px;
-  height: 9px;
+  top: 0;
+  left: 16%;
+  right: 16%;
+  height: 1.5px;
+  background: linear-gradient(90deg, transparent, rgba(247, 216, 139, 0.68) 50%, transparent);
   pointer-events: none;
-}
-
-#lobby-range-drill-bar.range-mission-hud::before {
-  left: -1px;
-  border-left: 1.5px solid rgba(226, 169, 59, 0.65);
-  border-bottom: 1.5px solid rgba(226, 169, 59, 0.65);
+  border: none;
+  width: auto;
+  bottom: auto;
 }
 
 #lobby-range-drill-bar.range-mission-hud::after {
-  right: -1px;
-  border-right: 1.5px solid rgba(226, 169, 59, 0.65);
-  border-bottom: 1.5px solid rgba(226, 169, 59, 0.65);
+  display: none;
 }
 
 #lobby-range-drill-bar.range-mission-hud.is-hit {
-  border-top-color: var(--aaa-emerald);
-  box-shadow: inset 0 1px 0 rgba(46, 196, 134, 0.22), 0 14px 36px rgba(0, 0, 0, 0.56);
+  border-color: rgba(52, 211, 153, 0.36);
+  box-shadow: inset 0 1px 0 rgba(52, 211, 153, 0.24), 0 16px 42px rgba(2, 6, 14, 0.56);
+}
+
+#lobby-range-drill-bar.range-mission-hud.is-hit::before {
+  background: linear-gradient(90deg, transparent, rgba(52, 211, 153, 0.82) 50%, transparent);
 }
 
 #lobby-range-drill-bar.range-mission-hud.is-miss {
-  border-top-color: var(--aaa-crimson);
-  box-shadow: inset 0 1px 0 rgba(229, 72, 93, 0.22), 0 14px 36px rgba(0, 0, 0, 0.56);
+  border-color: rgba(240, 92, 114, 0.38);
+  box-shadow: inset 0 1px 0 rgba(240, 92, 114, 0.24), 0 16px 42px rgba(2, 6, 14, 0.56);
+}
+
+#lobby-range-drill-bar.range-mission-hud.is-miss::before {
+  background: linear-gradient(90deg, transparent, rgba(240, 92, 114, 0.82) 50%, transparent);
 }
 
 .range-mission-telemetry {
@@ -15196,8 +15391,8 @@ html.is-app-fullscreen .tactical-range-shell {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding-bottom: 6px;
-  border-bottom: 1px solid rgba(203, 213, 225, 0.10);
+  padding-bottom: 7px;
+  border-bottom: 1px solid rgba(196, 214, 240, 0.08);
   min-width: 0;
 }
 
@@ -15214,15 +15409,15 @@ html.is-app-fullscreen .tactical-range-shell {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 2px 8px;
-  border-radius: 3px;
-  background: rgba(226, 169, 59, 0.13);
-  border: 1px solid rgba(226, 169, 59, 0.36);
-  color: #f3ca6b;
+  padding: 3px 9px;
+  border-radius: 7px;
+  background: rgba(234, 180, 77, 0.14);
+  border: 1px solid rgba(234, 180, 77, 0.22);
+  color: var(--aaa-gold-hi);
   font-family: var(--font-mono);
   font-size: 11px;
   font-weight: 800;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.03em;
   line-height: 1.35;
   white-space: nowrap;
   flex-shrink: 0;
@@ -15232,10 +15427,10 @@ html.is-app-fullscreen .tactical-range-shell {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 2px 7px;
-  border-radius: 3px;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(203, 213, 225, 0.14);
+  padding: 3px 8px;
+  border-radius: 7px;
+  background: rgba(196, 214, 240, 0.06);
+  border: 1px solid rgba(196, 214, 240, 0.09);
   color: var(--aaa-ink-2);
   font-family: var(--font-mono);
   font-size: 11px;
@@ -15250,11 +15445,11 @@ html.is-app-fullscreen .tactical-range-shell {
 #btn-open-tech-tree,
 #btn-lobby-open-gem-vault,
 #btn-range-ammo-reload {
-  min-height: 28px;
-  padding: 3px 8px;
-  border-radius: 4px;
-  background: #151c27;
-  border: 1px solid rgba(203, 213, 225, 0.16);
+  min-height: 29px;
+  padding: 4px 9px;
+  border-radius: 8px;
+  background: linear-gradient(180deg, rgba(31, 43, 64, 0.88) 0%, rgba(21, 30, 45, 0.92) 100%);
+  border: 1px solid rgba(196, 214, 240, 0.14);
   box-shadow: var(--aaa-specular);
   color: var(--aaa-ink-2);
   font-family: var(--font-hud);
@@ -15268,7 +15463,11 @@ html.is-app-fullscreen .tactical-range-shell {
   gap: 5px;
   cursor: pointer;
   touch-action: manipulation;
-  transition: border-color 0.14s ease, background 0.14s ease, color 0.14s ease;
+  transition:
+    border-color 0.14s var(--aaa-ease),
+    background 0.14s var(--aaa-ease),
+    color 0.14s var(--aaa-ease),
+    transform 0.12s var(--aaa-ease);
 }
 
 .range-mission-audio-btn:hover,
@@ -15276,16 +15475,17 @@ html.is-app-fullscreen .tactical-range-shell {
 #btn-open-tech-tree:hover,
 #btn-lobby-open-gem-vault:hover,
 #btn-range-ammo-reload:hover {
-  background: #1d2636;
-  border-color: rgba(226, 169, 59, 0.45);
+  background: linear-gradient(180deg, rgba(40, 55, 80, 0.96) 0%, rgba(27, 38, 57, 0.96) 100%);
+  border-color: rgba(234, 180, 77, 0.38);
   color: #ffffff;
+  transform: translateY(-1px);
 }
 
 .range-mission-audio-btn.is-audio-primary,
 .range-mission-audio-btn.is-primary-cue {
-  border-color: rgba(226, 169, 59, 0.52);
-  background: rgba(226, 169, 59, 0.14);
-  color: var(--aaa-gold-hi);
+  border-color: rgba(92, 164, 246, 0.34);
+  background: rgba(92, 164, 246, 0.14);
+  color: var(--aaa-steel-hi);
 }
 
 .range-drill-angle-icon,
@@ -15301,14 +15501,14 @@ html.is-app-fullscreen .tactical-range-shell {
 }
 
 #btn-range-ammo-reload.is-empty {
-  background: rgba(68, 42, 10, 0.92);
-  border-color: var(--aaa-gold);
+  background: rgba(86, 48, 12, 0.92);
+  border-color: rgba(234, 180, 77, 0.56);
   color: #fef3c7;
 }
 
 #btn-range-ammo-reload.is-overcharged {
-  background: rgba(226, 169, 59, 0.16);
-  border-color: var(--aaa-gold-hi);
+  background: rgba(234, 180, 77, 0.16);
+  border-color: rgba(247, 216, 139, 0.48);
   color: var(--aaa-gold-hi);
 }
 
@@ -15333,10 +15533,10 @@ html.is-app-fullscreen .tactical-range-shell {
 
 .range-mission-prompt-text,
 .range3d-intel-prompt {
-  font-size: clamp(18px, 1.45vw, 20px);
+  font-size: clamp(18px, 1.48vw, 20.5px);
   font-weight: 700;
-  line-height: 1.45;
-  color: #f4f7fb;
+  line-height: 1.46;
+  color: #f6f9ff;
   letter-spacing: 0.005em;
   white-space: normal;
   overflow: visible;
@@ -15349,29 +15549,33 @@ html.is-app-fullscreen .tactical-range-shell {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 52px;
-  padding: 1px 10px;
-  margin: 0 4px;
-  border-radius: 3px;
-  border-bottom: 2px solid #e2a93b;
-  background: rgba(226, 169, 59, 0.16);
+  min-width: 54px;
+  padding: 1px 11px;
+  margin: 0 5px;
+  border-radius: 7px;
+  border: 1px solid rgba(234, 180, 77, 0.34);
+  border-bottom: 2px solid var(--aaa-gold);
+  background: linear-gradient(180deg, rgba(234, 180, 77, 0.20) 0%, rgba(234, 180, 77, 0.11) 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 246, 214, 0.22);
   color: #fde68a;
   font-family: var(--font-mono);
   font-weight: 800;
   letter-spacing: 0.04em;
-  line-height: 1.3;
+  line-height: 1.32;
   vertical-align: baseline;
 }
 
 .range-blank-slot.is-filled-hit {
-  border-bottom-color: #2ec486;
-  background: rgba(46, 196, 134, 0.18);
+  border-color: rgba(52, 211, 153, 0.38);
+  border-bottom-color: var(--aaa-emerald);
+  background: rgba(52, 211, 153, 0.18);
   color: #a7f3d0;
 }
 
 .range-blank-slot.is-filled-reveal {
-  border-bottom-color: #f3ca6b;
-  background: rgba(226, 169, 59, 0.24);
+  border-color: rgba(247, 216, 139, 0.44);
+  border-bottom-color: var(--aaa-gold-hi);
+  background: rgba(234, 180, 77, 0.24);
   color: #fef08a;
 }
 
@@ -15379,8 +15583,8 @@ html.is-app-fullscreen .tactical-range-shell {
 .range3d-intel-subcue {
   font-size: 13px;
   font-weight: 500;
-  line-height: 1.45;
-  color: #b8c7d9;
+  line-height: 1.46;
+  color: #b8c9de;
   white-space: normal;
   overflow: visible;
   text-overflow: unset;
@@ -15395,43 +15599,43 @@ html.is-app-fullscreen .tactical-range-shell {
   font-size: 12.5px;
   font-weight: 700;
   line-height: 1.4;
-  padding: 2px 10px;
-  border-radius: 3px;
-  margin-top: 1px;
+  padding: 3px 11px;
+  border-radius: 7px;
+  margin-top: 2px;
   max-width: 100%;
   white-space: normal;
 }
 
 .range-mission-feedback.is-hit {
-  background: rgba(46, 196, 134, 0.14);
-  border: 1px solid rgba(46, 196, 134, 0.36);
+  background: rgba(52, 211, 153, 0.14);
+  border: 1px solid rgba(52, 211, 153, 0.32);
   color: #86efac;
 }
 
 .range-mission-feedback.is-miss {
-  background: rgba(229, 72, 93, 0.14);
-  border: 1px solid rgba(229, 72, 93, 0.38);
+  background: rgba(240, 92, 114, 0.14);
+  border: 1px solid rgba(240, 92, 114, 0.34);
   color: #fecdd3;
 }
 
 /* 4. De-Cluttered Edge-Anchored Bottom Lobby Dock (.range3d-lobby-dock.dock-command-bar) */
 .range3d-lobby-dock,
 .range3d-lobby-dock.dock-command-bar {
-  width: min(860px, calc(100% - 24px));
-  padding: 8px 12px;
-  gap: 6px;
-  border-radius: 6px;
-  background: linear-gradient(180deg, rgba(16, 21, 30, 0.91) 0%, rgba(10, 14, 20, 0.96) 100%);
-  border: 1px solid rgba(203, 213, 225, 0.15);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 16px 38px rgba(0, 0, 0, 0.62);
+  width: min(868px, calc(100% - 24px));
+  padding: 10px 14px;
+  gap: 7px;
+  border-radius: 15px;
+  background: linear-gradient(180deg, rgba(16, 23, 36, 0.90) 0%, rgba(10, 15, 24, 0.95) 100%);
+  border: 1px solid rgba(206, 222, 246, 0.13);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.09), 0 18px 44px rgba(2, 6, 14, 0.62);
 }
 
 .range3d-lobby-dock::before {
-  top: -1px;
-  left: 20px;
-  right: 20px;
+  top: 0;
+  left: 22%;
+  right: 22%;
   height: 1.5px;
-  background: linear-gradient(90deg, transparent, rgba(226, 169, 59, 0.62) 50%, transparent);
+  background: linear-gradient(90deg, transparent, rgba(247, 216, 139, 0.52) 50%, transparent);
 }
 
 .range3d-lobby-dock::after {
@@ -15443,11 +15647,11 @@ html.is-app-fullscreen .tactical-range-shell {
 #lobby-unit-mission-banner.dock-funnel-strip {
   width: 100%;
   min-width: 0;
-  padding: 2px 0 6px;
+  padding: 2px 0 7px;
   border-radius: 0;
   background: transparent;
   border: none;
-  border-bottom: 1px solid rgba(203, 213, 225, 0.10);
+  border-bottom: 1px solid rgba(196, 214, 240, 0.085);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -15474,7 +15678,7 @@ html.is-app-fullscreen .tactical-range-shell {
 }
 
 .dock-funnel-sep {
-  opacity: 0.36;
+  opacity: 0.34;
   font-family: var(--font-mono);
 }
 
@@ -15507,27 +15711,28 @@ html.is-app-fullscreen .tactical-range-shell {
 
 #btn-launch-unit-mission,
 #btn-launch-unit-mission.dock-funnel-cta {
-  min-height: 28px;
-  padding: 3px 10px;
-  border-radius: 4px;
-  background: rgba(226, 169, 59, 0.11);
-  border: 1px solid rgba(226, 169, 59, 0.36);
+  min-height: 30px;
+  padding: 4px 11px;
+  border-radius: 8px;
+  background: rgba(234, 180, 77, 0.13);
+  border: 1px solid rgba(234, 180, 77, 0.28);
   color: var(--aaa-gold-hi);
   font-family: var(--font-hud);
   font-size: 11.5px;
   font-weight: 800;
-  box-shadow: none;
-  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+  box-shadow: inset 0 1px 0 rgba(247, 216, 139, 0.14);
+  transition: background 0.14s var(--aaa-ease), border-color 0.14s var(--aaa-ease), color 0.14s var(--aaa-ease), transform 0.12s var(--aaa-ease);
 }
 
 #btn-launch-unit-mission:hover,
 #btn-launch-unit-mission.dock-funnel-cta:hover {
-  background: rgba(226, 169, 59, 0.20);
-  border-color: rgba(226, 169, 59, 0.62);
+  background: rgba(234, 180, 77, 0.22);
+  border-color: rgba(247, 216, 139, 0.48);
   color: #fff6db;
+  transform: translateY(-1px);
 }
 
-/* Uniform Gunmetal Loadout Rail with Subtle Gold/Emerald Status Dots (Zero Rainbow Borders!) */
+/* Uniform Titanium Loadout Rail with Subtle Skill Status Dots */
 #lobby-loadout-strip,
 #lobby-loadout-strip.dock-loadout-rail {
   gap: 6px;
@@ -15535,25 +15740,27 @@ html.is-app-fullscreen .tactical-range-shell {
 }
 
 #lobby-loadout-strip .loadout-slot-chip {
-  min-height: 30px;
-  padding: 3px 8px;
-  border-radius: 4px;
-  background: #141a24 !important;
-  border: 1px solid rgba(203, 213, 225, 0.12) !important;
+  min-height: 32px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  background: rgba(24, 34, 51, 0.86) !important;
+  border: 1px solid rgba(196, 214, 240, 0.10) !important;
   color: var(--aaa-ink-2) !important;
   box-shadow: var(--aaa-specular) !important;
   font-size: 11.5px;
-  gap: 5px;
+  gap: 6px;
+  transition: background 0.14s var(--aaa-ease), border-color 0.14s var(--aaa-ease), color 0.14s var(--aaa-ease), transform 0.12s var(--aaa-ease);
 }
 
 #lobby-loadout-strip .loadout-slot-chip:hover {
-  background: #1b2331 !important;
-  border-color: rgba(203, 213, 225, 0.26) !important;
+  background: rgba(34, 48, 70, 0.96) !important;
+  border-color: rgba(196, 214, 240, 0.24) !important;
   color: #ffffff !important;
+  transform: translateY(-1px);
 }
 
 #lobby-loadout-strip .loadout-slot-chip--priority {
-  border-color: rgba(226, 169, 59, 0.34) !important;
+  border-color: rgba(234, 180, 77, 0.28) !important;
 }
 
 .loadout-slot-dot {
@@ -15561,17 +15768,22 @@ html.is-app-fullscreen .tactical-range-shell {
   height: 6px;
   border-radius: 999px;
   flex-shrink: 0;
-  background: #475569;
+  background: #5c708a;
 }
 
+#lobby-loadout-strip .loadout-slot-chip:nth-child(1) .loadout-slot-dot { background: rgba(234, 180, 77, 0.72); }
+#lobby-loadout-strip .loadout-slot-chip:nth-child(2) .loadout-slot-dot { background: rgba(92, 164, 246, 0.76); }
+#lobby-loadout-strip .loadout-slot-chip:nth-child(3) .loadout-slot-dot { background: rgba(52, 211, 153, 0.76); }
+#lobby-loadout-strip .loadout-slot-chip:nth-child(4) .loadout-slot-dot { background: rgba(240, 92, 114, 0.76); }
+
 .loadout-slot-chip--charged .loadout-slot-dot {
-  background: var(--aaa-emerald);
-  box-shadow: 0 0 6px rgba(46, 196, 134, 0.55);
+  background: var(--aaa-emerald) !important;
+  box-shadow: 0 0 6px rgba(52, 211, 153, 0.55);
 }
 
 .loadout-slot-chip--priority .loadout-slot-dot {
-  background: var(--aaa-gold);
-  box-shadow: 0 0 6px rgba(226, 169, 59, 0.60);
+  background: var(--aaa-gold) !important;
+  box-shadow: 0 0 6px rgba(234, 180, 77, 0.60);
 }
 
 .loadout-slot-label {
@@ -15587,9 +15799,9 @@ html.is-app-fullscreen .tactical-range-shell {
 }
 
 .loadout-slot-priority-tag {
-  padding: 0 4px;
-  border-radius: 3px;
-  background: rgba(226, 169, 59, 0.18);
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: rgba(234, 180, 77, 0.16);
   color: var(--aaa-gold-hi);
   font-family: var(--font-mono);
   font-size: 9.5px;
@@ -15599,11 +15811,11 @@ html.is-app-fullscreen .tactical-range-shell {
 
 #btn-loadout-synergy,
 .loadout-synergy-pill {
-  min-height: 30px;
-  padding: 3px 9px;
-  border-radius: 4px;
-  background: #141a24;
-  border: 1px solid rgba(226, 169, 59, 0.32);
+  min-height: 32px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  background: rgba(234, 180, 77, 0.09);
+  border: 1px solid rgba(234, 180, 77, 0.24);
   color: var(--aaa-gold-hi);
   font-family: var(--font-mono);
   font-size: 11px;
@@ -15612,8 +15824,8 @@ html.is-app-fullscreen .tactical-range-shell {
 
 #btn-loadout-synergy.is-ready,
 .loadout-synergy-pill.is-ready {
-  background: rgba(226, 169, 59, 0.18);
-  border-color: rgba(226, 169, 59, 0.62);
+  background: rgba(234, 180, 77, 0.18);
+  border-color: rgba(247, 216, 139, 0.48);
   color: #fef08a;
 }
 
@@ -15621,7 +15833,7 @@ html.is-app-fullscreen .tactical-range-shell {
   width: 100%;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 7px;
   min-width: 0;
 }
 
@@ -15645,27 +15857,29 @@ html.is-app-fullscreen .tactical-range-shell {
 #wb-unit-select,
 #btn-open-word-picker,
 .lobby-env-compact-pill {
-  min-height: 36px;
-  border-radius: 4px;
-  background: #141a24;
-  border: 1px solid rgba(203, 213, 225, 0.14);
+  min-height: 37px;
+  border-radius: 9px;
+  background: linear-gradient(180deg, rgba(28, 39, 59, 0.90) 0%, rgba(20, 29, 44, 0.94) 100%);
+  border: 1px solid rgba(196, 214, 240, 0.13);
+  box-shadow: var(--aaa-specular);
   color: var(--aaa-ink);
   font-size: 12.5px;
+  transition: background 0.14s var(--aaa-ease), border-color 0.14s var(--aaa-ease), transform 0.12s var(--aaa-ease);
 }
 
 #btn-open-mode-stage-sheet:hover,
 #wb-unit-select:hover,
 #btn-open-word-picker:hover,
 .lobby-env-compact-pill:hover {
-  background: #1b2331;
-  border-color: rgba(226, 169, 59, 0.42);
+  background: linear-gradient(180deg, rgba(37, 51, 76, 0.96) 0%, rgba(26, 37, 56, 0.98) 100%);
+  border-color: rgba(234, 180, 77, 0.36);
 }
 
 #btn-wb-random-5,
 #btn-start-mission,
 .dock-deploy-cta {
-  min-height: 38px;
-  padding: 6px 20px;
+  min-height: 39px;
+  padding: 7px 22px;
   font-size: 13.5px;
 }
 
@@ -15687,7 +15901,7 @@ html.is-app-fullscreen .tactical-range-shell {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  filter: brightness(0.32) saturate(0.84) contrast(1.08);
+  filter: brightness(0.42) saturate(0.92) contrast(1.06);
   z-index: 0;
 }
 
@@ -15696,16 +15910,18 @@ html.is-app-fullscreen .tactical-range-shell {
   inset: 0;
   z-index: 1;
   background:
-    linear-gradient(108deg, rgba(8, 11, 16, 0.90) 0%, rgba(11, 15, 21, 0.68) 48%, rgba(8, 11, 16, 0.92) 100%),
-    radial-gradient(ellipse 64% 48% at 24% 22%, rgba(226, 169, 59, 0.08), transparent 65%);
+    linear-gradient(112deg, rgba(7, 11, 19, 0.86) 0%, rgba(11, 17, 28, 0.64) 48%, rgba(7, 11, 19, 0.88) 100%),
+    radial-gradient(ellipse 64% 48% at 24% 20%, rgba(92, 164, 246, 0.11), transparent 64%),
+    radial-gradient(ellipse 56% 42% at 78% 82%, rgba(234, 180, 77, 0.08), transparent 64%);
   pointer-events: none;
 }
 
 .login-viewport-frame {
   position: fixed;
-  inset: 14px;
+  inset: 16px;
   z-index: 1;
-  border: 1px solid rgba(203, 213, 225, 0.07);
+  border: 1px solid rgba(196, 214, 240, 0.075);
+  border-radius: 14px;
   pointer-events: none;
 }
 
@@ -15715,30 +15931,41 @@ html.is-app-fullscreen .tactical-range-shell {
   font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.14em;
-  color: rgba(203, 213, 225, 0.42);
+  color: rgba(196, 214, 240, 0.46);
 }
 
 .login-frame-tag.top-left {
-  top: 10px;
-  left: 14px;
+  top: 12px;
+  left: 16px;
 }
 
 .login-frame-tag.top-right {
-  top: 10px;
-  right: 14px;
+  top: 12px;
+  right: 16px;
 }
 
 .login-hero-card {
   position: relative;
   z-index: 2;
-  width: min(980px, 100%);
+  width: min(988px, 100%);
   padding: 0;
-  border-radius: 6px;
-  background: linear-gradient(168deg, rgba(18, 23, 32, 0.93) 0%, rgba(11, 15, 21, 0.97) 100%);
-  border: 1px solid rgba(203, 213, 225, 0.16);
-  border-top: 2px solid var(--aaa-gold);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 32px 84px rgba(0, 0, 0, 0.76);
+  border-radius: 18px;
+  background: linear-gradient(168deg, rgba(22, 31, 47, 0.92) 0%, rgba(12, 18, 29, 0.97) 100%);
+  border: 1px solid rgba(196, 214, 240, 0.14);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10), 0 34px 88px rgba(2, 6, 14, 0.76);
   overflow: hidden;
+}
+
+.login-hero-card::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 18%;
+  right: 18%;
+  height: 1.5px;
+  background: linear-gradient(90deg, transparent, rgba(247, 216, 139, 0.65) 50%, transparent);
+  pointer-events: none;
+  z-index: 3;
 }
 
 .login-hero-grid {
@@ -15749,7 +15976,7 @@ html.is-app-fullscreen .tactical-range-shell {
 }
 
 .login-hero-brand {
-  padding: 30px 32px 26px;
+  padding: 32px 34px 28px;
   display: flex;
   flex-direction: column;
   gap: 20px;
@@ -15757,36 +15984,37 @@ html.is-app-fullscreen .tactical-range-shell {
 }
 
 .login-hero-terminal {
-  padding: 28px 30px 26px;
+  padding: 30px 32px 28px;
   border-radius: 0;
-  background: rgba(9, 12, 18, 0.56);
+  background: rgba(8, 13, 22, 0.56);
   border: none;
-  border-left: 1px solid rgba(203, 213, 225, 0.11);
+  border-left: 1px solid rgba(196, 214, 240, 0.09);
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 15px;
   min-width: 0;
 }
 
 .login-title-lockup {
   display: flex;
   align-items: center;
-  gap: 15px;
+  gap: 16px;
 }
 
 .login-emblem-frame {
-  width: 56px;
-  height: 56px;
-  border-radius: 5px;
+  width: 58px;
+  height: 58px;
+  border-radius: 13px;
   padding: 2px;
-  background: linear-gradient(135deg, rgba(226, 169, 59, 0.55), rgba(203, 213, 225, 0.16));
+  background: linear-gradient(135deg, rgba(247, 216, 139, 0.45), rgba(196, 214, 240, 0.14));
+  box-shadow: 0 8px 20px rgba(2, 6, 14, 0.48);
   flex-shrink: 0;
 }
 
 .login-emblem-img {
   width: 100%;
   height: 100%;
-  border-radius: 4px;
+  border-radius: 11px;
   object-fit: cover;
   display: block;
 }
@@ -15800,11 +16028,11 @@ html.is-app-fullscreen .tactical-range-shell {
 }
 
 .login-eyebrow.is-starlight {
-  color: #e8c6ab;
+  color: #f0d2ba;
 }
 
 .login-display-title {
-  font-size: clamp(22px, 2.3vw, 27px);
+  font-size: clamp(22px, 2.35vw, 27px);
   font-weight: 800;
   letter-spacing: 0.01em;
   color: var(--aaa-ink);
@@ -15812,19 +16040,19 @@ html.is-app-fullscreen .tactical-range-shell {
 }
 
 .login-display-sub {
-  font-size: 12.5px;
-  color: var(--aaa-ink-muted);
+  font-size: 12.8px;
+  color: var(--aaa-ink-2);
   margin-top: 4px;
-  line-height: 1.45;
+  line-height: 1.48;
 }
 
 .login-capability-bar {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
-  padding: 12px 0;
-  border-top: 1px solid rgba(203, 213, 225, 0.10);
-  border-bottom: 1px solid rgba(203, 213, 225, 0.10);
+  gap: 12px;
+  padding: 13px 0;
+  border-top: 1px solid rgba(196, 214, 240, 0.085);
+  border-bottom: 1px solid rgba(196, 214, 240, 0.085);
 }
 
 .login-capability-item {
@@ -15851,34 +16079,88 @@ html.is-app-fullscreen .tactical-range-shell {
 }
 
 .login-capability-copy strong {
-  font-size: 12.5px;
+  font-size: 12.8px;
   font-weight: 700;
   color: var(--aaa-ink);
-  line-height: 1.3;
+  line-height: 1.32;
 }
 
 .login-capability-copy span {
-  font-size: 11px;
+  font-size: 11.5px;
   color: var(--aaa-ink-muted);
-  line-height: 1.35;
+  line-height: 1.36;
 }
 
 .login-world-block {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 9px;
 }
 
 .login-section-kicker {
   font-family: var(--font-mono);
   font-size: 10.5px;
   font-weight: 700;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.09em;
   color: var(--aaa-ink-muted);
 }
 
+/* Precision World Picker Cards (Replaces Harsh Yellow Outline & Muddy Brown Starlight Rim) */
+.login-gate-shell .universe-picker-card {
+  border-radius: 12px;
+  padding: 13px 14px;
+  min-height: 82px;
+  transition:
+    background 0.16s var(--aaa-ease),
+    border-color 0.16s var(--aaa-ease),
+    transform 0.14s var(--aaa-ease),
+    box-shadow 0.16s var(--aaa-ease);
+}
+
+.login-gate-shell .universe-picker-card.tactical {
+  background: linear-gradient(168deg, rgba(24, 34, 52, 0.90) 0%, rgba(15, 22, 35, 0.96) 100%);
+  border: 1px solid rgba(196, 214, 240, 0.12);
+  box-shadow: var(--aaa-specular);
+}
+
+.login-gate-shell .universe-picker-card.tactical:hover {
+  border-color: rgba(196, 214, 240, 0.26);
+  transform: translateY(-1px);
+}
+
+.login-gate-shell .universe-picker-card.tactical.active {
+  background:
+    linear-gradient(180deg, rgba(234, 180, 77, 0) 10%, rgba(234, 180, 77, 0.94) 24%, rgba(234, 180, 77, 0.94) 76%, rgba(234, 180, 77, 0) 90%) 0 50% / 3px 100% no-repeat,
+    linear-gradient(168deg, rgba(31, 44, 66, 0.96) 0%, rgba(19, 28, 43, 0.98) 100%);
+  border: 1px solid rgba(234, 180, 77, 0.34);
+  box-shadow:
+    inset 0 1px 0 rgba(247, 216, 139, 0.22),
+    0 10px 26px rgba(2, 6, 14, 0.38);
+}
+
+.login-gate-shell .universe-picker-card.starlight {
+  background: linear-gradient(168deg, rgba(33, 30, 40, 0.86) 0%, rgba(20, 20, 30, 0.94) 100%);
+  border: 1px solid rgba(246, 224, 206, 0.16);
+  box-shadow: inset 0 1px 0 rgba(246, 224, 206, 0.08);
+}
+
+.login-gate-shell .universe-picker-card.starlight:hover {
+  border-color: rgba(246, 224, 206, 0.30);
+  transform: translateY(-1px);
+}
+
+.login-gate-shell .universe-picker-card.starlight.active {
+  background:
+    linear-gradient(180deg, rgba(239, 209, 186, 0) 10%, rgba(239, 209, 186, 0.94) 24%, rgba(239, 209, 186, 0.94) 76%, rgba(239, 209, 186, 0) 90%) 0 50% / 3px 100% no-repeat,
+    linear-gradient(168deg, rgba(44, 38, 48, 0.95) 0%, rgba(26, 24, 34, 0.98) 100%);
+  border: 1px solid rgba(246, 224, 206, 0.40);
+  box-shadow:
+    inset 0 1px 0 rgba(246, 224, 206, 0.24),
+    0 10px 26px rgba(2, 6, 14, 0.38);
+}
+
 .universe-card-title {
-  font-size: 13.5px;
+  font-size: 13.8px;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -15889,18 +16171,18 @@ html.is-app-fullscreen .tactical-range-shell {
 }
 
 .universe-card-title.starlight {
-  color: #f3dec8;
+  color: #f6e4d4;
 }
 
 .universe-card-desc {
-  font-size: 11.5px;
-  color: #9aa9bc;
+  font-size: 11.8px;
+  color: #a8b9cf;
   text-align: left;
-  line-height: 1.42;
+  line-height: 1.44;
 }
 
 .universe-card-desc.starlight {
-  color: #cab6a8;
+  color: #d6c5ba;
 }
 
 .login-brand-footer {
@@ -15917,7 +16199,7 @@ html.is-app-fullscreen .tactical-range-shell {
 
 .login-brand-disclaimer {
   font-size: 11px;
-  color: #6b7b90;
+  color: #798ca6;
   line-height: 1.5;
 }
 
@@ -15930,21 +16212,26 @@ html.is-app-fullscreen .tactical-range-shell {
   border-radius: 0;
   background: transparent;
   border: none;
-  border-bottom: 1px solid rgba(203, 213, 225, 0.14);
+  border-bottom: 1px solid rgba(196, 214, 240, 0.11);
 }
 
 .login-segmented-btn {
   position: relative;
-  min-height: 40px;
+  min-height: 42px;
   padding: 6px 12px 10px;
   border-radius: 0;
   background: transparent;
   border: none;
   color: var(--aaa-ink-muted);
   font-family: var(--font-hud);
-  font-size: 13.5px;
+  font-size: 13.8px;
   font-weight: 700;
   letter-spacing: 0.03em;
+  transition: color 0.15s var(--aaa-ease);
+}
+
+.login-segmented-btn:hover {
+  color: var(--aaa-ink-2);
 }
 
 .login-segmented-btn.active {
@@ -15957,11 +16244,12 @@ html.is-app-fullscreen .tactical-range-shell {
 .login-segmented-btn.active::after {
   content: '';
   position: absolute;
-  left: 0;
-  right: 0;
+  left: 10%;
+  right: 10%;
   bottom: -1px;
   height: 2px;
-  background: var(--aaa-gold);
+  border-radius: 999px;
+  background: linear-gradient(90deg, transparent, var(--aaa-gold) 20%, var(--aaa-gold-hi) 50%, var(--aaa-gold) 80%, transparent);
 }
 
 .login-field-label {
@@ -15970,51 +16258,63 @@ html.is-app-fullscreen .tactical-range-shell {
   color: var(--aaa-ink-2);
   display: flex;
   align-items: center;
-  gap: 5px;
-  margin-bottom: 5px;
+  gap: 6px;
+  margin-bottom: 6px;
 }
 
 .login-gate-shell .tactical-input,
 .login-gate-shell .tactical-select {
-  border-radius: 4px;
-  background: #0b0f15;
-  border: 1px solid rgba(203, 213, 225, 0.16);
+  border-radius: 10px;
+  padding: 11px 14px;
+  background: rgba(7, 11, 19, 0.86);
+  border: 1px solid rgba(196, 214, 240, 0.14);
+  box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.32);
+  transition: border-color 0.16s var(--aaa-ease), box-shadow 0.16s var(--aaa-ease), background 0.16s var(--aaa-ease);
+}
+
+.login-gate-shell .tactical-input:hover,
+.login-gate-shell .tactical-select:hover {
+  border-color: rgba(196, 214, 240, 0.24);
 }
 
 .login-gate-shell .tactical-input:focus,
 .login-gate-shell .tactical-select:focus {
-  border-color: var(--aaa-gold);
-  box-shadow: 0 0 0 2px rgba(226, 169, 59, 0.16);
+  background: rgba(10, 15, 26, 0.96);
+  border-color: rgba(234, 180, 77, 0.65);
+  box-shadow: 0 0 0 3px rgba(234, 180, 77, 0.16), inset 0 1px 3px rgba(0, 0, 0, 0.25);
+  outline: none;
 }
 
 .login-sync-note {
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 11.5px;
+  font-size: 11.8px;
   color: var(--aaa-ink-muted);
 }
 
 .login-sub-section {
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: 8px;
   padding-top: 12px;
-  border-top: 1px solid rgba(203, 213, 225, 0.10);
+  border-top: 1px solid rgba(196, 214, 240, 0.085);
 }
 
 .login-demo-chip {
-  min-height: 40px;
-  padding: 6px 10px;
-  border-radius: 4px;
-  background: #141a24;
-  border: 1px solid rgba(203, 213, 225, 0.13);
+  min-height: 42px;
+  padding: 7px 12px;
+  border-radius: 10px;
+  background: linear-gradient(180deg, #1b2538 0%, #141d2d 100%);
+  border: 1px solid rgba(196, 214, 240, 0.12);
   box-shadow: var(--aaa-specular);
+  transition: background 0.15s var(--aaa-ease), border-color 0.15s var(--aaa-ease), transform 0.12s var(--aaa-ease);
 }
 
 .login-demo-chip:hover {
-  background: #1c2432;
-  border-color: rgba(226, 169, 59, 0.44);
+  background: linear-gradient(180deg, #233048 0%, #1a2539 100%);
+  border-color: rgba(234, 180, 77, 0.36);
+  transform: translateY(-1px);
 }
 
 .login-security-notice,
@@ -16022,17 +16322,17 @@ html.is-app-fullscreen .tactical-range-shell {
   display: flex;
   align-items: center;
   gap: 7px;
-  padding: 6px 10px;
-  border-radius: 4px;
-  background: rgba(255, 255, 255, 0.03);
-  border: 1px solid rgba(203, 213, 225, 0.12);
-  font-size: 11.5px;
+  padding: 8px 11px;
+  border-radius: 9px;
+  background: rgba(196, 214, 240, 0.04);
+  border: 1px solid rgba(196, 214, 240, 0.09);
+  font-size: 11.8px;
   color: var(--aaa-ink-2);
-  line-height: 1.4;
+  line-height: 1.44;
 }
 
 .login-optional-details {
-  border-top: 1px solid rgba(203, 213, 225, 0.10);
+  border-top: 1px solid rgba(196, 214, 240, 0.09);
   padding-top: 8px;
 }
 
@@ -16048,53 +16348,66 @@ html.is-app-fullscreen .tactical-range-shell {
   display: flex;
   flex-direction: column;
   gap: 7px;
-  padding: 11px 12px;
-  border-radius: 5px;
-  background: #0d121a;
-  border: 1px solid rgba(203, 213, 225, 0.15);
-  border-left: 2.5px solid var(--aaa-gold);
+  padding: 11px 13px 11px 15px;
+  border-radius: 10px;
+  background:
+    linear-gradient(180deg, rgba(234, 180, 77, 0) 10%, rgba(234, 180, 77, 0.92) 24%, rgba(234, 180, 77, 0.92) 76%, rgba(234, 180, 77, 0) 90%) 0 50% / 3px 100% no-repeat,
+    rgba(7, 11, 19, 0.65);
+  border: 1px solid rgba(196, 214, 240, 0.08);
 }
 
 .login-pace-card {
   text-align: left;
-  padding: 10px 12px;
-  border-radius: 5px;
-  background: #111620;
-  border: 1px solid rgba(203, 213, 225, 0.14);
+  padding: 11px 13px;
+  border-radius: 10px;
+  background: rgba(18, 26, 40, 0.85);
+  border: 1px solid rgba(196, 214, 240, 0.11);
   display: flex;
   flex-direction: column;
   gap: 4px;
-  transition: border-color 0.14s ease, background 0.14s ease;
+  transition: border-color 0.15s var(--aaa-ease), background 0.15s var(--aaa-ease);
 }
 
 .login-pace-card.is-active-emerald {
-  background: rgba(46, 196, 134, 0.09);
-  border-color: rgba(46, 196, 134, 0.45);
+  background: rgba(52, 211, 153, 0.10);
+  border-color: rgba(52, 211, 153, 0.36);
 }
 
 .login-pace-card.is-active-gold {
-  background: rgba(226, 169, 59, 0.10);
-  border-color: rgba(226, 169, 59, 0.48);
+  background: rgba(234, 180, 77, 0.11);
+  border-color: rgba(234, 180, 77, 0.38);
 }
 
 /* 6. AAA MathPreview 2-Column Command Workspace (MathPreview.tsx) */
 .academy-container {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 15px;
   width: 100%;
 }
 
 .academy-command-header {
-  background: linear-gradient(180deg, #151b26 0%, #10151d 100%);
-  border: 1px solid rgba(203, 213, 225, 0.13);
-  border-top: 2px solid var(--aaa-gold);
-  border-radius: 6px;
-  box-shadow: var(--aaa-specular), 0 12px 30px rgba(0, 0, 0, 0.40);
-  padding: 16px 20px 14px;
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(180deg, #182336 0%, #111927 100%);
+  border: 1px solid rgba(196, 214, 240, 0.11);
+  border-radius: 16px;
+  box-shadow: var(--aaa-specular), 0 16px 38px rgba(2, 6, 14, 0.42);
+  padding: 18px 22px 16px;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 15px;
+}
+
+.academy-command-header::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 16%;
+  right: 16%;
+  height: 1.5px;
+  background: linear-gradient(90deg, transparent, rgba(247, 216, 139, 0.62) 50%, transparent);
+  pointer-events: none;
 }
 
 .academy-header-top {
@@ -16125,7 +16438,7 @@ html.is-app-fullscreen .tactical-range-shell {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 21px;
+  font-size: 21.5px;
   font-weight: 800;
   color: var(--aaa-ink);
   letter-spacing: 0.01em;
@@ -16139,8 +16452,8 @@ html.is-app-fullscreen .tactical-range-shell {
 .academy-summary {
   margin: 0;
   font-size: 13px;
-  color: var(--aaa-ink-muted);
-  line-height: 1.45;
+  color: var(--aaa-ink-2);
+  line-height: 1.48;
 }
 
 .academy-controls-cluster {
@@ -16154,11 +16467,11 @@ html.is-app-fullscreen .tactical-range-shell {
 .academy-grade-rail {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
+  gap: 3px;
   padding: 3px;
-  border-radius: 5px;
-  background: #0a0e14;
-  border: 1px solid rgba(203, 213, 225, 0.14);
+  border-radius: 10px;
+  background: rgba(7, 11, 19, 0.72);
+  border: 1px solid rgba(196, 214, 240, 0.10);
 }
 
 .academy-seg-btn,
@@ -16166,39 +16479,39 @@ html.is-app-fullscreen .tactical-range-shell {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  min-height: 30px;
-  padding: 4px 10px;
-  border-radius: 3px;
+  min-height: 31px;
+  padding: 4px 11px;
+  border-radius: 7px;
   font-family: var(--font-hud);
   font-size: 12px;
   font-weight: 700;
   color: var(--aaa-ink-muted);
   white-space: nowrap;
-  transition: background 0.14s ease, color 0.14s ease;
+  transition: background 0.14s var(--aaa-ease), color 0.14s var(--aaa-ease);
 }
 
 .academy-seg-btn:hover,
 .academy-grade-btn:hover {
   color: var(--aaa-ink);
-  background: rgba(255, 255, 255, 0.05);
+  background: rgba(196, 214, 240, 0.07);
 }
 
 .academy-seg-btn.active {
-  background: rgba(226, 169, 59, 0.16);
+  background: rgba(234, 180, 77, 0.16);
   color: var(--aaa-gold-hi);
-  box-shadow: inset 0 1px 0 rgba(243, 202, 107, 0.20);
+  box-shadow: inset 0 1px 0 rgba(247, 216, 139, 0.18);
 }
 
 .academy-grade-btn.active {
-  background: rgba(46, 196, 134, 0.15);
-  color: #86efac;
+  background: rgba(52, 211, 153, 0.16);
+  color: var(--aaa-emerald-hi);
   box-shadow: inset 0 1px 0 rgba(134, 239, 172, 0.18);
 }
 
 .academy-subject-rail {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 8px;
+  gap: 10px;
 }
 
 .academy-subject-tab {
@@ -16206,27 +16519,62 @@ html.is-app-fullscreen .tactical-range-shell {
   flex-direction: column;
   align-items: flex-start;
   gap: 4px;
-  padding: 10px 12px;
-  border-radius: 5px;
-  background: #0e131b;
-  border: 1px solid rgba(203, 213, 225, 0.11);
+  padding: 11px 14px;
+  border-radius: 11px;
+  background: rgba(8, 13, 22, 0.56);
+  border: 1px solid rgba(196, 214, 240, 0.085);
   color: var(--aaa-ink-2);
   text-align: left;
-  transition: border-color 0.14s ease, background 0.14s ease, color 0.14s ease;
+  transition:
+    border-color 0.15s var(--aaa-ease),
+    background 0.15s var(--aaa-ease),
+    color 0.15s var(--aaa-ease),
+    transform 0.12s var(--aaa-ease),
+    box-shadow 0.15s var(--aaa-ease);
 }
 
 .academy-subject-tab:hover {
-  background: #161d29;
-  border-color: rgba(203, 213, 225, 0.24);
+  background: rgba(28, 39, 59, 0.72);
+  border-color: rgba(196, 214, 240, 0.20);
+  transform: translateY(-1px);
 }
 
 .academy-subject-tab.active {
-  background: #18202d;
-  border-color: rgba(226, 169, 59, 0.56);
-  border-left: 3px solid var(--aaa-gold);
+  background:
+    linear-gradient(180deg, rgba(234, 180, 77, 0) 10%, rgba(234, 180, 77, 0.94) 24%, rgba(234, 180, 77, 0.94) 76%, rgba(234, 180, 77, 0) 90%) 0 50% / 3px 100% no-repeat,
+    linear-gradient(180deg, #1f2b40 0%, #172133 100%);
+  border-color: rgba(234, 180, 77, 0.34);
   color: var(--aaa-ink);
-  box-shadow: var(--aaa-specular);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.09), 0 8px 20px rgba(2, 6, 14, 0.30);
 }
+
+/* Subtle Subject-Distinct Accent Catch on Active Subject Cards (Math Gold / Physics Steel / Chinese Jade / History Coral) */
+.academy-subject-tab:nth-child(2).active {
+  background:
+    linear-gradient(180deg, rgba(92, 164, 246, 0) 10%, rgba(92, 164, 246, 0.94) 24%, rgba(92, 164, 246, 0.94) 76%, rgba(92, 164, 246, 0) 90%) 0 50% / 3px 100% no-repeat,
+    linear-gradient(180deg, #1f2b40 0%, #172133 100%);
+  border-color: rgba(92, 164, 246, 0.36);
+  box-shadow: inset 0 1px 0 rgba(147, 197, 253, 0.16), 0 8px 20px rgba(2, 6, 14, 0.30);
+}
+.academy-subject-tab:nth-child(2).active .academy-subject-name svg { color: var(--aaa-steel-hi); }
+
+.academy-subject-tab:nth-child(3).active {
+  background:
+    linear-gradient(180deg, rgba(52, 211, 153, 0) 10%, rgba(52, 211, 153, 0.94) 24%, rgba(52, 211, 153, 0.94) 76%, rgba(52, 211, 153, 0) 90%) 0 50% / 3px 100% no-repeat,
+    linear-gradient(180deg, #1f2b40 0%, #172133 100%);
+  border-color: rgba(52, 211, 153, 0.36);
+  box-shadow: inset 0 1px 0 rgba(134, 239, 172, 0.16), 0 8px 20px rgba(2, 6, 14, 0.30);
+}
+.academy-subject-tab:nth-child(3).active .academy-subject-name svg { color: var(--aaa-emerald-hi); }
+
+.academy-subject-tab:nth-child(4).active {
+  background:
+    linear-gradient(180deg, rgba(245, 158, 75, 0) 10%, rgba(245, 158, 75, 0.94) 24%, rgba(245, 158, 75, 0.94) 76%, rgba(245, 158, 75, 0) 90%) 0 50% / 3px 100% no-repeat,
+    linear-gradient(180deg, #1f2b40 0%, #172133 100%);
+  border-color: rgba(245, 158, 75, 0.36);
+  box-shadow: inset 0 1px 0 rgba(253, 186, 116, 0.16), 0 8px 20px rgba(2, 6, 14, 0.30);
+}
+.academy-subject-tab:nth-child(4).active .academy-subject-name svg { color: #fdba74; }
 
 .academy-subject-tab-row {
   display: flex;
@@ -16268,34 +16616,34 @@ html.is-app-fullscreen .tactical-range-shell {
   font-family: var(--font-mono);
   font-size: 10.5px;
   font-weight: 700;
-  color: #6b7b90;
+  color: var(--aaa-ink-muted);
 }
 
 .academy-subject-unlock {
-  font-size: 11px;
+  font-size: 11.5px;
   color: var(--aaa-ink-muted);
-  line-height: 1.35;
+  line-height: 1.38;
 }
 
 /* 2-Column Command Workspace */
 .desktop-academy-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 14px;
+  gap: 15px;
   align-items: start;
   width: 100%;
 }
 
 @media (min-width: 1024px) {
   .desktop-academy-grid {
-    grid-template-columns: minmax(0, 1fr) 310px;
+    grid-template-columns: minmax(0, 1fr) 316px;
     gap: 16px;
   }
 }
 
 @media (min-width: 1400px) {
   .desktop-academy-grid {
-    grid-template-columns: minmax(0, 1fr) 348px;
+    grid-template-columns: minmax(0, 1fr) 352px;
     gap: 20px;
   }
 }
@@ -16304,18 +16652,18 @@ html.is-app-fullscreen .tactical-range-shell {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 15px;
 }
 
 .academy-terminal-card {
-  background: linear-gradient(180deg, #151b26 0%, #10151d 100%);
-  border: 1px solid rgba(203, 213, 225, 0.14);
-  border-radius: 6px;
-  box-shadow: var(--aaa-specular), 0 14px 36px rgba(0, 0, 0, 0.44);
-  padding: 20px 22px;
+  background: linear-gradient(180deg, #172133 0%, #111927 100%);
+  border: 1px solid rgba(196, 214, 240, 0.11);
+  border-radius: 15px;
+  box-shadow: var(--aaa-specular), 0 16px 40px rgba(2, 6, 14, 0.42);
+  padding: 22px 24px;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 15px;
 }
 
 .academy-mission-bar {
@@ -16324,26 +16672,26 @@ html.is-app-fullscreen .tactical-range-shell {
   justify-content: space-between;
   gap: 10px;
   flex-wrap: wrap;
-  padding-bottom: 10px;
-  border-bottom: 1px solid rgba(203, 213, 225, 0.10);
+  padding-bottom: 11px;
+  border-bottom: 1px solid rgba(196, 214, 240, 0.085);
 }
 
 .academy-mission-meta {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 700;
 }
 
 .academy-meta-code {
   font-family: var(--font-mono);
-  color: var(--aaa-gold);
+  color: var(--aaa-gold-hi);
   letter-spacing: 0.04em;
 }
 
 .academy-meta-sep {
-  color: rgba(203, 213, 225, 0.28);
+  color: rgba(196, 214, 240, 0.28);
 }
 
 .academy-meta-tag {
@@ -16359,10 +16707,10 @@ html.is-app-fullscreen .tactical-range-shell {
 
 .academy-mission-counter strong {
   color: var(--aaa-ink);
-  font-size: 13.5px;
+  font-size: 14px;
 }
 
-/* Steel/Gold Stepped Progress Indicator (Zero Purple!) */
+/* Stepped Progress Indicator */
 .academy-stepper-row {
   display: flex;
   align-items: center;
@@ -16382,32 +16730,32 @@ html.is-app-fullscreen .tactical-range-shell {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 5px 10px;
-  border-radius: 4px;
+  padding: 5px 11px;
+  border-radius: 8px;
   font-family: var(--font-hud);
   font-size: 12px;
   font-weight: 700;
-  background: #0e131b;
-  border: 1px solid rgba(203, 213, 225, 0.14);
+  background: rgba(7, 11, 19, 0.56);
+  border: 1px solid rgba(196, 214, 240, 0.09);
   color: var(--aaa-ink-muted);
 }
 
 .academy-step-node.is-active {
-  background: rgba(226, 169, 59, 0.13);
-  border-color: rgba(226, 169, 59, 0.48);
+  background: rgba(234, 180, 77, 0.14);
+  border-color: rgba(234, 180, 77, 0.30);
   color: var(--aaa-gold-hi);
 }
 
 .academy-step-node.is-done {
-  background: rgba(46, 196, 134, 0.12);
-  border-color: rgba(46, 196, 134, 0.40);
-  color: #86efac;
+  background: rgba(52, 211, 153, 0.13);
+  border-color: rgba(52, 211, 153, 0.32);
+  color: var(--aaa-emerald-hi);
 }
 
 .academy-step-node.is-pending {
-  background: #0d121a;
-  border-color: rgba(203, 213, 225, 0.12);
-  color: #7c8ca3;
+  background: rgba(7, 11, 19, 0.45);
+  border-color: rgba(196, 214, 240, 0.07);
+  color: var(--aaa-ink-muted);
 }
 
 .academy-step-num,
@@ -16418,13 +16766,13 @@ html.is-app-fullscreen .tactical-range-shell {
 }
 
 .academy-step-pts {
-  opacity: 0.78;
+  opacity: 0.80;
 }
 
 .academy-step-line {
   width: 22px;
   height: 1.5px;
-  background: rgba(203, 213, 225, 0.24);
+  background: rgba(196, 214, 240, 0.20);
 }
 
 .academy-integrity-readout {
@@ -16439,7 +16787,7 @@ html.is-app-fullscreen .tactical-range-shell {
 
 .academy-integrity-readout.is-clean .academy-status-dot {
   background: var(--aaa-emerald);
-  box-shadow: 0 0 6px rgba(46, 196, 134, 0.55);
+  box-shadow: 0 0 6px rgba(52, 211, 153, 0.55);
 }
 
 .academy-integrity-readout.is-flagged {
@@ -16448,7 +16796,7 @@ html.is-app-fullscreen .tactical-range-shell {
 
 .academy-integrity-readout.is-flagged .academy-status-dot {
   background: var(--aaa-crimson);
-  box-shadow: 0 0 6px rgba(229, 72, 93, 0.65);
+  box-shadow: 0 0 6px rgba(240, 92, 114, 0.65);
 }
 
 .academy-status-dot {
@@ -16468,21 +16816,23 @@ html.is-app-fullscreen .tactical-range-shell {
 }
 
 .academy-prompt-plate {
-  padding: 18px 20px;
-  border-radius: 5px;
-  background: #0a0e14;
-  border: 1px solid rgba(203, 213, 225, 0.14);
-  border-left: 3px solid var(--aaa-gold);
-  font-size: 17px;
+  padding: 19px 22px 19px 24px;
+  border-radius: 12px;
+  background:
+    linear-gradient(180deg, rgba(234, 180, 77, 0) 12%, rgba(234, 180, 77, 0.92) 26%, rgba(234, 180, 77, 0.92) 74%, rgba(234, 180, 77, 0) 88%) 0 50% / 3px 100% no-repeat,
+    rgba(7, 11, 19, 0.64);
+  border: 1px solid rgba(196, 214, 240, 0.065);
+  box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.34);
+  font-size: 17.5px;
   font-weight: 700;
-  line-height: 1.65;
-  color: #f4f7fb;
+  line-height: 1.68;
+  color: #f6f9ff;
 }
 
 .academy-stage-body {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 11px;
 }
 
 .academy-stage-prompt {
@@ -16496,13 +16846,13 @@ html.is-app-fullscreen .tactical-range-shell {
   align-items: baseline;
   flex-wrap: wrap;
   gap: 8px;
-  padding: 9px 12px;
-  border-radius: 4px;
-  background: rgba(226, 169, 59, 0.08);
-  border: 1px solid rgba(226, 169, 59, 0.24);
+  padding: 10px 13px;
+  border-radius: 10px;
+  background: rgba(234, 180, 77, 0.085);
+  border: 1px solid rgba(234, 180, 77, 0.20);
   font-size: 13px;
   font-weight: 600;
-  color: #f6e7c1;
+  color: #f7e8c4;
 }
 
 .academy-formula-key {
@@ -16517,16 +16867,16 @@ html.is-app-fullscreen .tactical-range-shell {
 .academy-telemetry-sidebar {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 13px;
   min-width: 0;
 }
 
 .academy-side-card {
-  background: linear-gradient(180deg, #141a24 0%, #0f141c 100%);
-  border: 1px solid rgba(203, 213, 225, 0.13);
-  border-radius: 6px;
-  box-shadow: var(--aaa-specular);
-  padding: 14px 16px;
+  background: linear-gradient(180deg, #172133 0%, #111927 100%);
+  border: 1px solid rgba(196, 214, 240, 0.10);
+  border-radius: 14px;
+  box-shadow: var(--aaa-specular), 0 12px 30px rgba(2, 6, 14, 0.34);
+  padding: 16px 18px;
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -16567,7 +16917,7 @@ html.is-app-fullscreen .tactical-range-shell {
 .academy-score-hero {
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: 8px;
 }
 
 .academy-score-row {
@@ -16596,28 +16946,28 @@ html.is-app-fullscreen .tactical-range-shell {
   font-family: var(--font-mono);
   font-size: 11px;
   font-weight: 700;
-  color: var(--aaa-gold);
+  color: var(--aaa-gold-hi);
 }
 
 .academy-score-track {
   position: relative;
   width: 100%;
   height: 7px;
-  border-radius: 2px;
-  background: #0a0e14;
-  border: 1px solid rgba(203, 213, 225, 0.10);
+  border-radius: 999px;
+  background: rgba(7, 11, 19, 0.72);
+  border: 1px solid rgba(196, 214, 240, 0.08);
   overflow: visible;
 }
 
 .academy-score-fill {
   height: 100%;
-  border-radius: 1px;
-  background: var(--aaa-gold);
-  transition: width 0.25s ease;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--aaa-gold-lo), var(--aaa-gold-hi));
+  transition: width 0.25s var(--aaa-ease);
 }
 
 .academy-score-fill.is-cert {
-  background: var(--aaa-emerald);
+  background: linear-gradient(90deg, #1ea36d, var(--aaa-emerald));
 }
 
 .academy-score-mark90 {
@@ -16632,9 +16982,9 @@ html.is-app-fullscreen .tactical-range-shell {
 .academy-stat-list {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding-top: 8px;
-  border-top: 1px solid rgba(203, 213, 225, 0.09);
+  gap: 7px;
+  padding-top: 9px;
+  border-top: 1px solid rgba(196, 214, 240, 0.08);
 }
 
 .academy-stat-row {
@@ -16653,11 +17003,12 @@ html.is-app-fullscreen .tactical-range-shell {
 }
 
 .academy-unlock-focus {
-  padding: 10px 12px;
-  border-radius: 4px;
-  background: #0a0e14;
-  border: 1px solid rgba(203, 213, 225, 0.12);
-  border-left: 2.5px solid var(--aaa-gold);
+  padding: 11px 13px 11px 15px;
+  border-radius: 10px;
+  background:
+    linear-gradient(180deg, rgba(234, 180, 77, 0) 12%, rgba(234, 180, 77, 0.92) 26%, rgba(234, 180, 77, 0.92) 74%, rgba(234, 180, 77, 0) 88%) 0 50% / 3px 100% no-repeat,
+    rgba(7, 11, 19, 0.56);
+  border: 1px solid rgba(196, 214, 240, 0.06);
   display: flex;
   flex-direction: column;
   gap: 3px;
@@ -16669,7 +17020,7 @@ html.is-app-fullscreen .tactical-range-shell {
 }
 
 .academy-unlock-val {
-  font-size: 13.5px;
+  font-size: 13.8px;
   font-weight: 800;
   color: var(--aaa-ink);
 }
@@ -16695,16 +17046,16 @@ html.is-app-fullscreen .tactical-range-shell {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 6px 8px;
-  border-radius: 4px;
-  background: rgba(255, 255, 255, 0.02);
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: rgba(196, 214, 240, 0.028);
   border: 1px solid transparent;
   font-size: 12px;
 }
 
 .academy-cert-row.is-current {
-  background: rgba(226, 169, 59, 0.07);
-  border-color: rgba(226, 169, 59, 0.24);
+  background: rgba(234, 180, 77, 0.09);
+  border-color: rgba(234, 180, 77, 0.22);
 }
 
 .academy-cert-name {
@@ -16719,12 +17070,12 @@ html.is-app-fullscreen .tactical-range-shell {
   width: 6px;
   height: 6px;
   border-radius: 999px;
-  background: #475569;
+  background: #556882;
 }
 
 .academy-cert-dot.is-passed {
   background: var(--aaa-emerald);
-  box-shadow: 0 0 6px rgba(46, 196, 134, 0.55);
+  box-shadow: 0 0 6px rgba(52, 211, 153, 0.55);
 }
 
 .academy-cert-val {
@@ -16742,15 +17093,15 @@ html.is-app-fullscreen .tactical-range-shell {
 .academy-lessons-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
-  gap: 12px;
+  gap: 13px;
 }
 
 .academy-lesson-card {
-  background: linear-gradient(180deg, #151b26 0%, #10151d 100%);
-  border: 1px solid rgba(203, 213, 225, 0.13);
-  border-radius: 6px;
+  background: linear-gradient(180deg, #172133 0%, #111927 100%);
+  border: 1px solid rgba(196, 214, 240, 0.10);
+  border-radius: 14px;
   box-shadow: var(--aaa-specular);
-  padding: 15px 16px;
+  padding: 16px 18px;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -16778,13 +17129,13 @@ html.is-app-fullscreen .tactical-range-shell {
 }
 
 .academy-lesson-block {
-  padding: 10px 12px;
-  border-radius: 4px;
-  background: #0a0e14;
-  border: 1px solid rgba(203, 213, 225, 0.10);
+  padding: 11px 13px;
+  border-radius: 10px;
+  background: rgba(7, 11, 19, 0.56);
+  border: 1px solid rgba(196, 214, 240, 0.055);
   font-size: 13px;
   color: var(--aaa-ink-2);
-  line-height: 1.5;
+  line-height: 1.54;
 }
 
 .academy-lesson-subhead {
@@ -16809,10 +17160,10 @@ html.is-app-fullscreen .tactical-range-shell {
 }
 
 .academy-launch-strip {
-  background: linear-gradient(180deg, #151b26 0%, #10151d 100%);
-  border: 1px solid rgba(226, 169, 59, 0.28);
-  border-radius: 6px;
-  padding: 14px 18px;
+  background: linear-gradient(180deg, #172133 0%, #111927 100%);
+  border: 1px solid rgba(234, 180, 77, 0.24);
+  border-radius: 14px;
+  padding: 15px 19px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -16840,10 +17191,10 @@ html.is-app-fullscreen .tactical-range-shell {
 }
 
 .academy-metric-box {
-  padding: 10px 12px;
-  border-radius: 5px;
-  background: #0a0e14;
-  border: 1px solid rgba(203, 213, 225, 0.12);
+  padding: 11px 13px;
+  border-radius: 10px;
+  background: rgba(7, 11, 19, 0.56);
+  border: 1px solid rgba(196, 214, 240, 0.06);
   display: flex;
   flex-direction: column;
   gap: 3px;
@@ -16875,10 +17226,10 @@ html.is-app-fullscreen .tactical-range-shell {
 
 .academy-verdict-box {
   width: min(600px, 100%);
-  padding: 11px 14px;
-  border-radius: 5px;
-  background: #0a0e14;
-  border: 1px solid rgba(203, 213, 225, 0.14);
+  padding: 11px 15px;
+  border-radius: 10px;
+  background: rgba(7, 11, 19, 0.58);
+  border: 1px solid rgba(196, 214, 240, 0.09);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -16889,15 +17240,204 @@ html.is-app-fullscreen .tactical-range-shell {
 }
 
 .academy-verdict-box.is-emerald {
-  border-color: rgba(46, 196, 134, 0.40);
-  background: rgba(46, 196, 134, 0.09);
+  border-color: rgba(52, 211, 153, 0.34);
+  background: rgba(52, 211, 153, 0.10);
   color: #a7f3d0;
 }
 
 .academy-verdict-box.is-gold {
-  border-color: rgba(226, 169, 59, 0.40);
-  background: rgba(226, 169, 59, 0.09);
+  border-color: rgba(234, 180, 77, 0.34);
+  background: rgba(234, 180, 77, 0.10);
   color: #fde68a;
+}
+
+/* 6b. Gem Vault Modal, Learning Labs & Shared Controls Precision Refinement */
+#gem-vault-modal,
+.gem-vault-modal {
+  border-radius: 18px;
+  background: linear-gradient(180deg, #172133 0%, #0d1421 100%);
+  border: 1px solid rgba(196, 214, 240, 0.14);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10), 0 32px 84px rgba(2, 6, 14, 0.84);
+}
+
+#gem-vault-modal::before,
+.gem-vault-modal::before {
+  left: 18%;
+  right: 18%;
+  height: 1.5px;
+  background: linear-gradient(90deg, transparent, rgba(247, 216, 139, 0.62) 50%, transparent);
+}
+
+#gem-vault-hero {
+  border-radius: 14px;
+  background: rgba(10, 16, 26, 0.62);
+  border: 1px solid rgba(196, 214, 240, 0.08);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+
+.gem-specimen-card,
+.gem-card {
+  border-radius: 12px;
+  background: linear-gradient(180deg, #192438 0%, #121b2b 100%);
+  border: 1px solid rgba(196, 214, 240, 0.10);
+  box-shadow: var(--aaa-specular);
+  transition: border-color 0.16s var(--aaa-ease), transform 0.14s var(--aaa-ease), background 0.16s var(--aaa-ease), box-shadow 0.16s var(--aaa-ease);
+}
+
+.gem-specimen-card:hover,
+.gem-card:hover {
+  border-color: rgba(234, 180, 77, 0.34);
+  background: linear-gradient(180deg, #202e47 0%, #162135 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10), 0 10px 24px rgba(2, 6, 14, 0.38);
+  transform: translateY(-2px);
+}
+
+.gem-specimen-card img {
+  border-radius: 10px;
+  border: none;
+  background: radial-gradient(circle at 50% 44%, rgba(147, 197, 253, 0.09), rgba(8, 13, 22, 0.92) 76%);
+  padding: 4px;
+}
+
+.gem-exchange-card {
+  border-radius: 13px;
+  background: linear-gradient(180deg, #182336 0%, #121b2b 100%);
+  border: 1px solid rgba(196, 214, 240, 0.10);
+}
+
+/* Shared Underline Tabs, Sector Cards, Filter Pills & Listening Badges */
+.app-shell:not(.starlight-app):not(.global-app) .v13-underline-tabs {
+  border-bottom: 1px solid rgba(196, 214, 240, 0.09);
+  gap: 8px;
+}
+
+.app-shell:not(.starlight-app):not(.global-app) .v13-underline-tab {
+  color: var(--aaa-ink-muted);
+  transition: color 0.15s var(--aaa-ease);
+}
+
+.app-shell:not(.starlight-app):not(.global-app) .v13-underline-tab:hover {
+  color: var(--aaa-ink);
+}
+
+.app-shell:not(.starlight-app):not(.global-app) .v13-underline-tab.active {
+  color: var(--aaa-ink);
+}
+
+.app-shell:not(.starlight-app):not(.global-app) .v13-underline-tab.active::after {
+  left: 8px;
+  right: 8px;
+  height: 2px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--aaa-gold), var(--aaa-gold-hi));
+}
+
+.app-shell:not(.starlight-app):not(.global-app) .v13-sector-chip {
+  border-radius: 9px;
+  background: rgba(24, 34, 51, 0.72);
+  border: 1px solid rgba(196, 214, 240, 0.10);
+  color: var(--aaa-ink-2);
+  transition: background 0.15s var(--aaa-ease), border-color 0.15s var(--aaa-ease), color 0.15s var(--aaa-ease), transform 0.12s var(--aaa-ease);
+}
+
+.app-shell:not(.starlight-app):not(.global-app) .v13-sector-chip:hover {
+  background: rgba(34, 48, 71, 0.90);
+  border-color: rgba(196, 214, 240, 0.22);
+  color: #ffffff;
+}
+
+.app-shell:not(.starlight-app):not(.global-app) .v13-sector-chip.active,
+.app-shell:not(.starlight-app):not(.global-app) .v13-sector-chip.recommended {
+  background: linear-gradient(180deg, rgba(234, 180, 77, 0.18) 0%, rgba(234, 180, 77, 0.10) 100%);
+  border-color: rgba(234, 180, 77, 0.34);
+  color: var(--aaa-gold-hi);
+  box-shadow: inset 0 1px 0 rgba(247, 216, 139, 0.18);
+}
+
+.app-shell:not(.starlight-app):not(.global-app) .sector-card {
+  border-radius: 13px;
+  transition:
+    background 0.16s var(--aaa-ease),
+    border-color 0.16s var(--aaa-ease),
+    transform 0.14s var(--aaa-ease),
+    box-shadow 0.16s var(--aaa-ease);
+}
+
+.app-shell:not(.starlight-app):not(.global-app) .sector-card:hover {
+  border-color: rgba(196, 214, 240, 0.24) !important;
+  background: linear-gradient(180deg, #1d293e 0%, #162032 100%) !important;
+  transform: translateY(-2px);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 12px 26px rgba(2, 6, 14, 0.36);
+}
+
+.app-shell:not(.starlight-app):not(.global-app) .grammar-module-card {
+  transition:
+    background 0.16s var(--aaa-ease),
+    border-color 0.16s var(--aaa-ease),
+    transform 0.14s var(--aaa-ease),
+    box-shadow 0.16s var(--aaa-ease);
+}
+
+.app-shell:not(.starlight-app):not(.global-app) .grammar-module-card:hover {
+  border-color: rgba(196, 214, 240, 0.26) !important;
+  transform: translateY(-2px);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.09), 0 12px 28px rgba(2, 6, 14, 0.38);
+}
+
+/* Listening Studio Speed Toggle & Distinct US/UK Accent Badges */
+.listen-speed-group {
+  border-radius: 10px;
+  background: rgba(7, 11, 19, 0.68);
+  border: 1px solid rgba(196, 214, 240, 0.09);
+  padding: 3px;
+}
+
+.listen-speed-group > button {
+  border-radius: 7px;
+  border-color: transparent;
+}
+
+.listen-speed-group > button.active {
+  background: rgba(234, 180, 77, 0.16);
+  border-color: rgba(234, 180, 77, 0.28);
+  color: var(--aaa-gold-hi);
+}
+
+.listen-neural-badge {
+  border-radius: 7px;
+  padding: 3px 9px;
+  background: rgba(52, 211, 153, 0.12);
+  border: 1px solid rgba(52, 211, 153, 0.24);
+  color: var(--aaa-emerald-hi);
+  font-weight: 700;
+}
+
+.listen-neural-badge.is-us {
+  background: var(--aaa-steel-soft);
+  border-color: rgba(92, 164, 246, 0.26);
+  color: var(--aaa-steel-hi);
+}
+
+.listen-neural-badge.is-uk {
+  background: var(--aaa-emerald-soft);
+  border-color: rgba(52, 211, 153, 0.26);
+  color: var(--aaa-emerald-hi);
+}
+
+/* Subtle Hover Polish on Top Starlight Switcher Button */
+.app-shell:not(.starlight-app):not(.global-app) #btn-switch-starlight {
+  border-radius: 9px;
+  background: var(--aaa-champagne-bg);
+  border: 1px solid var(--aaa-champagne-rim);
+  color: var(--aaa-champagne-ink);
+  box-shadow: inset 0 1px 0 rgba(255, 244, 234, 0.10);
+  transition: background 0.15s var(--aaa-ease), border-color 0.15s var(--aaa-ease), transform 0.12s var(--aaa-ease);
+}
+
+.app-shell:not(.starlight-app):not(.global-app) #btn-switch-starlight:hover {
+  background: rgba(246, 224, 206, 0.15);
+  border-color: rgba(246, 224, 206, 0.38);
+  transform: translateY(-1px);
 }
 
 /* 7. Responsive Safeguards (<= 899px & <= 768px — Zero ovX, Zero Mobile Blur!) */

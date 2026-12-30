@@ -1286,23 +1286,23 @@ export function GrammarEngineLab({
             pillBg: 'rgba(43, 30, 52, 0.05)',
           }
         : {
-            ink: '#F4F6FA',
-            ink2: '#9AA6B8',
-            muted: '#647287',
-            surface: '#10151E',
-            inset: '#0C1018',
-            rim: 'rgba(255, 255, 255, 0.08)',
-            accent: '#E2B86B',
-            accentGold: '#F0CF8E',
-            accentSoft: 'rgba(226, 184, 107, 0.12)',
-            accentRim: 'rgba(226, 184, 107, 0.34)',
-            okColor: '#2dd48a',
-            okBg: 'rgba(45, 212, 138, 0.11)',
-            warnColor: '#FDE68A',
-            warnBg: '#131B29',
-            warnRim: 'rgba(245, 158, 11, 0.38)',
-            trackBg: 'rgba(255, 255, 255, 0.08)',
-            pillBg: 'rgba(255, 255, 255, 0.04)',
+            ink: '#F2F6FC',
+            ink2: '#B4C3D8',
+            muted: '#8295AE',
+            surface: 'linear-gradient(180deg, #172133 0%, #111927 100%)',
+            inset: 'rgba(7, 11, 19, 0.56)',
+            rim: 'rgba(196, 214, 240, 0.095)',
+            accent: '#EAB44D',
+            accentGold: '#F7D88B',
+            accentSoft: 'rgba(234, 180, 77, 0.12)',
+            accentRim: 'rgba(234, 180, 77, 0.28)',
+            okColor: '#34D399',
+            okBg: 'rgba(52, 211, 153, 0.13)',
+            warnColor: '#FDBA74',
+            warnBg: 'rgba(245, 158, 75, 0.13)',
+            warnRim: 'rgba(245, 158, 75, 0.30)',
+            trackBg: 'rgba(196, 214, 240, 0.09)',
+            pillBg: 'rgba(196, 214, 240, 0.055)',
           },
     [isStarlight]
   );
@@ -1388,9 +1388,9 @@ export function GrammarEngineLab({
                   id="grammar-grade-band-badge"
                   className="tag"
                   style={{
-                    background: theme.pillBg,
-                    border: `1px solid ${theme.accentRim}`,
-                    color: theme.accentGold,
+                    background: isStarlight ? theme.pillBg : 'rgba(92, 164, 246, 0.13)',
+                    border: isStarlight ? `1px solid ${theme.accentRim}` : '1px solid rgba(92, 164, 246, 0.24)',
+                    color: isStarlight ? theme.accentGold : '#93C5FD',
                     fontWeight: 700,
                   }}
                 >
@@ -1699,13 +1699,24 @@ export function GrammarEngineLab({
                 style={{
                   display: 'flex',
                   flexDirection: 'column',
-                  gap: 8,
-                  padding: '15px 16px',
-                  borderRadius: 12,
-                  background: isNext ? theme.accentSoft : theme.surface,
+                  gap: 9,
+                  padding: '16px 17px',
+                  borderRadius: 13,
+                  background: isNext
+                    ? isStarlight
+                      ? theme.accentSoft
+                      : 'linear-gradient(180deg, rgba(234, 180, 77, 0) 10%, rgba(234, 180, 77, 0.92) 22%, rgba(234, 180, 77, 0.92) 78%, rgba(234, 180, 77, 0) 90%) 0 50% / 3px 100% no-repeat, linear-gradient(180deg, #1E2A40 0%, #162033 100%)'
+                    : theme.surface,
                   border: `1px solid ${
-                    isNext ? theme.accent : cleared ? `${theme.okColor}44` : theme.rim
+                    isNext ? theme.accentRim : cleared ? `${theme.okColor}40` : theme.rim
                   }`,
+                  boxShadow: isNext
+                    ? isStarlight
+                      ? '0 8px 22px rgba(200, 99, 130, 0.14)'
+                      : 'inset 0 1px 0 rgba(247, 216, 139, 0.18), 0 10px 24px rgba(2, 6, 14, 0.36)'
+                    : isStarlight
+                      ? undefined
+                      : 'inset 0 1px 0 rgba(255, 255, 255, 0.06)',
                   textAlign: 'left',
                   cursor: 'pointer',
                   color: theme.ink,
@@ -1719,7 +1730,7 @@ export function GrammarEngineLab({
                         fontFamily: 'var(--font-mono)',
                         fontSize: 11.5,
                         fontWeight: 800,
-                        color: isNext ? theme.accent : theme.ink2,
+                        color: isNext ? theme.accentGold : theme.ink2,
                       }}
                     >
                       {orderStr}
@@ -1730,7 +1741,7 @@ export function GrammarEngineLab({
                         padding: '2px 7px',
                         borderRadius: 6,
                         background: theme.pillBg,
-                        border: `1px solid ${theme.rim}`,
+                        border: 'none',
                         color: theme.ink2,
                         whiteSpace: 'nowrap',
                       }}
@@ -1760,7 +1771,7 @@ export function GrammarEngineLab({
                       style={{
                         fontSize: 11,
                         fontWeight: 700,
-                        padding: '2px 8px',
+                        padding: '2px 9px',
                         borderRadius: 999,
                         background: theme.accentSoft,
                         border: `1px solid ${theme.accentRim}`,
@@ -1796,16 +1807,16 @@ export function GrammarEngineLab({
                   <div style={{ fontSize: 11.8, color: theme.muted, marginTop: 2 }}>{mod.codename}</div>
                 </div>
 
-                {/* 3-Second Formula Preview */}
+                {/* 3-Second Formula Preview (Recessed borderless well) */}
                 <div
                   style={{
                     fontSize: 12.2,
                     color: theme.ink2,
-                    lineHeight: 1.48,
-                    padding: '7px 9px',
-                    borderRadius: 8,
+                    lineHeight: 1.5,
+                    padding: '8px 10px',
+                    borderRadius: 9,
                     background: theme.inset,
-                    border: `1px solid ${theme.rim}`,
+                    border: isStarlight ? `1px solid ${theme.rim}` : '1px solid rgba(196, 214, 240, 0.045)',
                     display: '-webkit-box',
                     WebkitLineClamp: 2,
                     WebkitBoxOrient: 'vertical',
