@@ -53,18 +53,15 @@ import {
 } from 'lucide-react';
 import {
   WEAPON_SKINS,
-  buildPreStageReviewTasks,
-  buildRangeRematchTasks,
-  buildRematchTasks,
-  buildRewardClaimTrial,
-  buildSpellingChoiceOptions,
-  buildStageCrateTasks,
   computeTotalCombatPower,
   getSkinSpec,
+} from '../data/rangePowerUtils';
+import {
+  buildSpellingChoiceOptions,
   getUnitStages,
   type CampaignStageDef,
   type UnifiedTacticalTask,
-} from '../data/campaignSystem';
+} from '../data/campaignMeta';
 import {
   DELTA_MAPS,
   DELTA_VEHICLES,
@@ -148,15 +145,39 @@ import {
 } from '../data/tacticalTechUnlockEngine';
 import { getUnitMissionDraftStatus } from '../data/unitMissionConfig';
 import { VOCAB_LIST } from '../data/vocab';
-import {
-  getUnitGoldenSentences,
-  resolveGradeBand,
-} from '../engine/parametricGrammarEngine';
+import type { GradeBand } from '../engine/parametricGrammarEngine';
 import type {
   GameMode3D,
   Range3DMode,
   RangeShotEvent,
 } from '../game3d/TacticalRange3D';
+
+function resolveGradeBand(grade?: string | number): GradeBand {
+  if (typeof grade === 'number' && Number.isFinite(grade)) {
+    if (grade <= 6) return 'primary';
+    if (grade >= 10) return 'senior';
+    return 'junior';
+  }
+  const raw = String(grade ?? '').trim().toLowerCase();
+  if (!raw) return 'junior';
+  if (raw === 'primary' || /小学|一年级|二年级|三年级|四年级|五年级|六年级|k[1-6]/.test(raw)) {
+    return 'primary';
+  }
+  if (raw === 'senior' || /高中|高一|高二|高三|k1[0-2]/.test(raw)) {
+    return 'senior';
+  }
+  if (raw === 'junior' || /初中|初一|初二|初三|七年级|八年级|九年级|七上|七下|八上|八下|九上|九下/.test(raw)) {
+    return 'junior';
+  }
+  const numMatch = raw.match(/(\d{1,2})/);
+  if (numMatch) {
+    const n = Number(numMatch[1]);
+    if (n >= 1 && n <= 6) return 'primary';
+    if (n >= 10 && n <= 12) return 'senior';
+    return 'junior';
+  }
+  return 'junior';
+}
 import type { RoamArenaResult } from '../game3d/TacticalRoamArena3D';
 import type {
   NavTab,
@@ -462,6 +483,7 @@ interface WordBreakthroughProps {
     coins: number;
   }) => void;
   onJumpToNextStage: (sector: SectorId) => void;
+  externalOverlayOpen?: boolean;
 }
 
 type SquadPhase =
@@ -812,6 +834,7 @@ export function WordBreakthrough({
   onEquipSkin,
   onRecordRangeScore,
   onJumpToNextStage,
+  externalOverlayOpen = false,
 }: WordBreakthroughProps) {
   const mpLearning = isWeChatMpLearningMode();
   const [sector, setSector] = useState<SectorId>(initialSector);
@@ -1346,53 +1369,57 @@ export function WordBreakthrough({
 
   const startRoamNow = useCallback(
     (stageDef: CampaignStageDef, customWords?: VocabWord[]) => {
-      const tasks = buildStageCrateTasks(stageDef.sector, stageDef.stage, customWords, curriculum);
       onRecordSortie();
       SFX.click();
       SFX.reloadWeapon();
-      setShowArsenal(false);
-      setShowWordPicker(false);
-      setOpsDrawerTab(null);
-      setShowModeStageSheet(false);
-      setAdsActive(false);
-      setActiveStage(stageDef.stage);
-      setActiveRoamStageDef(stageDef);
-      setActiveRoamTasks(tasks);
-      setSquadTitle(`${getCurriculumUnitLabel(curriculum, stageDef.sector)} · ${stageDef.title}`);
-      setLastRoamResult(null);
-      setHeadshotCount(0);
-      setExtractionRelics([]);
-      setEarnedCoins(0);
-      setPhase('roam_arena');
+      void import('../data/campaignSystem').then(({ buildStageCrateTasks }) => {
+        const tasks = buildStageCrateTasks(stageDef.sector, stageDef.stage, customWords, curriculum);
+        setShowArsenal(false);
+        setShowWordPicker(false);
+        setOpsDrawerTab(null);
+        setShowModeStageSheet(false);
+        setAdsActive(false);
+        setActiveStage(stageDef.stage);
+        setActiveRoamStageDef(stageDef);
+        setActiveRoamTasks(tasks);
+        setSquadTitle(`${getCurriculumUnitLabel(curriculum, stageDef.sector)} · ${stageDef.title}`);
+        setLastRoamResult(null);
+        setHeadshotCount(0);
+        setExtractionRelics([]);
+        setEarnedCoins(0);
+        setPhase('roam_arena');
+      });
     },
     [curriculum, onRecordSortie]
   );
 
   const openRematchGate = useCallback(
     (stageDef: CampaignStageDef, customWords?: VocabWord[]) => {
-      const tasks = buildRematchTasks(
-        stageDef.sector,
-        stageDef.stage,
-        activeRoamStageDef.key === stageDef.key ? activeRoamTasks : undefined,
-        lastRoamResult?.stageKey === stageDef.key ? lastRoamResult.missedTaskIds : undefined,
-        curriculum
-      );
       SFX.click();
-      setShowArsenal(false);
-      setShowWordPicker(false);
-      setOpsDrawerTab(null);
-      setShowModeStageSheet(false);
-      setActiveTrial({
-        mode: 'rematch',
-        title: `再战补给试炼 · ${stageDef.shortTitle}`,
-        subtitle: `必须答对全部 3 道核心题才可重新空降「${stageDef.title}」`,
-        accentColor: '#f59e0b',
-        tasks,
-        passMinCorrect: tasks.length,
-        onConfirm: () => {
-          setAttemptedStageKeys((prev) => ({ ...prev, [stageDef.key]: false }));
-          startRoamNow(stageDef, customWords);
-        },
+      void import('../data/campaignSystem').then(({ buildRematchTasks }) => {
+        const tasks = buildRematchTasks(
+          stageDef.sector,
+          stageDef.stage,
+          activeRoamStageDef.key === stageDef.key ? activeRoamTasks : undefined,
+          lastRoamResult?.stageKey === stageDef.key ? lastRoamResult.missedTaskIds : undefined,
+          curriculum
+        );
+        setShowArsenal(false);
+        setShowWordPicker(false);
+        setOpsDrawerTab(null);
+        setShowModeStageSheet(false);
+        setActiveTrial({
+          mode: 'rematch',
+          title: `再战补给试炼 · ${stageDef.shortTitle}`,
+          subtitle: `必须答对全部 3 道核心题才可重新空降「${stageDef.title}」`,
+          accentColor: '#f59e0b',
+          tasks,
+          passMinCorrect: tasks.length,
+          onConfirm: () => {
+            setAttemptedStageKeys((prev) => ({ ...prev, [stageDef.key]: false }));
+            startRoamNow(stageDef, customWords);
+          },
+        });
       });
     },
     [activeRoamStageDef.key, activeRoamTasks, lastRoamResult, curriculum, startRoamNow]
@@ -1402,23 +1429,26 @@ export function WordBreakthrough({
   const openOptionalPreStageReview = useCallback(
     (stageDef: CampaignStageDef) => {
       if (stageDef.reviewPrevStage === null) return;
-      const prevDef = unitStages[stageDef.reviewPrevStage - 1];
-      const reviewTasks = buildPreStageReviewTasks(
-        stageDef.sector,
-        stageDef.reviewPrevStage,
-        curriculum
-      );
+      const reviewPrevStage = stageDef.reviewPrevStage;
+      const prevDef = unitStages[reviewPrevStage - 1];
       SFX.click();
-      setOpsDrawerTab(null);
-      setShowModeStageSheet(false);
-      setActiveTrial({
-        mode: 'review',
-        title: `可选战前热身 · 温故第 ${stageDef.reviewPrevStage} 关`,
-        subtitle: `完成 3 道「${prevDef?.title || '前一关'}」热身题即可满状态直接出击`,
-        accentColor: '#E2B86B',
-        tasks: reviewTasks,
-        passMinCorrect: Math.min(2, reviewTasks.length),
-        targetStageDef: stageDef,
+      void import('../data/campaignSystem').then(({ buildPreStageReviewTasks }) => {
+        const reviewTasks = buildPreStageReviewTasks(
+          stageDef.sector,
+          reviewPrevStage,
+          curriculum
+        );
+        setOpsDrawerTab(null);
+        setShowModeStageSheet(false);
+        setActiveTrial({
+          mode: 'review',
+          title: `可选战前热身 · 温故第 ${reviewPrevStage} 关`,
+          subtitle: `完成 3 道「${prevDef?.title || '前一关'}」热身题即可满状态直接出击`,
+          accentColor: '#E2B86B',
+          tasks: reviewTasks,
+          passMinCorrect: Math.min(2, reviewTasks.length),
+          targetStageDef: stageDef,
+        });
       });
     },
     [unitStages, curriculum]
@@ -1488,19 +1518,21 @@ export function WordBreakthrough({
         return;
       }
       const skin = getSkinSpec(opts.skinId);
-      const tasks = buildRewardClaimTrial(sector, opts.skinId, curriculum);
-      const passMin = Math.min(tasks.length, Math.max(1, skin.trialPassMin || tasks.length));
       SFX.click();
-      setActiveTrial({
-        mode: 'claim',
-        title: `进阶试炼 · 领取「${opts.rewardTitle || skin.name}」`,
-        subtitle: `${skin.tierLabel}（伤害 +${skin.damageBonusPct}% / 护甲 +${skin.armorBonus}）· ${skin.trialDesc}`,
-        accentColor: skin.color,
-        tasks,
-        passMinCorrect: passMin,
-        rewardSkinId: opts.skinId,
-        stageKey: opts.stageKey,
-        nextWeaponLevel: opts.nextWeaponLevel,
+      void import('../data/campaignSystem').then(({ buildRewardClaimTrial }) => {
+        const tasks = buildRewardClaimTrial(sector, opts.skinId, curriculum);
+        const passMin = Math.min(tasks.length, Math.max(1, skin.trialPassMin || tasks.length));
+        setActiveTrial({
+          mode: 'claim',
+          title: `进阶试炼 · 领取「${opts.rewardTitle || skin.name}」`,
+          subtitle: `${skin.tierLabel}（伤害 +${skin.damageBonusPct}% / 护甲 +${skin.armorBonus}）· ${skin.trialDesc}`,
+          accentColor: skin.color,
+          tasks,
+          passMinCorrect: passMin,
+          rewardSkinId: opts.skinId,
+          stageKey: opts.stageKey,
+          nextWeaponLevel: opts.nextWeaponLevel,
+        });
       });
     },
     [sector, state, curriculum]
@@ -3119,14 +3151,28 @@ export function WordBreakthrough({
     return [...unmastered, ...mastered];
   }, [selectedWordsList, unitWords, state.vocabMastery]);
 
-  const roamGoldenPatterns = useMemo(
-    () =>
-      getUnitGoldenSentences(
-        activeRoamStageDef.sector.toLowerCase(),
-        resolveGradeBand(curriculum.currentGrade)
-      ),
-    [activeRoamStageDef.sector, curriculum.currentGrade]
-  );
+  const [roamGoldenPatterns, setRoamGoldenPatterns] = useState<
+    Array<{ en: string; zh: string; ruleLabel: string; blocks: string }>
+  >([]);
+
+  useEffect(() => {
+    if (phase !== 'roam_arena') return;
+    let cancelled = false;
+    const unitKey = activeRoamStageDef.sector.toLowerCase();
+    const band = resolveGradeBand(curriculum.currentGrade);
+    void import('../engine/parametricGrammarEngine')
+      .then((mod) => {
+        if (!cancelled) {
+          setRoamGoldenPatterns(mod.getUnitGoldenSentences(unitKey, band));
+        }
+      })
+      .catch(() => {
+        // Offline fallback: roam arena runs cleanly with vocab words even without golden patterns
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [phase, activeRoamStageDef.sector, curriculum.currentGrade]);
 
   const isRoamGrammarStage =
     activeRoamStageDef.stage === 3 && selectedWordsList.length === 0;
@@ -3722,6 +3768,20 @@ export function WordBreakthrough({
               vehicleId={envPrefs?.vehicleId}
               mode={range3DMode}
               gameMode={gameMode === 'roam' ? 'range' : gameMode}
+              paused={Boolean(
+                externalOverlayOpen ||
+                  showAmmoReloadModal ||
+                  showTechTreeModal ||
+                  quickChargeSlot ||
+                  showEnvModal ||
+                  showK12Modal ||
+                  isDailyPlanOpen ||
+                  isGachaModalOpen ||
+                  showWordPicker ||
+                  showRecordModal ||
+                  opsDrawerTab ||
+                  showModeStageSheet
+              )}
               targetLabels={isLobbyRangeActive ? lobbyTargetLabels : active3DTargets}
               lobbyAmmo={isLobbyRangeActive ? lobbyAmmo : undefined}
               lobbyRevealLane={isLobbyRangeActive ? activeLobbyDrillRound?.revealLane ?? null : null}
@@ -6292,18 +6352,20 @@ export function WordBreakthrough({
                         type="button"
                         className="btn btn-primary"
                         onClick={() => {
-                          const rematchTasks = buildRangeRematchTasks(sector, squadWords, curriculum);
                           SFX.click();
-                          setActiveTrial({
-                            mode: 'rematch',
-                            title: `再战试炼 · ${activeModeLabel}`,
-                            subtitle: mpLearning
-                              ? '再战必须答完并通过全部 3 道核心题才可重新充能！'
-                              : '再战必须答完并通过全部 3 道核心题才可重新开火！',
-                            accentColor: '#f59e0b',
-                            tasks: rematchTasks,
-                            passMinCorrect: rematchTasks.length,
-                            onConfirm: () => launchRandomFive(true),
+                          void import('../data/campaignSystem').then(({ buildRangeRematchTasks }) => {
+                            const rematchTasks = buildRangeRematchTasks(sector, squadWords, curriculum);
+                            setActiveTrial({
+                              mode: 'rematch',
+                              title: `再战试炼 · ${activeModeLabel}`,
+                              subtitle: mpLearning
+                                ? '再战必须答完并通过全部 3 道核心题才可重新充能！'
+                                : '再战必须答完并通过全部 3 道核心题才可重新开火！',
+                              accentColor: '#f59e0b',
+                              tasks: rematchTasks,
+                              passMinCorrect: rematchTasks.length,
+                              onConfirm: () => launchRandomFive(true),
+                            });
                           });
                         }}
                       >

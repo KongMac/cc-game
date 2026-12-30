@@ -2683,6 +2683,7 @@ export function App() {
               onOpenUnitFullMission={(sec) => setUnitMissionModalSector(sec)}
               onTechSkillCompleted={triggerTechUnlock}
               onNonVocabGemEarned={(source) => grantNonVocabGems(source, { count: 2 })}
+              externalOverlayOpen={Boolean(unitMissionModalSector || warehouseOpen || showGemVault)}
               onNavigateStudyTab={(studyTab) => {
                 if (studyTab === 'grammar') {
                   handleNavigate('grammar');

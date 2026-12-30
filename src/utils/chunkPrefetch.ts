@@ -13,20 +13,21 @@ interface PrefetchEntry {
 
 const PREFETCH_QUEUES: Record<ChunkPrefetchStage, PrefetchEntry[]> = {
   login: [
+    // Warm only the lightweight lobby shell during idle time on login; 3D engine loads cleanly on entry.
     { key: 'WordBreakthrough', load: () => import('../components/WordBreakthrough') },
-    { key: 'TacticalRange3D', load: () => import('../game3d/TacticalRange3D') },
   ],
   lobby: [
-    { key: 'UnitFullMissionModal', load: () => import('../components/UnitFullMissionModal') },
-    { key: 'GrammarEngineLab', load: () => import('../components/GrammarEngineLab') },
-    { key: 'HaidianOpsLab', load: () => import('../components/HaidianOpsLab') },
-    { key: 'WritingStudio', load: () => import('../components/WritingStudio') },
-    { key: 'TacticalRoamArena3D', load: () => import('../game3d/TacticalRoamArena3D') },
-    { key: 'ParentDashboard', load: () => import('../components/ParentDashboard') },
+    // Keep all non-lobby routes (WritingStudio/exam-banks ~486KB, parametricGrammarEngine ~193KB, Roam3D ~160KB,
+    // ParentDashboard ~168KB) strictly on-demand via React.lazy so 3D Range boot has 0 JS parse or bandwidth contention!
   ],
 };
 
-const STAGGER_MS = 600;
+const INITIAL_DELAY_MS: Record<ChunkPrefetchStage, number> = {
+  login: 2200,
+  lobby: 5200,
+};
+
+const STAGGER_MS = 1600;
 const prefetchedKeys = new Set<string>();
 const scheduledStages = new Set<ChunkPrefetchStage>();
 
@@ -68,7 +69,7 @@ export function scheduleSmartChunkPrefetch(stage: ChunkPrefetchStage): void {
   scheduledStages.add(stage);
 
   const queue = PREFETCH_QUEUES[stage] || [];
-  let delayOffset = 0;
+  let delayOffset = INITIAL_DELAY_MS[stage] ?? 2000;
 
   for (const item of queue) {
     if (prefetchedKeys.has(item.key)) continue;

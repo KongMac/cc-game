@@ -16,6 +16,7 @@ import {
   applyPBRTextureSetToMaterial,
   freezeStaticHierarchy,
   getSharedPbrSet,
+  optimizeSceneMaterialsForTier,
   resolvePublicAssetUrl,
   type PbrMaterialName,
 } from './PhotorealPBR';
@@ -146,6 +147,8 @@ export interface StarlightDressGlbPalette {
 export interface GlbSwapOptions extends GlbInstantiateOptions {
   signal?: AbortSignal;
   disposeFallbackOnSwap?: boolean;
+  /** Optional stagger delay (ms) before fetching/instantiating non-hero decorative GLBs (skipped if already cached). */
+  delayMs?: number;
 }
 
 export interface GlbSwapHandle {
@@ -849,11 +852,20 @@ export function mountGlbSwap(
 ): GlbSwapHandle {
   let cancelled = false;
   let mountedInstance: GlbInstanceResult | null = null;
+  let deferTimerId = 0;
 
   const isAborted = () => cancelled || Boolean(options?.signal?.aborted);
 
+  const clearDeferTimer = () => {
+    if (deferTimerId && typeof window !== 'undefined') {
+      window.clearTimeout(deferTimerId);
+      deferTimerId = 0;
+    }
+  };
+
   const onAbort = () => {
     cancelled = true;
+    clearDeferTimer();
     if (mountedInstance) {
       mountedInstance.dispose();
       mountedInstance = null;
@@ -868,9 +880,11 @@ export function mountGlbSwap(
     }
   }
 
-  if (!isAborted()) {
+  const startLoad = () => {
+    if (isAborted()) return;
     // Freeze ONLY after parentGroup.add & onMounted callback so caller transforms (position/rotation/scale) are baked!
-    const { freezeStatic, ...instantiateOpts } = options || {};
+    const { freezeStatic, delayMs: _delayMs, ...instantiateOpts } = options || {};
+    void _delayMs;
     void instantiateGlb(relativePathOrKey, instantiateOpts).then((instance) => {
       if (!instance) return;
       if (isAborted()) {
@@ -887,6 +901,7 @@ export function mountGlbSwap(
         }
       }
       onMounted?.(instance);
+      optimizeSceneMaterialsForTier(instance.root);
       if (freezeStatic) {
         freezeStaticHierarchy(instance.root, {
           castShadow: options?.castShadow,
@@ -894,6 +909,20 @@ export function mountGlbSwap(
         });
       }
     });
+  };
+
+  if (!isAborted()) {
+    const normPath = resolveGlbAssetPath(relativePathOrKey);
+    const alreadyCached = Boolean(normPath && templatePromiseCache.has(normPath));
+    const delayMs = !alreadyCached && options?.delayMs && options.delayMs > 0 ? options.delayMs : 0;
+    if (delayMs > 0 && typeof window !== 'undefined') {
+      deferTimerId = window.setTimeout(() => {
+        deferTimerId = 0;
+        startLoad();
+      }, delayMs);
+    } else {
+      startLoad();
+    }
   }
 
   return {
@@ -902,6 +931,7 @@ export function mountGlbSwap(
     },
     cancel: () => {
       cancelled = true;
+      clearDeferTimer();
       if (options?.signal) {
         options.signal.removeEventListener('abort', onAbort);
       }

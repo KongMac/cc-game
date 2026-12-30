@@ -109,12 +109,11 @@ import {
   type BuiltWeapon3D,
 } from './weapons3d';
 import {
-  applyPanoramicSkyEnvironment,
   applyPBRTextureSetToMaterial,
   configurePhotorealRenderer,
   createContactShadowDisc,
   createPhotorealComposer,
-  resolvePanoramicSkyPreset,
+  optimizeSceneMaterialsForTier,
 } from './PhotorealPBR';
 import {
   GLB_ASSET_REGISTRY,
@@ -2121,14 +2120,7 @@ export function TacticalRoamArena3D({
       }
     });
 
-    // v17 Photographic 1536x768 Equirectangular Panoramic Sky + Real-Sky LRU PMREM IBL
-    const skyPreset = resolvePanoramicSkyPreset(weatherId, mapId);
-    const skyEnv = applyPanoramicSkyEnvironment(renderer, scene, skyPreset, {
-      mapId,
-      isMobile: isTouch,
-      applyFog: true,
-      signal: crateAbortController.signal,
-    });
+    // Note: buildBattlefieldEnvironment3D already mounts the panoramic sky & deferred PMREM via `renderer`.
 
     // Mount v17 Zero Dam Mil-Sim architecture & LZ tactical cover (zero duplication with environmentBuilder3D!)
     const hasEnvNamed = (needle: string): boolean => {
@@ -4086,13 +4078,20 @@ export function TacticalRoamArena3D({
     let cachedMmCtx: CanvasRenderingContext2D | null = null;
     const tmpWaypointProj = new THREE.Vector3();
 
+    let isHostVisible = true;
+    let renderedFrames = 0;
+    let emaFrameMs = 12;
+    let slowFrameStreak = 0;
+    let currentDpr = renderer.getPixelRatio();
+
     const animate = (now: number) => {
-      if (disposed || document.hidden) {
+      if (disposed || document.hidden || !isHostVisible) {
         rafId = 0;
         lastNow = now;
         return;
       }
       rafId = requestAnimationFrame(animate);
+      const frameStartMs = performance.now();
       const dt = Math.max(0.001, Math.min(0.05, (now - lastNow) / 1000));
       lastNow = now;
       const t = now * 0.001;
@@ -5030,15 +5029,35 @@ export function TacticalRoamArena3D({
       }
 
       composer.render();
+      renderedFrames += 1;
+      if (renderedFrames > 5) {
+        const frameExecMs = performance.now() - frameStartMs;
+        emaFrameMs = emaFrameMs * 0.88 + frameExecMs * 0.12;
+        if (emaFrameMs > 28) {
+          slowFrameStreak += 1;
+          if (slowFrameStreak >= 16 && currentDpr > 0.72) {
+            currentDpr = Math.max(0.7, Number((currentDpr - 0.2).toFixed(2)));
+            renderer.setPixelRatio(currentDpr);
+            const curW = Math.max(300, host.clientWidth);
+            const curH = Math.max(240, host.clientHeight);
+            renderer.setSize(curW, curH);
+            composer.setSize(curW, curH);
+            slowFrameStreak = 0;
+            emaFrameMs = 16;
+          }
+        } else {
+          slowFrameStreak = 0;
+        }
+      }
       if (!signaledFirstFrame) {
         signaledFirstFrame = true;
         setFirstFrameReady(true);
       }
     };
 
-    const onVisibilityChange = () => {
+    const syncRoamLoop = () => {
       if (disposed) return;
-      if (document.hidden) {
+      if (document.hidden || !isHostVisible) {
         if (rafId) {
           cancelAnimationFrame(rafId);
           rafId = 0;
@@ -5048,16 +5067,33 @@ export function TacticalRoamArena3D({
         rafId = requestAnimationFrame(animate);
       }
     };
+
+    const onVisibilityChange = () => {
+      syncRoamLoop();
+    };
     document.addEventListener('visibilitychange', onVisibilityChange);
 
-    if (!document.hidden) {
-      rafId = requestAnimationFrame(animate);
+    let intersectionObs: IntersectionObserver | null = null;
+    if (typeof IntersectionObserver !== 'undefined') {
+      intersectionObs = new IntersectionObserver(
+        (entries) => {
+          const entry = entries[0];
+          isHostVisible = entry ? entry.isIntersecting : true;
+          syncRoamLoop();
+        },
+        { threshold: 0.01 }
+      );
+      intersectionObs.observe(host);
     }
+
+    optimizeSceneMaterialsForTier(scene);
+    syncRoamLoop();
 
     return () => {
       disposed = true;
       if (rafId) cancelAnimationFrame(rafId);
       document.removeEventListener('visibilitychange', onVisibilityChange);
+      if (intersectionObs) intersectionObs.disconnect();
       resizeObs.disconnect();
       document.removeEventListener('pointerlockchange', onPointerLockChange);
       window.removeEventListener('mousemove', onLockedMouseMove);
@@ -5116,7 +5152,6 @@ export function TacticalRoamArena3D({
       }
       extractSmokePuffs.length = 0;
       extractSmokeTex.dispose();
-      skyEnv.dispose();
       envHandle.dispose();
 
       // Dispose all remaining locally-created meshes (crates & LZ smoke flare) while preserving shared module caches

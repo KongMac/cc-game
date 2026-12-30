@@ -13,6 +13,7 @@ import {
   configureDirectionalShadow,
   createContactShadowDecal,
   freezeStaticHierarchy,
+  getActiveGpuPerformanceTier,
   getGroundPBRPreset,
   type AtmosphericEnvResult,
 } from './PhotorealPBR';
@@ -45,6 +46,8 @@ export interface BattlefieldEnvOptions {
   renderer?: THREE.WebGLRenderer;
   /** When true (WeChat MP learning compliance mode), omits Humvee & Hesco military props */
   isSciFiMp?: boolean;
+  /** When true, skips generating unused procedural skyDome canvas texture (caller mounts panoramic sky directly) */
+  skipFallbackSky?: boolean;
 }
 
 export interface BattlefieldEnvHandle {
@@ -1197,6 +1200,7 @@ function mountWatchtowerGlb(
       freezeStatic: true,
       scale: scaleScalar,
       envMapIntensity: 0.95,
+      delayMs: 520,
     }
   );
   ctx.glbSwaps.push(swap);
@@ -1252,6 +1256,7 @@ function buildZeroDamLandmarks(ctx: LandmarkBuildContext): void {
       freezeStatic: true,
       scale: damScale,
       envMapIntensity: 0.92,
+      delayMs: 180,
     }
   );
   glbSwaps.push(damSwap);
@@ -2611,6 +2616,7 @@ interface CoverBuilderKit {
   sandbagBatches: CoverInstanceTransform[];
   glbSwaps: GlbSwapHandle[];
   abortSignal: AbortSignal;
+  skipDecorativeGlbs: boolean;
 }
 
 function pushLocalBoxInstance(
@@ -2705,44 +2711,47 @@ function addShippingContainer(
   containerRoot.add(createContactShadowDecal(w * 1.18, d * 1.18, 0.74));
 
   // Hot-swap to Blender ISO corrugated 20ft shipping container (6.00m W x 2.60m H x 2.44m D)
-  const rotatedLongAxis = d > w;
-  const scaleVec: [number, number, number] = rotatedLongAxis
-    ? [d / 6.0, h / 2.6, w / 2.44]
-    : [w / 6.0, h / 2.6, d / 2.44];
+  if (!kit.skipDecorativeGlbs) {
+    const rotatedLongAxis = d > w;
+    const scaleVec: [number, number, number] = rotatedLongAxis
+      ? [d / 6.0, h / 2.6, w / 2.44]
+      : [w / 6.0, h / 2.6, d / 2.44];
 
-  const swap = mountGlbSwap(
-    containerRoot,
-    fallbackGroup,
-    'models/props/prop_cargo_container.glb',
-    (inst) => {
-      if (rotatedLongAxis) {
-        inst.root.rotation.y = Math.PI / 2;
+    const swap = mountGlbSwap(
+      containerRoot,
+      fallbackGroup,
+      'models/props/prop_cargo_container.glb',
+      (inst) => {
+        if (rotatedLongAxis) {
+          inst.root.rotation.y = Math.PI / 2;
+        }
+        const primaryMats = inst.materialsBySlot[GLB_MATERIAL_SLOTS.METAL_PRIMARY] || [];
+        for (const m of primaryMats) {
+          const std = m as THREE.MeshStandardMaterial;
+          if (!std.isMeshStandardMaterial) continue;
+          std.color.setHex(tintHex);
+          applyPBRTextureSetToMaterial(std, 'corrugated_steel', 2, 1, 0.78, {
+            isMobile: kit.isMobile,
+            applyAlbedo: false,
+            roughness: 0.56,
+            metalness: 0.58,
+            envMapIntensity: 0.96,
+          });
+        }
+      },
+      {
+        signal: kit.abortSignal,
+        castShadow: !kit.isMobile,
+        receiveShadow: !kit.isMobile,
+        freezeStatic: true,
+        isMobile: kit.isMobile,
+        scale: scaleVec,
+        envMapIntensity: 0.96,
+        delayMs: 700,
       }
-      const primaryMats = inst.materialsBySlot[GLB_MATERIAL_SLOTS.METAL_PRIMARY] || [];
-      for (const m of primaryMats) {
-        const std = m as THREE.MeshStandardMaterial;
-        if (!std.isMeshStandardMaterial) continue;
-        std.color.setHex(tintHex);
-        applyPBRTextureSetToMaterial(std, 'corrugated_steel', 2, 1, 0.78, {
-          isMobile: kit.isMobile,
-          applyAlbedo: false,
-          roughness: 0.56,
-          metalness: 0.58,
-          envMapIntensity: 0.96,
-        });
-      }
-    },
-    {
-      signal: kit.abortSignal,
-      castShadow: !kit.isMobile,
-      receiveShadow: !kit.isMobile,
-      freezeStatic: true,
-      isMobile: kit.isMobile,
-      scale: scaleVec,
-      envMapIntensity: 0.96,
-    }
-  );
-  kit.glbSwaps.push(swap);
+    );
+    kit.glbSwaps.push(swap);
+  }
 
   kit.root.add(containerRoot);
 
@@ -2783,29 +2792,32 @@ function addMilitaryHumvee(
   // Baked soft contact-shadow AO decal grounding the armored 4x4 Humvee (Desktop + Mobile!)
   group.add(createContactShadowDecal(2.95, 5.45, 0.82));
 
-  const desertTint = kit.mapSpec.id === 'brakkesh' || kit.mapSpec.id === 'layali_grove';
-  const swap = mountGlbAsync(
-    group,
-    fallback,
-    'prop_military_humvee',
-    (inst) => {
-      if (desertTint) {
-        for (const m of inst.materialsBySlot[GLB_MATERIAL_SLOTS.METAL_PRIMARY] || []) {
-          const std = m as THREE.MeshStandardMaterial;
-          if (std.isMeshStandardMaterial) std.color.setHex(0x8c7b60);
+  if (!kit.skipDecorativeGlbs) {
+    const desertTint = kit.mapSpec.id === 'brakkesh' || kit.mapSpec.id === 'layali_grove';
+    const swap = mountGlbAsync(
+      group,
+      fallback,
+      'prop_military_humvee',
+      (inst) => {
+        if (desertTint) {
+          for (const m of inst.materialsBySlot[GLB_MATERIAL_SLOTS.METAL_PRIMARY] || []) {
+            const std = m as THREE.MeshStandardMaterial;
+            if (std.isMeshStandardMaterial) std.color.setHex(0x8c7b60);
+          }
         }
+      },
+      {
+        signal: kit.abortSignal,
+        isMobile: kit.isMobile,
+        castShadow: !kit.isMobile,
+        receiveShadow: !kit.isMobile,
+        freezeStatic: true,
+        envMapIntensity: 0.95,
+        delayMs: 1100,
       }
-    },
-    {
-      signal: kit.abortSignal,
-      isMobile: kit.isMobile,
-      castShadow: !kit.isMobile,
-      receiveShadow: !kit.isMobile,
-      freezeStatic: true,
-      envMapIntensity: 0.95,
-    }
-  );
-  kit.glbSwaps.push(swap);
+    );
+    kit.glbSwaps.push(swap);
+  }
   kit.root.add(group);
 
   if (recordCollision) {
@@ -2841,37 +2853,40 @@ function addHescoBunker(
   // Baked soft contact-shadow AO decal grounding the Hesco bastion earthwork (Desktop + Mobile!)
   group.add(createContactShadowDecal(4.25 * scaleX, 1.85, 0.78));
 
-  const swap = mountGlbAsync(
-    group,
-    fallback,
-    'prop_hesco_bunker',
-    (inst) => {
-      const burlapSlots = [
-        ...(inst.materialsBySlot[GLB_MATERIAL_SLOTS.FABRIC_SKIN] || []),
-        ...(inst.materialsBySlot[GLB_MATERIAL_SLOTS.BURLAP] || []),
-      ];
-      for (const m of burlapSlots) {
-        const std = m as THREE.MeshStandardMaterial;
-        if (!std.isMeshStandardMaterial) continue;
-        applyPBRTextureSetToMaterial(std, 'burlap_sandbag', 2, 1, 1.05, {
-          isMobile: kit.isMobile,
-          applyAlbedo: true,
-          roughness: 0.95,
-          metalness: 0.0,
-        });
+  if (!kit.skipDecorativeGlbs) {
+    const swap = mountGlbAsync(
+      group,
+      fallback,
+      'prop_hesco_bunker',
+      (inst) => {
+        const burlapSlots = [
+          ...(inst.materialsBySlot[GLB_MATERIAL_SLOTS.FABRIC_SKIN] || []),
+          ...(inst.materialsBySlot[GLB_MATERIAL_SLOTS.BURLAP] || []),
+        ];
+        for (const m of burlapSlots) {
+          const std = m as THREE.MeshStandardMaterial;
+          if (!std.isMeshStandardMaterial) continue;
+          applyPBRTextureSetToMaterial(std, 'burlap_sandbag', 2, 1, 1.05, {
+            isMobile: kit.isMobile,
+            applyAlbedo: true,
+            roughness: 0.95,
+            metalness: 0.0,
+          });
+        }
+      },
+      {
+        signal: kit.abortSignal,
+        isMobile: kit.isMobile,
+        castShadow: !kit.isMobile,
+        receiveShadow: !kit.isMobile,
+        freezeStatic: true,
+        scale: [scaleX, 1.0, 1.0],
+        envMapIntensity: 0.88,
+        delayMs: 920,
       }
-    },
-    {
-      signal: kit.abortSignal,
-      isMobile: kit.isMobile,
-      castShadow: !kit.isMobile,
-      receiveShadow: !kit.isMobile,
-      freezeStatic: true,
-      scale: [scaleX, 1.0, 1.0],
-      envMapIntensity: 0.88,
-    }
-  );
-  kit.glbSwaps.push(swap);
+    );
+    kit.glbSwaps.push(swap);
+  }
   kit.root.add(group);
 
   if (recordCollision) {
@@ -2944,53 +2959,56 @@ function addJerseyBarrier(
   group.add(createContactShadowDecal(w * 1.14, d * 1.28, 0.72));
 
   // Hot-swap to Blender tapered concrete Jersey barrier + sculpted burlap sandbags (2.40m W x 1.15m H x 0.78m D)
-  const targetH = withSandbags ? h + 0.22 : h;
-  const barrierPbr =
-    kit.mapSpec.id === 'brakkesh' || kit.mapSpec.id === 'layali_grove'
-      ? 'desert_sandstone'
-      : 'concrete_weathered';
-  const swap = mountGlbSwap(
-    group,
-    fallbackGroup,
-    'models/props/prop_jersey_barrier.glb',
-    (inst) => {
-      const concreteSlots = [
-        ...(inst.materialsBySlot[GLB_MATERIAL_SLOTS.METAL_PRIMARY] || []),
-        ...(inst.materialsBySlot[GLB_MATERIAL_SLOTS.POLYMER] || []),
-      ];
-      for (const m of concreteSlots) {
-        const std = m as THREE.MeshStandardMaterial;
-        if (!std.isMeshStandardMaterial) continue;
-        applyPBRTextureSetToMaterial(std, barrierPbr, 2, 1, 0.88, {
-          isMobile: kit.isMobile,
-          applyAlbedo: true,
-          roughness: 0.88,
-          metalness: 0.05,
-        });
+  if (!kit.skipDecorativeGlbs) {
+    const targetH = withSandbags ? h + 0.22 : h;
+    const barrierPbr =
+      kit.mapSpec.id === 'brakkesh' || kit.mapSpec.id === 'layali_grove'
+        ? 'desert_sandstone'
+        : 'concrete_weathered';
+    const swap = mountGlbSwap(
+      group,
+      fallbackGroup,
+      'models/props/prop_jersey_barrier.glb',
+      (inst) => {
+        const concreteSlots = [
+          ...(inst.materialsBySlot[GLB_MATERIAL_SLOTS.METAL_PRIMARY] || []),
+          ...(inst.materialsBySlot[GLB_MATERIAL_SLOTS.POLYMER] || []),
+        ];
+        for (const m of concreteSlots) {
+          const std = m as THREE.MeshStandardMaterial;
+          if (!std.isMeshStandardMaterial) continue;
+          applyPBRTextureSetToMaterial(std, barrierPbr, 2, 1, 0.88, {
+            isMobile: kit.isMobile,
+            applyAlbedo: true,
+            roughness: 0.88,
+            metalness: 0.05,
+          });
+        }
+        const bagSlots = inst.materialsBySlot[GLB_MATERIAL_SLOTS.FABRIC_SKIN] || [];
+        for (const m of bagSlots) {
+          const std = m as THREE.MeshStandardMaterial;
+          if (!std.isMeshStandardMaterial) continue;
+          applyPBRTextureSetToMaterial(std, 'burlap_sandbag', 2, 2, 1.05, {
+            isMobile: kit.isMobile,
+            applyAlbedo: true,
+            roughness: 0.94,
+            metalness: 0.0,
+          });
+        }
+      },
+      {
+        signal: kit.abortSignal,
+        castShadow: !kit.isMobile,
+        receiveShadow: !kit.isMobile,
+        freezeStatic: true,
+        isMobile: kit.isMobile,
+        scale: [w / 2.4, targetH / 1.15, d / 0.78],
+        envMapIntensity: 0.92,
+        delayMs: 820,
       }
-      const bagSlots = inst.materialsBySlot[GLB_MATERIAL_SLOTS.FABRIC_SKIN] || [];
-      for (const m of bagSlots) {
-        const std = m as THREE.MeshStandardMaterial;
-        if (!std.isMeshStandardMaterial) continue;
-        applyPBRTextureSetToMaterial(std, 'burlap_sandbag', 2, 2, 1.05, {
-          isMobile: kit.isMobile,
-          applyAlbedo: true,
-          roughness: 0.94,
-          metalness: 0.0,
-        });
-      }
-    },
-    {
-      signal: kit.abortSignal,
-      castShadow: !kit.isMobile,
-      receiveShadow: !kit.isMobile,
-      freezeStatic: true,
-      isMobile: kit.isMobile,
-      scale: [w / 2.4, targetH / 1.15, d / 0.78],
-      envMapIntensity: 0.92,
-    }
-  );
-  kit.glbSwaps.push(swap);
+    );
+    kit.glbSwaps.push(swap);
+  }
 
   kit.root.add(group);
 
@@ -3048,34 +3066,37 @@ function addSandbagCrateCluster(
   crateAnchor.add(crateFallback);
   group.add(crateAnchor);
 
-  const crateSwap = mountGlbSwap(
-    crateAnchor,
-    crateFallback,
-    'models/props/prop_supply_crate.glb',
-    (inst) => {
-      const primaryMats = inst.materialsBySlot[GLB_MATERIAL_SLOTS.METAL_PRIMARY] || [];
-      for (const m of primaryMats) {
-        const std = m as THREE.MeshStandardMaterial;
-        if (!std.isMeshStandardMaterial) continue;
-        std.color.copy(kit.crateMat.color);
-        applyPBRTextureSetToMaterial(std, 'steel_deck_industrial', 2, 2, 0.65, {
-          isMobile: kit.isMobile,
-          applyAlbedo: false,
-          roughness: 0.46,
-          metalness: 0.6,
-        });
+  if (!kit.skipDecorativeGlbs) {
+    const crateSwap = mountGlbSwap(
+      crateAnchor,
+      crateFallback,
+      'models/props/prop_supply_crate.glb',
+      (inst) => {
+        const primaryMats = inst.materialsBySlot[GLB_MATERIAL_SLOTS.METAL_PRIMARY] || [];
+        for (const m of primaryMats) {
+          const std = m as THREE.MeshStandardMaterial;
+          if (!std.isMeshStandardMaterial) continue;
+          std.color.copy(kit.crateMat.color);
+          applyPBRTextureSetToMaterial(std, 'steel_deck_industrial', 2, 2, 0.65, {
+            isMobile: kit.isMobile,
+            applyAlbedo: false,
+            roughness: 0.46,
+            metalness: 0.6,
+          });
+        }
+      },
+      {
+        signal: kit.abortSignal,
+        castShadow: !kit.isMobile,
+        receiveShadow: !kit.isMobile,
+        isMobile: kit.isMobile,
+        scale: [1.38 / 1.4, 0.92 / 0.98, 0.9 / 0.96],
+        envMapIntensity: 1.05,
+        delayMs: 1000,
       }
-    },
-    {
-      signal: kit.abortSignal,
-      castShadow: !kit.isMobile,
-      receiveShadow: !kit.isMobile,
-      isMobile: kit.isMobile,
-      scale: [1.38 / 1.4, 0.92 / 0.98, 0.9 / 0.96],
-      envMapIntensity: 1.05,
-    }
-  );
-  kit.glbSwaps.push(crateSwap);
+    );
+    kit.glbSwaps.push(crateSwap);
+  }
 
   const smallCrate = new THREE.Mesh(new RoundedBoxGeometry(1.02, 0.68, 0.78, 2, 0.04), kit.steelDarkMat);
   smallCrate.position.set(0.72, 0.34, -0.32);
@@ -3187,8 +3208,8 @@ function createWeatherEngine(
   isMobile: boolean,
   textures: EnvTextureRegistry,
   sunLight: THREE.DirectionalLight,
-  rimLight: THREE.DirectionalLight,
-  skyMat: THREE.MeshBasicMaterial
+  rimLight: THREE.DirectionalLight | null,
+  skyMat: THREE.MeshBasicMaterial | null
 ): WeatherEngineHandle {
   const rawCount = isMobile ? weather.particleCountMobile : weather.particleCountDesktop;
   const maxCap =
@@ -3490,7 +3511,7 @@ function createWeatherEngine(
   // Subtle distant lightning state (storm_rain only: rare, gentle rim pulse every 7–13s)
   const lightningEnabled = Boolean(weather.lightningEnabled);
   const baseSunIntensity = sunLight.intensity;
-  const baseRimIntensity = rimLight.intensity;
+  const baseRimIntensity = rimLight ? rimLight.intensity : 0;
   let nextFlashTime = 7.5 + rng() * 4.5;
   let flashElapsed = -1;
   let lightningSeed = 1337;
@@ -3627,10 +3648,10 @@ function createWeatherEngine(
         const eased = 1 - Math.pow(1 - t, 2.4);
         empPulseRing.scale.setScalar(4 + eased * 44);
         empPulseMat.opacity = (1 - t) * 0.34;
-        rimLight.intensity = baseRimIntensity + (1 - t) * 0.55;
+        if (rimLight) rimLight.intensity = baseRimIntensity + (1 - t) * 0.55;
       } else {
         empPulseMat.opacity = 0;
-        rimLight.intensity = baseRimIntensity;
+        if (rimLight) rimLight.intensity = baseRimIntensity;
       }
     }
 
@@ -3658,9 +3679,11 @@ function createWeatherEngine(
           pulse = 0;
         }
         sunLight.intensity = baseSunIntensity + pulse * 0.92;
-        rimLight.intensity = baseRimIntensity + pulse * 0.78;
-        const skyBoost = 1 + pulse * 0.18;
-        skyMat.color.setRGB(skyBoost, skyBoost * 1.02, skyBoost * 1.06);
+        if (rimLight) rimLight.intensity = baseRimIntensity + pulse * 0.78;
+        if (skyMat) {
+          const skyBoost = 1 + pulse * 0.18;
+          skyMat.color.setRGB(skyBoost, skyBoost * 1.02, skyBoost * 1.06);
+        }
       }
     }
   };
@@ -3682,7 +3705,8 @@ export function buildBattlefieldEnvironment3D(
   const arenaMode = options.arenaMode;
   const isMobile = Boolean(options.isMobile);
   const isSciFiMp = Boolean(options.isSciFiMp);
-  const texSize = isMobile ? 256 : 512;
+  const isLowTierInit = getActiveGpuPerformanceTier() === 'low';
+  const texSize = isLowTierInit ? 128 : isMobile ? 256 : 512;
 
   const textures = new EnvTextureRegistry(isMobile);
   const root = new THREE.Group();
@@ -3728,46 +3752,43 @@ export function buildBattlefieldEnvironment3D(
     scene.background = appliedBackground;
   }
 
-  // ---------- 2. FALLBACK GRADIENT SKY DOME (ONLY WHEN NO RENDERER PROVIDED) ----------
-  const skyRadius = arenaMode === 'roam' ? 88 : 82;
-  const skyW = isMobile ? 256 : 512;
-  const skyH = isMobile ? 128 : 256;
-  const skyTex = textures.acquire(`sky:${weather.id}:${skyW}x${skyH}`, () =>
-    generateSkyDomeTexture(weather, skyW, skyH)
-  );
-  const skyMat = new THREE.MeshBasicMaterial({
-    map: skyTex,
-    side: THREE.BackSide,
-    fog: false,
-    depthWrite: false,
-  });
-  const skyDome = new THREE.Mesh(
-    new THREE.SphereGeometry(skyRadius, isMobile ? 20 : 30, isMobile ? 12 : 18),
-    skyMat
-  );
-  skyDome.renderOrder = -100;
-  skyDome.name = 'battlefield_sky_dome';
-  // Hide legacy cartoon sky sphere whenever panoramic photographic sky is active
-  skyDome.visible = !skyHandle;
-  root.add(skyDome);
+  // ---------- 2. FALLBACK GRADIENT SKY DOME (ONLY WHEN NO PANORAMIC SKY IS ACTIVE) ----------
+  let skyMat: THREE.MeshBasicMaterial | null = null;
+  if (!skyHandle && !options.skipFallbackSky) {
+    const skyRadius = arenaMode === 'roam' ? 88 : 82;
+    const skyW = isMobile ? 256 : 512;
+    const skyH = isMobile ? 128 : 256;
+    const skyTex = textures.acquire(`sky:${weather.id}:${skyW}x${skyH}`, () =>
+      generateSkyDomeTexture(weather, skyW, skyH)
+    );
+    skyMat = new THREE.MeshBasicMaterial({
+      map: skyTex,
+      side: THREE.BackSide,
+      fog: false,
+      depthWrite: false,
+    });
+    const skyDome = new THREE.Mesh(
+      new THREE.SphereGeometry(skyRadius, isMobile ? 20 : 30, isMobile ? 12 : 18),
+      skyMat
+    );
+    skyDome.renderOrder = -100;
+    skyDome.name = 'battlefield_sky_dome';
+    root.add(skyDome);
+  }
 
-  // ---------- 3. CALIBRATED 3-POINT TACTICAL LIGHTING RIG + DESKTOP SOFT SHADOWS ----------
+  // ---------- 3. CONSOLIDATED TACTICAL LIGHTING RIG (MINIMAL ACTIVE LIGHTS FOR FAST SHADERS) ----------
+  const isLowTier = getActiveGpuPerformanceTier() === 'low';
+  const ambientFold = weather.ambientIntensity * 0.28 + (isLowTier ? 0.22 : 0);
   const hemiLight = new THREE.HemisphereLight(
     skyHandle ? skyHandle.hemiSkyColor : weather.hemiSkyHex,
     skyHandle ? skyHandle.hemiGroundColor : weather.hemiGroundHex,
-    skyHandle ? skyHandle.hemiIntensity * 0.9 : weather.hemiIntensity * 0.9
+    (skyHandle ? skyHandle.hemiIntensity * 0.92 : weather.hemiIntensity * 0.92) + ambientFold
   );
   root.add(hemiLight);
 
-  const ambientLight = new THREE.AmbientLight(
-    weather.ambientColorHex,
-    weather.ambientIntensity * 0.34
-  );
-  root.add(ambientLight);
-
   const sunLight = new THREE.DirectionalLight(
     skyHandle ? skyHandle.sunColor : weather.sunColorHex,
-    skyHandle ? skyHandle.sunIntensity : weather.sunIntensity * 0.92
+    (skyHandle ? skyHandle.sunIntensity : weather.sunIntensity * 0.92) * (isLowTier ? 1.12 : 1.0)
   );
   if (skyHandle) {
     sunLight.position.copy(skyHandle.sunDirection).multiplyScalar(54);
@@ -3778,28 +3799,31 @@ export function buildBattlefieldEnvironment3D(
   configureDirectionalShadow(sunLight, isMobile, arenaMode === 'roam' ? 28 : 14);
   root.add(sunLight);
 
-  // Crisp cinematic counter-angled sky bounce rim light
-  const rimHex =
-    weather.id === 'golden_dusk'
-      ? '#7b95b3'
-      : weather.id === 'blizzard_night'
-        ? '#7898b8'
-        : weather.id === 'aurora_night'
-          ? '#6ee7b7'
-          : weather.id === 'emp_eclipse'
-            ? '#38bdf8'
-            : weather.id === 'dense_fog'
-              ? '#b6cad8'
-              : weather.id === 'sandstorm'
-                ? '#d6b48a'
-                : '#8da4bc';
-  const rimIntensity =
-    weather.id === 'blizzard_night' || weather.id === 'aurora_night' || weather.id === 'emp_eclipse'
-      ? 0.68
-      : 0.5;
-  const rimLight = new THREE.DirectionalLight(rimHex, rimIntensity);
-  rimLight.position.set(-sunLight.position.x * 0.7, 16, -sunLight.position.z * 0.85);
-  root.add(rimLight);
+  // Crisp cinematic counter-angled sky bounce rim light (omitted on low-tier GPUs to keep 1 DirectionalLight shader!)
+  let rimLight: THREE.DirectionalLight | null = null;
+  if (!isLowTier) {
+    const rimHex =
+      weather.id === 'golden_dusk'
+        ? '#7b95b3'
+        : weather.id === 'blizzard_night'
+          ? '#7898b8'
+          : weather.id === 'aurora_night'
+            ? '#6ee7b7'
+            : weather.id === 'emp_eclipse'
+              ? '#38bdf8'
+              : weather.id === 'dense_fog'
+                ? '#b6cad8'
+                : weather.id === 'sandstorm'
+                  ? '#d6b48a'
+                  : '#8da4bc';
+    const rimIntensity =
+      weather.id === 'blizzard_night' || weather.id === 'aurora_night' || weather.id === 'emp_eclipse'
+        ? 0.68
+        : 0.5;
+    rimLight = new THREE.DirectionalLight(rimHex, rimIntensity);
+    rimLight.position.set(-sunLight.position.x * 0.7, 16, -sunLight.position.z * 0.85);
+    root.add(rimLight);
+  }
 
   // ---------- 4. SEAMLESS MEGASCANS PBR GROUND PLANE, TACTICAL MARKINGS & EXTRACTION PAD ----------
   const isWet = weather.id === 'storm_rain' || mapSpec.id === 'sanhok_jungle';
@@ -4162,6 +4186,7 @@ export function buildBattlefieldEnvironment3D(
       freezeStatic: true,
       scale: [1.04, 1.08, 1.04],
       envMapIntensity: 0.72,
+      delayMs: 360,
     }
   );
   glbSwaps.push(terrainSwap);
@@ -4227,6 +4252,7 @@ export function buildBattlefieldEnvironment3D(
     sandbagBatches: [],
     glbSwaps,
     abortSignal: glbAbortController.signal,
+    skipDecorativeGlbs: isLowTier && arenaMode === 'range',
   };
 
   if (arenaMode === 'roam') {

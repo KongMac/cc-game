@@ -16,7 +16,7 @@ import {
   type GlbSwapHandle,
   type WeaponGlbSkinPalette,
 } from './glbLoader';
-import { applyPBRTextureSetToMaterial } from './PhotorealPBR';
+import { applyPBRTextureSetToMaterial, optimizeSceneMaterialsForTier } from './PhotorealPBR';
 
 export type WeaponArchetype3D =
   | TacticalWeaponSpec['archetype']
@@ -3460,6 +3460,7 @@ export function applyWeaponCosmetics3D(
     built.root.add(cosmeticGroup);
     built.cosmeticGroup = cosmeticGroup;
   }
+  optimizeSceneMaterialsForTier(built.root);
 }
 
 interface PetalOrbitMeta {
@@ -3999,6 +4000,7 @@ export function applyLoadoutAttachmentsToWeapon(
     coreSlot.scale.setScalar(scaleMod);
     updateSlotTierMaterials(coreSlot, coreLv, mats);
   }
+  optimizeSceneMaterialsForTier(weaponRoot);
 }
 
 
