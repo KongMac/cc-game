@@ -1126,27 +1126,63 @@ function getGrammarTasksForSector(
     // Complement with up to 3 balanced-shuffled Passage Grammar blanks for authentic contextual breadth
     const pgMission = PASSAGE_GRAMMAR_MISSIONS.find((m) => m.sector === sector);
     if (pgMission) {
-      const sentences = pgMission.template.split(/(?<=[.!?])\s+/);
+      const sentences = pgMission.template
+        .split(/(?<=[.!?])\s+/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const fillPgWindow = (
+        rawText: string,
+        targetBlank: PassageGrammarBlank
+      ): string => {
+        let out = rawText;
+        for (const other of pgMission.blanks) {
+          if (other.index === targetBlank.index) continue;
+          const otherPattern = other.baseWord
+            ? new RegExp(
+                `\\{\\{${other.index}\\}\\}(?:\\s*\\(${escapeRegExp(other.baseWord)}\\))?`,
+                'g'
+              )
+            : new RegExp(`\\{\\{${other.index}\\}\\}`, 'g');
+          out = out.replace(otherPattern, other.displayAnswer);
+        }
+        const targetPattern = targetBlank.baseWord
+          ? new RegExp(
+              `\\{\\{${targetBlank.index}\\}\\}(?:\\s*\\(${escapeRegExp(targetBlank.baseWord)}\\))?`,
+              'g'
+            )
+          : new RegExp(`\\{\\{${targetBlank.index}\\}\\}`, 'g');
+        return out.replace(
+          targetPattern,
+          targetBlank.baseWord ? `____ (${targetBlank.baseWord})` : '____'
+        );
+      };
+
       shuffle(pgMission.blanks)
         .slice(0, 3)
         .forEach((bl, idx) => {
           const marker = `{{${bl.index}}}`;
-          const matchSent = sentences.find((s) => s.includes(marker)) || pgMission.template.slice(0, 180);
-          let displaySent = matchSent;
-          for (const other of pgMission.blanks) {
-            if (other.index === bl.index) continue;
-            const otherPattern = other.baseWord
-              ? new RegExp(`\\{\\{${other.index}\\}\\}(?:\\s*\\(${escapeRegExp(other.baseWord)}\\))?`, 'g')
-              : new RegExp(`\\{\\{${other.index}\\}\\}`, 'g');
-            displaySent = displaySent.replace(otherPattern, other.displayAnswer);
+          const matchIdx = sentences.findIndex((s) => s.includes(marker));
+          let rawWindow = pgMission.template;
+          if (matchIdx >= 0) {
+            const filledSingle = fillPgWindow(sentences[matchIdx], bl);
+            const reliesOnPriorContext =
+              /^[“"'‘]?(?:____|However|It|He|She|They|This|That|These|Those|Without|Then|So|Although|But|Therefore|Finally|After|As for|Yes|No|Everything|We|I)\b/i.test(
+                filledSingle.trim()
+              );
+            let startIdx = matchIdx;
+            let endIdx = matchIdx;
+            if (matchIdx > 0 && (filledSingle.length < 80 || reliesOnPriorContext)) {
+              startIdx = matchIdx - 1;
+              // If the immediately preceding sentence is a short exclamation (e.g. "Yes!"), pull one more sentence back
+              if (startIdx > 0 && sentences[startIdx].length < 24) {
+                startIdx -= 1;
+              }
+            } else if (matchIdx === 0 && filledSingle.length < 80 && sentences.length > 1) {
+              endIdx = 1;
+            }
+            rawWindow = sentences.slice(startIdx, endIdx + 1).join(' ');
           }
-          const targetPattern = bl.baseWord
-            ? new RegExp(`\\{\\{${bl.index}\\}\\}(?:\\s*\\(${escapeRegExp(bl.baseWord)}\\))?`, 'g')
-            : new RegExp(`\\{\\{${bl.index}\\}\\}`, 'g');
-          displaySent = displaySent.replace(
-            targetPattern,
-            bl.baseWord ? `________ (${bl.baseWord})` : '________'
-          );
+          const displaySent = fillPgWindow(rawWindow, bl);
           const { options, answerIndex } = buildGrammarBlankChoiceOptions(bl);
           tasks.push({
             id: `t-pg-${pgMission.id}-${bl.index}-${idx}`,
@@ -1291,10 +1327,15 @@ function getListeningAndReadingTasksForSector(
       const sIdx = rawParts.findIndex((s) => s.includes(marker));
       const snippetArr =
         sIdx >= 0 ? rawParts.slice(Math.max(0, sIdx - 1), Math.min(rawParts.length, sIdx + 2)) : rawParts.slice(0, 2);
-      const excerpt = snippetArr
-        .join(' ')
-        .replace(marker, '【 ____ 】')
-        .replace(/\{\{\d+\}\}/g, '___');
+      let excerpt = snippetArr.join(' ');
+      for (const other of cp.blanks) {
+        if (other.index === bl.index) continue;
+        excerpt = excerpt.replace(
+          new RegExp(`\\{\\{${other.index}\\}\\}`, 'g'),
+          other.options[other.answerIndex] ?? ''
+        );
+      }
+      excerpt = excerpt.replace(marker, '【 ____ 】');
       const sh = shuffleOptionsBalanced(bl.options, bl.answerIndex, `cl:${cp.id}:${bl.index}`);
       tasks.push({
         id: `t-cl-${cp.id}-${bl.index}-${idx}`,
@@ -1525,10 +1566,15 @@ function makeRedAirdropMicroClozeTask(
           sIdx >= 0
             ? rawParts.slice(Math.max(0, sIdx - 1), Math.min(rawParts.length, sIdx + 2))
             : rawParts.slice(0, 2);
-        const excerpt = snippetArr
-          .join(' ')
-          .replace(marker, '【 ____ 】')
-          .replace(/\{\{\d+\}\}/g, '___');
+        let excerpt = snippetArr.join(' ');
+        for (const other of cp.blanks) {
+          if (other.index === bl.index) continue;
+          excerpt = excerpt.replace(
+            new RegExp(`\\{\\{${other.index}\\}\\}`, 'g'),
+            other.options[other.answerIndex] ?? ''
+          );
+        }
+        excerpt = excerpt.replace(marker, '【 ____ 】');
         const sh = shuffleOptionsBalanced(bl.options, bl.answerIndex, `airdrop-cl:${cp.id}:${bl.index}`);
         return {
           id: `t-airdrop-cl-${cp.id}-${bl.index}-${idx}`,

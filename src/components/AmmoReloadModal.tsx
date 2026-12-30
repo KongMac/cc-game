@@ -834,6 +834,8 @@ export function AmmoReloadModal({
             display: 'flex',
             flexDirection: 'column',
             gap: 12,
+            overflowY: 'auto',
+            maxHeight: '78vh',
           }}
         >
           {finalResult ? (
@@ -949,22 +951,61 @@ export function AmmoReloadModal({
               <div
                 className="panel-inset"
                 style={{
-                  padding: '13px 14px',
+                  padding: '14px 15px',
                   background: '#161c28',
                   borderColor: 'rgba(255, 255, 255, 0.09)',
                 }}
               >
                 <div
                   style={{
-                    fontSize: currentRound.prompt.length > 32 ? 15 : 19,
+                    fontSize: currentRound.prompt.length > 52 ? 16 : currentRound.prompt.length > 30 ? 17.5 : 19.5,
                     fontWeight: 800,
                     color: '#f8fafc',
-                    lineHeight: 1.45,
+                    lineHeight: 1.55,
+                    whiteSpace: 'normal',
+                    overflow: 'visible',
+                    textOverflow: 'clip',
+                    overflowWrap: 'break-word',
                   }}
                 >
-                  {currentRound.prompt}
+                  {currentRound.prompt.split(/(_{3,})/g).map((segment, segIdx) =>
+                    /^_{3,}$/.test(segment) ? (
+                      <span
+                        key={segIdx}
+                        className="range-blank-slot"
+                        style={{
+                          display: 'inline-block',
+                          padding: '1px 10px',
+                          margin: '0 3px',
+                          borderRadius: 4,
+                          borderBottom: '2px solid #E2A93B',
+                          background: 'rgba(226, 169, 59, 0.16)',
+                          color: '#FDE68A',
+                          fontFamily: 'var(--font-mono)',
+                          fontWeight: 800,
+                          letterSpacing: '0.06em',
+                          verticalAlign: 'baseline',
+                        }}
+                      >
+                        ____
+                      </span>
+                    ) : (
+                      <span key={segIdx}>{segment}</span>
+                    )
+                  )}
                 </div>
-                <div style={{ fontSize: 12, color: '#94a3b8', marginTop: 4 }}>
+                <div
+                  style={{
+                    fontSize: 13,
+                    color: '#CBD5E1',
+                    lineHeight: 1.5,
+                    marginTop: 7,
+                    whiteSpace: 'normal',
+                    overflow: 'visible',
+                    textOverflow: 'clip',
+                    overflowWrap: 'break-word',
+                  }}
+                >
                   {currentRound.subPrompt}
                 </div>
               </div>

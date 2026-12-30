@@ -511,6 +511,53 @@ const FEMALE_NAMES = [
 
 const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'] as const;
 
+const SURFACE_EN_TO_ZH: Readonly<Record<string, readonly string[]>> = {
+  Tom: ['汤姆'],
+  Leo: ['利奥'],
+  Jack: ['杰克'],
+  Ben: ['本'],
+  Kevin: ['凯文'],
+  Daniel: ['丹尼尔'],
+  Peter: ['彼得'],
+  Henry: ['亨利'],
+  Lucas: ['卢卡斯'],
+  Noah: ['诺亚'],
+  David: ['大卫'],
+  Stephen: ['斯蒂芬'],
+  Matt: ['马特'],
+  Mike: ['迈克'],
+  Lucy: ['露西'],
+  Lily: ['莉莉'],
+  Maya: ['玛雅'],
+  Emma: ['埃玛', '艾玛'],
+  Anna: ['安娜'],
+  Chloe: ['克洛伊'],
+  Sarah: ['莎拉'],
+  Alice: ['爱丽丝'],
+  Sophie: ['索菲'],
+  Clara: ['克拉拉'],
+  Nora: ['诺拉'],
+  Mia: ['米娅'],
+  Ella: ['埃拉', '艾拉'],
+  Julie: ['朱莉'],
+  Monday: ['周一', '星期一'],
+  Tuesday: ['周二', '星期二'],
+  Wednesday: ['周三', '星期三'],
+  Thursday: ['周四', '星期四'],
+  Friday: ['周五', '星期五'],
+};
+
+function sanitizeChildCopy(text: string): string {
+  return (text || '')
+    .replace(/期末考试/g, '期末挑战')
+    .replace(/考试/g, '考核')
+    .replace(/试卷/g, '任务单')
+    .replace(/测验/g, '挑战')
+    .replace(/成绩单/g, '战绩单')
+    .replace(/中考/g, '冲刺')
+    .trim();
+}
+
 interface SurfaceMapping {
   from: string;
   to: string;
@@ -567,6 +614,26 @@ function applyMappingsToText(text: string, mappings: SurfaceMapping[]): string {
   });
   mappings.forEach((m, idx) => {
     out = out.replace(new RegExp(`__AMVAR_${idx}__`, 'g'), m.to);
+  });
+  return out;
+}
+
+function applyMappingsToZh(zh: string, mappings: SurfaceMapping[]): string {
+  if (!zh || mappings.length === 0) return zh;
+  let out = zh;
+  mappings.forEach((m, idx) => {
+    const fromAliases = SURFACE_EN_TO_ZH[m.from];
+    if (!fromAliases || fromAliases.length === 0) return;
+    for (const alias of fromAliases) {
+      if (alias.length >= 2 || m.from === 'Ben') {
+        out = out.split(alias).join(`__AMZH_${idx}__`);
+      }
+    }
+  });
+  mappings.forEach((m, idx) => {
+    const targetZh = SURFACE_EN_TO_ZH[m.to]?.[0];
+    if (!targetZh) return;
+    out = out.split(`__AMZH_${idx}__`).join(targetZh);
   });
   return out;
 }
@@ -1003,6 +1070,7 @@ interface MorphRuleEntry {
   targetForm: string;
   baseHint: string;
   promptTemplate: string;
+  zhCue: string;
   distractors: [string, string, string];
   ruleFormula: string;
 }
@@ -1011,189 +1079,216 @@ const CURATED_MORPH_RULES: Record<string, MorphRuleEntry> = {
   buy: {
     targetForm: 'bought',
     baseHint: 'buy',
-    promptTemplate: 'Yesterday my cousin ___ a practical dictionary at the bookshop.',
+    promptTemplate: 'Yesterday my cousin ____ a practical dictionary at the bookshop.',
+    zhCue: '昨天我的表兄在书店买了一本实用的词典。',
     distractors: ['brought', 'buyed', 'buying'],
     ruleFormula: '一般过去时标志 Yesterday → 不规则动词 buy 变过去式 bought（注意区分 bring→brought）',
   },
   bought: {
     targetForm: 'bought',
     baseHint: 'buy',
-    promptTemplate: 'Last weekend Emma ___ a silk scarf for her grandmother.',
+    promptTemplate: 'Last weekend Emma ____ a silk scarf for her grandmother.',
+    zhCue: '上周末埃玛给她的祖母买了一条丝绸围巾。',
     distractors: ['brought', 'buyed', 'buys'],
     ruleFormula: '一般过去时标志 Last weekend → buy 过去式 bought（不加 r，区别于 brought）',
   },
   teach: {
     targetForm: 'taught',
     baseHint: 'teach',
-    promptTemplate: 'Mr. Lin ___ us how to find key clues in reading passages last term.',
+    promptTemplate: 'Mr. Lin ____ us how to find key clues in reading passages last term.',
+    zhCue: '上学期林老师教我们如何在阅读文章中寻找关键线索。',
     distractors: ['teached', 'caught', 'teaching'],
     ruleFormula: '一般过去时标志 last term → 不规则动词 teach 变过去式 taught',
   },
   taught: {
     targetForm: 'taught',
     baseHint: 'teach',
-    promptTemplate: 'Our coach ___ the team a smart listening method yesterday.',
+    promptTemplate: 'Our coach ____ the team a smart listening method yesterday.',
+    zhCue: '昨天我们的教练教了团队一个高效的听力方法。',
     distractors: ['teached', 'caught', 'teaches'],
     ruleFormula: '不规则动词过去式：teach → taught（勿写 teached，区分 catch → caught）',
   },
   decide: {
     targetForm: 'to join',
     baseHint: 'join',
-    promptTemplate: 'After a short talk, Tom decided ___ the school English club.',
+    promptTemplate: 'After a short talk, Tom decided ____ the school English club.',
+    zhCue: '简短交谈后，汤姆决定加入学校的英语俱乐部。',
     distractors: ['joining', 'join', 'joined'],
     ruleFormula: '固定搭配 decide to do sth.（决定做某事），后接动词不定式',
   },
   practice: {
     targetForm: 'speaking',
     baseHint: 'speak',
-    promptTemplate: 'Lily practices ___ English aloud for twenty minutes every morning.',
+    promptTemplate: 'Lily practices ____ English aloud for twenty minutes every morning.',
+    zhCue: '莉莉每天早上大声练习说二十分钟英语。',
     distractors: ['to speak', 'spoke', 'speaks'],
-    ruleFormula: '高频必考搭配：practice doing sth.（只能接动名词 -ing，不能接 to do）',
+    ruleFormula: '高频固定搭配：practice doing sth.（只能接动名词 -ing，不能接 to do）',
   },
   spend: {
     targetForm: 'reviewing',
     baseHint: 'review',
-    promptTemplate: 'Most students spend half an hour ___ new words after dinner.',
+    promptTemplate: 'Most students spend half an hour ____ new words after dinner.',
+    zhCue: '大多数学生晚饭后花半小时复习新单词。',
     distractors: ['to review', 'reviewed', 'reviews'],
     ruleFormula: '人作主语：spend time (in) doing sth.，动词用 -ing 形式',
   },
   remember: {
     targetForm: 'to turn',
     baseHint: 'turn',
-    promptTemplate: 'Remember ___ off the lights before you leave the classroom.',
+    promptTemplate: 'Remember ____ off the lights before you leave the classroom.',
+    zhCue: '离开教室前记得把灯关掉。',
     distractors: ['turning', 'turned', 'turns'],
     ruleFormula: 'remember to do sth. 表示“记得要做某事（尚未做）”',
   },
   forget: {
     targetForm: 'forgot',
     baseHint: 'forget',
-    promptTemplate: 'Oh no! Jack ___ to bring his notebook to the library this morning.',
+    promptTemplate: 'Oh no! Jack ____ to bring his notebook to the library this morning.',
+    zhCue: '糟糕！杰克今天早上忘了把笔记本带到图书馆。',
     distractors: ['forgetted', 'forgets', 'forgetting'],
     ruleFormula: '过去发生动作 → 不规则动词 forget 过去式 forgot',
   },
   fight: {
     targetForm: 'fought',
     baseHint: 'fight',
-    promptTemplate: 'The brave volunteers ___ hard against the heavy storm last night.',
+    promptTemplate: 'The brave volunteers ____ hard against the heavy storm last night.',
+    zhCue: '昨晚勇敢的志愿者们奋力抗击猛烈的暴风雨。',
     distractors: ['fighted', 'fighting', 'fights'],
     ruleFormula: '一般过去时 last night → 不规则动词 fight 过去式 fought',
   },
   scarf: {
     targetForm: 'scarves',
     baseHint: 'scarf',
-    promptTemplate: 'The shop window displays three colorful silk ___ for winter.',
+    promptTemplate: 'The shop window displays three colorful silk ____ for winter.',
+    zhCue: '商店橱窗里陈列着三条色彩鲜艳的冬季丝绸围巾。',
     distractors: ['scarfes', 'scarve', 'scarf'],
     ruleFormula: '以 f 结尾的易错名词复数：scarf → scarves（three 修饰可数名词复数）',
   },
   easy: {
     targetForm: 'easily',
     baseHint: 'easy',
-    promptTemplate: 'With steady daily review, Nora solved the puzzle ___.',
+    promptTemplate: 'With steady daily review, Nora solved the puzzle ____.',
+    zhCue: '凭借每天稳步复习，诺拉轻松地解开了这道难题。',
     distractors: ['easy', 'easyly', 'easier'],
     ruleFormula: '副词修饰动词 solved：easy 变 y 为 i 加 -ly → easily',
   },
   easily: {
     targetForm: 'easily',
     baseHint: 'easy',
-    promptTemplate: 'Once you spot the grammar clue, you can answer the item ___.',
+    promptTemplate: 'Once you spot the grammar clue, you can answer the item ____.',
+    zhCue: '一旦找到语法线索，你就能轻松地解答这道题。',
     distractors: ['easy', 'easyly', 'easiest'],
     ruleFormula: '修饰动词 answer 用副词：easy → easily（去 y 变 i + ly）',
   },
   important: {
     targetForm: 'importance',
     baseHint: 'important',
-    promptTemplate: 'Now everyone understands the ___ of healthy sleep habits.',
+    promptTemplate: 'Now everyone understands the ____ of healthy sleep habits.',
+    zhCue: '现在每个人都明白了健康睡眠习惯的重要性。',
     distractors: ['important', 'importantly', 'more important'],
     ruleFormula: '定冠词 the + 名词 + of：important 派生名词为 importance',
   },
   different: {
     targetForm: 'difference',
     baseHint: 'different',
-    promptTemplate: 'Can you tell the main ___ between these two sentences?',
+    promptTemplate: 'Can you tell the main ____ between these two sentences?',
+    zhCue: '你能说出这两个句子之间的主要区别吗？',
     distractors: ['different', 'differently', 'more different'],
     ruleFormula: 'the main + 名词：形容词 different 变名词为 difference',
   },
   healthy: {
     targetForm: 'healthy',
     baseHint: 'health',
-    promptTemplate: 'Jogging in the morning helps students stay ___ and focused.',
+    promptTemplate: 'Jogging in the morning helps students stay ____ and focused.',
+    zhCue: '晨跑有助于学生保持健康和专注。',
     distractors: ['health', 'healthily', 'unhealth'],
     ruleFormula: '系动词 stay/keep 后接形容词作表语：health → healthy',
   },
   improve: {
     targetForm: 'improvement',
     baseHint: 'improve',
-    promptTemplate: 'Her teacher praised her great ___ in spoken English this month.',
+    promptTemplate: 'Her teacher praised her great ____ in spoken English this month.',
+    zhCue: '老师表扬了她这个月在英语口语上的巨大进步。',
     distractors: ['improve', 'improved', 'improving'],
     ruleFormula: '形容词性物主代词 her + great + 名词：improve → improvement',
   },
   relaxing: {
     targetForm: 'relaxed',
     baseHint: 'relax',
-    promptTemplate: 'After finishing the big project, Leo felt completely ___.',
+    promptTemplate: 'After finishing the big project, Leo felt completely ____.',
+    zhCue: '完成这项大工程后，利奥感到彻底放松了。',
     distractors: ['relaxing', 'relax', 'relaxes'],
     ruleFormula: '-ed 形容词修饰人的感受（felt relaxed），-ing 修饰物（a relaxing trip）',
   },
   interest: {
     targetForm: 'interested',
     baseHint: 'interest',
-    promptTemplate: 'Many Grade 8 students are deeply ___ in space robotics.',
+    promptTemplate: 'Many Grade 8 students are deeply ____ in space robotics.',
+    zhCue: '许多八年级学生对太空机器人技术抱有浓厚兴趣。',
     distractors: ['interesting', 'interest', 'interests'],
     ruleFormula: '固定搭配 be interested in（人对……感兴趣），不用 interesting',
   },
   strange: {
     targetForm: 'stranger',
     baseHint: 'strange',
-    promptTemplate: 'A kind ___ showed us the way to the nearest metro station.',
+    promptTemplate: 'A kind ____ showed us the way to the nearest metro station.',
+    zhCue: '一位热心的陌生人给我们指了去最近地铁站的路。',
     distractors: ['strange', 'strangely', 'strangest'],
     ruleFormula: '冠词 A + kind + 可数名词单数：strange → stranger（陌生人）',
   },
   scenery: {
     targetForm: 'scenery',
     baseHint: 'scenery',
-    promptTemplate: 'Look! How breathtaking the mountain ___ in autumn is!',
+    promptTemplate: 'Look! How breathtaking the mountain ____ in autumn is!',
+    zhCue: '看！秋天的山间风景是多么令人惊叹啊！',
     distractors: ['sceneries', 'a scenery', 'many scenery'],
     ruleFormula: 'scenery 为不可数名词，没有复数形式，也不能加 a / many',
   },
   nothing: {
     targetForm: 'nothing special',
     baseHint: 'nothing / special',
-    promptTemplate: 'I checked the old box, and there was ___ inside.',
+    promptTemplate: 'I checked the old box, and there was ____ inside.',
+    zhCue: '我检查了这个旧盒子，里面没有什么特别的东西。',
     distractors: ['special nothing', 'something special', 'anything special'],
     ruleFormula: '形容词修饰复合不定代词必须后置（nothing special），且本身表否定含义',
   },
   somewhere: {
     targetForm: 'somewhere quiet',
     baseHint: 'somewhere / quiet',
-    promptTemplate: 'Let’s find ___ to read our English storybooks this afternoon.',
+    promptTemplate: 'Let’s find ____ to read our English storybooks this afternoon.',
+    zhCue: '今天下午我们找个安静的地方读英语故事书吧。',
     distractors: ['quiet somewhere', 'anywhere quiet', 'nowhere quiet'],
     ruleFormula: '肯定建议句用 somewhere，且形容词必须后置 → somewhere quiet',
   },
   because: {
     targetForm: 'because',
     baseHint: 'because / so',
-    promptTemplate: 'Mia arrived early ___ she wanted to preview the new dialogue.',
+    promptTemplate: 'Mia arrived early ____ she wanted to preview the new dialogue.',
+    zhCue: '米娅来得很早，因为她想预习新对话。',
     distractors: ['so', 'because so', 'but'],
     ruleFormula: '前果后因用 because；英语中 because 与 so 绝对不能连用',
   },
   although: {
     targetForm: 'Although',
     baseHint: 'although / but',
-    promptTemplate: '___ the reading passage was long, Ben located every evidence clue.',
+    promptTemplate: '____ the reading passage was long, Ben located every evidence clue.',
+    zhCue: '虽然阅读短文很长，但本精准定位了每一条证据线索。',
     distractors: ['Although...but', 'Because', 'So'],
     ruleFormula: '表让步“虽然”用 Although，英语铁律：although 与 but 不能同时出现',
   },
   however: {
     targetForm: 'However',
     baseHint: 'however / but',
-    promptTemplate: 'The math problem looked tricky. ___, Clara solved it step by step.',
+    promptTemplate: 'The math problem looked tricky. ____, Clara solved it step by step.',
+    zhCue: '这道数学题看起来很棘手。然而，克拉拉一步步解开了它。',
     distractors: ['Because', 'So', 'Unless'],
     ruleFormula: '句首独立转折且后有逗号，必须用副词 However（不能用连词 but 后加逗号）',
   },
   usually: {
     targetForm: 'watches',
     baseHint: 'watch',
-    promptTemplate: 'My brother usually ___ science documentaries on Friday evening.',
+    promptTemplate: 'My brother usually ____ science documentaries on Friday evening.',
+    zhCue: '我哥哥通常在周五晚上看科学纪录片。',
     distractors: ['watch', 'watched', 'watching'],
     ruleFormula: '频度副词 usually 触发一般现在时，第三人称单数主语 watch → watches',
   },
@@ -1216,8 +1311,18 @@ const IRREGULAR_STEM_FORMS: Record<string, readonly string[]> = {
   happy: ['happily', 'happier', 'happiest'],
   good: ['better', 'best', 'well'],
   bad: ['worse', 'worst', 'badly'],
+  far: ['farther', 'farthest', 'further', 'furthest'],
+  many: ['more', 'most'],
+  much: ['more', 'most'],
+  little: ['less', 'least'],
+  slim: ['slimmer', 'slimmest', 'slimmed', 'slimming'],
+  first: ['1st'],
+  second: ['2nd'],
+  third: ['3rd'],
   go: ['went', 'gone', 'goes', 'going'],
   come: ['came', 'comes', 'coming'],
+  overcome: ['overcame', 'overcomes', 'overcoming'],
+  become: ['became', 'becomes', 'becoming'],
   see: ['saw', 'seen', 'sees', 'seeing'],
   eat: ['ate', 'eaten', 'eats', 'eating'],
   take: ['took', 'taken', 'takes', 'taking'],
@@ -1240,6 +1345,7 @@ const IRREGULAR_STEM_FORMS: Record<string, readonly string[]> = {
   run: ['ran', 'runs', 'running'],
   sit: ['sat', 'sits', 'sitting'],
   stand: ['stood', 'stands', 'standing'],
+  understand: ['understood', 'understands', 'understanding'],
   tell: ['told', 'tells', 'telling'],
   sell: ['sold', 'sells', 'selling'],
   wear: ['wore', 'worn', 'wears', 'wearing'],
@@ -1247,11 +1353,69 @@ const IRREGULAR_STEM_FORMS: Record<string, readonly string[]> = {
   build: ['built', 'builds', 'building'],
   send: ['sent', 'sends', 'sending'],
   sleep: ['slept', 'sleeps', 'sleeping'],
+  oversleep: ['overslept', 'oversleeps', 'oversleeping'],
   fly: ['flew', 'flown', 'flies', 'flying'],
   fall: ['fell', 'fallen', 'falls', 'falling'],
   draw: ['drew', 'drawn', 'draws', 'drawing'],
   break: ['broke', 'broken', 'breaks', 'breaking'],
   sing: ['sang', 'sung', 'sings', 'singing'],
+  begin: ['began', 'begun', 'begins', 'beginning'],
+  drink: ['drank', 'drunk', 'drinks', 'drinking'],
+  drive: ['drove', 'driven', 'drives', 'driving'],
+  ride: ['rode', 'ridden', 'rides', 'riding'],
+  rise: ['rose', 'risen', 'rises', 'rising'],
+  hide: ['hid', 'hidden', 'hides', 'hiding'],
+  wake: ['woke', 'woken', 'wakes', 'waking'],
+  steal: ['stole', 'stolen', 'steals', 'stealing'],
+  freeze: ['froze', 'frozen', 'freezes', 'freezing'],
+  shake: ['shook', 'shaken', 'shakes', 'shaking'],
+  blow: ['blew', 'blown', 'blows', 'blowing'],
+  throw: ['threw', 'thrown', 'throws', 'throwing'],
+  show: ['showed', 'shown', 'shows', 'showing'],
+  hang: ['hung', 'hanged', 'hangs', 'hanging'],
+  dig: ['dug', 'digs', 'digging'],
+  stick: ['stuck', 'sticks', 'sticking'],
+  hold: ['held', 'holds', 'holding'],
+  lead: ['led', 'leads', 'leading'],
+  feed: ['fed', 'feeds', 'feeding'],
+  pay: ['paid', 'pays', 'paying'],
+  say: ['said', 'says', 'saying'],
+  lay: ['laid', 'lays', 'laying'],
+  lie: ['lay', 'lain', 'lied', 'lies', 'lying'],
+  think: ['thought', 'thinks', 'thinking'],
+  mean: ['meant', 'means', 'meaning'],
+  dream: ['dreamt', 'dreamed', 'dreams', 'dreaming'],
+  learn: ['learnt', 'learned', 'learns', 'learning'],
+  burn: ['burnt', 'burned', 'burns', 'burning'],
+  smell: ['smelt', 'smelled', 'smells', 'smelling'],
+  spell: ['spelt', 'spelled', 'spells', 'spelling'],
+  lend: ['lent', 'lends', 'lending'],
+  bend: ['bent', 'bends', 'bending'],
+  sweep: ['swept', 'sweeps', 'sweeping'],
+  deal: ['dealt', 'deals', 'dealing'],
+  shine: ['shone', 'shined', 'shines', 'shining'],
+  shoot: ['shot', 'shoots', 'shooting'],
+  beat: ['beaten', 'beats', 'beating'],
+  get: ['got', 'gotten', 'gets', 'getting'],
+  have: ['had', 'has', 'having'],
+  do: ['did', 'done', 'does', 'doing'],
+  be: ['am', 'is', 'are', 'was', 'were', 'been', 'being'],
+  child: ['children'],
+  foot: ['feet'],
+  tooth: ['teeth'],
+  mouse: ['mice'],
+  man: ['men'],
+  woman: ['women'],
+  person: ['people'],
+  leaf: ['leaves'],
+  knife: ['knives'],
+  life: ['lives'],
+  wife: ['wives'],
+  shelf: ['shelves'],
+  wolf: ['wolves'],
+  potato: ['potatoes'],
+  tomato: ['tomatoes'],
+  hero: ['heroes'],
 };
 
 function isVowel(ch: string): boolean {
@@ -1285,7 +1449,7 @@ function makeRegularThirdPerson(verb: string): string {
 
 function makeRegularPlural(noun: string): string {
   const n = noun.toLowerCase();
-  if (/(s|sh|ch|x)$/.test(n)) return `${n}es`;
+  if (/(s|sh|ch|x|o)$/.test(n)) return `${n}es`;
   if (n.length >= 2 && n.endsWith('y') && !isVowel(n[n.length - 2])) {
     return `${n.slice(0, -1)}ies`;
   }
@@ -1293,39 +1457,103 @@ function makeRegularPlural(noun: string): string {
   return `${n}s`;
 }
 
+function expandSingleWordForms(token: string): string[] {
+  const lower = token.trim().toLowerCase();
+  const forms = new Set<string>([lower]);
+  if (!/^[a-z]+$/.test(lower)) {
+    return Array.from(forms);
+  }
+  const irregular = IRREGULAR_STEM_FORMS[lower];
+  if (irregular) {
+    for (const f of irregular) forms.add(f);
+  }
+  forms.add(makeRegularPast(lower));
+  forms.add(makeRegularIng(lower));
+  forms.add(makeRegularThirdPerson(lower));
+  forms.add(makeRegularPlural(lower));
+  forms.add(`${lower}s`);
+
+  // Short CVC doubled-consonant inflections (e.g. slim -> slimmer/slimmest, plan -> planned/planning)
+  if (
+    lower.length >= 3 &&
+    /^[a-z]*[^aeiou][aeiou][bcdfghjklmnpqrstvz]$/.test(lower)
+  ) {
+    const lastChar = lower[lower.length - 1];
+    forms.add(`${lower}${lastChar}ed`);
+    forms.add(`${lower}${lastChar}ing`);
+    forms.add(`${lower}${lastChar}er`);
+    forms.add(`${lower}${lastChar}est`);
+  }
+
+  if (lower.endsWith('y') && lower.length > 3 && !isVowel(lower[lower.length - 2])) {
+    forms.add(`${lower.slice(0, -1)}ily`);
+    forms.add(`${lower.slice(0, -1)}ier`);
+    forms.add(`${lower.slice(0, -1)}iest`);
+  } else if (lower.endsWith('e')) {
+    forms.add(`${lower}r`);
+    forms.add(`${lower}st`);
+    forms.add(`${lower}ly`);
+    if (lower.length > 3) forms.add(`${lower.slice(0, -1)}ly`);
+  } else {
+    forms.add(`${lower}ly`);
+    forms.add(`${lower}er`);
+    forms.add(`${lower}est`);
+  }
+
+  return Array.from(forms);
+}
+
 function buildStemFormsForLeakGuard(word: string): string[] {
   const clean = word.trim();
   const lower = clean.toLowerCase();
   const forms = new Set<string>([clean, lower]);
-  if (!/\s/.test(lower) && /^[a-z]+$/.test(lower)) {
-    const irregular = IRREGULAR_STEM_FORMS[lower];
-    if (irregular) {
-      for (const f of irregular) forms.add(f);
+
+  if (/^[a-z]+$/.test(lower)) {
+    for (const f of expandSingleWordForms(lower)) {
+      forms.add(f);
     }
-    forms.add(makeRegularPast(lower));
-    forms.add(makeRegularIng(lower));
-    forms.add(makeRegularThirdPerson(lower));
-    forms.add(makeRegularPlural(lower));
-    if (lower.endsWith('y') && lower.length > 3) {
-      forms.add(`${lower.slice(0, -1)}ily`);
-      forms.add(`${lower.slice(0, -1)}ier`);
-      forms.add(`${lower.slice(0, -1)}iest`);
-    } else {
-      forms.add(`${lower}ly`);
-      forms.add(`${lower}er`);
-      forms.add(`${lower}est`);
+  } else if (/^[a-z]+(?:-[a-z]+)+$/.test(lower)) {
+    // Hyphenated compound (e.g. push-up -> push-ups, passer-by -> passers-by)
+    const parts = lower.split('-');
+    const lastIdx = parts.length - 1;
+    for (const tailForm of expandSingleWordForms(parts[lastIdx])) {
+      forms.add([...parts.slice(0, lastIdx), tailForm].join('-'));
+    }
+    for (const headForm of expandSingleWordForms(parts[0])) {
+      forms.add([headForm, ...parts.slice(1)].join('-'));
+    }
+  } else if (/\s+/.test(lower)) {
+    // Multi-word phrase (e.g. "pack up" -> "packed up", "take photos" -> "took photos")
+    const tokens = lower.split(/\s+/).filter(Boolean);
+    if (tokens.length >= 2) {
+      if (/^[a-z]+$/.test(tokens[0])) {
+        const rest = tokens.slice(1).join(' ');
+        for (const headForm of expandSingleWordForms(tokens[0])) {
+          forms.add(`${headForm} ${rest}`);
+        }
+      }
+      const lastTok = tokens[tokens.length - 1];
+      if (/^[a-z]+$/.test(lastTok)) {
+        const prefix = tokens.slice(0, -1).join(' ');
+        for (const tailForm of expandSingleWordForms(lastTok)) {
+          forms.add(`${prefix} ${tailForm}`);
+        }
+      }
     }
   }
+
   // Sort longest first so multi-char inflections replace cleanly before shorter stems
   return Array.from(forms).sort((a, b) => b.length - a.length);
 }
 
 /**
- * Produces a guaranteed leak-free context cloze sentence for `word`:
- * 1. Fixes the `vocabFull8aPart1.ts` inflection leak where `exampleBlank` accidentally
- *    contains the inflected target word.
- * 2. Rotates between the textbook sentence (with surface name/weekday variation) and
- *    fresh POS-matched transfer sentences so a word is NEVER frozen to 1 static cue!
+ * Produces a guaranteed authentic, complete, leak-free context cloze sentence for `word`:
+ * 1. ALWAYS uses the authentic textbook `word.example` / `word.exampleZh` (zero generic Mad-Libs).
+ * 2. Reliably blanks ALL morphological forms (regular, irregular, CVC-doubled, hyphenated,
+ *    multi-word phrases, placeholders, and safe fallback to `word.exampleBlank`) so `sentence`
+ *    always contains a clean `____` blank and never leaks the target word.
+ * 3. Applies safe name/weekday surface variation when `seed > 0` while keeping English and
+ *    Chinese translations 100% aligned.
  */
 export function buildCleanContextBlank(
   word: VocabWord,
@@ -1333,19 +1561,19 @@ export function buildCleanContextBlank(
 ): { sentence: string; zhCue: string; matchedForm: string; frameIndex: number } {
   const safeSeed =
     typeof seed === 'number' && Number.isFinite(seed)
-      ? (Math.abs(Math.floor(seed)) || 1) >>> 0
+      ? Math.max(0, Math.floor(seed)) >>> 0
       : nextEntropySeed(`ctx:${word.id}`);
-  const rng = mulberry32(safeSeed);
 
-  const forms = buildStemFormsForLeakGuard(word.word);
-  let baseBlank = word.example || word.exampleBlank || '';
-  let matchedForm = word.word;
-
-  // Strip any legacy leaked ` (___)` suffix before re-blanking cleanly
-  baseBlank = baseBlank.replace(/\s*\(___+\)\s*$/, '').trim();
+  const cleanWord = (word.word || '').trim();
+  const forms = buildStemFormsForLeakGuard(cleanWord);
+  const rawExample = (word.example || '').replace(/\s*\(___+\)\s*$/, '').trim();
+  const rawExampleBlank = (word.exampleBlank || '').trim();
+  let baseBlank = rawExample || rawExampleBlank.replace(/\s*\(___+\)\s*$/, '').trim();
+  let matchedForm = cleanWord;
 
   let blanked = false;
   for (const f of forms) {
+    if (!f) continue;
     const reSingle = new RegExp(`\\b${escapeRegExp(f)}\\b`, 'i');
     const match = baseBlank.match(reSingle);
     if (match) {
@@ -1354,109 +1582,100 @@ export function buildCleanContextBlank(
       blanked = true;
     }
   }
-  if (!blanked && word.exampleBlank && word.exampleBlank.includes('___')) {
-    baseBlank = word.exampleBlank.replace(/___+/g, '____');
+
+  // Handle placeholder phrases like "take one's breath away" or "remind sb. of sth."
+  if (!blanked && /\b(?:one['’]s|sb\.['’]s|sb\.|sth\.)\b/i.test(cleanWord)) {
+    const parts = cleanWord.split(/\s+/).map((tok, idx) => {
+      if (/^(?:one['’]s|sb\.['’]s)$/i.test(tok)) {
+        return "(?:my|your|his|her|its|our|their|[a-z]+['’]s)";
+      }
+      if (/^(?:sb\.|sth\.)$/i.test(tok)) {
+        return '[a-z]+(?:\\s+[a-z]+){0,2}';
+      }
+      if (idx === 0 && /^[a-z]+$/i.test(tok)) {
+        const verbForms = expandSingleWordForms(tok)
+          .sort((a, b) => b.length - a.length)
+          .map(escapeRegExp);
+        return `(?:${verbForms.join('|')})`;
+      }
+      return escapeRegExp(tok);
+    });
+    const phraseRe = new RegExp(`\\b${parts.join('\\s+')}\\b`, 'i');
+    const m = baseBlank.match(phraseRe);
+    if (m) {
+      matchedForm = m[0];
+      baseBlank = baseBlank.replace(new RegExp(`\\b${parts.join('\\s+')}\\b`, 'gi'), '____');
+      blanked = true;
+    }
+  }
+
+  // Fallback to authentic inline `word.exampleBlank` if direct form matching missed
+  const hasInlineExBlank =
+    rawExampleBlank.includes('___') && !/\(___+\)\s*$/.test(rawExampleBlank);
+  if (!blanked && hasInlineExBlank) {
+    const blankParts = rawExampleBlank.split(/___+/);
+    if (blankParts.length === 2 && rawExample) {
+      const prefix = blankParts[0];
+      const suffix = blankParts[1];
+      if (
+        rawExample.toLowerCase().startsWith(prefix.toLowerCase()) &&
+        rawExample.toLowerCase().endsWith(suffix.toLowerCase())
+      ) {
+        const extracted = rawExample
+          .slice(prefix.length, rawExample.length - suffix.length)
+          .trim();
+        if (extracted) matchedForm = extracted;
+      }
+    }
+    baseBlank = rawExampleBlank.replace(/___+/g, '____');
     for (const f of forms) {
+      if (!f) continue;
       const reGlobal = new RegExp(`\\b${escapeRegExp(f)}\\b`, 'gi');
       if (reGlobal.test(baseBlank)) {
         baseBlank = baseBlank.replace(reGlobal, '____');
       }
     }
+    blanked = baseBlank.includes('____');
   }
 
-  // Apply safe surface variation to the textbook frame so repeated encounters feel fresh
-  const variedTextbook = applySafeSurfaceVariation(baseBlank, safeSeed);
-
-  // Build fresh secondary transfer frames tailored by POS so the student transfers meaning
-  // into brand-new sentence environments (never memorizing "hotel -> comfortable"!).
-  const posBuckets = resolvePosBuckets(word);
-  const actor =
-    rng() < 0.5
-      ? MALE_NAMES[Math.floor(rng() * MALE_NAMES.length)]
-      : FEMALE_NAMES[Math.floor(rng() * FEMALE_NAMES.length)];
-  const day = WEEKDAYS[Math.floor(rng() * WEEKDAYS.length)];
-  const shortZh = word.zh.split(/[；;]/)[0]?.trim() || word.zh;
-
-  const altFrames: Array<{ sentence: string; zhCue: string }> = [];
-  if (posBuckets.has('adj')) {
-    altFrames.push(
-      {
-        sentence: `On ${day}, ${actor} shared a very ____ story with our study group.`,
-        zhCue: `语境迁移（形容词 · 表“${shortZh}”）`,
-      },
-      {
-        sentence: `In our class survey, everyone agreed that this idea sounds quite ____.`,
-        zhCue: `语境迁移（表语形容词 · 表“${shortZh}”）`,
-      }
-    );
-  } else if (posBuckets.has('adv')) {
-    altFrames.push(
-      {
-        sentence: `${actor} ____ checks the key notes before starting the evening quiz.`,
-        zhCue: `语境迁移（副词 · 表“${shortZh}”）`,
-      },
-      {
-        sentence: `During the ${day} discussion, ${actor} explained the steps very ____.`,
-        zhCue: `语境迁移（方式/频率副词 · 表“${shortZh}”）`,
-      }
-    );
-  } else if (posBuckets.has('v') && !posBuckets.has('phrase')) {
-    const isPastLemma =
-      word.zh.includes('过去式') ||
-      ['bought', 'taught', 'fought', 'forgot', 'spent'].includes(word.word.toLowerCase());
-    if (isPastLemma) {
-      altFrames.push({
-        sentence: `Last ${day}, ${actor} ____ something useful for the class project.`,
-        zhCue: `语境迁移（过去时动词 · 表“${shortZh}”）`,
-      });
-    } else {
-      altFrames.push(
-        {
-          sentence: `We plan to ____ together during the ${day} English workshop.`,
-          zhCue: `语境迁移（动词原形 · 表“${shortZh}”）`,
-        },
-        {
-          sentence: `Could you help ${actor} ____ this task before five o’clock?`,
-          zhCue: `语境迁移（动词搭配 · 表“${shortZh}”）`,
-        }
+  // Compound-word fallback (e.g. "storm" inside "rainstorm") when an authentic example exists
+  if (!blanked && /^[a-z]{3,}$/i.test(cleanWord) && baseBlank) {
+    const compoundRe = new RegExp(`\\b[a-z]*${escapeRegExp(cleanWord)}[a-z]*\\b`, 'i');
+    if (compoundRe.test(baseBlank)) {
+      baseBlank = baseBlank.replace(
+        new RegExp(`\\b[a-z]*${escapeRegExp(cleanWord)}[a-z]*\\b`, 'gi'),
+        '____'
       );
+      matchedForm = cleanWord;
+      blanked = true;
     }
-  } else if (posBuckets.has('n') && !posBuckets.has('phrase')) {
-    altFrames.push(
-      {
-        sentence: `${actor} wrote down a clear note about the ____ on ${day}.`,
-        zhCue: `语境迁移（名词 · 表“${shortZh}”）`,
-      },
-      {
-        sentence: `In our reading club, we talked a lot about this ____.`,
-        zhCue: `语境迁移（名词语义 · 表“${shortZh}”）`,
-      }
-    );
   }
 
-  // Filter out any synthetic frame that happens to already contain the target word or stem
-  const targetLeakRe = new RegExp(`\\b${escapeRegExp(word.word.trim())}\\b`, 'i');
-  const safeAltFrames = altFrames.filter((f) => !targetLeakRe.test(f.sentence));
+  // Final leak-guard normalization: collapse any legacy underscores to clean `____`
+  baseBlank = baseBlank.replace(/_{3,}/g, '____');
 
-  const allFrames: Array<{ sentence: string; zhCue: string; matchedForm: string }> = [
-    {
-      sentence: variedTextbook.includes('____')
-        ? variedTextbook
-        : `Complete the key clue: ____ (${shortZh})`,
-      zhCue: word.exampleZh || `释义线索：${word.zh}`,
-      matchedForm,
-    },
-    ...safeAltFrames.map((f) => ({ ...f, matchedForm: word.word })),
-  ];
+  // Apply safe name/weekday surface variation while keeping English sentence and Chinese translation aligned
+  const forbidden = new Set<string>([cleanWord, matchedForm]);
+  const mappings = buildSurfaceMappings(baseBlank, safeSeed, forbidden);
+  const variedTextbook = applyMappingsToText(baseBlank, mappings);
 
-  // Pick frame cleanly using seed so subsequent passes rotate through unseen sentence contexts
-  const frameIndex = safeSeed % allFrames.length;
-  const chosen = allFrames[frameIndex];
+  const rawZhCue = (word.exampleZh || '').trim() || (word.zh || '').trim();
+  const syncedZhCue =
+    sanitizeChildCopy(applyMappingsToZh(rawZhCue, mappings)) ||
+    sanitizeChildCopy(word.zh || '') ||
+    '结合完整句意选出正确单词';
+
+  const finalSentence = variedTextbook.includes('____')
+    ? variedTextbook
+    : rawExample
+      ? `${rawExample} (____)`
+      : `____ (${word.zh})`;
+
   return {
-    sentence: chosen.sentence,
-    zhCue: chosen.zhCue,
-    matchedForm: chosen.matchedForm,
-    frameIndex,
+    sentence: finalSentence,
+    zhCue: syncedZhCue,
+    matchedForm: matchedForm || cleanWord,
+    frameIndex: 0,
   };
 }
 
@@ -1511,6 +1730,15 @@ export function selectNextVocabModality(
   return allowed[Math.floor(rng() * allowed.length)] || 'en2zh';
 }
 
+function matchInitialCase(candidate: string, reference: string): string {
+  if (!candidate || !reference) return candidate;
+  const startsUpper = /^[A-Z]/.test(reference) && !/^[A-Z]{2,}/.test(reference);
+  if (startsUpper && /^[a-z]/.test(candidate)) {
+    return candidate[0].toUpperCase() + candidate.slice(1);
+  }
+  return candidate;
+}
+
 function buildMorphQuestionInternal(
   word: VocabWord,
   pool: readonly VocabWord[],
@@ -1518,16 +1746,13 @@ function buildMorphQuestionInternal(
   avoidAnswerIndex?: number
 ): TransferVocabQuestion {
   const lower = word.word.trim().toLowerCase();
-  const rng = mulberry32(seed);
-  const actor =
-    rng() < 0.5
-      ? MALE_NAMES[Math.floor(rng() * MALE_NAMES.length)]
-      : FEMALE_NAMES[Math.floor(rng() * FEMALE_NAMES.length)];
-  const day = WEEKDAYS[Math.floor(rng() * WEEKDAYS.length)];
 
   const curated = CURATED_MORPH_RULES[lower];
   if (curated) {
-    const variedPrompt = applySafeSurfaceVariation(curated.promptTemplate, seed);
+    const cleanTemplate = curated.promptTemplate.replace(/_{3,}/g, '____');
+    const mappings = buildSurfaceMappings(cleanTemplate, seed);
+    const variedPrompt = applyMappingsToText(cleanTemplate, mappings);
+    const syncedZhCue = sanitizeChildCopy(applyMappingsToZh(curated.zhCue, mappings));
     const shuffled = shuffleOptionsBalanced(
       [curated.targetForm, ...curated.distractors],
       0,
@@ -1542,7 +1767,8 @@ function buildMorphQuestionInternal(
       modality: 'morph_form',
       modalityLabel: VOCAB_MODALITY_LABELS.morph_form,
       prompt: `${variedPrompt} (${curated.baseHint})`,
-      subPrompt: `词形变换 · 选出括号词在句中的唯一正确形态（${word.zh}）`,
+      subPrompt: `语境参考：${syncedZhCue}`,
+      passageExcerpt: `${variedPrompt} (${curated.baseHint})`,
       ipa: word.ipa,
       audioText: word.word,
       silentBeforeAnswer: true,
@@ -1556,131 +1782,75 @@ function buildMorphQuestionInternal(
     };
   }
 
-  const posBuckets = resolvePosBuckets(word);
-  const singleAlpha = /^[a-z]+$/i.test(lower) && lower.length >= 3;
+  // Authentic textbook inflection check: if word.example uses a genuinely inflected form
+  // of word.word (e.g. slim -> slimmer, attend -> attended, push-up -> push-ups), test
+  // that exact morphological transformation in its real textbook sentence!
+  const ctx = buildCleanContextBlank(word, seed);
+  const matchedLower = ctx.matchedForm.trim().toLowerCase();
+  if (
+    ctx.sentence.includes('____') &&
+    matchedLower &&
+    matchedLower !== lower &&
+    /^[a-z]+(?:-[a-z]+)?$/.test(lower)
+  ) {
+    const candidatePool = Array.from(
+      new Set([
+        lower,
+        ...expandSingleWordForms(lower.includes('-') ? lower.split('-').pop() || lower : lower).map(
+          (f) => (lower.includes('-') ? `${lower.split('-').slice(0, -1).join('-')}-${f}` : f)
+        ),
+        `${lower}s`,
+        `${lower}ed`,
+        `${lower}ing`,
+      ])
+    )
+      .filter((form) => form.toLowerCase() !== matchedLower)
+      .map((form) => matchInitialCase(form, ctx.matchedForm));
 
-  // Dynamic regular English inflection generator by POS
-  if (singleAlpha && posBuckets.has('v') && !posBuckets.has('modal')) {
-    const s3 = makeRegularThirdPerson(lower);
-    const past = IRREGULAR_STEM_FORMS[lower]?.[0] || makeRegularPast(lower);
-    const ing = makeRegularIng(lower);
-    const askPast = seed % 2 === 0;
-    const correctForm = askPast ? past : s3;
-    const rawOpts = Array.from(new Set([correctForm, lower, askPast ? s3 : past, ing, `${lower}ed`]));
-    const distractors = rawOpts.filter((x) => x !== correctForm).slice(0, 3);
-    while (distractors.length < 3) distractors.push(`${lower}s`);
-    const prompt = askPast
-      ? `Last ${day}, ${actor} ____ the task carefully. (${lower})`
-      : `Every ${day}, ${actor} ____ the task carefully. (${lower})`;
-    const formula = askPast
-      ? `过去时间标志 Last ${day} → 动词 ${lower} 用过去式 ${past}`
-      : `经常性动作 Every ${day} + 第三人称单数 ${actor} → 动词 ${lower} 用三单 ${s3}`;
-    const shuffled = shuffleOptionsBalanced([correctForm, ...distractors], 0, `morph:${word.id}`, {
-      avoidAnswerIndex,
-      seed,
-    });
-    return {
-      id: `tv-morph-${word.id}-${seed}`,
-      wordId: word.id,
-      word: word.word,
-      sector: word.sector,
-      modality: 'morph_form',
-      modalityLabel: VOCAB_MODALITY_LABELS.morph_form,
-      prompt,
-      subPrompt: `词形变换 · 根据时间标志选出动词正确形态（${word.zh}）`,
-      ipa: word.ipa,
-      audioText: word.word,
-      silentBeforeAnswer: true,
-      blindAudio: false,
-      options: shuffled.options,
-      answerIndex: shuffled.answerIndex,
-      correctText: correctForm,
-      explanation: `${formula}｜${word.tip}`,
-      tacticalTip: formula,
-      fingerprint: `vocab:${word.id}:morph_form:${askPast ? 'past' : 's3'}:${day}`,
-    };
+    const uniqueDistractors: string[] = [];
+    const seenOpt = new Set<string>([matchedLower]);
+    for (const cand of candidatePool) {
+      const k = cand.toLowerCase();
+      if (!seenOpt.has(k)) {
+        seenOpt.add(k);
+        uniqueDistractors.push(cand);
+      }
+      if (uniqueDistractors.length >= 3) break;
+    }
+
+    if (uniqueDistractors.length === 3) {
+      const shuffled = shuffleOptionsBalanced(
+        [ctx.matchedForm, ...uniqueDistractors],
+        0,
+        `morph:${word.id}`,
+        { avoidAnswerIndex, seed }
+      );
+      const cleanTip = sanitizeChildCopy(word.tip);
+      return {
+        id: `tv-morph-${word.id}-${seed}`,
+        wordId: word.id,
+        word: word.word,
+        sector: word.sector,
+        modality: 'morph_form',
+        modalityLabel: VOCAB_MODALITY_LABELS.morph_form,
+        prompt: `${ctx.sentence} (${word.word})`,
+        subPrompt: `语境参考：${ctx.zhCue}`,
+        passageExcerpt: `${ctx.sentence} (${word.word})`,
+        ipa: word.ipa,
+        audioText: word.word,
+        silentBeforeAnswer: true,
+        blindAudio: false,
+        options: shuffled.options,
+        answerIndex: shuffled.answerIndex,
+        correctText: ctx.matchedForm,
+        explanation: `完整例句：${word.example}（${ctx.zhCue}）｜原词 ${word.word} → 句中形态 ${ctx.matchedForm}｜${cleanTip}`,
+        tacticalTip: cleanTip || `结合句意与语法结构确定 ${word.word} 的正确词形`,
+        fingerprint: `vocab:${word.id}:morph_form:${matchedLower}`,
+      };
+    }
   }
 
-  if (singleAlpha && posBuckets.has('adj')) {
-    const isLong = lower.length >= 7;
-    const comp = isLong
-      ? `more ${lower}`
-      : lower.endsWith('y')
-        ? `${lower.slice(0, -1)}ier`
-        : lower.endsWith('e')
-          ? `${lower}r`
-          : `${lower}er`;
-    const sup = isLong
-      ? `most ${lower}`
-      : lower.endsWith('y')
-        ? `${lower.slice(0, -1)}iest`
-        : lower.endsWith('e')
-          ? `${lower}st`
-          : `${lower}est`;
-    const wrongTrap = isLong ? `${lower}er` : `more ${lower}`;
-    const shuffled = shuffleOptionsBalanced([comp, lower, sup, wrongTrap], 0, `morph:${word.id}`, {
-      avoidAnswerIndex,
-      seed,
-    });
-    const formula = isLong
-      ? `多音节形容词 + than 比较级：加 more → ${comp}（不能直接加 -er）`
-      : `短音节形容词 + than 比较级：变为 ${comp}（不能用 more + 原级）`;
-    return {
-      id: `tv-morph-${word.id}-${seed}`,
-      wordId: word.id,
-      word: word.word,
-      sector: word.sector,
-      modality: 'morph_form',
-      modalityLabel: VOCAB_MODALITY_LABELS.morph_form,
-      prompt: `Compared with last week, ${actor}’s plan looks much ____ than before. (${lower})`,
-      subPrompt: `词形变换 · 根据标志词 than 选出正确比较级（${word.zh}）`,
-      ipa: word.ipa,
-      audioText: word.word,
-      silentBeforeAnswer: true,
-      blindAudio: false,
-      options: shuffled.options,
-      answerIndex: shuffled.answerIndex,
-      correctText: comp,
-      explanation: `${formula}｜${word.word}（${word.zh}）`,
-      tacticalTip: formula,
-      fingerprint: `vocab:${word.id}:morph_form:comp:${actor}`,
-    };
-  }
-
-  if (singleAlpha && posBuckets.has('n') && !word.tip.includes('不可数')) {
-    const plural = makeRegularPlural(lower);
-    const wrong1 = plural.endsWith('ies') ? `${lower}s` : `${lower}es`;
-    const wrong2 = `${lower}’s`;
-    const rawOpts = Array.from(new Set([plural, lower, wrong1, wrong2, `${lower}ing`]));
-    const distractors = rawOpts.filter((x) => x !== plural).slice(0, 3);
-    const shuffled = shuffleOptionsBalanced([plural, ...distractors], 0, `morph:${word.id}`, {
-      avoidAnswerIndex,
-      seed,
-    });
-    const formula = `数词 three 修饰可数名词复数 → ${lower} 变为 ${plural}`;
-    return {
-      id: `tv-morph-${word.id}-${seed}`,
-      wordId: word.id,
-      word: word.word,
-      sector: word.sector,
-      modality: 'morph_form',
-      modalityLabel: VOCAB_MODALITY_LABELS.morph_form,
-      prompt: `${actor} noticed three ____ in the picture on ${day}. (${lower})`,
-      subPrompt: `词形变换 · 根据数量线索 three 选出正确名词形态（${word.zh}）`,
-      ipa: word.ipa,
-      audioText: word.word,
-      silentBeforeAnswer: true,
-      blindAudio: false,
-      options: shuffled.options,
-      answerIndex: shuffled.answerIndex,
-      correctText: plural,
-      explanation: `${formula}｜${word.word}（${word.zh}）· ${word.tip}`,
-      tacticalTip: formula,
-      fingerprint: `vocab:${word.id}:morph_form:pl:${actor}`,
-    };
-  }
-
-  // Fallback for prepositions / conjunctions / phrases / uncountable nouns: contextual collocation transfer
+  // Otherwise use authentic textbook contextual cloze (never nonsensical synthetic Mad-Libs!)
   return buildContextClozeInternal(word, pool, seed, avoidAnswerIndex, 'morph_form');
 }
 
@@ -1697,7 +1867,7 @@ function buildUsageJudgeInternal(
 
   let correctSent = applySafeSurfaceVariation(word.example, seed);
   let wrongSents: [string, string, string];
-  let ruleFormula = word.tip;
+  let ruleFormula = sanitizeChildCopy(word.tip);
 
   if (lower === 'because') {
     correctSent = `${male} stayed at home on ${day} because it rained heavily.`;
@@ -1734,7 +1904,7 @@ function buildUsageJudgeInternal(
       `${male} didn’t found ${targetPhrase} during the trip.`,
       `${female} find ${targetPhrase} yesterday afternoon.`,
     ];
-    ruleFormula = `高频考点：形容词修饰复合不定代词必须后置（${targetPhrase}），且助动词 didn’t 后动词用原形！`;
+    ruleFormula = `核心规则：形容词修饰复合不定代词必须后置（${targetPhrase}），且助动词 didn’t 后动词用原形！`;
   } else if (lower === 'practice' || lower === 'spend') {
     correctSent =
       lower === 'practice'
@@ -1818,11 +1988,17 @@ function buildContextClozeInternal(
     seed,
   });
   const answerToken = ctx.matchedForm || word.word;
-  const rawOptions = [answerToken, ...distractors.map((d) => d.word)];
+  const shouldCapitalizeDistractors =
+    ctx.sentence.startsWith('____') && /^[A-Z]/.test(answerToken);
+  const distractorTokens = distractors.map((d) =>
+    shouldCapitalizeDistractors ? matchInitialCase(d.word, answerToken) : d.word
+  );
+  const rawOptions = [answerToken, ...distractorTokens];
   const shuffled = shuffleOptionsBalanced(rawOptions, 0, `ctx:${word.id}`, {
     avoidAnswerIndex,
     seed,
   });
+  const cleanTip = sanitizeChildCopy(word.tip);
 
   return {
     id: `tv-ctx-${word.id}-${seed}`,
@@ -1832,7 +2008,7 @@ function buildContextClozeInternal(
     modality: modalityOverride,
     modalityLabel: VOCAB_MODALITY_LABELS[modalityOverride],
     prompt: ctx.sentence,
-    subPrompt: `语境填词 · ${word.pos} · ${ctx.zhCue}`,
+    subPrompt: `语境参考：${ctx.zhCue}`,
     passageExcerpt: ctx.sentence,
     ipa: word.ipa,
     audioText: word.word,
@@ -1841,8 +2017,8 @@ function buildContextClozeInternal(
     options: shuffled.options,
     answerIndex: shuffled.answerIndex,
     correctText: answerToken,
-    explanation: `完整例句：${word.example}（${word.exampleZh}）｜${word.tip}`,
-    tacticalTip: word.tip,
+    explanation: `完整例句：${word.example}（${ctx.zhCue}）｜${cleanTip}`,
+    tacticalTip: cleanTip,
     fingerprint: `vocab:${word.id}:${modalityOverride}:f${ctx.frameIndex}`,
   };
 }
@@ -1911,6 +2087,7 @@ export function buildTransferVocabQuestion(
       avoidAnswerIndex: opts?.avoidAnswerIndex,
       seed,
     });
+    const cleanTip = sanitizeChildCopy(word.tip);
     return {
       id: `tv-aud-${word.id}-${seed}`,
       wordId: word.id,
@@ -1918,7 +2095,7 @@ export function buildTransferVocabQuestion(
       sector: word.sector,
       modality: 'audio_only',
       modalityLabel: VOCAB_MODALITY_LABELS.audio_only,
-      prompt: '🔊 听声辨词 · 点击喇叭重听后锁定目标',
+      prompt: '听声辨词 · 点击喇叭重听后锁定目标',
       subPrompt: askEnglishSpelling
         ? `盲听破译 · ${word.pos} · 选出你听到的正确英文单词`
         : `盲听破译 · ${word.pos} · 选出你听到的中文释义`,
@@ -1929,8 +2106,8 @@ export function buildTransferVocabQuestion(
       options: shuffled.options,
       answerIndex: shuffled.answerIndex,
       correctText,
-      explanation: `${word.word} ${word.ipa}（${word.pos} ${word.zh}）｜${word.tip}`,
-      tacticalTip: word.tip,
+      explanation: `${word.word} ${word.ipa}（${word.pos} ${word.zh}）｜${cleanTip}`,
+      tacticalTip: cleanTip,
       fingerprint: `vocab:${word.id}:audio_only:${askEnglishSpelling ? 'en' : 'zh'}`,
     };
   }

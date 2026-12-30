@@ -408,6 +408,7 @@ interface TargetRig3D {
   lastRenderedKey: string;
   resetTimer: number;
   baseX: number;
+  lockProgress: number;
 }
 
 interface ArmorPetal3D {
@@ -573,8 +574,9 @@ function createHeadshotGongTexture(): THREE.CanvasTexture {
 }
 
 /**
- * Delta Force matte ballistic dark-slate stencil target display
- * (zero glowing neon cyan arcade borders, razor-sharp warm-ivory word contrast).
+ * Delta Force matte ballistic tungsten-obsidian stencil target display
+ * (high-contrast typography with crisp drop-shadow, large [1]-[4] hotkey plate,
+ * and smooth animated tactical lock-on brackets on hover).
  */
 function paintTargetPlate(
   rig: TargetRig3D,
@@ -583,82 +585,90 @@ function paintTargetPlate(
   hovered: boolean,
   hoverHead: boolean,
   status: 'normal' | 'hit' | 'miss' | 'lobby' | 'emp',
-  accentHex: string
+  accentHex: string,
+  lockProgress = 0
 ) {
-  const key = `${word}|${hotkey}|${hovered ? 1 : 0}|${hoverHead ? 1 : 0}|${status}|${accentHex}`;
+  const lockStep = Math.round(Math.max(0, Math.min(1, lockProgress)) * 12);
+  const key = `${word}|${hotkey}|${hovered ? 1 : 0}|${hoverHead ? 1 : 0}|${lockStep}|${status}|${accentHex}`;
   if (rig.lastRenderedKey === key) return;
   rig.lastRenderedKey = key;
 
   const { ctx, canvas } = rig;
   const w = canvas.width;
   const h = canvas.height;
+  const lockT = lockStep / 12;
+  const isLocked = hovered || hoverHead;
 
   ctx.clearRect(0, 0, w, h);
 
-  // Matte ballistic charcoal-slate surface
+  // Deep matte tungsten-obsidian ballistic backing for maximum contrast across bright & dark maps
   const bg = ctx.createLinearGradient(0, 0, 0, h);
   if (status === 'hit') {
-    bg.addColorStop(0, '#122921');
-    bg.addColorStop(1, '#0b1a15');
+    bg.addColorStop(0, '#0f2a20');
+    bg.addColorStop(1, '#081813');
   } else if (status === 'miss') {
-    bg.addColorStop(0, '#301417');
-    bg.addColorStop(1, '#1d0b0d');
+    bg.addColorStop(0, '#311318');
+    bg.addColorStop(1, '#1c0a0d');
   } else if (status === 'emp') {
-    bg.addColorStop(0, '#141e26');
-    bg.addColorStop(1, '#0d141a');
-  } else if (hovered) {
-    bg.addColorStop(0, '#1c232a');
-    bg.addColorStop(1, '#12171d');
+    bg.addColorStop(0, '#131d25');
+    bg.addColorStop(1, '#0b1117');
+  } else if (isLocked) {
+    bg.addColorStop(0, '#1c2430');
+    bg.addColorStop(1, '#0e131a');
   } else {
-    bg.addColorStop(0, '#151a20');
-    bg.addColorStop(1, '#0e1216');
+    bg.addColorStop(0, '#131820');
+    bg.addColorStop(1, '#090d12');
   }
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, w, h);
 
+  // Top CNC metallic specular rim
+  ctx.fillStyle = isLocked ? 'rgba(255, 227, 148, 0.22)' : 'rgba(255, 255, 255, 0.08)';
+  ctx.fillRect(6, 6, w - 12, 2);
+
   // Subtle brushed dark steel micro-texture lines
-  ctx.fillStyle = 'rgba(215, 224, 232, 0.025)';
-  for (let y = 58; y < h - 12; y += 8) {
+  ctx.fillStyle = 'rgba(220, 230, 242, 0.024)';
+  for (let y = 66; y < h - 12; y += 8) {
     ctx.fillRect(14, y, w - 28, 1);
   }
 
   // Understated ballistic silhouette crosshair guide
-  ctx.strokeStyle = 'rgba(155, 168, 178, 0.08)';
+  ctx.strokeStyle = isLocked ? 'rgba(226, 169, 59, 0.14)' : 'rgba(155, 168, 178, 0.08)';
   ctx.lineWidth = 1.5;
   ctx.beginPath();
-  ctx.moveTo(w / 2, 62);
-  ctx.lineTo(w / 2, h - 16);
-  ctx.moveTo(22, h * 0.62);
-  ctx.lineTo(w - 22, h * 0.62);
+  ctx.moveTo(w / 2, 68);
+  ctx.lineTo(w / 2, h - 18);
+  ctx.moveTo(24, h * 0.64);
+  ctx.lineTo(w - 24, h * 0.64);
   ctx.stroke();
 
-  // Razor-thin matte steel/olive bevel frame (zero neon arcade glow!)
+  // Outer matte steel / gold / emerald bevel frame
   const borderCol =
     status === 'hit'
-      ? '#34a878'
+      ? '#2ec486'
       : status === 'miss'
-        ? '#c9545c'
+        ? '#d95362'
         : status === 'emp'
-          ? '#6f8596'
-          : hoverHead || hovered
-            ? '#d4a24c'
-            : '#4a555e';
+          ? '#64798a'
+          : isLocked
+            ? '#e2a93b'
+            : '#475361';
   ctx.strokeStyle = borderCol;
-  ctx.lineWidth = hovered ? 4 : 3;
+  ctx.lineWidth = isLocked ? 4.5 : 3;
   ctx.strokeRect(5, 5, w - 10, h - 10);
 
-  // Compact precision corner L-brackets
+  // Outer precision corner L-brackets
   const bracketCol =
     status === 'hit'
-      ? '#4ec493'
+      ? '#6ee7b7'
       : status === 'miss'
-        ? '#df6c74'
-        : hovered || hoverHead
-          ? '#e2b86b'
-          : '#7b8a82';
+        ? '#f87171'
+        : isLocked
+          ? '#ffe394'
+          : '#8494a3';
   ctx.strokeStyle = bracketCol;
-  ctx.lineWidth = 4;
-  const br = 20;
+  ctx.lineWidth = 4.5;
+  const br = 22;
   ctx.beginPath();
   ctx.moveTo(5, 5 + br); ctx.lineTo(5, 5); ctx.lineTo(5 + br, 5);
   ctx.moveTo(w - 5 - br, 5); ctx.lineTo(w - 5, 5); ctx.lineTo(w - 5, 5 + br);
@@ -667,41 +677,68 @@ function paintTargetPlate(
   ctx.stroke();
 
   // Matte steel stencil header strip
+  const headerH = 54;
   ctx.fillStyle =
     status === 'hit'
-      ? 'rgba(52, 168, 120, 0.16)'
+      ? 'rgba(46, 196, 134, 0.16)'
       : status === 'miss'
-        ? 'rgba(201, 84, 92, 0.2)'
-        : hoverHead || hovered
-          ? 'rgba(212, 162, 76, 0.16)'
-          : 'rgba(28, 34, 41, 0.94)';
-  ctx.fillRect(9, 9, w - 18, 46);
-  ctx.fillStyle = 'rgba(130, 145, 158, 0.24)';
-  ctx.fillRect(9, 55, w - 18, 1.5);
+        ? 'rgba(217, 83, 98, 0.22)'
+        : isLocked
+          ? 'rgba(226, 169, 59, 0.16)'
+          : 'rgba(22, 28, 37, 0.96)';
+  ctx.fillRect(9, 9, w - 18, headerH);
+  ctx.fillStyle = isLocked ? 'rgba(226, 169, 59, 0.42)' : 'rgba(130, 145, 162, 0.24)';
+  ctx.fillRect(9, 9 + headerH, w - 18, 1.5);
 
-  // Stencil callsign (SEC-01 // TARGET)
-  ctx.fillStyle = hovered || hoverHead ? '#e5c176' : '#b8c2cb';
-  ctx.font = '800 22px "JetBrains Mono", monospace';
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'middle';
-  const callsign = status === 'lobby' ? `SEC-0${hotkey} // TARGET` : `[${hotkey}] SEC-0${hotkey}`;
-  ctx.fillText(callsign, 22, 33);
+  // Larger, unmistakable machined hotkey badge ([1]..[4])
+  const badgeX = 16;
+  const badgeY = 15;
+  const badgeW = 68;
+  const badgeH = 42;
+  ctx.fillStyle =
+    status === 'hit'
+      ? '#2ec486'
+      : status === 'miss'
+        ? '#c94a58'
+        : isLocked
+          ? '#e2a93b'
+          : '#0b1016';
+  ctx.fillRect(badgeX, badgeY, badgeW, badgeH);
+  ctx.strokeStyle =
+    status === 'hit'
+      ? '#86efac'
+      : isLocked
+        ? '#ffe394'
+        : 'rgba(203, 213, 225, 0.45)';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(badgeX, badgeY, badgeW, badgeH);
 
   ctx.fillStyle =
+    status === 'hit' || isLocked ? '#090d12' : '#f8fafc';
+  ctx.font = '900 26px "JetBrains Mono", monospace';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(`[${hotkey}]`, badgeX + badgeW / 2, badgeY + badgeH / 2 + 1);
+
+  // Subtle lane stencil callsign next to hotkey badge
+  ctx.fillStyle = isLocked ? '#ffe394' : '#9aa8b8';
+  ctx.font = '800 18px "JetBrains Mono", monospace';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(`SEC-0${hotkey}`, badgeX + badgeW + 14, badgeY + badgeH / 2 + 1);
+
+  // Status indicator (right side of header strip)
+  const statusColor =
     status === 'hit'
       ? '#6ee7b7'
       : status === 'miss'
-        ? '#f5a3a9'
+        ? '#fca5a5'
         : status === 'emp'
-          ? '#9cb0c0'
-          : hoverHead
-            ? '#e5c176'
-            : hovered
-              ? '#e5c176'
-              : '#84929e';
-  ctx.font = '700 18px "JetBrains Mono", monospace';
-  ctx.textAlign = 'right';
-  ctx.fillText(
+          ? '#94a3b8'
+          : isLocked
+            ? '#ffe394'
+            : '#8d9cae';
+  const statusText =
     status === 'hit'
       ? 'CLEARED'
       : status === 'miss'
@@ -714,23 +751,71 @@ function paintTargetPlate(
               ? 'LOCKED'
               : status === 'lobby'
                 ? 'ARMED'
-                : 'READY',
-    w - 22,
-    33
-  );
+                : 'READY';
+  ctx.fillStyle = statusColor;
+  ctx.font = '800 18px "JetBrains Mono", monospace';
+  ctx.textAlign = 'right';
+  ctx.fillText(statusText, w - 20, badgeY + badgeH / 2 + 1);
 
-  // Crisp high-contrast warm-ivory English or Chinese target text
+  // Animated inner tactical target-lock brackets cinching inward around word on hover
+  if (lockT > 0.02 && status !== 'emp') {
+    const padX = 34 - lockT * 14;
+    const topY = 82 - lockT * 8;
+    const botY = h - 24 + lockT * 6;
+    const arm = 18 + lockT * 8;
+    ctx.save();
+    ctx.globalAlpha = Math.min(1, 0.25 + lockT * 0.75);
+    ctx.strokeStyle = hoverHead ? '#fde68a' : '#e2a93b';
+    ctx.lineWidth = 3.5;
+    ctx.beginPath();
+    // Top-left inner lock bracket
+    ctx.moveTo(padX, topY + arm); ctx.lineTo(padX, topY); ctx.lineTo(padX + arm, topY);
+    // Top-right inner lock bracket
+    ctx.moveTo(w - padX - arm, topY); ctx.lineTo(w - padX, topY); ctx.lineTo(w - padX, topY + arm);
+    // Bottom-left inner lock bracket
+    ctx.moveTo(padX, botY - arm); ctx.lineTo(padX, botY); ctx.lineTo(padX + arm, botY);
+    // Bottom-right inner lock bracket
+    ctx.moveTo(w - padX - arm, botY); ctx.lineTo(w - padX, botY); ctx.lineTo(w - padX, botY - arm);
+    // Center left & right aim-lock ticks
+    const midY = (topY + botY) * 0.5;
+    ctx.moveTo(padX - 6, midY); ctx.lineTo(padX + 8, midY);
+    ctx.moveTo(w - padX - 8, midY); ctx.lineTo(w - padX + 6, midY);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Maximum-contrast word ink with crisp drop-shadow & hairline dark outline
   const isCjk = /[\u4e00-\u9fff]/.test(word);
+  const wordInk =
+    status === 'emp'
+      ? 'rgba(156, 176, 192, 0.44)'
+      : status === 'hit'
+        ? '#6ee7b7'
+        : status === 'miss'
+          ? '#fca5a5'
+          : isLocked
+            ? '#ffe394'
+            : '#f8fafc';
+
+  ctx.save();
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillStyle =
-    status === 'emp'
-      ? 'rgba(156, 176, 192, 0.42)'
-      : status === 'hit'
-        ? '#b8f3da'
-        : status === 'miss'
-          ? '#f6ccd0'
-          : '#f3efe6';
+  ctx.fillStyle = wordInk;
+  ctx.strokeStyle = 'rgba(5, 8, 13, 0.82)';
+  ctx.lineWidth = 4;
+  ctx.lineJoin = 'round';
+  ctx.shadowColor =
+    status === 'hit'
+      ? 'rgba(16, 185, 129, 0.36)'
+      : isLocked
+        ? 'rgba(0, 0, 0, 0.94)'
+        : 'rgba(0, 0, 0, 0.86)';
+  ctx.shadowBlur = isLocked ? 12 : 7;
+  ctx.shadowOffsetX = 0;
+  ctx.shadowOffsetY = 3;
+
+  const textCenterY = h * 0.64;
+  const maxTextW = w - 50;
 
   if (isCjk) {
     const cleanZh = word.trim();
@@ -741,26 +826,32 @@ function paintTargetPlate(
         : cleanZh.length > 7
           ? [cleanZh.slice(0, Math.ceil(cleanZh.length / 2)), cleanZh.slice(Math.ceil(cleanZh.length / 2))]
           : [cleanZh];
-    const zhSize = lines.length > 1 ? 48 : cleanZh.length > 5 ? 56 : 68;
+    const zhSize = lines.length > 1 ? 48 : cleanZh.length > 5 ? 58 : 70;
     ctx.font = `900 ${zhSize}px "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif`;
     if (lines.length === 1) {
-      ctx.fillText(lines[0], w / 2, h * 0.63, w - 52);
+      ctx.strokeText(lines[0], w / 2, textCenterY, maxTextW);
+      ctx.fillText(lines[0], w / 2, textCenterY, maxTextW);
     } else {
-      ctx.fillText(lines[0], w / 2, h * 0.52, w - 52);
-      ctx.fillText(lines[1], w / 2, h * 0.76, w - 52);
+      ctx.strokeText(lines[0], w / 2, h * 0.53, maxTextW);
+      ctx.fillText(lines[0], w / 2, h * 0.53, maxTextW);
+      ctx.strokeText(lines[1], w / 2, h * 0.77, maxTextW);
+      ctx.fillText(lines[1], w / 2, h * 0.77, maxTextW);
     }
   } else {
-    const fontSize = word.length > 13 ? 46 : word.length > 10 ? 56 : word.length > 7 ? 68 : 80;
+    const fontSize =
+      word.length > 14 ? 48 : word.length > 11 ? 56 : word.length > 8 ? 66 : word.length > 5 ? 76 : 84;
     ctx.font = `900 ${fontSize}px "Inter", "JetBrains Mono", sans-serif`;
-    ctx.fillText(word, w / 2, h * 0.63, w - 52);
+    ctx.strokeText(word, w / 2, textCenterY, maxTextW);
+    ctx.fillText(word, w / 2, textCenterY, maxTextW);
   }
+  ctx.restore();
 
   if (status === 'emp') {
     ctx.strokeStyle = '#7b94a8';
     ctx.lineWidth = 5;
     ctx.beginPath();
-    ctx.moveTo(48, h * 0.63);
-    ctx.lineTo(w - 48, h * 0.63);
+    ctx.moveTo(48, textCenterY);
+    ctx.lineTo(w - 48, textCenterY);
     ctx.stroke();
   }
 
@@ -1496,8 +1587,9 @@ export function TacticalRange3D({
         lastRenderedKey: '',
         resetTimer: 0,
         baseX: laneXs[i],
+        lockProgress: 0,
       };
-      paintTargetPlate(rig, `TARGET 0${i + 1}`, i + 1, false, false, 'lobby', '#f59e0b');
+      paintTargetPlate(rig, `TARGET 0${i + 1}`, i + 1, false, false, 'lobby', '#f59e0b', 0);
       targetRigs.push(rig);
     }
 
@@ -3277,15 +3369,21 @@ export function TacticalRange3D({
                   ? 'lobby'
                   : 'normal';
 
+          const isHovered = hoveredTargetIdx === i;
+          const wantLock = isHovered ? 1 : 0;
+          rig.lockProgress += (wantLock - rig.lockProgress) * Math.min(1, rawDt * 14);
+          if (Math.abs(wantLock - rig.lockProgress) < 0.015) rig.lockProgress = wantLock;
+
           const displayWord = labelObj?.word?.trim() || `TARGET 0${i + 1}`;
           paintTargetPlate(
             rig,
             displayWord,
             i + 1,
-            hoveredTargetIdx === i,
-            hoveredTargetIdx === i && hoveredIsHead,
+            isHovered,
+            isHovered && hoveredIsHead,
             status,
-            st.weapon.accentColor
+            st.weapon.accentColor,
+            rig.lockProgress
           );
         }
       }

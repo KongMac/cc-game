@@ -375,68 +375,39 @@ export function LoginGate({
   };
 
   return (
-    <div
-      style={{
-        minHeight: '100vh',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: 'max(16px, env(safe-area-inset-top)) 14px max(20px, env(safe-area-inset-bottom))',
-        position: 'relative',
-        overflowX: 'hidden',
-      }}
-    >
+    <div className="login-gate-shell">
       <img
         src="./assets/tactical-valley.jpg"
         alt="Tactical Valley"
-        style={{
-          position: 'fixed',
-          inset: 0,
-          width: '100%',
-          height: '100%',
-          objectFit: 'cover',
-          filter: 'brightness(0.28) contrast(1.08)',
-          zIndex: 0,
-        }}
+        className="login-hero-bg"
       />
+      <div className="login-hero-scrim" aria-hidden="true" />
+      <div className="login-viewport-frame" aria-hidden="true">
+        <span className="login-frame-tag top-left">
+          {mpLearning ? 'STARLEX // STUDIO NODE' : 'APEX NEXUS // TACTICAL ENTRY'}
+        </span>
+        <span className="login-frame-tag top-right">CLOUD VAULT · READY</span>
+      </div>
 
-      <div
-        className="panel login-hero-card"
-        style={{
-          position: 'relative',
-          zIndex: 2,
-          width: '100%',
-        }}
-      >
+      <div className="login-hero-card">
         <div className="login-hero-grid">
-          {/* LEFT COLUMN: Brand Editorial Hero & Dual-Universe Selector */}
+          {/* LEFT COLUMN: AAA Game Title Stage & Dual-Universe Selector */}
           <div className="login-hero-brand">
-            <div style={{ display: 'flex', alignItems: 'center', gap: 14, marginBottom: 16 }}>
-              <img
-                src="./assets/operator-avatar.jpg"
-                alt="Operator"
-                style={{
-                  width: 52,
-                  height: 52,
-                  borderRadius: 12,
-                  objectFit: 'cover',
-                  border: '1px solid var(--border-strong)',
-                  flexShrink: 0,
-                }}
-              />
+            <div className="login-title-lockup">
+              <div className="login-emblem-frame">
+                <img
+                  src="./assets/operator-avatar.jpg"
+                  alt="Operator"
+                  className="login-emblem-img"
+                />
+              </div>
               <div style={{ minWidth: 0 }}>
                 <div
-                  style={{
-                    fontFamily: 'var(--font-mono)',
-                    fontSize: 10.5,
-                    color: selectedUniverse === 'starlight' ? '#E598AE' : '#E2B86B',
-                    letterSpacing: '0.1em',
-                    fontWeight: 700,
-                  }}
+                  className={`login-eyebrow ${selectedUniverse === 'starlight' ? 'is-starlight' : ''}`}
                 >
-                  {mpLearning ? 'STARLIGHT LEXICON TOOLKIT' : 'APEX LEXICON · DUAL UNIVERSE'}
+                  {mpLearning ? 'STARLIGHT LEXICON TOOLKIT' : 'APEX NEXUS · 五科全境战术终端'}
                 </div>
-                <h1 style={{ fontSize: 22, marginTop: 2, letterSpacing: '-0.01em' }}>
+                <h1 className="login-display-title">
                   {selectedUniverse === 'starlight'
                     ? mpLearning
                       ? '星穹手账 · 英语梦想馆'
@@ -445,7 +416,7 @@ export function LoginGate({
                       ? '星穹词域助手 · 科幻星能词境'
                       : '苍穹行动 · 智域突围'}
                 </h1>
-                <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 2 }}>
+                <div className="login-display-sub">
                   {mpLearning
                     ? '情景词汇记忆与听说训练工具 · 双主题进度互通'
                     : '英语、数学、物理、历史、语文 · 登录后跨设备同步进度'}
@@ -453,79 +424,89 @@ export function LoginGate({
               </div>
             </div>
 
-            {/* Sleek 2-Card Dual-Universe Picker (0 Emoji, 90/8/2 Matte Carbon vs Warm Silk) */}
-            <div
-              className="universe-picker-grid"
-              role="radiogroup"
-              aria-label="选择学习主题"
-              style={{ marginBottom: 14 }}
-            >
-              <button
-                id="btn-pick-universe-tactical"
-                type="button"
-                role="radio"
-                aria-checked={selectedUniverse === 'tactical'}
-                className={`universe-picker-card tactical ${selectedUniverse === 'tactical' ? 'active' : ''}`}
-                onClick={() => {
-                  SFX.click();
-                  setThemeChosen(true);
-                  setSelectedUniverse('tactical');
-                }}
-              >
-                <strong
-                  style={{
-                    fontSize: 13.5,
-                    color: '#F0CF8E',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 6,
-                  }}
-                >
-                  <IconBolt size={14} color="#E2B86B" />
-                  <span>{mpLearning ? '星穹词境 · 科幻解码' : '苍穹行动 · 智域突围'}</span>
-                </strong>
-                <span style={{ fontSize: 11.5, color: '#9AA6B8', textAlign: 'left', lineHeight: 1.4 }}>
-                  {mpLearning
-                    ? '科幻星能词阵 · 5 大星域 · 典藏图鉴铸造'
-                    : '3D 英语靶场 · 数理文史闯关 · 8 张地图'}
-                </span>
-              </button>
-
-              <button
-                id="btn-pick-universe-starlight"
-                type="button"
-                role="radio"
-                aria-checked={selectedUniverse === 'starlight'}
-                className={`universe-picker-card starlight ${selectedUniverse === 'starlight' ? 'active' : ''}`}
-                onClick={() => {
-                  SFX.click();
-                  setThemeChosen(true);
-                  setSelectedUniverse('starlight');
-                }}
-              >
-                <strong
-                  style={{
-                    fontSize: 13.5,
-                    color: '#F5C4D4',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 6,
-                  }}
-                >
-                  <IconStarlight size={14} color="#E598AE" />
-                  <span>{mpLearning ? '星穹手账 · 英语梦想馆' : '星穹手账 · 时尚学院'}</span>
-                </strong>
-                <span style={{ fontSize: 11.5, color: '#C9B5D6', textAlign: 'left', lineHeight: 1.4 }}>
-                  {mpLearning
-                    ? '3D 梦想咖啡馆 · 萌宠明信片 · 情景听说'
-                    : '女生治愈向 · 3D 咖啡馆 · 高定换装 · 萌宠痛包'}
-                </span>
-              </button>
+            {/* Concise 3-Item Tactical Capability Spec Strip */}
+            <div className="login-capability-bar" aria-label="核心能力概览">
+              <div className="login-capability-item">
+                <span className="login-capability-idx">01</span>
+                <div className="login-capability-copy">
+                  <strong>{mpLearning ? '3D 情景词境' : '3D 实景靶场'}</strong>
+                  <span>{mpLearning ? '五维听读联动' : '8 战区 · 8 天气 · 6 载具'}</span>
+                </div>
+              </div>
+              <div className="login-capability-item">
+                <span className="login-capability-idx">02</span>
+                <div className="login-capability-copy">
+                  <strong>{mpLearning ? '防死记微训' : '五科防作弊演练'}</strong>
+                  <span>{mpLearning ? '语境盲听双核' : '英 / 数 / 理 / 语 / 史'}</span>
+                </div>
+              </div>
+              <div className="login-capability-item">
+                <span className="login-capability-idx">03</span>
+                <div className="login-capability-copy">
+                  <strong>{mpLearning ? '云端学习档案' : '云端战备档案'}</strong>
+                  <span>跨设备实时同步</span>
+                </div>
+              </div>
             </div>
 
-            {/* Subtle Low-Key Secondary Utility Row (Never Competes with Main CTA!) */}
-            {onSwitchToGlobal && !mpFreeReview && (
-              <div className="login-aux-grid">
+            {/* World Selector: Brushed Tactical Gold vs Champagne-Rose Titanium (Zero Purple) */}
+            <div className="login-world-block">
+              <div className="login-section-kicker">WORLD SELECT · 选择进入主题</div>
+              <div
+                className="universe-picker-grid"
+                role="radiogroup"
+                aria-label="选择学习主题"
+              >
+                <button
+                  id="btn-pick-universe-tactical"
+                  type="button"
+                  role="radio"
+                  aria-checked={selectedUniverse === 'tactical'}
+                  className={`universe-picker-card tactical ${selectedUniverse === 'tactical' ? 'active' : ''}`}
+                  onClick={() => {
+                    SFX.click();
+                    setThemeChosen(true);
+                    setSelectedUniverse('tactical');
+                  }}
+                >
+                  <strong className="universe-card-title tactical">
+                    <IconBolt size={14} color="#E2A93B" />
+                    <span>{mpLearning ? '星穹词境 · 科幻解码' : '苍穹行动 · 智域突围'}</span>
+                  </strong>
+                  <span className="universe-card-desc">
+                    {mpLearning
+                      ? '科幻星能词阵 · 5 大星域 · 典藏图鉴铸造'
+                      : '3D 英语靶场 · 数理文史闯关 · 8 张地图'}
+                  </span>
+                </button>
+
+                <button
+                  id="btn-pick-universe-starlight"
+                  type="button"
+                  role="radio"
+                  aria-checked={selectedUniverse === 'starlight'}
+                  className={`universe-picker-card starlight ${selectedUniverse === 'starlight' ? 'active' : ''}`}
+                  onClick={() => {
+                    SFX.click();
+                    setThemeChosen(true);
+                    setSelectedUniverse('starlight');
+                  }}
+                >
+                  <strong className="universe-card-title starlight">
+                    <IconStarlight size={14} color="#E8C6AB" />
+                    <span>{mpLearning ? '星穹手账 · 英语梦想馆' : '星穹手账 · 时尚学院'}</span>
+                  </strong>
+                  <span className="universe-card-desc starlight">
+                    {mpLearning
+                      ? '3D 梦想咖啡馆 · 萌宠明信片 · 情景听说'
+                      : '女生治愈向 · 3D 咖啡馆 · 高定换装 · 萌宠痛包'}
+                  </span>
+                </button>
+              </div>
+            </div>
+
+            <div className="login-brand-footer">
+              {onSwitchToGlobal && !mpFreeReview && (
                 <button
                   id="btn-switch-to-global"
                   type="button"
@@ -538,19 +519,18 @@ export function LoginGate({
                   <IconGlobe size={14} />
                   <span>海外版 Global (EN/JA/KO/TW)</span>
                 </button>
-              </div>
-            )}
+              )}
 
-            <div className="login-brand-disclaimer">
-              {mpLearning
-                ? '本应用为独立研发的英语情景词汇记忆与听说训练工具，全部例句与互动内容均为原创设计。'
-                : '本应用为独立研发的五科学习辅助工具，与各教材出版机构无官方授权或从属关系；全部例句与专项练习均为原创及改编内容。'}
+              <div className="login-brand-disclaimer">
+                {mpLearning
+                  ? '本应用为独立研发的英语情景词汇记忆与听说训练工具，全部例句与互动内容均为原创设计。'
+                  : '本应用为独立研发的五科学习辅助工具，与各教材出版机构无官方授权或从属关系；全部例句与专项练习均为原创及改编内容。'}
+              </div>
             </div>
           </div>
 
-          {/* RIGHT COLUMN: Pure Segmented Access Terminal */}
+          {/* RIGHT COLUMN: Flush Access Terminal (Zero Double-Nested Borders) */}
           <div className="login-hero-terminal">
-            {/* Apple-Style Segmented Mode Switcher */}
             <div className="login-segmented-tabs" role="tablist" aria-label="登录与注册切换">
               <button
                 id="login-tab-quick"
@@ -565,7 +545,7 @@ export function LoginGate({
                 }}
               >
                 <IconCrosshair size={14} />
-                <span>登录</span>
+                <span>干员登录</span>
               </button>
               <button
                 id="login-tab-register"
@@ -587,20 +567,10 @@ export function LoginGate({
             {/* ==================== TAB 1: QUICK LOGIN ==================== */}
             {activeTab === 'login' && (
               <>
-                <form onSubmit={handleLoginSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 11 }}>
+                <form onSubmit={handleLoginSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                   <div>
-                    <label
-                      htmlFor="login-username"
-                      style={{
-                        fontSize: 12,
-                        color: 'var(--text-secondary)',
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: 5,
-                        marginBottom: 5,
-                      }}
-                    >
-                      <User size={13} /> 用户名
+                    <label htmlFor="login-username" className="login-field-label">
+                      <User size={13} color="#8A99AE" /> 用户名
                     </label>
                     <input
                       id="login-username"
@@ -617,18 +587,8 @@ export function LoginGate({
                   </div>
 
                   <div>
-                    <label
-                      htmlFor="login-passcode"
-                      style={{
-                        fontSize: 12,
-                        color: 'var(--text-secondary)',
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: 5,
-                        marginBottom: 5,
-                      }}
-                    >
-                      <KeyRound size={13} /> 密码
+                    <label htmlFor="login-passcode" className="login-field-label">
+                      <KeyRound size={13} color="#8A99AE" /> 密码
                     </label>
                     <input
                       ref={loginPasscodeRef}
@@ -654,24 +614,25 @@ export function LoginGate({
                   <button
                     id="btn-login-submit"
                     type="submit"
-                    className="btn btn-primary btn-lg"
+                    className="btn btn-primary btn-lg btn-deploy-aaa"
                     disabled={authBusy}
-                    style={{ marginTop: 4 }}
+                    style={{ marginTop: 4, width: '100%' }}
                   >
                     <IconCrosshair size={16} />
-                    <span>{authBusy ? '正在登录…' : '登录并进入游戏'}</span>
+                    <span>{authBusy ? '正在验证并部署…' : '登录并进入游戏'}</span>
                   </button>
 
-                  <div style={{ color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: 6, fontSize: 12 }}>
-                    <Cloud size={14} color="#2DD48A" /> 用同一账号登录，即可在不同设备继续学习。
+                  <div className="login-sync-note">
+                    <Cloud size={13} color="#2EC486" />
+                    <span>同一账号登录，自动同步云端战备与全科进度</span>
                   </div>
                 </form>
 
                 {/* Saved Local Accounts Quick-Chips */}
                 {savedAccounts.length > 0 && (
-                  <div style={{ marginTop: 12, paddingTop: 11, borderTop: '1px solid var(--border-hairline)' }}>
-                    <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginBottom: 6 }}>
-                      {mpLearning ? '本机已保存档案：' : '本机已保存干员档案：'}
+                  <div className="login-sub-section">
+                    <div className="login-section-kicker">
+                      {mpLearning ? '本机已保存档案' : '本机已保存干员档案'}
                     </div>
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                       {savedAccounts.map((acc) => {
@@ -683,9 +644,9 @@ export function LoginGate({
                             className="login-demo-chip"
                             onClick={() => quickEnter(acc)}
                           >
-                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                              <Lock size={11} color="#E2B86B" />
-                              <strong style={{ fontFamily: 'var(--font-mono)', fontSize: 12.5, color: '#F4F6FA' }}>
+                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                              <Lock size={11} color="#E2A93B" />
+                              <strong style={{ fontFamily: 'var(--font-mono)', fontSize: 12.5, color: '#EEF2F7' }}>
                                 {acc}
                               </strong>
                             </span>
@@ -696,11 +657,9 @@ export function LoginGate({
                   </div>
                 )}
 
-                {/* Compact Single-Row Preset Demo Strip (Zero Nested Heavy Boxes!) */}
-                <div style={{ marginTop: 12, paddingTop: 11, borderTop: '1px solid var(--border-hairline)' }}>
-                  <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginBottom: 7 }}>
-                    快捷体验通道（独立本地存档）：
-                  </div>
+                {/* Compact Preset Demo Strip */}
+                <div className="login-sub-section">
+                  <div className="login-section-kicker">快捷体验通道 · 独立本地存档</div>
                   <div className="login-demo-strip">
                     {PRESET_ACCOUNTS.map((acc) => (
                       <button
@@ -713,15 +672,21 @@ export function LoginGate({
                       >
                         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
                           {acc.isDemo ? (
-                            <IconStarlight size={13} color="#E2B86B" />
+                            <IconStarlight size={13} color="#E2A93B" />
                           ) : (
-                            <IconShield size={13} color="#34D399" />
+                            <IconShield size={13} color="#2EC486" />
                           )}
-                          <strong style={{ fontSize: 12.5, color: '#F4F6FA', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                            {mpLearning ? sanitizeTacticalCopyForMp(acc.displayName) : acc.displayName}
+                          <strong style={{ fontSize: 12.5, color: '#EEF2F7', whiteSpace: 'nowrap' }}>
+                            {acc.isDemo
+                              ? '演示体验号'
+                              : acc.username === 'cc'
+                                ? '开荒零进度号'
+                                : mpLearning
+                                  ? sanitizeTacticalCopyForMp(acc.displayName)
+                                  : acc.displayName}
                           </strong>
                         </span>
-                        <span style={{ fontFamily: 'var(--font-mono)', fontSize: 11, color: '#9AA6B8', flexShrink: 0 }}>
+                        <span style={{ fontFamily: 'var(--font-mono)', fontSize: 11, color: '#8A99AE', flexShrink: 0 }}>
                           {acc.username}
                         </span>
                       </button>
@@ -734,562 +699,413 @@ export function LoginGate({
             {/* ==================== TAB 2: NEW OPERATOR REGISTRATION ==================== */}
             {activeTab === 'register' && (
               <form onSubmit={handleRegisterSubmit} className="login-register-form" style={{ display: 'flex', flexDirection: 'column', gap: 11 }}>
-            {/* Account ID */}
-            <div>
-              <label
-                htmlFor="register-account-id"
-                style={{
-                  fontSize: 12,
-                  color: 'var(--text-secondary)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 5,
-                  marginBottom: 5,
-                }}
-              >
-                <User size={13} /> 用户名
-              </label>
-              <input
-                id="register-account-id"
-                type="text"
-                className="tactical-input"
-                placeholder="1–24 位中文、字母、数字、下划线或短横线"
-                value={regAccountId}
-                onChange={(e) => {
-                  setRegAccountId(e.target.value);
-                  setRegError('');
-                }}
-                maxLength={24}
-                autoComplete="username"
-              />
-            </div>
-
-            {migrating && (
-              <label style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-                本机有同名旧档。输入旧密码并注册，即可沿用原进度和教材。
-                <input className="tactical-input" type="password" autoComplete="current-password" placeholder="本机旧档密码"
-                  value={legacyPassword} onChange={e => setLegacyPassword(e.target.value)} />
-              </label>
-            )}
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
-              <div
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(auto-fit, minmax(165px, 1fr))',
-                  gap: 9,
-                }}
-              >
                 <div>
-                  <label
-                    htmlFor="register-passcode"
-                    style={{
-                      fontSize: 12,
-                      color: 'var(--text-secondary)',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 5,
-                      marginBottom: 5,
-                    }}
-                  >
-                    <KeyRound size={13} color="#E2B86B" /> 设置密码
+                  <label htmlFor="register-account-id" className="login-field-label">
+                    <User size={13} color="#8A99AE" /> 用户名
                   </label>
                   <input
-                    id="register-passcode"
-                    type="password"
+                    id="register-account-id"
+                    type="text"
                     className="tactical-input"
-                    placeholder="8–64 位"
-                    value={regPasscode}
+                    placeholder="1–24 位中文、字母、数字、下划线或短横线"
+                    value={regAccountId}
                     onChange={(e) => {
-                      setRegPasscode(e.target.value);
+                      setRegAccountId(e.target.value);
                       setRegError('');
                     }}
-                    minLength={8}
-                    maxLength={64}
-                    autoComplete="new-password"
+                    maxLength={24}
+                    autoComplete="username"
                   />
                 </div>
-                <div>
-                  <label
-                    htmlFor="register-passcode-confirm"
-                    style={{
-                      fontSize: 12,
-                      color: 'var(--text-secondary)',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 5,
-                      marginBottom: 5,
-                    }}
-                  >
-                    <Lock size={13} color="#2DD48A" /> 确认密码
+
+                {migrating && (
+                  <label style={{ fontSize: 12, color: 'var(--text-secondary)', display: 'flex', flexDirection: 'column', gap: 5 }}>
+                    本机有同名旧档。输入旧密码并注册，即可沿用原进度和教材。
+                    <input
+                      className="tactical-input"
+                      type="password"
+                      autoComplete="current-password"
+                      placeholder="本机旧档密码"
+                      value={legacyPassword}
+                      onChange={(e) => setLegacyPassword(e.target.value)}
+                    />
                   </label>
-                  <input
-                    id="register-passcode-confirm"
-                    type="password"
-                    className="tactical-input"
-                    placeholder="再次输入确认"
-                    value={regPasscodeConfirm}
-                    onChange={(e) => {
-                      setRegPasscodeConfirm(e.target.value);
-                      setRegError('');
-                    }}
-                    minLength={8}
-                    maxLength={64}
-                    autoComplete="new-password"
-                  />
-                </div>
-              </div>
-              <div
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 6,
-                  padding: '5px 10px',
-                  borderRadius: 7,
-                  background: 'rgba(45, 212, 138, 0.08)',
-                  border: '1px solid rgba(45, 212, 138, 0.25)',
-                  fontSize: 11.5,
-                  color: '#6EE7B7',
-                }}
-              >
-                <ShieldCheck size={13} style={{ flexShrink: 0 }} />
-                <span>密码无法找回，请妥善保存用户名和密码。</span>
-              </div>
-            </div>
+                )}
 
-            {!migrating && <details>
-              <summary style={{ cursor: 'pointer', color: 'var(--text-secondary)', fontSize: 13, padding: '6px 0' }}>
-                学习设置（可选） · {getGradeLabel(grade, semester)} · {matchedCurriculum.editionDisplayName}
-              </summary>
-              <div style={{ display: 'grid', gap: 10, marginTop: 10 }}>
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))',
-                gap: 9,
-              }}
-            >
-              <div>
-                <label
-                  htmlFor="register-province"
-                  style={{
-                    fontSize: 12,
-                    color: 'var(--text-secondary)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 4,
-                    marginBottom: 5,
-                  }}
-                >
-                  <MapPin size={13} color="var(--accent-amber)" /> 省份 / 直辖市
-                </label>
-                <select
-                  id="register-province"
-                  className="tactical-select"
-                  value={province}
-                  onChange={(e) => handleProvinceChange(e.target.value)}
-                >
-                  {provinces.map((prov) => (
-                    <option key={prov} value={prov}>
-                      {prov}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label
-                  htmlFor="register-city"
-                  style={{
-                    fontSize: 12,
-                    color: 'var(--text-secondary)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 4,
-                    marginBottom: 5,
-                  }}
-                >
-                  <MapPin size={13} color="var(--accent-cyan)" /> 所在城市
-                </label>
-                <select
-                  id="register-city"
-                  className="tactical-select"
-                  value={selectedCity?.id || ''}
-                  onChange={(e) => handleCityChange(e.target.value)}
-                >
-                  {citiesInProvince.map((city) => (
-                    <option key={city.id} value={city.id}>
-                      {city.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label
-                  htmlFor="register-district"
-                  style={{
-                    fontSize: 12,
-                    color: 'var(--text-secondary)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 4,
-                    marginBottom: 5,
-                  }}
-                >
-                  <MapPin size={13} color="var(--accent-emerald)" /> 所在区县
-                </label>
-                <select
-                  id="register-district"
-                  className="tactical-select"
-                  value={selectedDistrict?.id || ''}
-                  onChange={(e) => {
-                    SFX.click();
-                    setDistrictId(e.target.value);
-                  }}
-                >
-                  {(selectedCity?.districts || []).map((dist) => (
-                    <option key={dist.id} value={dist.id}>
-                      {dist.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-
-            {/* Starting Grade + Semester */}
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fit, minmax(195px, 1fr))',
-                gap: 10,
-              }}
-            >
-              <div>
-                <label
-                  htmlFor="register-grade"
-                  style={{
-                    fontSize: 12,
-                    color: 'var(--text-secondary)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 5,
-                    marginBottom: 5,
-                  }}
-                >
-                  <GraduationCap size={13} color="var(--accent-amber)" />
-                  {mpLearning ? '起始词表进阶等级' : '起始学习年级（小学一年级–高中三年级）'}
-                </label>
-                <select
-                  id="register-grade"
-                  className="tactical-select"
-                  value={grade}
-                  onChange={(e) => {
-                    SFX.click();
-                    setGrade(Number(e.target.value));
-                  }}
-                >
-                  {GRADE_GROUPS.map((grp) => (
-                    <optgroup key={grp.label} label={grp.label}>
-                      {grp.grades.map((g) => (
-                        <option key={g.value} value={g.value}>
-                          {g.name}
-                        </option>
-                      ))}
-                    </optgroup>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <span
-                  style={{
-                    fontSize: 12,
-                    color: 'var(--text-secondary)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 5,
-                    marginBottom: 5,
-                  }}
-                >
-                  <BookOpen size={13} color="var(--accent-amber)" /> {mpLearning ? '阶段分册' : '学期'}
-                </span>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 8 }}>
-                  <button
-                    id="register-sem-1"
-                    type="button"
-                    className={`btn btn-sm ${semester === 1 ? 'btn-primary' : 'btn-secondary'}`}
-                    style={{ width: '100%', padding: '10px 8px' }}
-                    onClick={() => {
-                      SFX.click();
-                      setSemester(1);
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  <div
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))',
+                      gap: 9,
                     }}
                   >
-                    上册
-                  </button>
-                  <button
-                    id="register-sem-2"
-                    type="button"
-                    className={`btn btn-sm ${semester === 2 ? 'btn-primary' : 'btn-secondary'}`}
-                    style={{ width: '100%', padding: '10px 8px' }}
-                    onClick={() => {
-                      SFX.click();
-                      setSemester(2);
-                    }}
-                  >
-                    下册
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            {/* Parent Grade Lock Notice */}
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: 7,
-                padding: '7px 11px',
-                borderRadius: 8,
-                background: 'rgba(229, 169, 60, 0.1)',
-                border: '1px solid rgba(229, 169, 60, 0.35)',
-                fontSize: 11.8,
-                color: '#fde68a',
-                lineHeight: 1.4,
-              }}
-            >
-              <Lock size={13} style={{ flexShrink: 0 }} />
-              <span>
-                {mpLearning
-                  ? '起始词表等级设定后支持自主向上进阶，回调可在家长中心调整'
-                  : '起始年级由家长设定，进入后孩子可升至高年级，调低需家长端修改'}
-              </span>
-            </div>
-
-            {/* Auto-Matched Official Textbook & Local Past-Exam Question Bank Preview Card */}
-            <div
-              id="register-match-preview"
-              className="panel-inset"
-              style={{
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 7,
-                borderColor: 'rgba(56, 189, 248, 0.48)',
-                background:
-                  'linear-gradient(135deg, rgba(56, 189, 248, 0.12) 0%, rgba(14, 18, 23, 0.94) 70%)',
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6 }}>
-                <span className="tag tag-cyan">
-                  <IconStarlight size={11} />
-                  {mpLearning ? '已匹配专属情景词汇与听说词表' : '已锁定本地区专属教材与过往真题库'}
-                </span>
-                <span className="tag tag-emerald">
-                  {mpLearning
-                    ? `Lv.${grade}${semester === 1 ? '上' : '下'} 情景词表`
-                    : `${STAGE_BAND_LABELS[matchedCurriculum.stageBand]} · ${getGradeLabel(grade, semester)}`}
-                </span>
-              </div>
-
-              <div style={{ fontSize: 14.5, fontWeight: 800, color: '#f8fafc', lineHeight: 1.35 }}>
-                {matchedCurriculum.province === matchedCurriculum.cityName
-                  ? matchedCurriculum.cityName
-                  : `${matchedCurriculum.province} · ${matchedCurriculum.cityName}`}{' '}
-                · {matchedCurriculum.districtName} ｜{' '}
-                <span style={{ color: '#fde047' }}>
-                  {mpLearning ? '情景词汇记忆与听说训练词库' : matchedCurriculum.editionDisplayName}
-                </span>
-              </div>
-
-              {!mpLearning && (
-                <>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                    <span className="tag tag-amber">{matchedCurriculum.pastExamTag}</span>
-                    <span style={{ fontSize: 12.2, color: '#e2e8f0', fontWeight: 600 }}>
-                      {matchedCurriculum.examProfileName}
-                    </span>
-                  </div>
-
-                  {matchedCurriculum.examHighlights.length > 0 && (
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
-                      {matchedCurriculum.examHighlights.map((hl) => (
-                        <span key={hl} className="tag" style={{ fontSize: 11 }}>
-                          {hl}
-                        </span>
-                      ))}
+                    <div>
+                      <label htmlFor="register-passcode" className="login-field-label">
+                        <KeyRound size={13} color="#8A99AE" /> 设置密码
+                      </label>
+                      <input
+                        id="register-passcode"
+                        type="password"
+                        className="tactical-input"
+                        placeholder="8–64 位"
+                        value={regPasscode}
+                        onChange={(e) => {
+                          setRegPasscode(e.target.value);
+                          setRegError('');
+                        }}
+                        minLength={8}
+                        maxLength={64}
+                        autoComplete="new-password"
+                      />
                     </div>
-                  )}
-                </>
-              )}
-            </div>
-
-            {/* Study Mode Selector: Daily vs Sprint */}
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              <span style={{ fontSize: 12, color: 'var(--text-secondary)', fontWeight: 600 }}>
-                {mpLearning
-                  ? '选择每日情景词汇训练节奏（进入后可随时切换）：'
-                  : '选择当前学习节奏（进入后也可随时在每日全科计划中切换）：'}
-              </span>
-
-              <div
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(auto-fit, minmax(215px, 1fr))',
-                  gap: 9,
-                }}
-              >
-                <button
-                  id="register-mode-daily"
-                  type="button"
-                  onClick={() => {
-                    SFX.click();
-                    setStudyMode('daily');
-                  }}
-                  style={{
-                    textAlign: 'left',
-                    padding: '11px 12px',
-                    borderRadius: 10,
-                    background:
-                      studyMode === 'daily'
-                        ? 'rgba(45, 212, 138, 0.16)'
-                        : 'rgba(14, 18, 23, 0.86)',
-                    border:
-                      studyMode === 'daily'
-                        ? '1.5px solid var(--accent-emerald)'
-                        : '1px solid var(--border-hairline)',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: 4,
-                  }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 800, fontSize: 13.5, color: '#f8fafc' }}>
-                      <Target size={14} color="var(--accent-emerald)" /> {mpLearning ? '日常情景记忆' : '日常稳步学习'}
-                    </span>
-                    {studyMode === 'daily' && <span className="tag tag-emerald">已选</span>}
+                    <div>
+                      <label htmlFor="register-passcode-confirm" className="login-field-label">
+                        <Lock size={13} color="#8A99AE" /> 确认密码
+                      </label>
+                      <input
+                        id="register-passcode-confirm"
+                        type="password"
+                        className="tactical-input"
+                        placeholder="再次输入确认"
+                        value={regPasscodeConfirm}
+                        onChange={(e) => {
+                          setRegPasscodeConfirm(e.target.value);
+                          setRegError('');
+                        }}
+                        minLength={8}
+                        maxLength={64}
+                        autoComplete="new-password"
+                      />
+                    </div>
                   </div>
-                  <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', lineHeight: 1.4 }}>
-                    {mpLearning
-                      ? '每天 20–30 分钟均衡练习词汇、听说与情景表达，循序渐进养成好习惯。'
-                      : '同步校内进度，每日词/语/听/完/阅/写六维全科打卡，循序渐进稳步提分。'}
+                  <div className="login-security-notice">
+                    <ShieldCheck size={13} color="#2EC486" style={{ flexShrink: 0 }} />
+                    <span>密码无法找回，请妥善保存用户名和密码。</span>
                   </div>
-                </button>
+                </div>
 
-                <button
-                  id="register-mode-sprint"
-                  type="button"
-                  onClick={() => {
-                    SFX.click();
-                    setStudyMode('sprint');
-                  }}
-                  style={{
-                    textAlign: 'left',
-                    padding: '11px 12px',
-                    borderRadius: 10,
-                    background:
-                      studyMode === 'sprint'
-                        ? 'rgba(229, 169, 60, 0.18)'
-                        : 'rgba(14, 18, 23, 0.86)',
-                    border:
-                      studyMode === 'sprint'
-                        ? '1.5px solid var(--accent-amber)'
-                        : '1px solid var(--border-hairline)',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: 4,
-                  }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, flexWrap: 'wrap' }}>
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 800, fontSize: 13.5, color: '#fde047' }}>
-                      <Flame size={14} color="var(--accent-amber)" /> {mpLearning ? '高效词汇强化' : '考前突击冲刺'}
-                    </span>
-                    <span className="tag tag-amber" style={{ fontSize: 10 }}>
-                      {mpLearning ? '加量情景巩固' : '推荐当前期末/国际高中突击'}
-                    </span>
-                  </div>
-                  <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', lineHeight: 1.4 }}>
-                    {mpLearning
-                      ? '加量高频词汇记忆 + 听说辨音与薄弱词定向巩固，快速扩充词汇量！'
-                      : '高强度考前突击：优先跨年级补漏 + 清零高频错题 + 加量六维全科全真训练！'}
-                  </div>
-                </button>
-              </div>
+                {!migrating && (
+                  <details className="login-optional-details">
+                    <summary className="login-optional-summary">
+                      学习设置（可选） · {getGradeLabel(grade, semester)} · {matchedCurriculum.editionDisplayName}
+                    </summary>
+                    <div style={{ display: 'grid', gap: 10, marginTop: 10 }}>
+                      <div
+                        style={{
+                          display: 'grid',
+                          gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))',
+                          gap: 8,
+                        }}
+                      >
+                        <div>
+                          <label htmlFor="register-province" className="login-field-label">
+                            <MapPin size={12} color="#8A99AE" /> 省份 / 直辖市
+                          </label>
+                          <select
+                            id="register-province"
+                            className="tactical-select"
+                            value={province}
+                            onChange={(e) => handleProvinceChange(e.target.value)}
+                          >
+                            {provinces.map((prov) => (
+                              <option key={prov} value={prov}>
+                                {prov}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
 
-              {/* Sprint Options */}
-              {studyMode === 'sprint' && (
-                <div
-                  className="panel-inset"
-                  style={{
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: 9,
-                    borderColor: 'rgba(229, 169, 60, 0.38)',
-                  }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6 }}>
-                    <span style={{ fontSize: 12, color: '#fde68a', display: 'inline-flex', alignItems: 'center', gap: 5, fontWeight: 700 }}>
-                      <Clock size={13} /> {mpLearning ? '强化计划周期天数：' : '冲刺倒计时天数：'}
-                    </span>
-                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                      {SPRINT_DAY_OPTIONS.map((days) => (
-                        <button
-                          key={days}
-                          type="button"
-                          className={`btn btn-sm ${sprintDaysLeft === days ? 'btn-primary' : 'btn-secondary'}`}
-                          style={{ padding: '4px 10px', fontSize: 12 }}
-                          onClick={() => {
-                            SFX.click();
-                            setSprintDaysLeft(days);
+                        <div>
+                          <label htmlFor="register-city" className="login-field-label">
+                            <MapPin size={12} color="#8A99AE" /> 所在城市
+                          </label>
+                          <select
+                            id="register-city"
+                            className="tactical-select"
+                            value={selectedCity?.id || ''}
+                            onChange={(e) => handleCityChange(e.target.value)}
+                          >
+                            {citiesInProvince.map((city) => (
+                              <option key={city.id} value={city.id}>
+                                {city.name}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+
+                        <div>
+                          <label htmlFor="register-district" className="login-field-label">
+                            <MapPin size={12} color="#8A99AE" /> 所在区县
+                          </label>
+                          <select
+                            id="register-district"
+                            className="tactical-select"
+                            value={selectedDistrict?.id || ''}
+                            onChange={(e) => {
+                              SFX.click();
+                              setDistrictId(e.target.value);
+                            }}
+                          >
+                            {(selectedCity?.districts || []).map((dist) => (
+                              <option key={dist.id} value={dist.id}>
+                                {dist.name}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      </div>
+
+                      <div
+                        style={{
+                          display: 'grid',
+                          gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))',
+                          gap: 9,
+                        }}
+                      >
+                        <div>
+                          <label htmlFor="register-grade" className="login-field-label">
+                            <GraduationCap size={13} color="#8A99AE" />
+                            {mpLearning ? '起始词表进阶等级' : '起始学习年级'}
+                          </label>
+                          <select
+                            id="register-grade"
+                            className="tactical-select"
+                            value={grade}
+                            onChange={(e) => {
+                              SFX.click();
+                              setGrade(Number(e.target.value));
+                            }}
+                          >
+                            {GRADE_GROUPS.map((grp) => (
+                              <optgroup key={grp.label} label={grp.label}>
+                                {grp.grades.map((g) => (
+                                  <option key={g.value} value={g.value}>
+                                    {g.name}
+                                  </option>
+                                ))}
+                              </optgroup>
+                            ))}
+                          </select>
+                        </div>
+
+                        <div>
+                          <span className="login-field-label">
+                            <BookOpen size={13} color="#8A99AE" /> {mpLearning ? '阶段分册' : '学期'}
+                          </span>
+                          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 6 }}>
+                            <button
+                              id="register-sem-1"
+                              type="button"
+                              className={`btn btn-sm ${semester === 1 ? 'btn-primary' : 'btn-secondary'}`}
+                              style={{ width: '100%', padding: '9px 8px' }}
+                              onClick={() => {
+                                SFX.click();
+                                setSemester(1);
+                              }}
+                            >
+                              上册
+                            </button>
+                            <button
+                              id="register-sem-2"
+                              type="button"
+                              className={`btn btn-sm ${semester === 2 ? 'btn-primary' : 'btn-secondary'}`}
+                              style={{ width: '100%', padding: '9px 8px' }}
+                              onClick={() => {
+                                SFX.click();
+                                setSemester(2);
+                              }}
+                            >
+                              下册
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="login-lock-notice">
+                        <Lock size={12} color="#E2A93B" style={{ flexShrink: 0 }} />
+                        <span>
+                          {mpLearning
+                            ? '起始词表等级设定后支持自主向上进阶，回调可在家长中心调整'
+                            : '起始年级由家长设定，进入后孩子可升至高年级，调低需家长端修改'}
+                        </span>
+                      </div>
+
+                      <div id="register-match-preview" className="login-match-preview">
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6 }}>
+                          <span style={{ fontFamily: 'var(--font-mono)', fontSize: 10.5, fontWeight: 700, color: '#CBD5E1', letterSpacing: '0.05em' }}>
+                            {mpLearning ? '已匹配专属情景词表' : '已锁定本地区教材与题库'}
+                          </span>
+                          <span style={{ fontFamily: 'var(--font-mono)', fontSize: 11, fontWeight: 700, color: '#2EC486' }}>
+                            {mpLearning
+                              ? `Lv.${grade}${semester === 1 ? '上' : '下'} 情景词表`
+                              : `${STAGE_BAND_LABELS[matchedCurriculum.stageBand]} · ${getGradeLabel(grade, semester)}`}
+                          </span>
+                        </div>
+
+                        <div style={{ fontSize: 13.5, fontWeight: 800, color: '#EEF2F7', lineHeight: 1.35 }}>
+                          {matchedCurriculum.province === matchedCurriculum.cityName
+                            ? matchedCurriculum.cityName
+                            : `${matchedCurriculum.province} · ${matchedCurriculum.cityName}`}{' '}
+                          · {matchedCurriculum.districtName} ｜{' '}
+                          <span style={{ color: '#E2A93B' }}>
+                            {mpLearning ? '情景词汇记忆与听说训练词库' : matchedCurriculum.editionDisplayName}
+                          </span>
+                        </div>
+
+                        {!mpLearning && (
+                          <>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', fontSize: 12, color: '#CBD5E1' }}>
+                              <span style={{ color: '#E2A93B', fontWeight: 700 }}>{matchedCurriculum.pastExamTag}</span>
+                              <span>·</span>
+                              <span>{matchedCurriculum.examProfileName}</span>
+                            </div>
+
+                            {matchedCurriculum.examHighlights.length > 0 && (
+                              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
+                                {matchedCurriculum.examHighlights.map((hl) => (
+                                  <span key={hl} className="tag" style={{ fontSize: 11 }}>
+                                    {hl}
+                                  </span>
+                                ))}
+                              </div>
+                            )}
+                          </>
+                        )}
+                      </div>
+
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                        <span style={{ fontSize: 12, color: 'var(--text-secondary)', fontWeight: 600 }}>
+                          {mpLearning
+                            ? '选择每日情景词汇训练节奏（进入后可随时切换）：'
+                            : '选择当前学习节奏（进入后也可随时在每日全科计划中切换）：'}
+                        </span>
+
+                        <div
+                          style={{
+                            display: 'grid',
+                            gridTemplateColumns: 'repeat(auto-fit, minmax(195px, 1fr))',
+                            gap: 8,
                           }}
                         >
-                          {days}天
-                        </button>
-                      ))}
+                          <button
+                            id="register-mode-daily"
+                            type="button"
+                            onClick={() => {
+                              SFX.click();
+                              setStudyMode('daily');
+                            }}
+                            className={`login-pace-card ${studyMode === 'daily' ? 'is-active-emerald' : ''}`}
+                          >
+                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+                              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 800, fontSize: 13, color: '#EEF2F7' }}>
+                                <Target size={13} color={studyMode === 'daily' ? '#2EC486' : '#8A99AE'} /> {mpLearning ? '日常情景记忆' : '日常稳步学习'}
+                              </span>
+                              {studyMode === 'daily' && (
+                                <span style={{ fontSize: 10.5, fontFamily: 'var(--font-mono)', fontWeight: 700, color: '#2EC486' }}>ACTIVE</span>
+                              )}
+                            </div>
+                            <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', lineHeight: 1.4 }}>
+                              {mpLearning
+                                ? '每天 20–30 分钟均衡练习词汇、听说与情景表达，循序渐进养成好习惯。'
+                                : '同步校内进度，每日词/语/听/完/阅/写六维全科打卡，循序渐进稳步提分。'}
+                            </div>
+                          </button>
+
+                          <button
+                            id="register-mode-sprint"
+                            type="button"
+                            onClick={() => {
+                              SFX.click();
+                              setStudyMode('sprint');
+                            }}
+                            className={`login-pace-card ${studyMode === 'sprint' ? 'is-active-gold' : ''}`}
+                          >
+                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, flexWrap: 'wrap' }}>
+                              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 800, fontSize: 13, color: studyMode === 'sprint' ? '#F3CA6B' : '#EEF2F7' }}>
+                                <Flame size={13} color={studyMode === 'sprint' ? '#E2A93B' : '#8A99AE'} /> {mpLearning ? '高效词汇强化' : '考前突击冲刺'}
+                              </span>
+                              {studyMode === 'sprint' && (
+                                <span style={{ fontSize: 10.5, fontFamily: 'var(--font-mono)', fontWeight: 700, color: '#E2A93B' }}>ACTIVE</span>
+                              )}
+                            </div>
+                            <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', lineHeight: 1.4 }}>
+                              {mpLearning
+                                ? '加量高频词汇记忆 + 听说辨音与薄弱词定向巩固，快速扩充词汇量！'
+                                : '高强度考前突击：优先跨年级补漏 + 清零高频错题 + 加量六维全科全真训练！'}
+                            </div>
+                          </button>
+                        </div>
+
+                        {studyMode === 'sprint' && (
+                          <div className="login-match-preview">
+                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6 }}>
+                              <span style={{ fontSize: 12, color: '#F3CA6B', display: 'inline-flex', alignItems: 'center', gap: 5, fontWeight: 700 }}>
+                                <Clock size={13} /> {mpLearning ? '强化计划周期天数：' : '冲刺倒计时天数：'}
+                              </span>
+                              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                                {SPRINT_DAY_OPTIONS.map((days) => (
+                                  <button
+                                    key={days}
+                                    type="button"
+                                    className={`btn btn-sm ${sprintDaysLeft === days ? 'btn-primary' : 'btn-secondary'}`}
+                                    style={{ padding: '4px 10px', fontSize: 12 }}
+                                    onClick={() => {
+                                      SFX.click();
+                                      setSprintDaysLeft(days);
+                                    }}
+                                  >
+                                    {days}天
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+
+                            <div>
+                              <label
+                                htmlFor="register-sprint-goal"
+                                style={{ fontSize: 11.5, color: 'var(--text-muted)', display: 'block', marginBottom: 4 }}
+                              >
+                                {mpLearning ? '强化目标名称' : '冲刺目标名称'}
+                              </label>
+                              <input
+                                id="register-sprint-goal"
+                                type="text"
+                                className="tactical-input"
+                                placeholder={mpLearning ? '例如：30天高效词汇强化' : '例如：期末挑战 + 国际高中突击'}
+                                value={sprintGoalLabel}
+                                onChange={(e) => setSprintGoalLabel(e.target.value)}
+                                maxLength={40}
+                              />
+                            </div>
+                          </div>
+                        )}
+                      </div>
                     </div>
-                  </div>
+                  </details>
+                )}
 
-                  <div>
-                    <label
-                      htmlFor="register-sprint-goal"
-                      style={{ fontSize: 11.5, color: 'var(--text-muted)', display: 'block', marginBottom: 4 }}
-                    >
-                      {mpLearning ? '强化目标名称' : '冲刺目标名称'}
-                    </label>
-                    <input
-                      id="register-sprint-goal"
-                      type="text"
-                      className="tactical-input"
-                      placeholder={mpLearning ? '例如：30天高效词汇强化' : '例如：期末挑战 + 国际高中突击'}
-                      value={sprintGoalLabel}
-                      onChange={(e) => setSprintGoalLabel(e.target.value)}
-                      maxLength={40}
-                    />
+                {regError && (
+                  <div style={{ fontSize: 12.5, color: 'var(--accent-crimson)', fontWeight: 700 }}>
+                    {regError}
                   </div>
-                </div>
-              )}
-            </div>
-              </div>
-            </details>}
-            {regError && (
-              <div style={{ fontSize: 12.5, color: 'var(--accent-crimson)', fontWeight: 700 }}>
-                {regError}
-              </div>
-            )}
+                )}
 
-            <button
-              id="btn-register-submit"
-              type="submit"
-              className="btn btn-primary btn-lg"
-              disabled={authBusy}
-            >
-              <UserPlus size={17} />{' '}
-              {authBusy ? '正在注册…' : migrating ? '注册并同步旧档' : '注册并进入游戏'}
-            </button>
-          </form>
+                <button
+                  id="btn-register-submit"
+                  type="submit"
+                  className="btn btn-primary btn-lg btn-deploy-aaa"
+                  disabled={authBusy}
+                  style={{ width: '100%' }}
+                >
+                  <UserPlus size={17} />
+                  <span>{authBusy ? '正在注册…' : migrating ? '注册并同步旧档' : '注册并进入游戏'}</span>
+                </button>
+              </form>
             )}
           </div>
         </div>
       </div>
-
     </div>
   );
 }

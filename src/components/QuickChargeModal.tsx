@@ -37,7 +37,7 @@ import {
   type ParametricSentenceSurgeryItem,
   type SentenceChunkOption,
 } from '../engine/parametricGrammarEngine';
-import type { SectorId } from '../types/game';
+import type { ClozePassage, SectorId } from '../types/game';
 import { recordDynamicMutationServed, shuffleOptionsBalanced } from '../utils/antiMemorizeEngine';
 import {
   buildReasoningProbe,
@@ -170,16 +170,97 @@ const CHINGLISH_UPGRADE_BANK: readonly ChinglishPair[] = [
   },
 ];
 
-function extractClozeSentenceWindow(template: string, blankIdx: number): string {
+function fillOtherClozeBlanks(
+  text: string,
+  passage: ClozePassage,
+  targetBlankIdx: number
+): string {
+  let out = text;
+  for (const other of passage.blanks) {
+    if (other.index === targetBlankIdx) continue;
+    const answer = other.options[other.answerIndex] ?? '';
+    out = out.replace(new RegExp(`\\{\\{${other.index}\\}\\}`, 'g'), answer);
+  }
+  return out.replace(new RegExp(`\\{\\{${targetBlankIdx}\\}\\}`, 'g'), '____');
+}
+
+function extractClozeSentenceWindow(passage: ClozePassage, blankIdx: number): string {
   const token = `{{${blankIdx}}}`;
-  const sentences = template
+  const sentences = passage.template
     .split(/(?<=[.!?])\s+/)
     .map((s) => s.trim())
     .filter(Boolean);
-  const hit = sentences.find((s) => s.includes(token)) || template;
-  return hit
-    .replace(token, '________')
-    .replace(/\{\{\d+\}\}/g, '...');
+  const hitIdx = sentences.findIndex((s) => s.includes(token));
+  if (hitIdx < 0) {
+    return fillOtherClozeBlanks(passage.template, passage, blankIdx);
+  }
+
+  const targetBlank = passage.blanks.find((b) => b.index === blankIdx);
+  const clueLower = (targetBlank?.clueText || '').trim().toLowerCase();
+  const hitFilled = fillOtherClozeBlanks(sentences[hitIdx], passage, blankIdx);
+  const isShort = hitFilled.length < 85;
+  const startsWithContextAnchor =
+    /^[“"'‘]?(?:____|However|It|He|She|They|This|That|These|Those|At first|Then|So|Although|But|Therefore|Finally|Second|Third|Next|After|Yes|No|Sure|Without)\b/i.test(
+      hitFilled.trim()
+    );
+  const clueMissingFromHit =
+    Boolean(clueLower) && !hitFilled.toLowerCase().includes(clueLower);
+
+  let startIdx = hitIdx;
+  let endIdx = hitIdx;
+
+  if (hitIdx > 0) {
+    const prevFilled = fillOtherClozeBlanks(sentences[hitIdx - 1], passage, blankIdx);
+    const clueInPrev = clueMissingFromHit && prevFilled.toLowerCase().includes(clueLower);
+    if (isShort || startsWithContextAnchor || clueInPrev) {
+      startIdx = hitIdx - 1;
+      if (startIdx > 0 && sentences[startIdx].length < 24) {
+        startIdx -= 1;
+      }
+    }
+  }
+
+  if (hitIdx + 1 < sentences.length) {
+    const nextFilled = fillOtherClozeBlanks(sentences[hitIdx + 1], passage, blankIdx);
+    const clueInNext = clueMissingFromHit && nextFilled.toLowerCase().includes(clueLower);
+    if ((startIdx === hitIdx && isShort) || clueInNext) {
+      endIdx = hitIdx + 1;
+    }
+  }
+
+  return fillOtherClozeBlanks(
+    sentences.slice(startIdx, endIdx + 1).join(' '),
+    passage,
+    blankIdx
+  );
+}
+
+function renderInlineBlankText(text: string) {
+  return text.split(/(_{3,})/g).map((segment, segIdx) =>
+    /^_{3,}$/.test(segment) ? (
+      <span
+        key={segIdx}
+        className="range-blank-slot"
+        style={{
+          display: 'inline-block',
+          padding: '1px 10px',
+          margin: '0 3px',
+          borderRadius: 4,
+          borderBottom: '2px solid #E2A93B',
+          background: 'rgba(226, 169, 59, 0.16)',
+          color: '#FDE68A',
+          fontFamily: 'var(--font-mono)',
+          fontWeight: 800,
+          letterSpacing: '0.06em',
+          verticalAlign: 'baseline',
+        }}
+      >
+        ____
+      </span>
+    ) : (
+      <span key={segIdx}>{segment}</span>
+    )
+  );
 }
 
 function buildQuickChargeItems(
@@ -289,8 +370,8 @@ function buildQuickChargeItems(
       return {
         kind: 'choice',
         id: `qc-cloze-${passage.id}-${blank.index}-${idx}`,
-        badge: `密文语境判读 · ${passage.title.slice(0, 10)}`,
-        prompt: extractClozeSentenceWindow(passage.template, blank.index),
+        badge: `密文语境判读 · ${passage.title}`,
+        prompt: extractClozeSentenceWindow(passage, blank.index),
         subPrompt: `线索定位：留意上下文逻辑与搭配（提示词：${blank.clueText}）`,
         options: balanced.options,
         answerIndex: balanced.answerIndex,
@@ -445,13 +526,13 @@ function buildQuickChargeIsomorphicTwin(
       kind: 'choice',
       id: `qc-twin-cl-${passage.id}-${blank.index}-${nonce}`,
       badge: '换壳实证题 · 语境迁移判读',
-      prompt: extractClozeSentenceWindow(passage.template, blank.index),
+      prompt: extractClozeSentenceWindow(passage, blank.index),
       subPrompt: `线索定位：${blank.clueText}`,
       options: balanced.options,
       answerIndex: balanced.answerIndex,
       explanation: blank.explanation,
       conceptKey: `reading:${passage.id}:${blank.index}`,
-      conceptLabel: `${passage.title.slice(0, 8)} 语境推演`,
+      conceptLabel: `${passage.title} 语境推演`,
       ruleHint: blank.explanation,
       isIsomorphicTwin: true,
     };
@@ -1091,6 +1172,8 @@ export function QuickChargeModal({
                     color: meta.accentHex,
                     background: 'rgba(255, 255, 255, 0.06)',
                     border: `1px solid ${meta.accentHex}55`,
+                    whiteSpace: 'normal',
+                    lineHeight: 1.35,
                   }}
                 >
                   {currentItem.badge}
@@ -1300,16 +1383,30 @@ export function QuickChargeModal({
                     <div
                       className="signal-blank-sentence"
                       style={{
-                        fontSize: 15,
+                        fontSize: 15.5,
                         fontWeight: 700,
                         color: '#f8fafc',
                         fontFamily: 'var(--font-mono)',
-                        lineHeight: 1.5,
+                        lineHeight: 1.55,
+                        whiteSpace: 'normal',
+                        overflow: 'visible',
+                        textOverflow: 'clip',
+                        overflowWrap: 'break-word',
                       }}
                     >
-                      {currentItem.drill.blankSentenceEn}
+                      {renderInlineBlankText(currentItem.drill.blankSentenceEn)}
                     </div>
-                    <div style={{ fontSize: 12, color: '#94a3b8', marginTop: 4 }}>
+                    <div
+                      style={{
+                        fontSize: 12.5,
+                        color: '#CBD5E1',
+                        lineHeight: 1.5,
+                        marginTop: 6,
+                        whiteSpace: 'normal',
+                        overflow: 'visible',
+                        textOverflow: 'clip',
+                      }}
+                    >
                       {currentItem.drill.blankSentenceZh}
                     </div>
                   </div>
@@ -1348,12 +1445,33 @@ export function QuickChargeModal({
               {/* ---------- 4. BALANCED 4-CHOICE (GRAMMAR FLIP / CLOZE / WRITING UPGRADE) ---------- */}
               {currentItem.kind === 'choice' && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                  <div className="panel-inset" style={{ padding: '12px 14px', background: '#161c28' }}>
-                    <div style={{ fontSize: 15, fontWeight: 700, color: '#f8fafc', lineHeight: 1.5 }}>
-                      {currentItem.prompt}
+                  <div className="panel-inset" style={{ padding: '13px 15px', background: '#161c28' }}>
+                    <div
+                      style={{
+                        fontSize: 15.5,
+                        fontWeight: 700,
+                        color: '#f8fafc',
+                        lineHeight: 1.58,
+                        whiteSpace: 'normal',
+                        overflow: 'visible',
+                        textOverflow: 'clip',
+                        overflowWrap: 'break-word',
+                      }}
+                    >
+                      {renderInlineBlankText(currentItem.prompt)}
                     </div>
                     {currentItem.subPrompt && (
-                      <div style={{ fontSize: 12, color: '#94a3b8', marginTop: 4 }}>
+                      <div
+                        style={{
+                          fontSize: 12.5,
+                          color: '#CBD5E1',
+                          lineHeight: 1.5,
+                          marginTop: 7,
+                          whiteSpace: 'normal',
+                          overflow: 'visible',
+                          textOverflow: 'clip',
+                        }}
+                      >
                         {currentItem.subPrompt}
                       </div>
                     )}

@@ -776,11 +776,17 @@ function selectDomainProbeBlueprint(params: {
   }
 
   // 14. Vocab / General precise fallback anchored to ruleHint & correctAnswer
+  const cleanHint = hint
+    .replace(/期末考试/g, '期末挑战')
+    .replace(/考试/g, '考核')
+    .replace(/试卷/g, '任务单')
+    .replace(/测验/g, '挑战')
+    .replace(/成绩单/g, '战绩单')
+    .replace(/中考/g, '冲刺')
+    .trim();
   const conciseRule =
-    hint && hint.length >= 6
-      ? hint.length > 44
-        ? `${hint.slice(0, 44)}...`
-        : hint
+    cleanHint && cleanHint.length >= 6
+      ? cleanHint
       : `「${ans}」在词性、语义与当前语境搭配上完全契合`;
 
   return {
@@ -790,7 +796,7 @@ function selectDomainProbeBlueprint(params: {
       '只看首字母或选项长度差不多，凭第一眼熟悉感直接点击',
       '忽略句中的词性限制与固定搭配，单靠单个字面翻译硬套',
     ],
-    explanation: hint || `核心原理：结合词性、固定搭配与完整句意锁定「${ans}」，换到新句子里也能稳准迁移。`,
+    explanation: cleanHint || `核心原理：结合词性、固定搭配与完整句意锁定「${ans}」，换到新句子里也能稳准迁移。`,
   };
 }
 

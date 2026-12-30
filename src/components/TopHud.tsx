@@ -55,14 +55,7 @@ interface TopHudProps {
   onSwitchToGlobal?: () => void;
 }
 
-const SIX_SKILL_COLORS = [
-  '#38bdf8', // 词弹
-  '#e2b86b', // 构装
-  '#2dd48a', // 声呐
-  '#fb923c', // 密文
-  '#7dd3fc', // 情报
-  '#f43f5e', // 电报
-] as const;
+const SIX_SKILL_SLOTS = [0, 1, 2, 3, 4, 5] as const;
 
 const RING_RADIUS = 13;
 const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
@@ -171,19 +164,19 @@ export function TopHud({
   }[] = mpLearning
     ? [
         { id: 'vocab', label: '星能词阵', shortLabel: '词阵', icon: IconCrosshair },
-        { id: 'grammar', label: '语法构装', shortLabel: '语法', icon: IconBook },
-        { id: 'ops', label: '声呐破译', shortLabel: '声呐', icon: IconHeadphones },
-        { id: 'raid', label: '密文解译', shortLabel: '解译', icon: IconStarlight },
-        { id: 'writing', label: '情景表达', shortLabel: '表达', icon: IconPen },
-        { id: 'bounty', label: '图鉴档案', shortLabel: '档案', icon: IconShield, badge: pendingBounties },
+        { id: 'grammar', label: '语法', shortLabel: '语法', icon: IconBook },
+        { id: 'ops', label: '听力', shortLabel: '听力', icon: IconHeadphones },
+        { id: 'raid', label: '阅读', shortLabel: '阅读', icon: IconStarlight },
+        { id: 'writing', label: '表达', shortLabel: '表达', icon: IconPen },
+        { id: 'bounty', label: '档案', shortLabel: '档案', icon: IconShield, badge: pendingBounties },
       ]
     : [
         { id: 'vocab', label: '3D 靶场', shortLabel: '靶场', icon: IconCrosshair },
-        { id: 'grammar', label: '语法构装', shortLabel: '语法', icon: IconBook },
-        { id: 'ops', label: '声呐破译', shortLabel: '声呐', icon: IconHeadphones },
-        { id: 'raid', label: '密文突围', shortLabel: '破译', icon: IconStarlight },
-        { id: 'writing', label: '战地电报', shortLabel: '电报', icon: IconPen },
-        { id: 'bounty', label: '悬赏档案', shortLabel: '档案', icon: IconShield, badge: pendingBounties },
+        { id: 'grammar', label: '语法', shortLabel: '语法', icon: IconBook },
+        { id: 'ops', label: '听力', shortLabel: '听力', icon: IconHeadphones },
+        { id: 'raid', label: '阅读', shortLabel: '阅读', icon: IconStarlight },
+        { id: 'writing', label: '写作', shortLabel: '写作', icon: IconPen },
+        { id: 'bounty', label: '战绩', shortLabel: '战绩', icon: IconShield, badge: pendingBounties },
       ];
 
   const desktopNavItems = [
@@ -347,20 +340,25 @@ export function TopHud({
             >
               <span className="skill-ring-mini" aria-hidden="true">
                 <svg width="32" height="32" viewBox="0 0 34 34">
-                  {SIX_SKILL_COLORS.map((color, idx) => {
+                  {SIX_SKILL_SLOTS.map((idx) => {
                     const done = resolvedDimsDone[idx];
                     const rot = -90 + idx * 60;
+                    const arcColor = done
+                      ? resolvedDimCount >= 6
+                        ? '#E2A93B'
+                        : '#2EC486'
+                      : 'rgba(203, 213, 225, 0.18)';
                     return (
                       <circle
-                        key={color}
+                        key={idx}
                         className="skill-ring-arc"
                         cx="17"
                         cy="17"
                         r={RING_RADIUS}
                         fill="none"
-                        stroke={done ? color : 'rgba(148, 163, 184, 0.24)'}
-                        strokeWidth={done ? 3.2 : 2.6}
-                        strokeLinecap="round"
+                        stroke={arcColor}
+                        strokeWidth={done ? 3 : 2.4}
+                        strokeLinecap="butt"
                         strokeDasharray={`${RING_SEG_LEN} ${RING_CIRCUMFERENCE - RING_SEG_LEN}`}
                         transform={`rotate(${rot} 17 17)`}
                       />
@@ -371,7 +369,7 @@ export function TopHud({
                     y="17.5"
                     textAnchor="middle"
                     dominantBaseline="central"
-                    fill={resolvedDimCount >= 6 ? '#facc15' : '#e2e8f0'}
+                    fill={resolvedDimCount >= 6 ? '#E2A93B' : '#CBD5E1'}
                     fontSize="9.5"
                     fontWeight="800"
                     style={{ fontVariantNumeric: 'tabular-nums' }}
@@ -409,7 +407,7 @@ export function TopHud({
                     : undefined
                 }
               >
-                <IconDiamond size={12} color="#7DD3FC" />
+                <IconDiamond size={12} color="#CBD5E1" />
                 <span style={{ fontFamily: 'var(--font-mono)', fontVariantNumeric: 'tabular-nums' }}>
                   {gemCount}
                 </span>
@@ -458,7 +456,7 @@ export function TopHud({
                 aria-label="系统终端设置"
                 style={
                   activeTab === 'parent'
-                    ? { color: '#E2B86B', background: 'rgba(226, 184, 107, 0.14)' }
+                    ? { color: '#E2A93B', background: 'rgba(226, 169, 59, 0.14)' }
                     : undefined
                 }
               >
@@ -477,8 +475,8 @@ export function TopHud({
                 aria-label="更多功能与宇宙切换"
                 style={{
                   position: 'relative',
-                  color: moreMenuOpen ? '#E2B86B' : undefined,
-                  background: moreMenuOpen ? 'rgba(226, 184, 107, 0.14)' : undefined,
+                  color: moreMenuOpen ? '#E2A93B' : undefined,
+                  background: moreMenuOpen ? 'rgba(226, 169, 59, 0.14)' : undefined,
                 }}
               >
                 {moreMenuOpen ? <X size={15} /> : <Menu size={15} />}
@@ -492,8 +490,8 @@ export function TopHud({
                       width: 6,
                       height: 6,
                       borderRadius: 999,
-                      background: '#E2B86B',
-                      boxShadow: '0 0 0 1.5px #0c131f',
+                      background: '#E2A93B',
+                      boxShadow: '0 0 0 1.5px #0b0f15',
                     }}
                   />
                 )}
@@ -502,7 +500,7 @@ export function TopHud({
           </div>
         </div>
 
-        {/* Sleek Matte Obsidian Dropdown Popover (Sibling of .top-hud-inner so never clipped by overflow-x:hidden; 0 backdrop-filter for 60fps mobile!) */}
+        {/* Sleek Matte Tungsten Dropdown Popover (Sibling of .top-hud-inner so never clipped by overflow-x:hidden; 0 backdrop-filter for 60fps mobile!) */}
         {moreMenuOpen && (
           <>
             <div
@@ -528,10 +526,10 @@ export function TopHud({
                 zIndex: 140,
                 width: 'min(252px, calc(100vw - 20px))',
                 padding: 6,
-                borderRadius: 12,
-                background: '#111620',
-                border: '1px solid rgba(255, 255, 255, 0.13)',
-                boxShadow: '0 18px 44px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.08)',
+                borderRadius: 6,
+                background: '#121720',
+                border: '1px solid rgba(203, 213, 225, 0.16)',
+                boxShadow: '0 18px 44px rgba(0, 0, 0, 0.76), inset 0 1px 0 rgba(255, 255, 255, 0.07)',
                 display: 'flex',
                 flexDirection: 'column',
                 gap: 3,
@@ -552,10 +550,10 @@ export function TopHud({
                     width: '100%',
                     minHeight: 42,
                     padding: '8px 11px',
-                    borderRadius: 8,
-                    background: 'rgba(56, 189, 248, 0.12)',
-                    border: '1px solid rgba(56, 189, 248, 0.28)',
-                    color: '#e0f2fe',
+                    borderRadius: 5,
+                    background: 'rgba(226, 169, 59, 0.10)',
+                    border: '1px solid rgba(226, 169, 59, 0.28)',
+                    color: '#F3E3B8',
                     fontSize: 13,
                     fontWeight: 700,
                     textAlign: 'left',
@@ -563,10 +561,10 @@ export function TopHud({
                   }}
                 >
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-                    <IconOrbCore size={15} color="#38bdf8" />
+                    <IconOrbCore size={15} color="#E2A93B" />
                     <span>全科进阶 · 数理文史</span>
                   </span>
-                  <span style={{ fontSize: 10.5, color: '#7dd3fc', opacity: 0.9 }}>
+                  <span style={{ fontSize: 10.5, color: '#E2A93B', fontFamily: 'var(--font-mono)' }}>
                     90+ 宝石
                   </span>
                 </button>
@@ -590,10 +588,10 @@ export function TopHud({
                     width: '100%',
                     minHeight: 42,
                     padding: '8px 11px',
-                    borderRadius: 8,
-                    background: 'rgba(200, 109, 136, 0.12)',
-                    border: '1px solid rgba(229, 152, 174, 0.28)',
-                    color: '#f9d7e3',
+                    borderRadius: 5,
+                    background: 'rgba(244, 219, 198, 0.08)',
+                    border: '1px solid rgba(244, 219, 198, 0.26)',
+                    color: '#F3DEC8',
                     fontSize: 13,
                     fontWeight: 700,
                     textAlign: 'left',
@@ -601,10 +599,10 @@ export function TopHud({
                   }}
                 >
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-                    <IconStarlight size={15} color="#f5a7c0" />
+                    <IconStarlight size={15} color="#E8C6AB" />
                     <span>切换至星穹手账</span>
                   </span>
-                  <span style={{ fontSize: 10.5, color: '#e598ae', opacity: 0.9 }}>
+                  <span style={{ fontSize: 10.5, color: '#D6B69C', opacity: 0.9 }}>
                     {mpLearning ? '梦想馆' : '女生宇宙'}
                   </span>
                 </button>
@@ -639,7 +637,7 @@ export function TopHud({
                   }}
                 >
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-                    <IconCrate size={15} color="#E2B86B" />
+                    <IconCrate size={15} color="#E2A93B" />
                     <span>{mpLearning ? '星能储备库' : '战备仓库'}</span>
                   </span>
                   {warehousePendingCount > 0 && (
@@ -648,10 +646,10 @@ export function TopHud({
                         minWidth: 20,
                         height: 20,
                         padding: '0 6px',
-                        borderRadius: 999,
-                        background: 'rgba(226, 184, 107, 0.18)',
-                        border: '1px solid rgba(226, 184, 107, 0.42)',
-                        color: '#E2B86B',
+                        borderRadius: 4,
+                        background: 'rgba(226, 169, 59, 0.16)',
+                        border: '1px solid rgba(226, 169, 59, 0.40)',
+                        color: '#E2A93B',
                         fontFamily: 'var(--font-mono)',
                         fontSize: 11,
                         fontWeight: 800,
@@ -684,7 +682,7 @@ export function TopHud({
                     width: '100%',
                     minHeight: 42,
                     padding: '8px 11px',
-                    borderRadius: 8,
+                    borderRadius: 5,
                     background: 'transparent',
                     border: '1px solid transparent',
                     color: '#edf2f8',
@@ -705,9 +703,9 @@ export function TopHud({
                         alignItems: 'center',
                         gap: 3,
                         padding: '2px 7px',
-                        borderRadius: 999,
-                        background: 'rgba(226, 184, 107, 0.15)',
-                        color: '#E2B86B',
+                        borderRadius: 4,
+                        background: 'rgba(226, 169, 59, 0.15)',
+                        color: '#E2A93B',
                         fontFamily: 'var(--font-mono)',
                         fontSize: 11,
                         fontWeight: 800,
@@ -738,7 +736,7 @@ export function TopHud({
                     width: '100%',
                     minHeight: 42,
                     padding: '8px 11px',
-                    borderRadius: 8,
+                    borderRadius: 5,
                     background: 'transparent',
                     border: '1px solid transparent',
                     color: '#edf2f8',
@@ -749,10 +747,10 @@ export function TopHud({
                   }}
                 >
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-                    <IconGlobe size={15} color="#38bdf8" />
+                    <IconGlobe size={15} color="#CBD5E1" />
                     <span>海外版 Global</span>
                   </span>
-                  <span style={{ fontSize: 10.5, color: '#94a3b8', fontFamily: 'var(--font-mono)' }}>
+                  <span style={{ fontSize: 10.5, color: '#8A99AE', fontFamily: 'var(--font-mono)' }}>
                     EN/JA/KO
                   </span>
                 </button>
@@ -772,7 +770,7 @@ export function TopHud({
                   width: '100%',
                   minHeight: 42,
                   padding: '8px 11px',
-                  borderRadius: 8,
+                  borderRadius: 5,
                   background: 'transparent',
                   border: '1px solid transparent',
                   color: '#edf2f8',
@@ -784,9 +782,9 @@ export function TopHud({
               >
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
                   {state.soundEnabled ? (
-                    <Volume2 size={15} color="#2dd48a" />
+                    <Volume2 size={15} color="#2EC486" />
                   ) : (
-                    <VolumeX size={15} color="#94a3b8" />
+                    <VolumeX size={15} color="#8A99AE" />
                   )}
                   <span>战场音效</span>
                 </span>
@@ -794,7 +792,7 @@ export function TopHud({
                   style={{
                     fontSize: 11,
                     fontWeight: 700,
-                    color: state.soundEnabled ? '#2dd48a' : '#94a3b8',
+                    color: state.soundEnabled ? '#2EC486' : '#8A99AE',
                   }}
                 >
                   {state.soundEnabled ? '已开启' : '已静音'}

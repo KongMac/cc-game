@@ -1,4 +1,14 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Fragment,
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import {
   AlertTriangle,
   ArrowRight,
@@ -589,40 +599,64 @@ function pickDefaultStageForSector(
 
 type LobbyDrillAngle = 'zh2en' | 'audio_only' | 'context_cloze' | 'en_def';
 
+interface LobbyDrillRound {
+  scopeKey: string;
+  angle: LobbyDrillAngle;
+  angleStep: number;
+  promptText: string;
+  contextSubCue: string;
+  matchedForm: string;
+  targetWord: VocabWord;
+  options: VocabWord[];
+  correctIdx: number;
+  revealLane: number | null;
+  destroyedLane: number | null;
+  feedback: string | null;
+  feedbackKind: 'hit' | 'miss' | null;
+  coinsAwarded: number;
+}
+
 const LOBBY_RANGE_ANGLES: readonly LobbyDrillAngle[] = [
+  'context_cloze',
   'zh2en',
   'audio_only',
-  'context_cloze',
   'en_def',
 ];
 
-const LOBBY_ANGLE_META: Record<LobbyDrillAngle, { shortLabel: string; accent: string }> = {
-  zh2en: { shortLabel: '释义', accent: '#E2B86B' },
-  audio_only: { shortLabel: '盲听', accent: '#67E8F9' },
-  context_cloze: { shortLabel: '语境', accent: '#34D399' },
-  en_def: { shortLabel: '迁移', accent: '#C084FC' },
+const LOBBY_ANGLE_META: Record<LobbyDrillAngle, { label: string; mpLabel: string }> = {
+  context_cloze: { label: '语境补全', mpLabel: '语境补全' },
+  zh2en: { label: '释义狙击', mpLabel: '释义锁定' },
+  audio_only: { label: '盲听截获', mpLabel: '盲听辨识' },
+  en_def: { label: '词义迁移', mpLabel: '词义迁移' },
 };
 
-function buildCleanEnDefClue(word: VocabWord): string {
-  const escaped = word.word.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+function buildCleanEnDefClue(word: VocabWord): { clue: string; usedExampleZh: boolean } {
+  const cleanWord = word.word.trim();
+  const escaped = cleanWord.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const rawTip = (word.tip || '').trim();
+  const syllablePattern = cleanWord
+    .split('')
+    .map((ch) => ch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+    .join('[-·\\s]?');
+
   const sanitized = rawTip
-    .replace(new RegExp(`\\b${escaped}[a-z]*\\b`, 'gi'), '___')
+    .replace(new RegExp(`\\b${escaped}[a-z]*\\b`, 'gi'), '____')
+    .replace(new RegExp(`\\b${syllablePattern}\\b`, 'gi'), '____')
     .replace(/考试|试卷|测验|成绩单|中考|高考|期末|必考|高频考点|考点/g, '高频')
-    .replace(/[（(][^）)]*___[^）)]*[）)]/g, '')
+    .replace(/[（(][^）)]*____[^）)]*[）)]/g, '')
+    .replace(/(?:音节拆分|音节拼读|注意拼写|注意重音在[^，。；]*)[：:\s]*____[，,、\s]*/g, '')
     .replace(/\s+/g, ' ')
+    .replace(/^[：:；;，,\s]+|[；;，,\s]+$/g, '')
     .trim();
 
-  if (sanitized.length >= 4 && !sanitized.toLowerCase().includes(word.word.toLowerCase())) {
-    const clean = sanitized.length > 26 ? `${sanitized.slice(0, 25)}…` : sanitized;
-    return `${word.pos} · ${clean}`;
+  if (sanitized.length >= 4 && !sanitized.toLowerCase().includes(cleanWord.toLowerCase())) {
+    return { clue: `${word.pos} · ${sanitized}`, usedExampleZh: false };
   }
   const exZh = (word.exampleZh || '').trim();
   if (exZh.length >= 4) {
-    const shortEx = exZh.length > 18 ? `${exZh.slice(0, 17)}…` : exZh;
-    return `${word.pos} · 语境线索「${shortEx}」`;
+    return { clue: `${word.pos} · 语境线索「${exZh}」`, usedExampleZh: true };
   }
-  return `${word.pos} · 锁定同义核心词靶`;
+  return { clue: `${word.pos} · ${word.zh}`, usedExampleZh: false };
 }
 
 function buildLobbyAnglePrompt(
@@ -630,18 +664,72 @@ function buildLobbyAnglePrompt(
   angle: LobbyDrillAngle,
   mpLearning: boolean,
   seed?: number
-): string {
-  if (angle === 'audio_only') {
-    return mpLearning ? '盲听语音 · 锁定对应词靶' : '盲听语音 · 命中对应词靶';
-  }
+): { promptText: string; contextSubCue: string; matchedForm: string } {
   if (angle === 'context_cloze') {
     const cleanBlank = buildCleanContextBlank(word, seed);
-    return `语境：${cleanBlank.sentence}`;
+    return {
+      promptText: cleanBlank.sentence,
+      contextSubCue: cleanBlank.zhCue || word.exampleZh || `${word.pos} · ${word.zh}`,
+      matchedForm: cleanBlank.matchedForm || word.word,
+    };
+  }
+  if (angle === 'audio_only') {
+    return {
+      promptText: mpLearning
+        ? '听音辨词 · 锁定听到的英文词靶'
+        : '盲听截获 · 瞄准击中听到的英文靶牌',
+      contextSubCue: `${word.pos} · 点击右侧喇叭重播 · ${
+        mpLearning ? '锁定听到的单词' : '瞄准击中听到的单词'
+      }`,
+      matchedForm: word.word,
+    };
   }
   if (angle === 'en_def') {
-    return buildCleanEnDefClue(word);
+    const { clue, usedExampleZh } = buildCleanEnDefClue(word);
+    const exZh = (word.exampleZh || '').trim();
+    const subCue =
+      exZh && !usedExampleZh
+        ? exZh
+        : `${word.pos}${word.ipa ? ` · ${word.ipa}` : ''} · 结合词义线索锁定英文词靶`;
+    return {
+      promptText: clue,
+      contextSubCue: subCue,
+      matchedForm: word.word,
+    };
   }
-  return mpLearning ? `锁定「${word.zh}」` : `命中「${word.zh}」`;
+  const sylCount = splitSyllables(word.word).length;
+  const phoneticCue = [word.pos, word.ipa, `${sylCount} 音节`].filter(Boolean).join(' · ');
+  return {
+    promptText: `${mpLearning ? '锁定释义' : '目标释义'}：「${word.zh}」`,
+    contextSubCue: `${phoneticCue} · ${
+      mpLearning ? '锁定对应英文词靶' : '瞄准击中对应英文靶牌'
+    }`,
+    matchedForm: word.word,
+  };
+}
+
+function renderSentenceWithBlank(
+  text: string,
+  opts?: { filledWord?: string | null; fillState?: 'hit' | 'miss' | null; blankLabel?: string }
+): ReactNode {
+  const parts = text.split(/(_{3,})/);
+  if (parts.length <= 1) return text;
+  const blankText = opts?.filledWord || opts?.blankLabel || '?';
+  const slotClass =
+    opts?.filledWord && opts?.fillState === 'hit'
+      ? 'range-blank-slot is-filled-hit'
+      : opts?.filledWord && opts?.fillState === 'miss'
+        ? 'range-blank-slot is-filled-reveal'
+        : 'range-blank-slot';
+  return parts.map((part, idx) =>
+    /^_{3,}$/.test(part) ? (
+      <span key={idx} className={slotClass}>
+        {blankText}
+      </span>
+    ) : (
+      <Fragment key={idx}>{part}</Fragment>
+    )
+  );
 }
 
 const WORLD_CERT_META: Record<
@@ -741,18 +829,7 @@ export function WordBreakthrough({
   const [techTick, setTechTick] = useState<number>(0);
   const lobbyDrillTimerRef = useRef<number | null>(null);
   const lobbyDrillShownAtRef = useRef<number>(0);
-  const [lobbyDrillRound, setLobbyDrillRound] = useState<{
-    scopeKey: string;
-    angle: LobbyDrillAngle;
-    angleStep: number;
-    promptText: string;
-    targetWord: VocabWord;
-    options: VocabWord[];
-    correctIdx: number;
-    revealLane: number | null;
-    destroyedLane: number | null;
-    feedback: string | null;
-  } | null>(null);
+  const [lobbyDrillRound, setLobbyDrillRound] = useState<LobbyDrillRound | null>(null);
 
   // Systematic 5-Stage Campaign, Skins, Pre-Stage Reviews & Local Record State
   const [activeStage, setActiveStage] = useState<StageIndex>(() =>
@@ -3191,17 +3268,26 @@ export function WordBreakthrough({
         { avoidAnswerIndex: avoidCorrectIdx, seed: deterministicSeed }
       );
       const options = sh.originalOptionOrder.map((origIdx) => rawOptions[origIdx] || targetWord);
+      const promptSeed =
+        typeof deterministicSeed === 'number'
+          ? (Math.abs(Math.floor(deterministicSeed)) + 1) * 6
+          : undefined;
+      const promptBundle = buildLobbyAnglePrompt(targetWord, angle, mpLearning, promptSeed);
       return {
         scopeKey: lobbyScopeKey,
         angle,
         angleStep: safeStep,
-        promptText: buildLobbyAnglePrompt(targetWord, angle, mpLearning, deterministicSeed),
+        promptText: promptBundle.promptText,
+        contextSubCue: promptBundle.contextSubCue,
+        matchedForm: promptBundle.matchedForm,
         targetWord,
         options,
         correctIdx: sh.answerIndex,
         revealLane: null,
         destroyedLane: null,
         feedback: null,
+        feedbackKind: null,
+        coinsAwarded: 0,
       };
     },
     [activeVocabPool, lobbyScopeKey, mpLearning, sector, state.vocabMastery, unitWords]
@@ -3398,7 +3484,15 @@ export function WordBreakthrough({
           ...round,
           destroyedLane: idx,
           revealLane: idx,
-          feedback: `命中 ${target.word}（${target.zh}）+${totalCoins} 币`,
+          feedback: `${
+            isHeadshot
+              ? mpLearning
+                ? '精准共振'
+                : '爆头暴击'
+              : '命中目标'
+          } · ${target.word}${target.ipa ? ` ${target.ipa}` : ''}（${target.zh}） +${totalCoins} 币`,
+          feedbackKind: 'hit',
+          coinsAwarded: totalCoins,
         });
 
         if (isFiveStreakBurst) {
@@ -3427,7 +3521,9 @@ export function WordBreakthrough({
         setLobbyDrillRound({
           ...round,
           revealLane: round.correctIdx,
-          feedback: `正确目标：${target.word}（${target.zh}）`,
+          feedback: `正确目标 · ${target.word}${target.ipa ? ` ${target.ipa}` : ''}（${target.zh}）`,
+          feedbackKind: 'miss',
+          coinsAwarded: 0,
         });
       }
 
@@ -3919,229 +4015,217 @@ export function WordBreakthrough({
             </div>
           </div>
 
-          {/* v23 LIVE HOME 3D RANGE 4-ANGLE LEARNING DRILL RIBBON + MAGAZINE AMMO + TECH TREE */}
+          {/* HERO AAA TACTICAL TARGET BRIEFING PLATE (4-Angle Complete Context + Telemetry Strip) */}
           {isLobbyRangeActive && activeLobbyDrillRound && (
-            <div id="lobby-range-drill-bar" role="region" aria-label="3D 实弹靶场四维防背训练条">
-              <div
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 6,
-                  minWidth: 0,
-                  flexShrink: 0,
-                }}
-              >
-                <span
-                  className="range-drill-angle-pill"
-                  data-angle={activeLobbyDrillRound.angle}
-                  style={{
-                    borderColor: `${LOBBY_ANGLE_META[activeLobbyDrillRound.angle].accent}55`,
-                    color: LOBBY_ANGLE_META[activeLobbyDrillRound.angle].accent,
-                  }}
-                  title="4 维防背轮换（释义 / 盲听 / 语境 / 迁移）与真懂掌握等级"
-                >
-                  {LOBBY_ANGLE_META[activeLobbyDrillRound.angle].shortLabel} · Lv.{activeWordMasteryLv}
-                </span>
-                <Crosshair size={13} style={{ color: '#E2B86B', flexShrink: 0 }} />
-                <span
-                  title={
-                    activeLobbyDrillRound.feedback || activeLobbyDrillRound.promptText
-                  }
-                  style={{
-                    fontWeight: 800,
-                    color: '#F4F6FA',
-                    whiteSpace: 'nowrap',
-                    overflow: 'hidden',
-                    textOverflow: 'ellipsis',
-                    maxWidth: 230,
-                  }}
-                >
-                  {activeLobbyDrillRound.feedback
-                    ? activeLobbyDrillRound.feedback
-                    : activeLobbyDrillRound.promptText}
-                </span>
-                <button
-                  type="button"
-                  aria-label="播放目标单词读音"
-                  title={
-                    activeLobbyDrillRound.angle === 'audio_only'
-                      ? '重播盲听语音'
-                      : '播放读音提示'
-                  }
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    width: 24,
-                    height: 24,
-                    borderRadius: 6,
-                    border:
+            <div
+              id="lobby-range-drill-bar"
+              className={`range-mission-hud${
+                activeLobbyDrillRound.feedbackKind === 'hit'
+                  ? ' is-hit'
+                  : activeLobbyDrillRound.feedbackKind === 'miss'
+                    ? ' is-miss'
+                    : ''
+              }`}
+              role="region"
+              aria-label="3D 实弹靶场四维任务简报板"
+            >
+              {/* Row A: Sleek Top Telemetry Strip */}
+              <div className="range-mission-telemetry">
+                <div className="range-mission-telemetry-left">
+                  <span
+                    className="range-drill-angle-pill"
+                    data-angle={activeLobbyDrillRound.angle}
+                    title="4 维防背轮换（语境补全 / 释义狙击 / 盲听截获 / 词义迁移）与真懂掌握等级"
+                  >
+                    <Crosshair size={11} className="range-drill-angle-icon" />
+                    <span>
+                      {mpLearning
+                        ? LOBBY_ANGLE_META[activeLobbyDrillRound.angle].mpLabel
+                        : LOBBY_ANGLE_META[activeLobbyDrillRound.angle].label}{' '}
+                      · Lv.{activeWordMasteryLv}
+                    </span>
+                  </span>
+
+                  <span
+                    className="range-mission-streak"
+                    title="连续精准命中 5 个英文标靶即触发 +120 星盾币补给激励"
+                  >
+                    <Flame size={11} />
+                    <span>连中 {lobbyDrillStreak % 5}/5</span>
+                  </span>
+                </div>
+
+                <div className="range-mission-telemetry-actions">
+                  <button
+                    type="button"
+                    className={`range-mission-audio-btn${
+                      activeLobbyDrillRound.angle === 'audio_only' ? ' is-primary-cue' : ''
+                    }`}
+                    aria-label="重播目标单词读音"
+                    title={
                       activeLobbyDrillRound.angle === 'audio_only'
-                        ? '1px solid rgba(103, 232, 249, 0.45)'
-                        : '1px solid rgba(255, 255, 255, 0.14)',
-                    background:
-                      activeLobbyDrillRound.angle === 'audio_only'
-                        ? 'rgba(103, 232, 249, 0.12)'
-                        : 'rgba(255, 255, 255, 0.06)',
-                    color:
-                      activeLobbyDrillRound.angle === 'audio_only' ? '#67E8F9' : '#E2B86B',
-                    cursor: 'pointer',
-                    flexShrink: 0,
-                    padding: 0,
-                  }}
-                  onClick={() => {
-                    SFX.click();
-                    speakEnglish(activeLobbyDrillRound.targetWord.word, state.speechRate);
-                  }}
-                >
-                  <Volume2 size={12} />
-                </button>
+                        ? '重播盲听语音'
+                        : '重播目标读音'
+                    }
+                    onClick={() => {
+                      SFX.click();
+                      speakEnglish(activeLobbyDrillRound.targetWord.word, state.speechRate);
+                    }}
+                  >
+                    <Volume2 size={12} />
+                    <span>重播读音</span>
+                  </button>
+
+                  <button
+                    id="btn-range-ammo-reload"
+                    type="button"
+                    className={`range-mission-ammo-btn${lobbyAmmo === 0 ? ' is-empty' : ''}${
+                      lobbyOvercharge ? ' is-overcharged' : ''
+                    }`}
+                    onClick={() => {
+                      SFX.click();
+                      setShowAmmoReloadModal(true);
+                    }}
+                    title={
+                      mpLearning
+                        ? '点击完成 3 题快速充能（快捷键 R）'
+                        : '点击完成 3 题学习快速压弹，3/3全对触发 +25% 金色穿甲弹（快捷键 R）'
+                    }
+                  >
+                    <span className="range-mission-ammo-pips" aria-hidden="true">
+                      {Array.from({ length: 6 }, (_, i) => (
+                        <span
+                          key={i}
+                          className={`ammo-pip${i < lobbyAmmo ? ' loaded' : ''}${
+                            lobbyOvercharge && i < lobbyAmmo ? ' overcharged' : ''
+                          }`}
+                        />
+                      ))}
+                    </span>
+                    <span>
+                      {mpLearning ? `星能 ${lobbyAmmo}/6` : `实弹 ${lobbyAmmo}/6`}
+                    </span>
+                  </button>
+
+                  <button
+                    id="btn-open-tech-tree"
+                    type="button"
+                    className="range-mission-util-btn"
+                    onClick={() => {
+                      SFX.click();
+                      setShowTechTreeModal(true);
+                    }}
+                    title="查看 6 项核心战术功能解锁进度，完成对应学科任务永久解锁"
+                  >
+                    <Zap size={11} />
+                    <span>
+                      技能 {techSummary.unlockedCount}/{techSummary.totalCount}
+                    </span>
+                  </button>
+
+                  <button
+                    id="btn-lobby-open-gem-vault"
+                    type="button"
+                    className="range-mission-util-btn"
+                    onClick={() => {
+                      SFX.click();
+                      if (typeof window !== 'undefined') {
+                        window.dispatchEvent(new CustomEvent('apex-open-gem-vault'));
+                      }
+                    }}
+                    title={
+                      mpLearning
+                        ? '精工宝石库：完成语法、听力、阅读、写作与六幕总攻专属掉落，兑换顶级星能典藏'
+                        : '精工钛金宝石库：非单词学科专属掉落，兑换顶级军械与战术涂装'
+                    }
+                  >
+                    <Gem size={11} />
+                    <span>宝石库</span>
+                  </button>
+                </div>
               </div>
 
-              <button
-                id="btn-range-ammo-reload"
-                type="button"
-                className={`${lobbyAmmo === 0 ? 'is-empty' : ''}${
-                  lobbyOvercharge ? ' is-overcharged' : ''
-                }`.trim()}
-                onClick={() => {
-                  SFX.click();
-                  setShowAmmoReloadModal(true);
-                }}
-                title={
-                  mpLearning
-                    ? '点击完成 3 题快速充能（快捷键 R）'
-                    : '点击完成 3 题学习快速压弹，3/3全对触发 +25% 金色穿甲弹（快捷键 R）'
-                }
-              >
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }} aria-hidden="true">
-                  {Array.from({ length: 6 }, (_, i) => (
-                    <span
-                      key={i}
-                      className={`ammo-pip${i < lobbyAmmo ? ' loaded' : ''}${
-                        lobbyOvercharge && i < lobbyAmmo ? ' overcharged' : ''
-                      }`}
-                    />
-                  ))}
-                </span>
-                <span>
-                  {mpLearning
-                    ? `星能 ${lobbyAmmo}/6 · 充能`
-                    : `实弹 ${lobbyAmmo}/6 · 上子弹`}
-                </span>
-              </button>
+              {/* Row B: Hero Full-Width Prompt Readout (ZERO truncation!) */}
+              <div className="range-mission-prompt-body">
+                <div className="range-mission-prompt-text">
+                  {/_{3,}/.test(activeLobbyDrillRound.promptText)
+                    ? renderSentenceWithBlank(activeLobbyDrillRound.promptText, {
+                        filledWord: activeLobbyDrillRound.feedback
+                          ? activeLobbyDrillRound.matchedForm ||
+                            activeLobbyDrillRound.targetWord.word
+                          : null,
+                        fillState: activeLobbyDrillRound.feedbackKind,
+                      })
+                    : activeLobbyDrillRound.promptText}
+                </div>
 
-              <span
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 4,
-                  padding: '3px 7px',
-                  borderRadius: 7,
-                  background: 'rgba(226, 184, 107, 0.10)',
-                  border: '1px solid rgba(226, 184, 107, 0.28)',
-                  color: '#F0CF8E',
-                  fontFamily: 'var(--font-mono)',
-                  fontSize: 11,
-                  fontWeight: 800,
-                  whiteSpace: 'nowrap',
-                  flexShrink: 0,
-                }}
-                title="连续精准命中 5 个英文标靶即触发 +120 星盾币补给激励"
-              >
-                <Flame size={11} style={{ color: '#E2B86B', flexShrink: 0 }} />
-                <span>连中 {lobbyDrillStreak % 5}/5 · +120币</span>
-              </span>
-
-              <button
-                id="btn-open-tech-tree"
-                type="button"
-                onClick={() => {
-                  SFX.click();
-                  setShowTechTreeModal(true);
-                }}
-                title="查看 6 项核心战术功能解锁进度，完成对应学科任务永久解锁"
-              >
-                <Zap size={11} style={{ color: '#E2B86B', flexShrink: 0 }} />
-                <span>
-                  技能 {techSummary.unlockedCount}/{techSummary.totalCount}
-                </span>
-              </button>
-
-              <button
-                id="btn-lobby-open-gem-vault"
-                type="button"
-                onClick={() => {
-                  SFX.click();
-                  if (typeof window !== 'undefined') {
-                    window.dispatchEvent(new CustomEvent('apex-open-gem-vault'));
-                  }
-                }}
-                title={
-                  mpLearning
-                    ? '精工宝石库：完成语法、听力、阅读、写作与六幕总攻专属掉落，兑换顶级星能典藏'
-                    : '精工钛金宝石库：非单词学科专属掉落，兑换顶级军械与战术涂装'
-                }
-              >
-                <Gem size={11} style={{ color: '#67E8F9', flexShrink: 0 }} />
-                <span>宝石库</span>
-              </button>
+                {activeLobbyDrillRound.feedback ? (
+                  <div
+                    className={`range-mission-feedback ${
+                      activeLobbyDrillRound.feedbackKind === 'hit' ? 'is-hit' : 'is-miss'
+                    }`}
+                  >
+                    {activeLobbyDrillRound.feedbackKind === 'hit' ? (
+                      <CheckCircle2 size={14} className="range-mission-feedback-icon" />
+                    ) : (
+                      <Crosshair size={14} className="range-mission-feedback-icon" />
+                    )}
+                    <span>{activeLobbyDrillRound.feedback}</span>
+                  </div>
+                ) : (
+                  activeLobbyDrillRound.contextSubCue && (
+                    <div className="range-mission-subcue">
+                      {activeLobbyDrillRound.contextSubCue}
+                    </div>
+                  )
+                )}
+              </div>
             </div>
           )}
 
-          {/* SLEEK FLAGSHIP LOBBY LAUNCH BAR + UNIT FINAL-ASSAULT FUNNEL + 4-SLOT LOADOUT STRIP */}
+          {/* LOW-PROFILE AAA LOBBY COMMAND DOCK */}
           {phase === 'map' && !showArsenal && (
-            <div className="range3d-lobby-dock lobby-dock-v18">
-              {/* v22/v23 Unmissable Single-Strip Unit 6-Act Total Assault Funnel Banner */}
-              <div id="lobby-unit-mission-banner" role="region" aria-label="当前单元六幕总攻引导条">
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 8,
-                    minWidth: 0,
-                    flex: '1 1 auto',
-                    overflow: 'hidden',
-                  }}
-                >
-                  <span
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: 4,
-                      whiteSpace: 'nowrap',
-                      flexShrink: 0,
-                      color: '#9AA6B8',
-                      fontWeight: 700,
-                    }}
-                  >
-                    <span style={{ color: unitFunnel.step1RangeReady ? '#34D399' : '#9AA6B8' }}>
+            <div className="range3d-lobby-dock lobby-dock-v18 dock-command-bar">
+              {/* Unit 6-Act Total Assault Funnel Strip */}
+              <div
+                id="lobby-unit-mission-banner"
+                className="dock-funnel-strip"
+                role="region"
+                aria-label="当前单元六幕总攻引导条"
+              >
+                <div className="dock-funnel-main">
+                  <span className="dock-funnel-steps">
+                    <span
+                      className={`dock-funnel-step${unitFunnel.step1RangeReady ? ' is-done' : ''}`}
+                    >
                       靶场热身
                     </span>
-                    <span style={{ opacity: 0.45 }}>→</span>
-                    <span style={{ color: unitFunnel.step2LoadoutReady ? '#34D399' : '#9AA6B8' }}>
+                    <span className="dock-funnel-sep" aria-hidden="true">
+                      /
+                    </span>
+                    <span
+                      className={`dock-funnel-step${unitFunnel.step2LoadoutReady ? ' is-done' : ''}`}
+                    >
                       配件充能
                     </span>
-                    <span style={{ opacity: 0.45 }}>→</span>
-                    <strong style={{ color: unitFunnel.step3UnitExamPassed ? '#34D399' : '#E2B86B' }}>
+                    <span className="dock-funnel-sep" aria-hidden="true">
+                      /
+                    </span>
+                    <strong
+                      className={`dock-funnel-step is-target${
+                        unitFunnel.step3UnitExamPassed ? ' is-done' : ' is-active'
+                      }`}
+                    >
                       {sectorInfo.unitLabel} 六幕总攻
                     </strong>
                   </span>
                   <span
-                    style={{
-                      color: unitFunnel.step3UnitExamPassed ? '#34D399' : '#CBD4E1',
-                      fontSize: 11,
-                      fontWeight: 600,
-                      whiteSpace: 'nowrap',
-                      overflow: 'hidden',
-                      textOverflow: 'ellipsis',
-                      minWidth: 0,
-                    }}
+                    className={`dock-funnel-meta${unitFunnel.step3UnitExamPassed ? ' is-done' : ''}`}
                   >
                     {unitDraftStatus?.hasDraft ? (
                       `进行中 第${unitDraftStatus.currentSectionIndex + 1}/6幕`
                     ) : unitFunnel.step3UnitExamPassed ? (
-                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                      <span className="dock-funnel-cleared">
                         <Check size={11} /> 已收复 {unitFunnel.bestScore}分
                       </span>
                     ) : nextSecretGem ? (
@@ -4154,6 +4238,7 @@ export function WordBreakthrough({
                 <button
                   id="btn-launch-unit-mission"
                   type="button"
+                  className="dock-funnel-cta"
                   onClick={() => launchUnitMission(sector)}
                 >
                   <Swords size={12} />
@@ -4167,8 +4252,13 @@ export function WordBreakthrough({
                 </button>
               </div>
 
-              {/* Razor-Thin 4-Slot Tactical Loadout Strip (1-Tap 90s Quick-Charge + Live Daily Synergy) */}
-              <div id="lobby-loadout-strip" role="group" aria-label="四槽战术配件与全维协同">
+              {/* 4-Slot Tactical Loadout Rail + Daily Synergy */}
+              <div
+                id="lobby-loadout-strip"
+                className="dock-loadout-rail"
+                role="group"
+                aria-label="四槽战术配件与全维协同"
+              >
                 {LOADOUT_SLOT_ORDER.map((slotId) => {
                   const slot = loadoutData.slots[slotId];
                   const meta = LOADOUT_SLOT_META[slotId];
@@ -4199,32 +4289,19 @@ export function WordBreakthrough({
                       }}
                       title={`${mpLearning ? meta.mpName : meta.name} Lv.${slot.level} · ${slot.bonusSummary}（点击 90 秒零打字快速充能）`}
                     >
-                      <span>{labelText}</span>
-                      <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 800, opacity: 0.92 }}>
-                        Lv.{slot.level}
-                      </span>
-                      {isPriority && (
-                        <span
-                          style={{
-                            padding: '0 4px',
-                            borderRadius: 4,
-                            background: '#E2B86B',
-                            color: '#0D1117',
-                            fontSize: 9.5,
-                            fontWeight: 900,
-                            lineHeight: 1.3,
-                          }}
-                        >
-                          2×双倍
-                        </span>
-                      )}
+                      <span className="loadout-slot-dot" aria-hidden="true" />
+                      <span className="loadout-slot-label">{labelText}</span>
+                      <span className="loadout-slot-lv">Lv.{slot.level}</span>
+                      {isPriority && <span className="loadout-slot-priority-tag">2×</span>}
                     </button>
                   );
                 })}
                 <button
                   id="btn-loadout-synergy"
                   type="button"
-                  className="loadout-synergy-pill"
+                  className={`loadout-synergy-pill${
+                    dailySynergy.allDimAceKeyReady ? ' is-ready' : ''
+                  }`}
                   onClick={() => {
                     SFX.click();
                     if (dailySynergy.allDimAceKeyReady) {
@@ -4266,7 +4343,7 @@ export function WordBreakthrough({
               </div>
 
               {/* Row 1: Mode & Stage Selector + Unit Select + Word Picker */}
-              <div className="lobby-v18-row1">
+              <div className="lobby-v18-row1 dock-launch-row dock-launch-row--selectors">
                 <button
                   id="btn-open-mode-stage-sheet"
                   type="button"
@@ -4278,13 +4355,13 @@ export function WordBreakthrough({
                   }}
                   title="切换 5 种 3D 玩法模式、5 关卡进度与战区地图"
                 >
-                  <Compass size={14} style={{ color: '#E2B86B', flexShrink: 0 }} />
-                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  <Compass size={14} className="dock-mode-icon" />
+                  <span className="dock-mode-label">
                     {gameMode === 'roam'
                       ? `${activeModeLabel} · 第${activeStage}关`
                       : activeModeLabel}
                   </span>
-                  <ChevronDown size={13} style={{ opacity: 0.78, flexShrink: 0 }} />
+                  <ChevronDown size={13} className="dock-mode-chevron" />
                 </button>
 
                 <select
@@ -4325,8 +4402,8 @@ export function WordBreakthrough({
                 </button>
               </div>
 
-              {/* Row 2: Compact Map/Weather OR Claimable Stage Reward + ONE Dominant Champagne-Gold Launch CTA */}
-              <div className="lobby-v18-row2">
+              {/* Row 2: Compact Map/Weather OR Claimable Stage Reward + Dominant AAA Deploy CTA */}
+              <div className="lobby-v18-row2 dock-launch-row dock-launch-row--deploy">
                 {claimableStage ? (
                   <button
                     id="btn-claim-stage-reward"
@@ -4365,7 +4442,7 @@ export function WordBreakthrough({
                 <button
                   id="btn-wb-random-5"
                   type="button"
-                  className="btn btn-primary btn-launch-aaa lobby-primary-cta"
+                  className="btn btn-primary btn-launch-aaa lobby-primary-cta dock-deploy-cta"
                   onClick={() => {
                     if (gameMode === 'roam') {
                       launchCampaignStage(
@@ -4809,9 +4886,8 @@ export function WordBreakthrough({
                             color: owned ? '#e2e8f0' : '#94a3b8',
                             textAlign: 'left',
                             marginTop: 2,
-                            whiteSpace: 'nowrap',
-                            overflow: 'hidden',
-                            textOverflow: 'ellipsis',
+                            lineHeight: 1.35,
+                            wordBreak: 'break-word',
                           }}
                         >
                           {owned
@@ -4938,7 +5014,7 @@ export function WordBreakthrough({
                             {isEq ? '已装' : ev.unlocked ? '可用' : <IconLock size={11} />}
                           </span>
                         </div>
-                        <div style={{ fontSize: 11.5, fontWeight: 700, color: '#f8fafc', marginTop: 2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                        <div style={{ fontSize: 11.5, fontWeight: 700, color: '#f8fafc', marginTop: 2, lineHeight: 1.35, wordBreak: 'break-word' }}>
                           {sk.name}
                         </div>
                       </button>
@@ -5037,7 +5113,7 @@ export function WordBreakthrough({
                             {isEq ? '已挂' : ev.unlocked ? '可用' : <IconLock size={11} />}
                           </span>
                         </div>
-                        <div style={{ fontSize: 11.5, fontWeight: 700, color: '#f8fafc', marginTop: 2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                        <div style={{ fontSize: 11.5, fontWeight: 700, color: '#f8fafc', marginTop: 2, lineHeight: 1.35, wordBreak: 'break-word' }}>
                           {ch.name}
                         </div>
                       </button>
@@ -5155,7 +5231,7 @@ export function WordBreakthrough({
                             {isEq ? '已喷' : ev.unlocked ? '可用' : <IconLock size={11} />}
                           </span>
                         </div>
-                        <div style={{ fontSize: 11.5, fontWeight: 700, color: '#f8fafc', marginTop: 2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                        <div style={{ fontSize: 11.5, fontWeight: 700, color: '#f8fafc', marginTop: 2, lineHeight: 1.35, wordBreak: 'break-word' }}>
                           {sp.name}
                         </div>
                       </button>
@@ -5245,7 +5321,7 @@ export function WordBreakthrough({
         {phase === 'snipe' && currentSnipeWord && currentSnipeQuestion && (
           <>
             <div className="range3d-intel-banner">
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', justifyContent: 'center' }}>
+              <div className="range3d-intel-header">
                 <span
                   className={`tag ${
                     currentSnipeQuestion.modality === 'audio_only' ||
@@ -5262,10 +5338,25 @@ export function WordBreakthrough({
                   </span>
                 )}
                 {currentSnipeQuestion.blindAudio ? (
-                  <>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={() =>
+                      speakEnglish(
+                        currentSnipeQuestion.audioText || currentSnipeWord.word,
+                        state.speechRate
+                      )
+                    }
+                  >
+                    <Volume2 size={14} /> 听声辨词 · 重播读音
+                  </button>
+                ) : (
+                  currentSnipeQuestion.ipa &&
+                  !currentSnipeQuestion.silentBeforeAnswer && (
                     <button
                       type="button"
-                      className="btn btn-primary btn-sm"
+                      className="btn btn-secondary btn-sm"
+                      style={{ fontFamily: 'var(--font-mono)', color: '#7dd3fc' }}
                       onClick={() =>
                         speakEnglish(
                           currentSnipeQuestion.audioText || currentSnipeWord.word,
@@ -5273,33 +5364,9 @@ export function WordBreakthrough({
                         )
                       }
                     >
-                      <Volume2 size={14} /> 听声辨词 · 重播读音
+                      <Headphones size={13} /> {currentSnipeQuestion.ipa}
                     </button>
-                    <span style={{ fontSize: 13, color: '#cbd5e1', fontWeight: 600 }}>
-                      {stripUiEmoji(currentSnipeQuestion.subPrompt || '盲听锁定唯一目标')}
-                    </span>
-                  </>
-                ) : (
-                  <>
-                    <strong style={{ fontSize: currentSnipeQuestion.prompt.length > 26 ? 15.5 : 21, color: '#f8fafc' }}>
-                      {stripUiEmoji(currentSnipeQuestion.prompt)}
-                    </strong>
-                    {currentSnipeQuestion.ipa && !currentSnipeQuestion.silentBeforeAnswer && (
-                      <button
-                        type="button"
-                        className="btn btn-secondary btn-sm"
-                        style={{ fontFamily: 'var(--font-mono)', color: '#7dd3fc' }}
-                        onClick={() =>
-                          speakEnglish(
-                            currentSnipeQuestion.audioText || currentSnipeWord.word,
-                            state.speechRate
-                          )
-                        }
-                      >
-                        <Headphones size={13} /> {currentSnipeQuestion.ipa}
-                      </button>
-                    )}
-                  </>
+                  )
                 )}
                 <span
                   style={{
@@ -5312,10 +5379,24 @@ export function WordBreakthrough({
                   {snipeFeedback && !snipeFeedback.ok ? '已暂停复盘' : `${snipeTimeLeft.toFixed(1)}s`}
                 </span>
               </div>
-              {!currentSnipeQuestion.blindAudio && currentSnipeQuestion.subPrompt && (
-                <div style={{ fontSize: 12, color: '#cbd5e1', marginTop: 4 }}>
-                  {stripUiEmoji(currentSnipeQuestion.subPrompt)}
+              {currentSnipeQuestion.blindAudio ? (
+                <div className="range3d-intel-subcue">
+                  {stripUiEmoji(currentSnipeQuestion.subPrompt || '盲听锁定唯一目标')}
                 </div>
+              ) : (
+                <>
+                  <div className="range3d-intel-prompt">
+                    {renderSentenceWithBlank(stripUiEmoji(currentSnipeQuestion.prompt), {
+                      filledWord: snipeFeedback ? snipeFeedback.question.correctText : null,
+                      fillState: snipeFeedback ? (snipeFeedback.ok ? 'hit' : 'miss') : null,
+                    })}
+                  </div>
+                  {currentSnipeQuestion.subPrompt && (
+                    <div className="range3d-intel-subcue">
+                      {stripUiEmoji(currentSnipeQuestion.subPrompt)}
+                    </div>
+                  )}
+                </>
               )}
               <div className="progress-track" style={{ height: 4, marginTop: 6 }}>
                 <div
@@ -5703,7 +5784,7 @@ export function WordBreakthrough({
         {phase === 'context' && currentContextWord && currentContextQuestion && (
           <>
             <div className="range3d-intel-banner">
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, justifyContent: 'center', flexWrap: 'wrap' }}>
+              <div className="range3d-intel-header">
                 <span className="tag tag-cyan">
                   {mpLearning ? '50M 光学迁移验证' : '50M 狙击迁移验证'} ({contextIdx + 1}/{contextTotalCount})
                 </span>
@@ -5739,11 +5820,14 @@ export function WordBreakthrough({
                   </button>
                 )}
               </div>
-              <div style={{ fontSize: 15.5, fontWeight: 700, color: '#f8fafc', marginTop: 4 }}>
-                {stripUiEmoji(currentContextQuestion.prompt)}
+              <div className="range3d-intel-prompt">
+                {renderSentenceWithBlank(stripUiEmoji(currentContextQuestion.prompt), {
+                  filledWord: contextFeedback ? contextFeedback.question.correctText : null,
+                  fillState: contextFeedback ? (contextFeedback.ok ? 'hit' : 'miss') : null,
+                })}
               </div>
               {currentContextQuestion.subPrompt && (
-                <div style={{ fontSize: 12, color: '#cbd5e1', marginTop: 2 }}>
+                <div className="range3d-intel-subcue">
                   {stripUiEmoji(currentContextQuestion.subPrompt)}
                 </div>
               )}
