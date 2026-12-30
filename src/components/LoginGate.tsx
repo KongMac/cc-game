@@ -545,7 +545,7 @@ export function LoginGate({
                 }}
               >
                 <IconCrosshair size={14} />
-                <span>干员登录</span>
+                <span>账号登录</span>
               </button>
               <button
                 id="login-tab-register"
@@ -632,7 +632,7 @@ export function LoginGate({
                 {savedAccounts.length > 0 && (
                   <div className="login-sub-section">
                     <div className="login-section-kicker">
-                      {mpLearning ? '本机已保存档案' : '本机已保存干员档案'}
+                      本机已保存账号
                     </div>
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                       {savedAccounts.map((acc) => {
