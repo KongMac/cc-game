@@ -13,13 +13,15 @@ import time
 ROOT = Path('/opt/cc-game/web')
 CURRENT = ROOT / 'current'
 REPO = 'KongMac/cc-game'
-HOST = 'ccgame.bykong.top'
+HOST = os.environ.get('CCGAME_WEB_HOST', 'ccgame.bykong.top')
+if HOST not in ('ccgame.zhuamax.com', 'ccgame.bykong.top'):
+    raise ValueError('Unexpected release host')
 MANIFEST = 'ccgame-release.json'
 MAX = 128 * 1024 * 1024
 SHA = re.compile('[a-f0-9]{40}')
 STATIC = re.compile(r'index\.html|[\w-]+\.svg|(?:assets|audio|models|textures)/(?:[\w.-]+/)*[\w.-]+\.(?:js|css|json|glb|gltf|bin|mp3|ogg|wav|webp|avif|jpe?g|png|svg|woff2?)', re.ASCII)
 MARKERS = ('/auth/register', '/auth/login', '/auth/logout', '/vault/pull',
-           '/vault/push', 'current-password', 'new-password', HOST)
+           '/vault/push', 'current-password', 'new-password', 'ccgame.bykong.top', 'ccgame.zhuamax.com')
 
 
 def check(ok, message):

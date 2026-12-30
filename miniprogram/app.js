@@ -17,8 +17,8 @@ function getYesterdayKey(now) {
 App({
   globalData: {
     // 演播室级多角色英美神经 MP3 听力素材 CDN 基地址（零本地 MP3 打包，包体 < 200 KB）
-    // 正式提审上线前，可替换为已完成国内 ICP 备案并在微信后台配置为 request/downloadFile 合法域名的自有 HTTPS CDN
-    audioCdnBaseUrl: 'https://kongmac.github.io/cc-game/audio/listening/',
+    // 安全版只从北京 ECS 加载听力，微信后台需配置 request/downloadFile 合法域名。
+    audioCdnBaseUrl: 'https://ccgame.bykong.top/audio/listening/',
 
     // 【可选】微信云开发下单云函数名称（二期正式绑定商户号后填写）
     cloudFunctionPayName: '',

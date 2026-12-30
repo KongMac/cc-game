@@ -39,5 +39,5 @@ miniprogram/
 1. 使用微信开发者工具导入 `miniprogram/`，内置编译模式：`原生首页 · 5词速练`、`声呐精听工坊 · 期中前半册`、`声呐精听工坊 · 期末全册`、`今日学习打卡本`。
 2. 正式发布前配置项：
    - 将 `project.config.json` 中 `"appid": "touristappid"` 替换为正式 AppID 并完成工信部小程序备案；
-   - 在微信公众平台 **「开发管理 → 服务器域名」** 中将音频素材 CDN 域名（默认 `https://kongmac.github.io/cc-game/audio/listening/`，正式上线建议替换为国内已 ICP 备案的自有 HTTPS CDN 并在 `app.js` 更新 `audioCdnBaseUrl`）加入 `request` 与 `downloadFile` 合法域名；
+   - 在微信公众平台 **「开发管理 → 服务器域名」** 中将北京音频域名 `https://ccgame.bykong.top`（素材目录为 `/audio/listening/`）加入 `request` 与 `downloadFile` 合法域名；
    - 在 **「服务内容声明 → 用户隐私保护指引」** 声明剪切板写入（仅用于“复制文字打卡”）。
