@@ -1110,7 +1110,7 @@ export function RaidMission({
   if (phase === 'summary' && summaryData) {
     const totalStashVal = summaryData.securedLoot.reduce((s, i) => s + i.value, 0);
     return (
-      <div className="panel" style={{ maxWidth: 880, margin: '0 auto' }}>
+      <div className="panel" style={{ width: '100%' }}>
         <div style={{ textAlign: 'center', marginBottom: 22 }}>
           <div
             className={`tag ${summaryData.extracted ? 'tag-emerald' : 'tag-crimson'}`}

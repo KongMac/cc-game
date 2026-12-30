@@ -163,6 +163,14 @@ function exitCssFallback(): void {
   window.dispatchEvent(new Event('resize'));
 }
 
+function dispatchFullscreenResize(): void {
+  if (!hasDom()) return;
+  window.dispatchEvent(new Event('resize'));
+  window.requestAnimationFrame(() => {
+    window.dispatchEvent(new Event('resize'));
+  });
+}
+
 /**
  * Requests fullscreen for `el` (or `document.documentElement` when omitted).
  * Gracefully falls back to CSS viewport fullscreen if the native API is unavailable or blocked.
@@ -186,6 +194,7 @@ export async function enterFullscreen(el?: HTMLElement | null): Promise<boolean>
       }
       fallbackActive = false;
       syncFullscreenClasses(true, target);
+      dispatchFullscreenResize();
       return true;
     } catch {
       // Blocked by browser policy / sandboxed iframe / iOS WebView -> graceful CSS fallback
@@ -223,6 +232,7 @@ export async function exitFullscreen(): Promise<boolean> {
     exitCssFallback();
   } else {
     syncFullscreenClasses(false);
+    dispatchFullscreenResize();
   }
 
   return isInFullscreen();
@@ -261,6 +271,7 @@ export function subscribeFullscreenChange(cb: FullscreenChangeListener): () => v
         nativeEl instanceof HTMLElement ? nativeEl : fallbackTargetEl
       );
     }
+    dispatchFullscreenResize();
     cb(active);
   };
 

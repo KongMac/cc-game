@@ -479,7 +479,7 @@ export function BountyBoard({ state, onDefeatBounty, onFinishPromoExam }: Bounty
       !/[\u4e00-\u9fff]/.test(speakTarget);
 
     return (
-      <div className="panel" style={{ maxWidth: 740, margin: '0 auto' }}>
+      <div className="panel" style={{ width: '100%' }}>
         <div className="section-header">
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
             <span className="tag tag-crimson">暗影悬赏追缉行动 · 赏金 +{targetBounty.rewardCoins.toLocaleString()} 币</span>
@@ -620,7 +620,7 @@ export function BountyBoard({ state, onDefeatBounty, onFinishPromoExam }: Bounty
     const isPromoWrong = q && promoPicked !== null && promoPicked !== q.answerIndex;
     const isVocabPromo = Boolean(q?.isVocab);
     return (
-      <div className="panel" style={{ maxWidth: 780, margin: '0 auto' }}>
+      <div className="panel" style={{ width: '100%' }}>
         {!promoDone && q ? (
           <>
             <div className="section-header">

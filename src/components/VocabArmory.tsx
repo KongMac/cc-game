@@ -600,7 +600,7 @@ export function VocabArmory({
   // ==================== DRILL VIEW: GRAMMAR MORPH FORGE ====================
   if (drillMode === 'morph' && currentMorph) {
     return (
-      <div className="panel" style={{ maxWidth: 760, margin: '0 auto' }}>
+      <div className="panel" style={{ width: '100%' }}>
         <div className="section-header">
           <div>
             <span className="tag tag-emerald">
@@ -619,7 +619,7 @@ export function VocabArmory({
           {currentMorph.sentence}
         </div>
 
-        <div style={{ display: 'flex', gap: 10, maxWidth: 460, margin: '0 auto 14px' }}>
+        <div style={{ display: 'flex', gap: 10, maxWidth: 540, margin: '0 auto 14px' }}>
           <input
             type="text"
             className="tactical-input"
@@ -685,7 +685,7 @@ export function VocabArmory({
   if (drillMode === 'sniper' && currentSniper) {
     const isHit = sniperPicked === currentSniper.bugIndex;
     return (
-      <div className="panel" style={{ maxWidth: 780, margin: '0 auto' }}>
+      <div className="panel" style={{ width: '100%' }}>
         <div className="section-header">
           <div>
             <span className="tag tag-crimson">
@@ -752,7 +752,7 @@ export function VocabArmory({
   // ==================== DRILL VIEW: 3-TIER SPELLING / LISTENING ====================
   if ((drillMode === 'spelling' || drillMode === 'listening') && currentDrill) {
     return (
-      <div className="panel" style={{ maxWidth: 740, margin: '0 auto' }}>
+      <div className="panel" style={{ width: '100%' }}>
         <div className="section-header">
           <div>
             <span className="tag tag-amber">

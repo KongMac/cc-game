@@ -7,9 +7,6 @@ import { TopHud } from './components/TopHud';
 const WordBreakthrough = lazy(() =>
   import('./components/WordBreakthrough').then((m) => ({ default: m.WordBreakthrough }))
 );
-const StarlightAtelierApp = lazy(() =>
-  import('./starlight/StarlightAtelierApp').then((m) => ({ default: m.StarlightAtelierApp }))
-);
 const GlobalEditionHub = lazy(() =>
   import('./global/GlobalEditionHub').then((m) => ({ default: m.GlobalEditionHub }))
 );
@@ -240,29 +237,7 @@ function saveEditionPref(accountId: string, edition: AppEdition): void {
   }
 }
 
-function resolveQueryUniverse(): GameUniverse | null {
-  try {
-    const params = new URLSearchParams(window.location.search);
-    const qUni = params.get('universe')?.trim().toLowerCase();
-    if (qUni === 'starlight' || qUni === 'tactical') {
-      return qUni;
-    }
-  } catch {
-    // ignore
-  }
-  return null;
-}
-
-function loadUniversePref(accountId: string | null): GameUniverse {
-  const queryUni = resolveQueryUniverse();
-  if (queryUni) return queryUni;
-  if (!accountId) return 'tactical';
-  try {
-    const raw = window.localStorage.getItem(`${UNIVERSE_PREF_PREFIX}${accountId}`);
-    if (raw === 'starlight' || raw === 'tactical') return raw;
-  } catch {
-    // ignore
-  }
+function loadUniversePref(_accountId: string | null): GameUniverse {
   return 'tactical';
 }
 
@@ -555,22 +530,7 @@ export function App() {
       showToast(
         nextEdition === 'global'
           ? 'Switched to Global Edition App (COPPA & Apple Kids 9+ Safe)!'
-          : '已返回国内全学段 K1–K12 双宇宙版本！'
-      );
-    },
-    [accountId, showToast]
-  );
-
-  const handleSwitchUniverse = useCallback(
-    (nextUniverse: GameUniverse) => {
-      setUniverse(nextUniverse);
-      if (accountId) {
-        saveUniversePref(accountId, nextUniverse);
-      }
-      showToast(
-        nextUniverse === 'starlight'
-          ? '已切换至《星穹手账 · 梦想咖啡与时尚学院》，全部词弹与赛季闯关进度实时共享！'
-          : '已切换至《苍穹行动 · 智域突围》，全部五科进度与宝石资产实时共享！'
+          : '已返回国内全学段 K1–K12 版本！'
       );
     },
     [accountId, showToast]
@@ -960,10 +920,11 @@ export function App() {
     }
   });
 
-  const handleLogin = (acc: string, preferredUniverse?: GameUniverse) => {
+  const handleLogin = (acc: string, _preferredUniverse?: GameUniverse) => {
     const url = new URL(location.href);
     url.searchParams.delete('account');
     url.searchParams.delete('guest');
+    url.searchParams.delete('universe');
     history.replaceState(null, '', url);
     setActiveAccountId(acc);
     setAccountId(acc);
@@ -978,9 +939,8 @@ export function App() {
       }
     })();
     setVaultHydratedAccount(hasPrimarySave ? acc : null);
-    const nextUniverse = preferredUniverse || loadUniversePref(acc);
-    setUniverse(nextUniverse);
-    saveUniversePref(acc, nextUniverse);
+    setUniverse('tactical');
+    saveUniversePref(acc, 'tactical');
     const nextEdition = loadEditionPref(acc);
     setEdition(nextEdition);
     setState(loadPlayerState(acc));
@@ -996,11 +956,9 @@ export function App() {
     setEyeCareVisible(false);
     setActiveTab('vocab');
     showToast(
-      nextUniverse === 'starlight'
-        ? `欢迎来到星穹手账，${acc.toUpperCase()}！3D 梦想咖啡馆已开灯！`
-        : acc === 'test'
-          ? '已进入测试账号 · 默认直达第一星区 5 词突围'
-          : `欢迎归队，干员 ${acc.toUpperCase()}！立刻空降星区！`
+      acc === 'test'
+        ? '已进入测试账号 · 默认直达第一星区 5 词突围'
+        : `欢迎归队，干员 ${acc.toUpperCase()}！立刻空降星区！`
     );
   };
 
@@ -2460,67 +2418,8 @@ export function App() {
     return (
       <LoginGate
         onLogin={handleLogin}
-        initialUniverse={universe}
         onSwitchToGlobal={mpFreeReview ? undefined : () => handleSwitchEdition('global')}
       />
-    );
-  }
-
-  if (universe === 'starlight') {
-    return (
-      <>
-        <Suspense
-          fallback={
-            <TacticalSkeletonLoader
-              variant="starlight"
-              label="星穹手账 · 梦想咖啡馆"
-              sublabel="正在点亮 3D 场景与穿搭衣橱..."
-            />
-          }
-        >
-          <StarlightAtelierApp
-            accountId={accountId}
-            state={state}
-            eco={eco}
-            curriculum={curriculum}
-            regionProfile={regionProfile}
-            matchedRegion={matchedRegion}
-            tournamentState={tournamentState}
-            tournamentEvals={tournamentEvals}
-            pendingWrongWords={pendingWrongWords}
-            onUpdateState={(patch) => setState((prev) => ({ ...prev, ...patch }))}
-            onUpdateEco={setEco}
-            onUpdateCurriculum={setCurriculum}
-            onUpdateRegionProfile={setRegionProfile}
-            onRecordAnswer={handleRecordAnswer}
-            onWrongWordsCleared={handleWrongWordsCleared}
-            onTournamentStateChange={setTournamentState}
-            onTournamentConfigChange={handleTournamentConfigChange}
-            onClaimDailyFullReward={handleClaimDailyFullReward}
-            onSubscriptionChange={setSubscriptionState}
-            onImportState={handleImportState}
-            onResetProgress={() => {
-              const fresh =
-                accountId === 'test'
-                  ? createDemoTestState()
-                  : createInitialPlayerState(accountId.toUpperCase());
-              setState(fresh);
-              setEco((prev) => ({
-                ...DEFAULT_ECOSYSTEM_SAVE,
-                parentDrops: prev.parentDrops,
-              }));
-              setCosmetics({ ...DEFAULT_COSMETICS_SAVE });
-              showToast('已重置当前账号的游戏与学习存档');
-            }}
-            onSwitchUniverse={() => handleSwitchUniverse('tactical')}
-          />
-        </Suspense>
-        {ttsFallbackNotice && (
-          <div id="tts-fallback-toast" className="tts-fallback-toast" role="status" aria-live="polite">
-            {ttsFallbackNotice}
-          </div>
-        )}
-      </>
     );
   }
 
@@ -2536,6 +2435,7 @@ export function App() {
           }
           setActiveTab(t);
           window.scrollTo(0, 0);
+          if (document.documentElement) document.documentElement.scrollTop = 0;
         }}
         onToggleSound={() => setState((prev) => ({ ...prev, soundEnabled: !prev.soundEnabled }))}
         onLogout={handleLogout}
@@ -2555,7 +2455,6 @@ export function App() {
         gachaKeysCount={gachaState.keys}
         gemCount={gemSummary?.totalCount ?? 0}
         onOpenGemVault={() => setShowGemVault(true)}
-        onSwitchToStarlight={() => handleSwitchUniverse('starlight')}
         onSwitchToGlobal={mpFreeReview ? undefined : () => handleSwitchEdition('global')}
       />
 

@@ -3403,7 +3403,7 @@ export function ParentDashboard({
               </span>
             </div>
             <p style={{ margin: 0, fontSize: 12.5, color: '#9AA6B8' }}>
-              全量打包词库、20 阶语法、100 分单元卷、听力热力图、王牌句型本、装备与星穹手账，支持 JSON 文件下载与跨设备同步码（APEX-SYNC-v1）一键迁移，防浏览器清缓存丢进度。
+              全量打包词库、20 阶语法、100 分单元卷、听力热力图、王牌句型本与装备，支持 JSON 文件下载与跨设备同步码（APEX-SYNC-v1）一键迁移，防浏览器清缓存丢进度。
             </p>
           </div>
         </div>

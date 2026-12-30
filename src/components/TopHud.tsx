@@ -51,7 +51,6 @@ interface TopHudProps {
   gachaKeysCount?: number;
   gemCount?: number;
   onOpenGemVault?: () => void;
-  onSwitchToStarlight?: () => void;
   onSwitchToGlobal?: () => void;
 }
 
@@ -85,7 +84,6 @@ export function TopHud({
   gachaKeysCount = 0,
   gemCount = 0,
   onOpenGemVault,
-  onSwitchToStarlight,
   onSwitchToGlobal,
 }: TopHudProps) {
   const pendingBounties = state.wrongBounties.filter((b) => !b.defeated).length;
@@ -95,9 +93,6 @@ export function TopHud({
 
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState<boolean>(() => isInFullscreen());
-  const [isWideDesktop, setIsWideDesktop] = useState<boolean>(() =>
-    matchMediaSafe('(min-width: 1200px)', true)
-  );
   const [isMobileViewport, setIsMobileViewport] = useState<boolean>(() =>
     matchMediaSafe('(max-width: 768px)', false)
   );
@@ -106,17 +101,13 @@ export function TopHud({
 
   useEffect(() => {
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
-    const mqWide = window.matchMedia('(min-width: 1200px)');
     const mqMob = window.matchMedia('(max-width: 768px)');
     const sync = () => {
-      setIsWideDesktop(mqWide.matches);
       setIsMobileViewport(mqMob.matches);
     };
     sync();
-    mqWide.addEventListener('change', sync);
     mqMob.addEventListener('change', sync);
     return () => {
-      mqWide.removeEventListener('change', sync);
       mqMob.removeEventListener('change', sync);
     };
   }, []);
@@ -284,7 +275,7 @@ export function TopHud({
             })}
           </nav>
 
-          {/* v18 Minimalist Right Cluster: Desktop (>=1200px) shows Starlight + 0/6 Ring + Coins + [⚙ | ☰]; Mobile/MP (<1200px) shows ONLY 0/6 Ring + Coins + [⚙ | ☰] on 1 crisp row! */}
+          {/* Minimalist Right Cluster: 0/6 Ring + Gems + Coins + [Fullscreen | Settings | Menu] */}
           <div
             className="hud-status-group"
             style={
@@ -299,28 +290,6 @@ export function TopHud({
                 : undefined
             }
           >
-            {isWideDesktop && onSwitchToStarlight && (
-              <button
-                id="btn-switch-to-starlight"
-                type="button"
-                className="universe-switcher-pill to-starlight"
-                onClick={() => {
-                  setMoreMenuOpen(false);
-                  onSwitchToStarlight();
-                }}
-                title={
-                  mpLearning
-                    ? '切换到星穹手账 · 英语情景梦想馆（进度共享）'
-                    : '一键切换到女生治愈宇宙：星穹手账 · 梦想咖啡与时尚学院（赛季进度完全共享）'
-                }
-                aria-label="切换至星穹手账"
-              >
-                <IconStarlight size={13} />
-                <span className="hud-switcher-label-full">星穹手账</span>
-                <span className="hud-switcher-label-short">手账</span>
-              </button>
-            )}
-
             <button
               id="btn-hud-daily-ring"
               type="button"
@@ -471,8 +440,8 @@ export function TopHud({
                 aria-expanded={moreMenuOpen}
                 aria-haspopup="menu"
                 aria-controls="hud-more-menu"
-                title="更多功能与宇宙切换"
-                aria-label="更多功能与宇宙切换"
+                title="更多功能"
+                aria-label="更多功能"
                 style={{
                   position: 'relative',
                   color: moreMenuOpen ? '#E2A93B' : undefined,
@@ -566,44 +535,6 @@ export function TopHud({
                   </span>
                   <span style={{ fontSize: 10.5, color: '#E2A93B', fontFamily: 'var(--font-mono)' }}>
                     90+ 宝石
-                  </span>
-                </button>
-              )}
-
-              {!isWideDesktop && onSwitchToStarlight && (
-                <button
-                  id="btn-switch-to-starlight"
-                  type="button"
-                  role="menuitem"
-                  className="hud-more-item"
-                  onClick={() => {
-                    setMoreMenuOpen(false);
-                    onSwitchToStarlight();
-                  }}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: 10,
-                    width: '100%',
-                    minHeight: 42,
-                    padding: '8px 11px',
-                    borderRadius: 5,
-                    background: 'rgba(244, 219, 198, 0.08)',
-                    border: '1px solid rgba(244, 219, 198, 0.26)',
-                    color: '#F3DEC8',
-                    fontSize: 13,
-                    fontWeight: 700,
-                    textAlign: 'left',
-                    cursor: 'pointer',
-                  }}
-                >
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-                    <IconStarlight size={15} color="#E8C6AB" />
-                    <span>切换至星穹手账</span>
-                  </span>
-                  <span style={{ fontSize: 10.5, color: '#D6B69C', opacity: 0.9 }}>
-                    {mpLearning ? '梦想馆' : '女生宇宙'}
                   </span>
                 </button>
               )}

@@ -397,6 +397,13 @@ export function GrammarEngineLab({
     return ALL_GRAMMAR_MODULES.filter((m) => m.band === bandFilter);
   }, [bandFilter]);
 
+  useEffect(() => {
+    if (typeof window !== 'undefined') window.scrollTo(0, 0);
+    if (typeof document !== 'undefined' && document.documentElement) {
+      document.documentElement.scrollTop = 0;
+    }
+  }, [stage]);
+
   const openModuleFormula = useCallback(
     (mod: GrammarModuleSpec, modeOverride?: WorkshopPracticeMode) => {
       SFX.click();
@@ -1807,23 +1814,28 @@ export function GrammarEngineLab({
                   <div style={{ fontSize: 11.8, color: theme.muted, marginTop: 2 }}>{mod.codename}</div>
                 </div>
 
-                {/* 3-Second Formula Preview (Recessed borderless well) */}
+                {/* 3-Second Formula Preview (Recessed borderless well — inner span prevents padding text clipping) */}
                 <div
                   style={{
-                    fontSize: 12.2,
-                    color: theme.ink2,
-                    lineHeight: 1.5,
-                    padding: '8px 10px',
+                    padding: '9px 11px',
                     borderRadius: 9,
                     background: theme.inset,
                     border: isStarlight ? `1px solid ${theme.rim}` : '1px solid rgba(196, 214, 240, 0.045)',
-                    display: '-webkit-box',
-                    WebkitLineClamp: 2,
-                    WebkitBoxOrient: 'vertical',
-                    overflow: 'hidden',
                   }}
                 >
-                  {mod.formula}
+                  <span
+                    style={{
+                      fontSize: 12.2,
+                      color: theme.ink2,
+                      lineHeight: 1.52,
+                      display: '-webkit-box',
+                      WebkitLineClamp: 2,
+                      WebkitBoxOrient: 'vertical',
+                      overflow: 'hidden',
+                    }}
+                  >
+                    {mod.formula}
+                  </span>
                 </div>
 
                 {/* Footer Row */}
@@ -1872,34 +1884,52 @@ export function GrammarEngineLab({
     return (
       <div
         id="grammar-formula-stage"
-        className={`grammar-formula-card ${isStarlight ? 'is-starlight' : 'is-tactical'}`}
+        className={`grammar-formula-card grammar-stage-full ${isStarlight ? 'is-starlight' : 'is-tactical'}`}
         style={{
-          maxWidth: 780,
-          margin: '0 auto',
           width: '100%',
-          padding: '22px 22px 24px',
-          borderRadius: 14,
+          padding: '22px 24px 24px',
+          borderRadius: 16,
           background: theme.surface,
           border: `1px solid ${theme.rim}`,
           display: 'flex',
           flexDirection: 'column',
-          gap: 16,
+          gap: 18,
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
-          <button
-            id="btn-grammar-back-hub"
-            type="button"
-            className="btn btn-secondary btn-sm"
-            style={{ minHeight: 38 }}
-            onClick={() => {
-              SFX.click();
-              stopSpeech();
-              setStage('hub');
-            }}
-          >
-            ← 返回 20 阶图谱
-          </button>
+        {/* Top Command Header */}
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: 12,
+            paddingBottom: 14,
+            borderBottom: `1px solid ${theme.rim}`,
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap', minWidth: 0 }}>
+            <button
+              id="btn-grammar-back-hub"
+              type="button"
+              className="btn btn-secondary btn-sm"
+              style={{ minHeight: 38 }}
+              onClick={() => {
+                SFX.click();
+                stopSpeech();
+                setStage('hub');
+              }}
+            >
+              ← 返回 20 阶图谱
+            </button>
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontSize: 12, color: theme.muted, marginBottom: 2 }}>{activeModule.codename}</div>
+              <h2 style={{ fontSize: 22, margin: 0, color: theme.ink, letterSpacing: '-0.01em' }}>
+                {activeModule.title}
+              </h2>
+            </div>
+          </div>
+
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
             <span
               className="tag"
@@ -1915,9 +1945,9 @@ export function GrammarEngineLab({
             <span
               className="tag"
               style={{
-                background: theme.pillBg,
-                border: `1px solid ${theme.rim}`,
-                color: theme.ink2,
+                background: 'rgba(92, 164, 246, 0.12)',
+                border: '1px solid rgba(92, 164, 246, 0.24)',
+                color: '#93C5FD',
               }}
             >
               {GRADE_BAND_LABELS[activeGradeBand]}
@@ -1937,162 +1967,199 @@ export function GrammarEngineLab({
           </div>
         </div>
 
-        <div>
-          <div style={{ fontSize: 12.5, color: theme.ink2, marginBottom: 4 }}>{activeModule.codename}</div>
-          <h2 style={{ fontSize: 23, margin: 0, color: theme.ink, letterSpacing: '-0.01em' }}>
-            {activeModule.title}
-          </h2>
-        </div>
-
-        {/* True 3-Second Visual Formula Lego Bricks */}
-        <div
-          id="gram-visual-formula-card"
-          style={{
-            padding: '16px 18px',
-            borderRadius: 12,
-            background: theme.inset,
-            border: `1px solid ${theme.accentRim}`,
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 12,
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
-            <span
-              style={{
-                fontSize: 12,
-                fontWeight: 800,
-                color: theme.accent,
-                letterSpacing: '0.04em',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 6,
-              }}
-            >
-              <IconBolt size={13} /> 3 秒视觉积木公式
-            </span>
-            <strong style={{ fontSize: 14, color: theme.ink }}>{visualSpec.oneLineKey}</strong>
-          </div>
-
-          <div className="gram-brick-row">
-            {visualSpec.bricks.map((brick, bIdx) => (
-              <div
-                key={`brick-${bIdx}`}
-                className={`gram-brick gram-brick--${brick.role}`}
-              >
-                <span className="gram-brick-role">{BRICK_ROLE_TAG[brick.role]}</span>
-                <span className="gram-brick-text">{brick.text}</span>
-              </div>
-            ))}
-          </div>
-
-          {/* Wrong vs Right High-Contrast Visual Comparison */}
-          <div className="gram-compare-grid">
-            <div className="gram-compare-bad">
-              <span className="gram-compare-label">常见踩坑错句</span>
-              <span className="gram-compare-text">{visualSpec.wrongExample}</span>
-            </div>
-            <div className="gram-compare-good">
-              <span className="gram-compare-label">标准高分正句</span>
-              <span className="gram-compare-text">{visualSpec.rightExample}</span>
-            </div>
-          </div>
-
-          {/* Prosodic Chunked Slash Reading + 0.75x Slow Audio */}
-          <div className="gram-slash-read">
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0, flex: '1 1 200px' }}>
-              <span style={{ fontSize: 11, color: theme.muted, fontWeight: 700 }}>
-                意群断句跟读节拍
-              </span>
-              <span style={{ fontSize: 14.5, fontWeight: 700, color: theme.ink, fontFamily: 'var(--font-mono)' }}>
-                {visualSpec.chunkedRead}
-              </span>
-            </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-              <button
-                id="btn-formula-slow-audio"
-                type="button"
-                className="btn btn-secondary btn-sm"
-                style={{ minHeight: 36, padding: '4px 10px', fontSize: 12 }}
-                onClick={() => speakEnglish(visualSpec.rightExample, Math.min(0.75, speechRate))}
-              >
-                <Volume2 size={14} /> 0.75× 慢速听
-              </button>
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                style={{ minHeight: 36, padding: '4px 10px', fontSize: 12 }}
-                onClick={() => speakEnglish(visualSpec.rightExample, speechRate)}
-              >
-                <IconHeadphones size={14} /> 原速听整句
-              </button>
-            </div>
-          </div>
-        </div>
-
-        {/* 3-Mode Workshop Picker inside Formula Card */}
-        <div
-          style={{
-            padding: '12px 14px',
-            borderRadius: 11,
-            background: theme.inset,
-            border: `1px solid ${theme.rim}`,
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 8,
-          }}
-        >
-          <div style={{ fontSize: 12, fontWeight: 700, color: theme.ink2 }}>选择训练路径</div>
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            {PRACTICE_MODE_OPTIONS.map((opt) => {
-              const active = practiceMode === opt.id;
-              return (
-                <button
-                  key={opt.id}
-                  id={`btn-formula-mode-${opt.id}`}
-                  type="button"
-                  className={`btn btn-sm ${active ? 'btn-primary' : 'btn-secondary'}`}
-                  style={{ minHeight: 36, padding: '5px 12px', fontSize: 12.5 }}
-                  onClick={() => {
-                    SFX.click();
-                    setPracticeMode(opt.id);
-                  }}
-                >
-                  {opt.label}
-                </button>
-              );
-            })}
-          </div>
-          <div style={{ fontSize: 12.2, color: theme.ink2 }}>{activeModeMeta.desc}</div>
-        </div>
-
-        {/* Sole Primary CTA (Calm Focus Mode — NO stressful countdown!) */}
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10, paddingTop: 4 }}>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-            <span
-              className="tag"
-              style={{
-                background: theme.okBg,
-                border: `1px solid ${theme.okColor}44`,
-                color: theme.okColor,
-                fontWeight: 700,
-              }}
-            >
-              无压迫精练 · 拼句与手术通关自动收录至王牌句型本
-            </span>
-            <span style={{ fontSize: 12.2, color: theme.ink2 }}>
-              达标线 ≥ {passThresholdPct}% 即刻打通本阶（答错自动出同源新题验证真懂）
-            </span>
-          </div>
-          <button
-            id="btn-grammar-start-drill"
-            type="button"
-            className="btn btn-primary"
-            style={{ minHeight: 48, padding: '10px 24px', fontSize: 15 }}
-            onClick={() => startModuleDrill()}
+        {/* Widescreen 2-Column Command Body (stacks cleanly on tablet/mobile) */}
+        <div className="grammar-formula-split">
+          {/* LEFT: 3-Second Visual Lego Formula + Wrong/Right + Prosodic Audio */}
+          <div
+            id="gram-visual-formula-card"
+            style={{
+              padding: '20px 22px',
+              borderRadius: 14,
+              background: theme.inset,
+              border: `1px solid ${theme.rim}`,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 16,
+            }}
           >
-            <IconBolt size={16} /> 开始{activeModeMeta.label}
-          </button>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
+              <span
+                style={{
+                  fontSize: 12.5,
+                  fontWeight: 800,
+                  color: theme.accent,
+                  letterSpacing: '0.04em',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 6,
+                }}
+              >
+                <IconBolt size={14} /> 3 秒视觉积木公式
+              </span>
+              <strong style={{ fontSize: 15, color: theme.ink }}>{visualSpec.oneLineKey}</strong>
+            </div>
+
+            <div className="gram-brick-row" style={{ gap: 10 }}>
+              {visualSpec.bricks.map((brick, bIdx) => (
+                <div
+                  key={`brick-${bIdx}`}
+                  className={`gram-brick gram-brick--${brick.role}`}
+                  style={{ flex: '1 1 150px', padding: '11px 14px' }}
+                >
+                  <span className="gram-brick-role">{BRICK_ROLE_TAG[brick.role]}</span>
+                  <span className="gram-brick-text">{brick.text}</span>
+                </div>
+              ))}
+            </div>
+
+            {/* Wrong vs Right High-Contrast Visual Comparison */}
+            <div className="gram-compare-grid" style={{ gap: 12 }}>
+              <div className="gram-compare-bad">
+                <span className="gram-compare-label">常见踩坑错句</span>
+                <span className="gram-compare-text" style={{ fontSize: 14.5 }}>{visualSpec.wrongExample}</span>
+              </div>
+              <div className="gram-compare-good">
+                <span className="gram-compare-label">标准高分正句</span>
+                <span className="gram-compare-text" style={{ fontSize: 14.5 }}>{visualSpec.rightExample}</span>
+              </div>
+            </div>
+
+            {/* Prosodic Chunked Slash Reading + 0.75x Slow Audio */}
+            <div className="gram-slash-read" style={{ padding: '13px 16px', marginTop: 'auto' }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 3, minWidth: 0, flex: '1 1 220px' }}>
+                <span style={{ fontSize: 11.5, color: theme.muted, fontWeight: 700 }}>
+                  意群断句跟读节拍
+                </span>
+                <span style={{ fontSize: 15.5, fontWeight: 700, color: theme.ink, fontFamily: 'var(--font-mono)' }}>
+                  {visualSpec.chunkedRead}
+                </span>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <button
+                  id="btn-formula-slow-audio"
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  style={{ minHeight: 38, padding: '5px 12px', fontSize: 12.5 }}
+                  onClick={() => speakEnglish(visualSpec.rightExample, Math.min(0.75, speechRate))}
+                >
+                  <Volume2 size={14} /> 0.75× 慢速听
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  style={{ minHeight: 38, padding: '5px 12px', fontSize: 12.5 }}
+                  onClick={() => speakEnglish(visualSpec.rightExample, speechRate)}
+                >
+                  <IconHeadphones size={14} /> 原速听整句
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* RIGHT: Training Path Console + Pass Rules + Primary Launch CTA */}
+          <div
+            style={{
+              padding: '20px 20px',
+              borderRadius: 14,
+              background: theme.inset,
+              border: `1px solid ${theme.rim}`,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 14,
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+              <span style={{ fontSize: 12.5, fontWeight: 800, color: theme.ink2, letterSpacing: '0.04em' }}>
+                选择训练路径
+              </span>
+              <span style={{ fontFamily: 'var(--font-mono)', fontSize: 11.5, color: theme.accentGold }}>
+                达标线 ≥ {passThresholdPct}%
+              </span>
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              {PRACTICE_MODE_OPTIONS.map((opt) => {
+                const active = practiceMode === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    id={`btn-formula-mode-${opt.id}`}
+                    type="button"
+                    onClick={() => {
+                      SFX.click();
+                      setPracticeMode(opt.id);
+                    }}
+                    style={{
+                      textAlign: 'left',
+                      padding: '12px 14px 12px 16px',
+                      borderRadius: 11,
+                      cursor: 'pointer',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 4,
+                      background: active
+                        ? 'linear-gradient(180deg, rgba(234, 180, 77, 0) 12%, rgba(234, 180, 77, 0.94) 26%, rgba(234, 180, 77, 0.94) 74%, rgba(234, 180, 77, 0) 88%) 0 50% / 3px 100% no-repeat, linear-gradient(180deg, #1E2A40 0%, #162033 100%)'
+                        : 'rgba(18, 27, 42, 0.72)',
+                      border: `1px solid ${active ? theme.accentRim : theme.rim}`,
+                      color: active ? theme.ink : theme.ink2,
+                      transition: 'border-color 0.15s ease, background 0.15s ease',
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                      <strong style={{ fontSize: 14, color: active ? theme.accentGold : theme.ink }}>
+                        {opt.label}
+                      </strong>
+                      {active && (
+                        <span
+                          style={{
+                            fontSize: 10.5,
+                            fontWeight: 800,
+                            padding: '2px 7px',
+                            borderRadius: 999,
+                            background: theme.accentSoft,
+                            color: theme.accentGold,
+                          }}
+                        >
+                          已选定
+                        </span>
+                      )}
+                    </div>
+                    <span style={{ fontSize: 12, color: theme.muted, lineHeight: 1.45 }}>{opt.desc}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div
+              style={{
+                padding: '12px 14px',
+                borderRadius: 10,
+                background: 'rgba(52, 211, 153, 0.08)',
+                border: '1px solid rgba(52, 211, 153, 0.20)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 5,
+                marginTop: 'auto',
+              }}
+            >
+              <span style={{ fontSize: 12.2, fontWeight: 700, color: theme.okColor }}>
+                无压迫精练 · 通关自动收录至王牌句型本
+              </span>
+              <span style={{ fontSize: 12, color: theme.ink2, lineHeight: 1.48 }}>
+                答错自动生成同源新题验证真懂，杜绝死记背选项；达标即刻点亮本阶并计入 20 阶全通进度。
+              </span>
+            </div>
+
+            <button
+              id="btn-grammar-start-drill"
+              type="button"
+              className="btn btn-primary"
+              style={{ width: '100%', minHeight: 50, padding: '12px 24px', fontSize: 15.5 }}
+              onClick={() => startModuleDrill()}
+            >
+              <IconBolt size={17} /> 开始{activeModeMeta.label}
+            </button>
+          </div>
         </div>
       </div>
     );
@@ -2124,18 +2191,16 @@ export function GrammarEngineLab({
     return (
       <div
         id={isRecheck ? 'grammar-recheck-stage' : 'grammar-drill-stage'}
-        className={`grammar-formula-card ${isStarlight ? 'is-starlight' : 'is-tactical'}`}
+        className={`grammar-formula-card grammar-stage-full ${isStarlight ? 'is-starlight' : 'is-tactical'}`}
         style={{
-          maxWidth: 780,
-          margin: '0 auto',
           width: '100%',
-          padding: '20px 20px 22px',
-          borderRadius: 14,
+          padding: '22px 24px 24px',
+          borderRadius: 16,
           background: theme.surface,
           border: `1px solid ${theme.rim}`,
           display: 'flex',
           flexDirection: 'column',
-          gap: 15,
+          gap: 16,
         }}
       >
         {/* Calm Focus Progress Header (Zero stressful red countdown!) */}
@@ -2265,14 +2330,15 @@ export function GrammarEngineLab({
               <div
                 className="v13-question-surface"
                 style={{
-                  padding: '20px 18px',
+                  display: 'block',
+                  padding: '22px 24px',
                   borderRadius: 12,
                   background: theme.inset,
                   border: `1px solid ${theme.rim}`,
                   fontSize: 18.5,
                   fontWeight: 700,
                   color: theme.ink,
-                  lineHeight: 1.65,
+                  lineHeight: 1.72,
                 }}
               >
                 {renderHighlightedPrompt(
@@ -2892,18 +2958,17 @@ export function GrammarEngineLab({
   return (
     <div
       id="grammar-summary-stage"
-      className={`grammar-formula-card ${isStarlight ? 'is-starlight' : 'is-tactical'}`}
+      className={`grammar-formula-card grammar-stage-full ${isStarlight ? 'is-starlight' : 'is-tactical'}`}
       style={{
-        maxWidth: 720,
-        margin: '0 auto',
         width: '100%',
-        padding: '26px 24px',
-        borderRadius: 14,
+        padding: '28px 26px',
+        borderRadius: 16,
         background: theme.surface,
         border: `1px solid ${passed ? `${theme.okColor}55` : theme.rim}`,
         display: 'flex',
         flexDirection: 'column',
         alignItems: 'center',
+        justifyContent: 'center',
         textAlign: 'center',
         gap: 16,
       }}

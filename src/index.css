@@ -90,7 +90,16 @@
   box-sizing: border-box;
 }
 
-html,
+html {
+  margin: 0;
+  padding: 0;
+  min-height: 100%;
+  background-color: var(--bg-base);
+  overflow-x: clip;
+  scrollbar-color: rgba(148, 169, 200, 0.24) transparent;
+  scrollbar-width: thin;
+}
+
 body {
   margin: 0;
   padding: 0;
@@ -106,11 +115,8 @@ body {
   font-size: 15px;
   line-height: 1.55;
   -webkit-font-smoothing: antialiased;
-  overflow-x: hidden;
-  overscroll-behavior: none;
+  overflow-x: clip;
   -webkit-tap-highlight-color: transparent;
-  scrollbar-color: rgba(148, 169, 200, 0.24) transparent;
-  scrollbar-width: thin;
 }
 
 ::-webkit-scrollbar {
@@ -5604,8 +5610,8 @@ h1, h2, h3, h4 {
 }
 
 .top-hud-inner {
-  max-width: min(1440px, 100vw);
-  overflow-x: hidden;
+  max-width: 100%;
+  overflow-x: clip;
 }
 
 .hud-nav {
@@ -10069,25 +10075,29 @@ h1, h2, h3, h4 {
 
 .gram-compare-bad,
 .gram-compare-good {
-  padding: 11px 13px;
-  border-radius: 10px;
-  background: var(--v13-inset);
-  border: 1px solid var(--v13-rim);
-  font-size: 13.5px;
-  line-height: 1.5;
+  padding: 13px 15px 13px 18px;
+  border-radius: 11px;
+  background: rgba(7, 11, 19, 0.58);
+  border: 1px solid rgba(196, 214, 240, 0.08);
+  font-size: 13.8px;
+  line-height: 1.55;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 5px;
   min-width: 0;
 }
 
 .gram-compare-bad {
-  border-left: 3px solid #FB7185;
+  background:
+    linear-gradient(180deg, rgba(240, 92, 114, 0) 12%, rgba(240, 92, 114, 0.92) 26%, rgba(240, 92, 114, 0.92) 74%, rgba(240, 92, 114, 0) 88%) 0 50% / 3px 100% no-repeat,
+    rgba(7, 11, 19, 0.62);
   color: #FECDD3;
 }
 
 .gram-compare-good {
-  border-left: 3px solid #10B981;
+  background:
+    linear-gradient(180deg, rgba(52, 211, 153, 0) 12%, rgba(52, 211, 153, 0.92) 26%, rgba(52, 211, 153, 0.92) 74%, rgba(52, 211, 153, 0) 88%) 0 50% / 3px 100% no-repeat,
+    rgba(7, 11, 19, 0.62);
   color: #D1FAE5;
 }
 
@@ -14638,15 +14648,15 @@ h1, h2, h3, h4 {
 
   .top-hud-inner {
     width: 100%;
-    max-width: min(1760px, 96vw);
-    padding-left: 20px;
-    padding-right: 20px;
+    max-width: 100%;
+    padding-left: clamp(18px, 2vw, 32px);
+    padding-right: clamp(18px, 2vw, 32px);
   }
 
   .main-content {
     width: 100%;
-    max-width: min(1680px, 95vw);
-    padding: 14px 20px 44px;
+    max-width: 100%;
+    padding: 14px clamp(18px, 2vw, 32px) 48px;
   }
 
   .lobby-container,
@@ -14659,22 +14669,22 @@ h1, h2, h3, h4 {
 
   .global-main-shell {
     width: 100%;
-    max-width: min(1680px, 95vw);
-    padding-left: 20px;
-    padding-right: 20px;
+    max-width: 100%;
+    padding-left: clamp(18px, 2vw, 32px);
+    padding-right: clamp(18px, 2vw, 32px);
   }
 
   .range3d-stage-shell,
   .range-stage,
   .tactical-range-shell {
-    min-height: clamp(500px, 66vh, 780px);
-    height: clamp(560px, calc(100vh - 88px), 840px);
+    min-height: clamp(500px, 68vh, 840px);
+    height: clamp(560px, calc(100vh - 84px), 900px);
   }
 
   .range3d-stage-shell.combat-tall,
   .range3d-stage-shell.roam3d-shell {
-    min-height: clamp(540px, 72vh, 840px);
-    height: clamp(600px, calc(100vh - 82px), 900px);
+    min-height: clamp(540px, 74vh, 900px);
+    height: clamp(600px, calc(100vh - 78px), 960px);
   }
 
   .range3d-lobby-dock {
@@ -14699,41 +14709,61 @@ h1, h2, h3, h4 {
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 16px;
   }
+
+  .grammar-stage-full {
+    width: 100%;
+    max-width: 100% !important;
+  }
+
+  .grammar-formula-split {
+    display: grid;
+    grid-template-columns: minmax(0, 1.48fr) minmax(320px, 0.88fr);
+    gap: 18px;
+    align-items: start;
+    flex: 1;
+  }
+
+  .grammar-drill-split {
+    display: grid;
+    grid-template-columns: minmax(0, 1.55fr) minmax(290px, 0.72fr);
+    gap: 18px;
+    align-items: start;
+  }
 }
 
 @media (min-width: 1400px) {
   .top-hud-inner {
-    max-width: min(1840px, 96vw);
-    padding-left: 24px;
-    padding-right: 24px;
+    max-width: 100%;
+    padding-left: clamp(24px, 2.2vw, 36px);
+    padding-right: clamp(24px, 2.2vw, 36px);
   }
 
   .main-content {
-    max-width: min(1840px, 96vw);
-    padding: 14px 24px 48px;
+    max-width: 100%;
+    padding: 16px clamp(24px, 2.2vw, 36px) 52px;
   }
 
   .global-main-shell {
-    max-width: min(1840px, 96vw);
-    padding-left: 24px;
-    padding-right: 24px;
+    max-width: 100%;
+    padding-left: clamp(24px, 2.2vw, 36px);
+    padding-right: clamp(24px, 2.2vw, 36px);
   }
 
   .range3d-stage-shell,
   .range-stage,
   .tactical-range-shell {
-    min-height: clamp(580px, 72vh, 860px);
-    height: clamp(640px, calc(100vh - 84px), 940px);
+    min-height: clamp(580px, 74vh, 920px);
+    height: clamp(640px, calc(100vh - 82px), 1020px);
   }
 
   .range3d-stage-shell.combat-tall,
   .range3d-stage-shell.roam3d-shell {
-    min-height: clamp(620px, 76vh, 920px);
-    height: clamp(680px, calc(100vh - 78px), 980px);
+    min-height: clamp(620px, 78vh, 980px);
+    height: clamp(680px, calc(100vh - 76px), 1080px);
   }
 
   .combat-arena {
-    grid-template-columns: minmax(0, 1fr) 340px;
+    grid-template-columns: minmax(0, 1fr) 360px;
     gap: 22px;
   }
 
@@ -14742,11 +14772,11 @@ h1, h2, h3, h4 {
   }
 
   .hero-subtitle {
-    max-width: 760px;
+    max-width: 880px;
   }
 
   .grammar-module-grid {
-    grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
     gap: 16px;
   }
 
@@ -14768,54 +14798,110 @@ h1, h2, h3, h4 {
   }
 }
 
+.grammar-formula-split,
+.grammar-drill-split {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+@media (min-width: 1024px) {
+  .grammar-formula-split {
+    display: grid;
+    grid-template-columns: minmax(0, 1.48fr) minmax(320px, 0.88fr);
+    gap: 18px;
+    align-items: stretch;
+  }
+
+  .grammar-drill-split {
+    display: grid;
+    grid-template-columns: minmax(0, 1.55fr) minmax(290px, 0.72fr);
+    gap: 18px;
+    align-items: start;
+  }
+}
+
 /* ==================== Immersive Fullscreen App & 3D Stage ==================== */
 
 html:fullscreen,
+html:-webkit-full-screen {
+  background-color: #090e17;
+  overflow-x: clip !important;
+  overflow-y: auto !important;
+  height: 100% !important;
+  width: 100% !important;
+}
+
 html.is-app-fullscreen {
-  background-color: #0a1019;
-  overflow-x: hidden;
+  background-color: #090e17;
+  overflow-x: clip;
+}
+
+html:fullscreen body,
+html:-webkit-full-screen body,
+html.is-app-fullscreen body {
+  overflow: visible !important;
+  height: auto !important;
+  min-height: 100% !important;
 }
 
 html:fullscreen .app-shell,
+html:-webkit-full-screen .app-shell,
 html.is-app-fullscreen .app-shell {
   min-height: 100vh;
   width: 100%;
   max-width: none;
 }
 
+html:fullscreen .top-hud,
+html:-webkit-full-screen .top-hud,
+html.is-app-fullscreen .top-hud {
+  position: sticky !important;
+  top: 0 !important;
+  z-index: 60;
+}
+
 html:fullscreen .top-hud-inner,
+html:-webkit-full-screen .top-hud-inner,
 html.is-app-fullscreen .top-hud-inner {
   max-width: 100%;
-  padding-left: 18px;
-  padding-right: 18px;
+  padding-left: clamp(18px, 2vw, 32px);
+  padding-right: clamp(18px, 2vw, 32px);
 }
 
 html:fullscreen .main-content,
+html:-webkit-full-screen .main-content,
 html.is-app-fullscreen .main-content {
   max-width: 100%;
   width: 100%;
-  padding: 8px 14px 16px;
+  padding: 12px clamp(16px, 2vw, 32px) 32px;
 }
 
 html:fullscreen .global-main-shell,
+html:-webkit-full-screen .global-main-shell,
 html.is-app-fullscreen .global-main-shell {
   max-width: 100%;
   width: 100%;
 }
 
 html:fullscreen .range3d-stage-shell,
+html:-webkit-full-screen .range3d-stage-shell,
 html.is-app-fullscreen .range3d-stage-shell,
 html:fullscreen .range3d-stage-shell.combat-tall,
+html:-webkit-full-screen .range3d-stage-shell.combat-tall,
 html.is-app-fullscreen .range3d-stage-shell.combat-tall,
 html:fullscreen .range3d-stage-shell.roam3d-shell,
+html:-webkit-full-screen .range3d-stage-shell.roam3d-shell,
 html.is-app-fullscreen .range3d-stage-shell.roam3d-shell,
 html:fullscreen .range-stage,
+html:-webkit-full-screen .range-stage,
 html.is-app-fullscreen .range-stage,
 html:fullscreen .tactical-range-shell,
+html:-webkit-full-screen .tactical-range-shell,
 html.is-app-fullscreen .tactical-range-shell {
-  height: calc(100vh - 68px);
-  min-height: calc(100vh - 68px);
-  max-height: calc(100vh - 68px);
+  height: calc(100vh - 70px);
+  min-height: calc(100vh - 70px);
+  max-height: calc(100vh - 70px);
   border-radius: 10px;
 }
 
@@ -15891,7 +15977,7 @@ html.is-app-fullscreen .tactical-range-shell {
   justify-content: center;
   padding: max(20px, env(safe-area-inset-top)) 16px max(24px, env(safe-area-inset-bottom));
   position: relative;
-  overflow-x: hidden;
+  overflow-x: clip;
   background-color: var(--aaa-base);
 }
 

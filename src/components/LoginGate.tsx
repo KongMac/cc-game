@@ -40,7 +40,6 @@ import {
 } from '../utils/mpCompliance';
 import { SFX } from '../utils/sound';
 import {
-  IconBolt,
   IconCrosshair,
   IconGlobe,
   IconShield,
@@ -143,7 +142,6 @@ function getDefaultRegionSelection() {
 
 export function LoginGate({
   onLogin,
-  initialUniverse = 'tactical',
   onSwitchToGlobal,
 }: LoginGateProps) {
   const mpLearning = useMemo(() => isWeChatMpLearningMode(), []);
@@ -152,8 +150,6 @@ export function LoginGate({
   const provinces = useMemo(() => getChinaProvinces(), []);
 
   const [activeTab, setActiveTab] = useState<GateTab>('login');
-  const [themeChosen, setThemeChosen] = useState(false);
-  const [selectedUniverse, setSelectedUniverse] = useState<GameUniverse>(initialUniverse);
 
   const [username, setUsername] = useState('');
   const [passcode, setPasscode] = useState('');
@@ -246,7 +242,7 @@ export function LoginGate({
         return;
       }
       SFX.extractSuccess();
-      onLogin(cleanUser, selectedUniverse);
+      onLogin(cleanUser, 'tactical');
       return;
     }
 
@@ -264,7 +260,7 @@ export function LoginGate({
         return;
       }
       SFX.extractSuccess();
-      onLogin(cleanUser, themeChosen ? selectedUniverse : undefined);
+      onLogin(cleanUser, 'tactical');
     } catch {
       setLoginError('无法加载存档，请检查浏览器存储空间后重试');
     } finally {
@@ -340,7 +336,7 @@ export function LoginGate({
       const snapshot = buildAccountSnapshotObject(cleanAcc, migrating ? undefined : {
         ['delta_lexicon_k12_v1_' + cleanAcc]: JSON.stringify(settings),
         ['delta_lexicon_region_v1_' + cleanAcc]: JSON.stringify(profile),
-        ['apex_universe_pref_v1_' + cleanAcc]: selectedUniverse,
+        ['apex_universe_pref_v1_' + cleanAcc]: 'tactical',
       });
       const result = await authenticate(cleanAcc, cleanPass, snapshot);
       if (!result.ok) {
@@ -350,7 +346,7 @@ export function LoginGate({
       if (migrating) localStorage.removeItem('apex_account_auth_v1_' + cleanAcc);
 
       SFX.extractSuccess();
-      onLogin(cleanAcc, selectedUniverse);
+      onLogin(cleanAcc, 'tactical');
     } catch {
       setRegError('档案初始化失败，请检查浏览器存储权限后重试');
       SFX.damage();
@@ -371,7 +367,7 @@ export function LoginGate({
       return;
     }
     SFX.extractSuccess();
-    onLogin(acc, selectedUniverse);
+    onLogin(acc, 'tactical');
   };
 
   return (
@@ -391,7 +387,7 @@ export function LoginGate({
 
       <div className="login-hero-card">
         <div className="login-hero-grid">
-          {/* LEFT COLUMN: AAA Game Title Stage & Dual-Universe Selector */}
+          {/* LEFT COLUMN: AAA Game Title Stage */}
           <div className="login-hero-brand">
             <div className="login-title-lockup">
               <div className="login-emblem-frame">
@@ -402,23 +398,15 @@ export function LoginGate({
                 />
               </div>
               <div style={{ minWidth: 0 }}>
-                <div
-                  className={`login-eyebrow ${selectedUniverse === 'starlight' ? 'is-starlight' : ''}`}
-                >
-                  {mpLearning ? 'STARLIGHT LEXICON TOOLKIT' : 'APEX NEXUS · 五科全境战术终端'}
+                <div className="login-eyebrow">
+                  {mpLearning ? 'APEX LEXICON TOOLKIT' : 'APEX NEXUS · 五科全境战术终端'}
                 </div>
                 <h1 className="login-display-title">
-                  {selectedUniverse === 'starlight'
-                    ? mpLearning
-                      ? '星穹手账 · 英语梦想馆'
-                      : '星穹手账 · 梦想咖啡与时尚学院'
-                    : mpLearning
-                      ? '星穹词域助手 · 科幻星能词境'
-                      : '苍穹行动 · 智域突围'}
+                  {mpLearning ? '苍穹词域助手 · 科幻星能词境' : '苍穹行动 · 智域突围'}
                 </h1>
                 <div className="login-display-sub">
                   {mpLearning
-                    ? '情景词汇记忆与听说训练工具 · 双主题进度互通'
+                    ? '情景词汇记忆与听说训练工具 · 云端进度实时同步'
                     : '英语、数学、物理、历史、语文 · 登录后跨设备同步进度'}
                 </div>
               </div>
@@ -446,62 +434,6 @@ export function LoginGate({
                   <strong>{mpLearning ? '云端学习档案' : '云端战备档案'}</strong>
                   <span>跨设备实时同步</span>
                 </div>
-              </div>
-            </div>
-
-            {/* World Selector: Brushed Tactical Gold vs Champagne-Rose Titanium (Zero Purple) */}
-            <div className="login-world-block">
-              <div className="login-section-kicker">WORLD SELECT · 选择进入主题</div>
-              <div
-                className="universe-picker-grid"
-                role="radiogroup"
-                aria-label="选择学习主题"
-              >
-                <button
-                  id="btn-pick-universe-tactical"
-                  type="button"
-                  role="radio"
-                  aria-checked={selectedUniverse === 'tactical'}
-                  className={`universe-picker-card tactical ${selectedUniverse === 'tactical' ? 'active' : ''}`}
-                  onClick={() => {
-                    SFX.click();
-                    setThemeChosen(true);
-                    setSelectedUniverse('tactical');
-                  }}
-                >
-                  <strong className="universe-card-title tactical">
-                    <IconBolt size={14} color="#E2A93B" />
-                    <span>{mpLearning ? '星穹词境 · 科幻解码' : '苍穹行动 · 智域突围'}</span>
-                  </strong>
-                  <span className="universe-card-desc">
-                    {mpLearning
-                      ? '科幻星能词阵 · 5 大星域 · 典藏图鉴铸造'
-                      : '3D 英语靶场 · 数理文史闯关 · 8 张地图'}
-                  </span>
-                </button>
-
-                <button
-                  id="btn-pick-universe-starlight"
-                  type="button"
-                  role="radio"
-                  aria-checked={selectedUniverse === 'starlight'}
-                  className={`universe-picker-card starlight ${selectedUniverse === 'starlight' ? 'active' : ''}`}
-                  onClick={() => {
-                    SFX.click();
-                    setThemeChosen(true);
-                    setSelectedUniverse('starlight');
-                  }}
-                >
-                  <strong className="universe-card-title starlight">
-                    <IconStarlight size={14} color="#E8C6AB" />
-                    <span>{mpLearning ? '星穹手账 · 英语梦想馆' : '星穹手账 · 时尚学院'}</span>
-                  </strong>
-                  <span className="universe-card-desc starlight">
-                    {mpLearning
-                      ? '3D 梦想咖啡馆 · 萌宠明信片 · 情景听说'
-                      : '女生治愈向 · 3D 咖啡馆 · 高定换装 · 萌宠痛包'}
-                  </span>
-                </button>
               </div>
             </div>
 
