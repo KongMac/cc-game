@@ -1,10 +1,12 @@
 # CC-Game 网页账号与云存档
 
-正式入口为 [ccgame.bykong.top](https://ccgame.bykong.top/)。旧 [GitHub Pages 入口](https://kongmac.github.io/cc-game/) 使用同一台 ECS 的 API。正常注册只需用户名、密码及确认密码。密码 8–64 位，修改时需要当前密码，没有密码找回渠道。test、cc 和访客是独立的本机演示档。
+正式入口为 [ccgame.zhuamax.com](https://ccgame.zhuamax.com/)，由 GitHub Pages 提供游戏页面。账号和云存档通过 HTTPS 直连 [ccgame.bykong.top](https://ccgame.bykong.top/) 的 `/api`，原 ECS 站点继续提供备用入口。注册只需用户名、密码及确认密码。密码 8–64 位，修改时需要当前密码，没有密码找回渠道。
 
-## 旧设备
+## 域名与存档
 
-在原 GitHub Pages 入口的原浏览器中，选择注册并填入同名旧账号。若检测到旧密码记录，验证后可将原存档带入新账号。已有云账号直接登录。家长终端可以在已登录状态下导入同账号备份。存档和备份均排除密码摘要与会话。关闭标签页后需重新登录。
+阿里云 DNS 将 `ccgame.zhuamax.com` 通过 CNAME 指向 `kongmac.github.io`。Pages 从 `gh-pages` 根目录发布，仓库设置负责管理自定义域名与 HTTPS。发布工作流保留 Pages 的 `CNAME`，ECS 同步程序只校验这个文件，不将它部署到网站目录。ECS 继续使用原域名和证书。
+
+浏览器按域名隔离本地数据。切换前先在旧页面完成云同步，再在新站用原账号登录。未上传的存档和本机演示档不会自动跨域迁移。家长终端支持在已登录状态下导入同账号备份。存档和备份均排除密码摘要与会话。关闭标签页后需重新登录。
 
 ## 本地验证
 
@@ -30,6 +32,7 @@ npm run preview -- --host 127.0.0.1 --strictPort
 线上核对可以使用下面的命令。需要回退前端时，在 `main` 撤销对应更改并提交新版本。GitHub 或网络异常时保留当前可用版，下一轮自动重试。
 
 ```sh
+curl -fsS https://ccgame.zhuamax.com/ccgame-release.json | python3 -c 'import json,sys; print(json.load(sys.stdin)["source"])'
 curl -fsS https://ccgame.bykong.top/ccgame-release.json | python3 -c 'import json,sys; print(json.load(sys.stdin)["source"])'
 systemctl list-timers ccgame-web.timer
 journalctl -u ccgame-web.service --no-pager -n 20

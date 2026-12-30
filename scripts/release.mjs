@@ -20,7 +20,7 @@ for (const path of readdirSync('dist', { recursive: true }).sort()) {
   files[path] = createHash('sha256').update(bytes).digest('hex')
   if (path.endsWith('.js')) code += bytes.toString()
 }
-for (const marker of ['/auth/register', '/auth/login', '/auth/logout', '/vault/push', '/vault/pull', 'ccgame.bykong.top', 'current-password', 'new-password']) {
+for (const marker of ['/auth/register', '/auth/login', '/auth/logout', '/vault/push', '/vault/pull', 'ccgame.zhuamax.com', 'ccgame.bykong.top', 'current-password', 'new-password']) {
   if (!code.includes(marker)) throw Error('Missing account integration ' + marker)
 }
 if (/\/auth\/(?:reset|forgot|recover|parent-reset)/.test(code)) throw Error('Password recovery is disabled')

@@ -56,6 +56,9 @@ def unpack(archive, dest, rev):
                 continue
             check(item.isfile() and item.name.startswith(prefix), 'Invalid tar entry')
             key = item.name[len(prefix):]
+            if key == 'CNAME':
+                check(item.size <= 255 and tar.extractfile(item).read().strip() == b'ccgame.zhuamax.com', 'Unexpected Pages domain')
+                continue
             if key == '.nojekyll':
                 continue
             check(key == MANIFEST or STATIC.fullmatch(key), 'Not a public asset: ' + key)

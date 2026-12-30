@@ -1,7 +1,8 @@
 # CC-Game 长期协作与发布规范（Codex × Antigravity）
 
 ## 1. 正式入口与发布规则
-- **正式唯一线上入口**：`https://ccgame.bykong.top/`（每次更新均需自动部署至该正式域名，不再使用带 `?v=xx` 版本号的链接）。
+- **正式唯一线上入口**：`https://ccgame.zhuamax.com/`（每次更新均需自动部署至该正式域名，不再使用带 `?v=xx` 版本号的链接）。
+- GitHub Pages 托管正式入口，`gh-pages` 根目录的 `CNAME` 由 Pages 管理，发布时必须保留。账号和云存档 API 仍在 `https://ccgame.bykong.top/api`，该域名也保留为备用站点。
 - **分支与合并铁律**：
   - 保留各自未提交改动，推送前**必须先 `git fetch` 并合并最新 `origin/main`**。
   - **严禁强推（`git push --force`）**、**严禁旧构建回滚**、**严禁跳过测试直接发布**。

@@ -19,7 +19,7 @@ const DB_PATH = path.join(DATA_DIR, 'vault.db');
 const MAX_BODY_BYTES = 2 * 1024 * 1024;
 const SESSION_TTL = 30 * 24 * 3600 * 1000;
 const ALLOWED_ORIGINS = new Set((process.env.CORS_ORIGINS ||
-  'https://ccgame.bykong.top,https://kongmac.github.io').split(',').map(s => s.trim()));
+  'https://ccgame.zhuamax.com,https://ccgame.bykong.top,https://kongmac.github.io').split(',').map(s => s.trim()));
 
 process.umask(0o077);
 fs.mkdirSync(DATA_DIR, { recursive: true });

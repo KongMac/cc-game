@@ -5,7 +5,8 @@ import {
 } from './accountVault';
 
 // No runtime overrides. A shared link must never change the destination of a password.
-const API = (import.meta.env.VITE_CLOUD_API_BASE || (location.hostname === 'kongmac.github.io'
+const onPages = ['ccgame.zhuamax.com', 'kongmac.github.io'].includes(location.hostname);
+const API = (import.meta.env.VITE_CLOUD_API_BASE || (onPages
   ? 'https://ccgame.bykong.top' : location.origin)) + '/api';
 const SESSION_KEY = 'ccgame.session.v2';
 const EXPIRED = '登录已过期，请重新登录';

@@ -40,6 +40,11 @@ class Publisher(unittest.TestCase):
     def test_valid(self):
         self.assertEqual(self.extract(), ('6' * 40, self.entry))
 
+    def test_pages_domain_is_metadata_only(self):
+        self.assertEqual(self.extract({'CNAME': b'ccgame.zhuamax.com\n'}), ('6' * 40, self.entry))
+        with self.assertRaisesRegex(ValueError, 'Unexpected Pages domain'):
+            self.extract({'CNAME': b'wrong.example.org\n'})
+
     def test_static_only(self):
         for name in ['api/index.js', 'assets/../index.js', 'server/vault.db', '.env', 'assets/.key.js']:
             with self.subTest(name=name), self.assertRaises(ValueError):

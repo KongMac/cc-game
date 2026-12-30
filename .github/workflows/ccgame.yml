@@ -53,7 +53,8 @@ jobs:
         run: |
           set -euo pipefail
           test -s dist/index.html && test -s dist/ccgame-release.json
-          rsync -a --delete --exclude=.git dist/ pages/
+          # GitHub Pages manages its custom domain via the root CNAME on gh-pages.
+          rsync -a --delete --exclude=.git --exclude=/CNAME dist/ pages/
           cd pages
           touch .nojekyll
           git add -A

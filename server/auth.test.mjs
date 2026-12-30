@@ -43,15 +43,19 @@ test('ECS registration, cloud saves, sessions and restart', async t => {
   }
   t.after(async () => { await stop(); rmSync(dir, { recursive: true, force: true }); });
   await start();
+  let origin = 'https://ccgame.bykong.top';
+  const disallowed = await fetch(base + '/health', { headers: { Origin: 'https://zhuamax.com' } });
+  assert.equal(disallowed.status, 403);
+  assert.equal(disallowed.headers.get('access-control-allow-origin'), null);
   async function api(route, status, body, token) {
     const response = await fetch(base + route, {
       method: route.endsWith('/push') ? 'PUT' : body ? 'POST' : 'GET',
-      headers: { 'Content-Type': 'application/json', Origin: 'https://kongmac.github.io',
+      headers: { 'Content-Type': 'application/json', Origin: origin,
         ...(token && { Authorization: 'Bearer ' + token }) },
       body: JSON.stringify(body),
     });
     assert.equal(response.status, status, route);
-    assert.equal(response.headers.get('access-control-allow-origin'), 'https://kongmac.github.io');
+    assert.equal(response.headers.get('access-control-allow-origin'), origin);
     return response.json();
   }
   const credentials = { accountId: id, passcode };
@@ -65,6 +69,8 @@ test('ECS registration, cloud saves, sessions and restart', async t => {
   await api('/auth/login', 401, { ...credentials, passcode: next });
   await api('/auth/parent-reset-password', 404, {});
   await api('/vault/pull', 401);
+  // A pre-migration account can sign in and read its existing save on the new host.
+  origin = 'https://ccgame.zhuamax.com';
   const two = await api('/auth/login', 200, credentials);
   assert.deepEqual((await api('/vault/pull', 200, undefined, two.token)).snapshot, valid.snapshot);
   const update = { snapshot: snapshot('second'), baseRevision: 1 };
@@ -79,6 +85,7 @@ test('ECS registration, cloud saves, sessions and restart', async t => {
   await stop();
   await start();
   await api('/auth/login', 401, credentials);
+  origin = 'https://kongmac.github.io';
   const again = await api('/auth/login', 200, { accountId: id, passcode: next });
   assert.deepEqual((await api('/vault/pull', 200, undefined, again.token)).snapshot, update.snapshot);
 });
