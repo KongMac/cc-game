@@ -2,11 +2,11 @@
 
 ## 1. 正式入口与发布规则
 - **正式唯一线上入口**：`https://ccgame.zhuamax.com/`（每次更新均需自动部署至该正式域名，不再使用带 `?v=xx` 版本号的链接）。
-- GitHub Pages 托管正式入口，`gh-pages` 根目录的 `CNAME` 由 Pages 管理，发布时必须保留。账号和云存档 API 仍在 `https://ccgame.bykong.top/api`，该域名也保留为备用站点。
+- 网页版和同域 `/api` 部署在小鸟云香港一区。阿里云只管理正式入口的 DNS。`gh-pages` 分发静态包，发布时保留已有的 Pages 元数据。北京 ECS 的 `https://ccgame.bykong.top/audio/listening/` 专供小程序安全版直连，学习记录存微信本地，保持免费模式。
 - **分支与合并铁律**：
   - 保留各自未提交改动，推送前**必须先 `git fetch` 并合并最新 `origin/main`**。
   - **严禁强推（`git push --force`）**、**严禁旧构建回滚**、**严禁跳过测试直接发布**。
-  - 所有测试（`oxlint`、`tsc`、`vite build` 与关键端到端检查）通过后，再推送最新 `main`。GitHub Actions 自动构建并快进发布 gh-pages，ECS 每约 150 秒检查并同步已校验的静态包。不要手动并发推送 gh-pages，交付时明确告知 `main` 与 `gh-pages` 提交号。
+  - 所有测试（`oxlint`、`tsc`、`vite build` 与关键端到端检查）通过后，再推送最新 `main`。GitHub Actions 自动构建并快进发布 gh-pages，香港和北京分别约每 150 秒检查并同步已校验的静态包。不要手动并发推送 gh-pages，交付时明确告知 `main` 与 `gh-pages` 提交号。
 
 ## 2. 账号安全与用户数据保护红线
 - **仅限用户名 + 密码注册与登录**：
@@ -14,10 +14,10 @@
   - **严禁引入**邮箱或手机号注册/绑定。
   - **严禁绕过鉴权**。
 - **保护全部线上用户数据**：
-  - **严禁覆盖、清空或重置阿里云 ECS 数据库**（`vault.db` 及历史快照）。
+  - **严禁覆盖、清空或重置香港生产数据库和北京保留库**（`vault.db` 及历史快照）。香港是网页版唯一写入端，禁止在北京启动旧写入服务。
   - 保持账号存档键向后兼容，确保新版升级不丢失已有用户学习进度与宝石。
 
 ## 3. 模块分工边界
-- **Codex 负责**：阿里云 ECS 自动同步部署、DNS/HTTPS、后端服务（`server/`）及**音频/声音底层实现（`src/utils/sound.ts`）**。
+- **Codex 负责**：香港和北京自动同步部署、DNS/HTTPS、后端服务（`server/`）及**音频/声音底层实现（`src/utils/sound.ts`）**。
 - **Antigravity 及并行团队负责**：玩法机制、3D 场景/地图/天气/载具、多学科学习与防作弊引擎、PC/移动端布局与全屏能力、UI 交互与视觉质检。
 - **协作约定**：Antigravity 及并行团队**不修改音频底层实现（`src/utils/sound.ts`）与 ECS 配置（`server/`）**；如业务层有新增音效/语音事件需求，直接同步给 Codex 对接。

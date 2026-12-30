@@ -13,7 +13,7 @@
  *  5. 离线或未配置微信 downloadFile / request 合法域名时优雅降级，绝不抛错崩溃
  */
 
-const DEFAULT_CDN_BASE = 'https://kongmac.github.io/cc-game/audio/listening/';
+const DEFAULT_CDN_BASE = 'https://ccgame.bykong.top/audio/listening/';
 const BREATH_PAUSE_MS = 320;
 const TICK_INTERVAL_MS = 50;
 const MIN_RATE = 0.5;

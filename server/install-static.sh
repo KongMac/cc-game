@@ -3,8 +3,9 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 base=/opt/cc-game
+# This installer is for the existing Beijing static mirror.
+test ! -e /etc/systemd/system/ccgame-web.service.d/20-hk.conf || exit 2
 test -L "$base/site" && test -s "$base/site/index.html" || exit 1
-systemctl is-active --quiet ccgame
 old=$(readlink -f "$base/site")
 install -d -m 755 /usr/local/lib/ccgame-publish
 install -m 644 publish_static.py /usr/local/lib/ccgame-publish/
@@ -21,6 +22,6 @@ fi
 systemctl daemon-reload
 systemctl enable --now ccgame-web.timer
 systemctl start ccgame-web.service || { journalctl -u ccgame-web.service --no-pager -n 16; exit 1; }
-systemctl is-active ccgame-web.timer ccgame
+systemctl is-active ccgame-web.timer
 readlink -f "$base/site"
 curl -fsS --resolve ccgame.bykong.top:443:127.0.0.1 https://ccgame.bykong.top/api/health
