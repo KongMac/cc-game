@@ -849,7 +849,7 @@ export function generateParentReportMarkdown(state: PlayerState, accountId?: str
       : `- **听力精听热力图**：尚未产生听力作答记录（建议今日开启声呐精听 4 步工坊）。`;
 
   const lines: string[] = [
-    `# 《苍穹行动 · 战术词域》海淀初二期末学习战报 (${today})`,
+    `# 《苍穹行动 · 智域突围》全科学习战报 (${today})`,
     '',
     `- **特战代号**：${state.callsign} | **当前段位**：${rank.name} (${state.rankStars}★)`,
     `- **累计真实专注时长**：${totalMinutes} 分钟`,

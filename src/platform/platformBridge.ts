@@ -549,7 +549,7 @@ export function formatDailyShareReportText(report: DailyShareReportPayload): str
     .join(' · ');
 
   const lines: string[] = [
-    `🎯 苍穹行动 · 战术词域 · 每日 6 维全科战报`,
+    `苍穹行动 · 智域突围 · 每日五科学习战报`,
     `📅 日期：${report.dateKey}${studentTag ? `  ${studentTag}` : ''}`,
     regionLine ? `📚 考纲：${regionLine}` : `📚 学段：${report.gradeLabel}`,
     `🔥 连续打卡：${report.streakDays} 天 ｜ 今日攻克词汇：${report.todayMasteredWords} 词`,

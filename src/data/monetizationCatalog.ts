@@ -733,7 +733,7 @@ export function buildParentWeChatReportText(
   adviceLines.push(`• 亲子正向鼓励建议：${praiseTip}`);
 
   return [
-    `【苍穹行动 · 战术词域】今日 6 维全科学习战报（${stats.dateKey}）`,
+    `【苍穹行动 · 智域突围】今日五科学习战报（${stats.dateKey}）`,
     `━━━━━━━━━━━━━━━━━━`,
     `特战学员：${stats.studentCallsign}（${stats.rankName}）`,
     `教材考区：${stats.gradeLabel} ｜ ${stats.regionLabel}`,

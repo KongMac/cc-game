@@ -570,7 +570,7 @@ export function App() {
       showToast(
         nextUniverse === 'starlight'
           ? '已切换至《星穹手账 · 梦想咖啡与时尚学院》，全部词弹与赛季闯关进度实时共享！'
-          : '已切换至《苍穹行动 · 战术词域》，全部词弹与赛季闯关进度实时共享！'
+          : '已切换至《苍穹行动 · 智域突围》，全部五科进度与宝石资产实时共享！'
       );
     },
     [accountId, showToast]

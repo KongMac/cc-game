@@ -245,9 +245,9 @@ export function TopHud({
                 className="brand-text-wrap"
                 style={singleRowMpMobile ? { display: 'none' } : undefined}
               >
-                <div className="brand-title">{mpLearning ? '星能词阵' : '苍穹 3D 靶场'}</div>
+                <div className="brand-title">{mpLearning ? '星能智域' : '苍穹行动 · 智域突围'}</div>
                 <div className="brand-sub" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <span>{mpLearning ? 'STARLEX STUDIO' : 'APEX LEXICON'}</span>
+                  <span>{mpLearning ? 'STARLEX STUDIO' : 'APEX NEXUS · 五科全境'}</span>
                   {mpLearning && <span className="mp-scifi-badge">星能工具</span>}
                   {inWeChatMp && !mpLearning && (
                     <span

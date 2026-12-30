@@ -943,7 +943,7 @@ export function StarlightAtelierApp({
                 triggerHaptic('light');
                 onSwitchUniverse();
               }}
-              title="切换至《苍穹行动 · 战术词域》"
+              title="切换至《苍穹行动 · 智域突围》"
               aria-label="切换战术宇宙"
               style={{
                 position: 'relative',

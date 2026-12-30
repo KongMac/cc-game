@@ -443,7 +443,7 @@ export function LoginGate({
                       : '星穹手账 · 梦想咖啡与时尚学院'
                     : mpLearning
                       ? '星穹词域助手 · 科幻星能词境'
-                      : '苍穹行动 · 战术词域'}
+                      : '苍穹行动 · 智域突围'}
                 </h1>
                 <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 2 }}>
                   {mpLearning
@@ -482,7 +482,7 @@ export function LoginGate({
                   }}
                 >
                   <IconBolt size={14} color="#E2B86B" />
-                  <span>{mpLearning ? '星穹词境 · 科幻解码' : '苍穹行动 · 战术词域'}</span>
+                  <span>{mpLearning ? '星穹词境 · 科幻解码' : '苍穹行动 · 智域突围'}</span>
                 </strong>
                 <span style={{ fontSize: 11.5, color: '#9AA6B8', textAlign: 'left', lineHeight: 1.4 }}>
                   {mpLearning
