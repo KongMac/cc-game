@@ -44,7 +44,7 @@ import {
   getDifficultyTuning,
   type CombatDifficultyId,
 } from '../data/examTournamentEngine';
-import { TACTICAL_WEAPONS, type TacticalWeaponSpec } from '../data/gameCatalog';
+import { resolveWeaponFireProfile, TACTICAL_WEAPONS, type TacticalWeaponSpec } from '../data/gameCatalog';
 import {
   STAGE_WAR_MACHINE_THEMES,
   TACTICAL_GADGETS,
@@ -3658,7 +3658,7 @@ export function TacticalRoamArena3D({
       const wpVariant = wp.modelVariant || wp.id || wp.archetype;
       const isDragonShotgun = Boolean(wp.pelletCount && wp.pelletCount > 1);
       const isK437Blade = wpVariant === 'k437_blade';
-      SFX.weaponFire(wp.soundProfile || wp.modelVariant || wp.archetype);
+      SFX.weaponFire(resolveWeaponFireProfile(wp));
       recoilZ = Math.min(0.24, recoilZ + 0.075 * (wp.recoilKick || 1));
       recoilPitch = Math.min(0.16, recoilPitch + 0.045 * (wp.recoilKick || 1));
       boltSlide = 1.0;

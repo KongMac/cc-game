@@ -18,7 +18,13 @@ import {
   X,
 } from 'lucide-react';
 import { CLOZE_PASSAGES } from '../data/cloze';
-import { COMBO_TITLES, LOOT_POOL, RARITY_META } from '../data/gameCatalog';
+import {
+  COMBO_TITLES,
+  LOOT_POOL,
+  RARITY_META,
+  resolveWeaponFireProfile,
+  TACTICAL_WEAPONS,
+} from '../data/gameCatalog';
 import { GRAMMAR_QUESTIONS } from '../data/grammar';
 import { HAIDIAN_LISTENING_MISSIONS } from '../data/haidianExam';
 import { READING_PASSAGES } from '../data/reading';
@@ -1157,7 +1163,9 @@ export function DeltaVoxel3D({
       gunRecoil = 0.14;
       muzzleTimer = 0.06;
       muzzleFlash.material.opacity = 0.95;
-      SFX.rifleShot(overdriveLeftRef.current > 0);
+      const equippedSpec = TACTICAL_WEAPONS.find((w) => w.id === stateRef.current.equippedGear?.weapon);
+      const fireProfile = resolveWeaponFireProfile(equippedSpec);
+      SFX.weaponFire(overdriveLeftRef.current > 0 && fireProfile === 'm4a1' ? 'scarh' : fireProfile);
 
       raycaster.setFromCamera(centerNdc, camera);
       const hitMeshes = activeBots.filter((b) => b.alive).map((b) => b.hitMesh);

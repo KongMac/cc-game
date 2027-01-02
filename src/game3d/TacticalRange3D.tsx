@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Crosshair } from 'lucide-react';
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
-import type { TacticalWeaponSpec } from '../data/gameCatalog';
+import { resolveWeaponFireProfile, type TacticalWeaponSpec } from '../data/gameCatalog';
 import type { DeltaMapId, DeltaVehicleId, DeltaWeatherId } from '../data/battlefieldMaps';
 import {
   getDeltaSkinSpec,
@@ -2595,7 +2595,7 @@ export function TacticalRange3D({
       }
 
       const weapon = stateRef.current.weapon;
-      SFX.weaponFire(weapon.soundProfile ?? weapon.modelVariant ?? weapon.archetype);
+      SFX.weaponFire(resolveWeaponFireProfile(weapon));
       if (target.idx >= 0) {
         SFX.hit(target.isHead ? 5 : 2);
         triggerShot({

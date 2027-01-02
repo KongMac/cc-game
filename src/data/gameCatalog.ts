@@ -268,6 +268,116 @@ export interface TacticalWeaponSpec {
 
 export type WeaponDef = TacticalWeaponSpec;
 
+export type WeaponFireSfxProfile =
+  | 'm4a1'
+  | 'mp5'
+  | 'hk416'
+  | 'scarh'
+  | 'awm'
+  | 'railgun'
+  | 'vector_pulse'
+  | 'm870_dragon'
+  | 'k437_blade'
+  | 'excalibur'
+  | 'lmg_belt'
+  | 'pistol'
+  | 'deagle'
+  | 'tactical_bow'
+  | 'ak_pattern';
+
+/**
+ * Resolves each weapon to its most distinct `SFX.weaponFire(...)` acoustic signature
+ * instead of collapsing rifles/SMGs/pistols into generic fallback labels.
+ */
+export function resolveWeaponFireProfile(
+  wp?: Partial<Pick<TacticalWeaponSpec, 'id' | 'archetype' | 'modelVariant' | 'soundProfile' | 'category'>> | null
+): WeaponFireSfxProfile {
+  if (!wp) return 'm4a1';
+  const id = (wp.id || '').toLowerCase();
+  const variant = wp.modelVariant;
+  const sp = wp.soundProfile;
+  const arch = wp.archetype;
+
+  // 1. Experimental / signature acoustics (most distinct first)
+  if (id === 'wp-railgun' || sp === 'railgun' || variant === 'railgun' || arch === 'railgun') {
+    return 'railgun';
+  }
+  if (id === 'spc-bow' || sp === 'bow' || variant === 'tactical_bow') {
+    return 'tactical_bow';
+  }
+  if (id === 'k437_blade' || sp === 'excalibur' || variant === 'k437_blade') {
+    return 'excalibur';
+  }
+  if (sp === 'dragon' || variant === 'm870_dragon' || wp.category === '霰弹枪') {
+    return 'm870_dragon';
+  }
+  if (sp === 'lmg' || variant === 'lmg_belt' || wp.category === '轻机枪') {
+    return 'lmg_belt';
+  }
+
+  // 2. Pistols: split heavy .50 AE Deagle (0.82x booming) vs 9mm tactical sidearm (1.0x crisp)
+  if (id === 'pst-deagle') return 'deagle';
+  if (sp === 'pistol' || variant === 'pistol_heavy' || wp.category === '手枪副武') {
+    return arch === 'scarh' ? 'deagle' : 'pistol';
+  }
+
+  // 3. Sniper & Precision Marksman (distinct marksman crack vs suppressed VSS)
+  if (id === 'dmr-vss' || id === 'ar-asval') return 'mp5';
+  if (sp === 'sniper' || variant === 'awm' || arch === 'awm' || id === 'dmr-sr25') {
+    return 'awm';
+  }
+
+  // 4. SMGs: split high-RPM pulse/Vector (1.12x) vs suppressed classic MP5/UZI (0.98x)
+  if (sp === 'sonic' || variant === 'vector_pulse' || id === 'smg-p90' || id === 'smg-mp7') {
+    return 'vector_pulse';
+  }
+  if (sp === 'smg' || variant === 'mp5' || arch === 'mp5' || wp.category === '冲锋枪') {
+    return 'mp5';
+  }
+
+  // 5. Heavy 7.62 battle rifles vs crisp HK416/bullpup vs standard 5.56 M4 carbine
+  if (variant === 'ak_pattern' || id === 'ar-akm' || id === 'dmr-sks') return 'ak_pattern';
+  if (sp === 'heavy' || variant === 'scarh' || arch === 'scarh') return 'scarh';
+  if (variant === 'hk416' || variant === 'bullpup' || arch === 'hk416') return 'hk416';
+  return 'm4a1';
+}
+
+export function getWeaponAcousticTag(
+  wp?: Partial<Pick<TacticalWeaponSpec, 'id' | 'archetype' | 'modelVariant' | 'soundProfile' | 'category'>> | null
+): string {
+  const p = resolveWeaponFireProfile(wp);
+  switch (p) {
+    case 'railgun':
+      return '电磁磁轨脉冲';
+    case 'tactical_bow':
+      return '静音碳纤弓弦';
+    case 'm870_dragon':
+      return '12G 霰弹重轰';
+    case 'lmg_belt':
+      return '重型弹链连发';
+    case 'awm':
+      return '.338 栓狙重鸣';
+    case 'deagle':
+      return '.50 重型手炮';
+    case 'pistol':
+      return '9mm 战术短点';
+    case 'vector_pulse':
+      return '高射速脉冲冲锋';
+    case 'mp5':
+      return '消音低噪连射';
+    case 'ak_pattern':
+      return '7.62 钢壳重击';
+    case 'scarh':
+      return '7.62 战斗步枪';
+    case 'hk416':
+      return '特战高频点射';
+    case 'excalibur':
+      return '刃影精密射控';
+    default:
+      return '5.56 标准卡宾';
+  }
+}
+
 export const TACTICAL_WEAPONS: TacticalWeaponSpec[] = [
   // ==================== 1. 突击步枪 (9) ====================
   {

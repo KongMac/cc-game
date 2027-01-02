@@ -102,6 +102,8 @@ import {
   RARITY_META,
   TACTICAL_WEAPONS,
   WEAPON_CATEGORIES,
+  getWeaponAcousticTag,
+  resolveWeaponFireProfile,
   type TacticalWeaponSpec,
   type WeaponCategory,
 } from '../data/gameCatalog';
@@ -2295,7 +2297,7 @@ export function WordBreakthrough({
         coinsDelta: deltaCoins,
       });
 
-      SFX.weaponFire(equippedWeapon.soundProfile ?? equippedWeapon.modelVariant ?? equippedWeapon.archetype);
+      SFX.weaponFire(resolveWeaponFireProfile(equippedWeapon));
       emitRangeShot(laneIdx, ok, {
         headshot: ok && isHeadshot,
         overdrive: nextCombo >= 3,
@@ -2500,7 +2502,7 @@ export function WordBreakthrough({
       setTotalChecks(nextChecks);
       setFirstTryHits(nextHits);
 
-      SFX.weaponFire(equippedWeapon.soundProfile ?? equippedWeapon.modelVariant ?? equippedWeapon.archetype);
+      SFX.weaponFire(resolveWeaponFireProfile(equippedWeapon));
       emitRangeShot(-1, ok, { overdrive: ok && nextCombo >= 3 });
 
       if (ok) {
@@ -2676,7 +2678,7 @@ export function WordBreakthrough({
       coinsDelta: deltaCoins,
     });
 
-    SFX.weaponFire(equippedWeapon.soundProfile ?? equippedWeapon.modelVariant ?? equippedWeapon.archetype);
+    SFX.weaponFire(resolveWeaponFireProfile(equippedWeapon));
     emitRangeShot(laneIdx, ok, {
       headshot: ok && isHeadshot,
       overdrive: nextCombo >= 3,
@@ -3497,7 +3499,7 @@ export function WordBreakthrough({
       setTechTick((n) => n + 1);
 
       // This handler owns target judgment. Free shots play directly in the 3D scene.
-      SFX.weaponFire(activeRangeWeapon.soundProfile ?? activeRangeWeapon.modelVariant ?? activeRangeWeapon.archetype);
+      SFX.weaponFire(resolveWeaponFireProfile(activeRangeWeapon));
       emitRangeShot(idx, isHit, {
         headshot: isHit && isHeadshot,
         revealCorrectLane: isHit ? undefined : round.correctIdx,
@@ -4304,10 +4306,10 @@ export function WordBreakthrough({
                   <Swords size={12} />
                   <span>
                     {unitDraftStatus?.hasDraft
-                      ? '继续总攻'
+                      ? '重返吃鸡战役'
                       : unitFunnel.step3UnitExamPassed
-                        ? '复盘冲满分'
-                        : '出征六幕总攻'}
+                        ? '再战吃鸡满分'
+                        : '3D 吃鸡总攻'}
                   </span>
                 </button>
               </div>
@@ -4644,17 +4646,12 @@ export function WordBreakthrough({
                       type="button"
                       className="btn btn-secondary btn-sm"
                       onClick={() => {
-                        if (activeRangeWeapon.soundProfile === 'sonic') SFX.fireSonicVector();
-                        else if (activeRangeWeapon.soundProfile === 'dragon') SFX.fireDragonShotgun();
-                        else if (activeRangeWeapon.soundProfile === 'excalibur') SFX.fireExcaliburRifle();
-                        else if (activeRangeWeapon.soundProfile === 'lmg') SFX.fireHeavyLmg();
-                        else if (activeRangeWeapon.soundProfile === 'pistol') SFX.fireDesertEagle();
-                        else if (activeRangeWeapon.soundProfile === 'bow') SFX.fireTacticalBow();
-                        else SFX.weaponFire(activeRangeWeapon.archetype);
+                        SFX.weaponFire(resolveWeaponFireProfile(activeRangeWeapon));
                         emitRangeShot(-2, true);
                       }}
                     >
-                      <Volume2 size={14} /> {mpLearning ? '脉冲试演' : '试射'}
+                      <Volume2 size={14} />{' '}
+                      {mpLearning ? '脉冲试演' : `试射 · ${getWeaponAcousticTag(activeRangeWeapon)}`}
                     </button>
 
                     {/* Legacy Stage Skin Action Button */}

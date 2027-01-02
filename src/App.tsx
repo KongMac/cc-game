@@ -2895,6 +2895,12 @@ export function App() {
                 passThresholdPct={tournamentState.examConfig.passScoreThreshold}
                 timeLimitMinutes={loadUnitMissionTimeLimitMin(accountId)}
                 speechRate={state.speechRate}
+                weapon={
+                  TACTICAL_WEAPONS.find((w) => w.id === state.equippedGear.weapon) ||
+                  TACTICAL_WEAPONS[0]
+                }
+                skinId={state.equippedSkin}
+                initialVehicleId={envPrefs.vehicleId}
                 onClose={() => setUnitMissionModalSector(null)}
                 onCompleteMission={handleCompleteUnitFullMission}
                 onRecordWrongBounties={handleRecordWrongBounties}

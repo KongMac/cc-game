@@ -865,7 +865,7 @@ export function RaidMission({
                   fontWeight: 800,
                 }}
               >
-                <IconTrophy size={12} /> 整单元 100 分完整战役 · 6 阶段 41 关
+                <IconTrophy size={12} /> 3D 吃鸡搜房 · 整单元 100 分完整战役（6 栋房区 41 关）
               </span>
               <span
                 className="tag"
@@ -876,7 +876,7 @@ export function RaidMission({
                   color: '#C6D4E6',
                 }}
               >
-                <Clock size={11} /> 限时 {unitTimeLimitMin} 分钟 · 声呐限听 2 遍 · 到时自动锁定
+                <Clock size={11} /> 沙漠/雪地/海岛/雨林 · 驾车搜房 · 友军/敌军 NPC · 限时 {unitTimeLimitMin} 分钟
               </span>
               {activeUnitStat?.passed && (
                 <span className="tag tag-emerald">
@@ -897,10 +897,10 @@ export function RaidMission({
               )}
             </div>
             <h2 style={{ fontSize: 19.5, margin: 0, color: '#F2F6FC', letterSpacing: '-0.01em' }}>
-              {sectorInfo.unitLabel} · {sectorInfo.tacticalName}（100 分整套行动）
+              {sectorInfo.unitLabel} · {sectorInfo.tacticalName}（3D 吃鸡搜房 · 100 分完整行动）
             </h2>
             <div style={{ fontSize: 13, color: '#A8B9CF', lineHeight: 1.54 }}>
-              覆盖声呐截听(18) + 语法破阵(20) + 密文补全(16) + 情报研判双篇(24) + 语篇构装(12) + 战地电报(10)，每次发起自动启用反背变式与选项洗牌；当前已通关{' '}
+              空降沙漠/雪地/海岛/雨林战区驾驶载具搜刮 6 栋房区，每进 1 栋房即解锁对应单元考区：1号房声呐截听(18) + 2号房语法破阵(20) + 3号房密文补全(16) + 4号房情报研判双篇(24) + 5号房语篇构装(12) + 6号房战地电报(10)，4 名友军 NPC 支援 + 终圈黑鹰撤离！当前已通关{' '}
               <strong style={{ color: '#F7D88B', fontFamily: 'var(--font-mono)' }}>
                 {unitOverview.clearedUnits}/{unitOverview.totalUnits}
               </strong>{' '}
@@ -922,8 +922,8 @@ export function RaidMission({
             <IconCrosshair size={17} />
             <span>
               {activeUnitStat?.hasDraft
-                ? `继续上次 100 分战役（${sectorInfo.unitLabel}）`
-                : `发起 100 分完整战役（${unitTimeLimitMin} 分钟）`}
+                ? `重返 3D 吃鸡战役（${sectorInfo.unitLabel}）`
+                : `发起 3D 吃鸡单元战役（${unitTimeLimitMin} 分钟）`}
             </span>
           </button>
         </section>

@@ -1,16 +1,30 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ChevronDown,
   ChevronUp,
   Clock,
+  CloudRain,
+  Compass,
+  DoorOpen,
   EyeOff,
   Flag,
   Grid,
+  MapPin,
   RotateCcw,
+  Truck,
+  Users,
   Volume2,
   X,
 } from 'lucide-react';
+import {
+  DELTA_WEATHERS,
+  getDeltaVehicleSpec,
+  type DeltaMapId,
+  type DeltaVehicleId,
+  type DeltaWeatherId,
+} from '../data/battlefieldMaps';
+import type { TacticalWeaponSpec } from '../data/gameCatalog';
 import { getNextLockedSecretGem } from '../data/gemRewardEngine';
 import { getListeningAudioEntry } from '../data/listeningAudioManifest';
 import { SECTORS } from '../data/sectors';
@@ -29,7 +43,16 @@ import {
   type UnitMissionSectionKey,
   type UnitMissionSectionSpec,
 } from '../data/unitFullMissionEngine';
-import type { SectorId, WrongBounty } from '../types/game';
+import {
+  BATTLE_ROYALE_HOUSES,
+  BATTLE_ROYALE_PRESETS,
+  getBattleRoyalePreset,
+  getDefaultBattleRoyalePresetForSector,
+  type BattleRoyaleCombatStats,
+  type BattleRoyalePresetId,
+  type BattleRoyaleSectionProgress,
+} from '../data/battleRoyaleUnitConfig';
+import type { SectorId, WeaponSkinId, WrongBounty } from '../types/game';
 import {
   recordListeningAttempt,
   type ListeningAnalyticsType,
@@ -61,6 +84,19 @@ import {
   IconTrophy,
 } from './UiIcons';
 
+const BattleRoyaleUnitMission3D = lazy(() =>
+  import('../game3d/BattleRoyaleUnitMission3D').then((m) => ({
+    default: m.BattleRoyaleUnitMission3D,
+  }))
+);
+
+const DRIVABLE_BR_VEHICLES: DeltaVehicleId[] = [
+  'armored_buggy',
+  'snowmobile',
+  'uaz_jeep',
+  'main_tank',
+];
+
 export interface UnitFullMissionModalProps {
   open: boolean;
   accountId: string;
@@ -68,6 +104,11 @@ export interface UnitFullMissionModalProps {
   passThresholdPct: number;
   speechRate: number;
   timeLimitMinutes?: number;
+  weapon?: TacticalWeaponSpec;
+  skinId?: WeaponSkinId;
+  initialMapId?: DeltaMapId;
+  initialWeatherId?: DeltaWeatherId;
+  initialVehicleId?: DeltaVehicleId;
   onClose: () => void;
   onCompleteMission: (result: UnitMissionGradeResult) => void;
   onRecordWrongBounties?: (
@@ -285,6 +326,11 @@ function UnitFullMissionModalInner({
   passThresholdPct,
   speechRate,
   timeLimitMinutes,
+  weapon,
+  skinId,
+  initialMapId,
+  initialWeatherId,
+  initialVehicleId,
   onClose,
   onCompleteMission,
   onRecordWrongBounties,
@@ -323,6 +369,45 @@ function UnitFullMissionModalInner({
   const [selectedSector, setSelectedSector] = useState<SectorId>(initialSectorId);
   const [overviewNonce, setOverviewNonce] = useState(0);
   const [sessionNonce, setSessionNonce] = useState(1);
+
+  // Battle Royale ("吃鸡搜房") campaign mode, theater preset, weather, vehicle & house overlay state
+  const defaultPreset = useMemo(() => {
+    if (initialMapId) {
+      const matched = BATTLE_ROYALE_PRESETS.find((p) => p.mapId === initialMapId);
+      if (matched) return matched;
+    }
+    return getDefaultBattleRoyalePresetForSector(initialSectorId);
+  }, [initialMapId, initialSectorId]);
+
+  const [missionMode, setMissionMode] = useState<'battle_royale' | 'paper'>('battle_royale');
+  const [selectedPresetId, setSelectedPresetId] = useState<BattleRoyalePresetId>(defaultPreset.id);
+  const [brMapId, setBrMapId] = useState<DeltaMapId>(initialMapId || defaultPreset.mapId);
+  const [brWeatherId, setBrWeatherId] = useState<DeltaWeatherId>(
+    initialWeatherId || defaultPreset.weatherId
+  );
+  const [brVehicleId, setBrVehicleId] = useState<DeltaVehicleId>(() => {
+    if (
+      initialVehicleId === 'armored_buggy' ||
+      initialVehicleId === 'snowmobile' ||
+      initialVehicleId === 'uaz_jeep' ||
+      initialVehicleId === 'main_tank'
+    ) {
+      return initialVehicleId;
+    }
+    return defaultPreset.vehicleId;
+  });
+  const [houseExamOpen, setHouseExamOpen] = useState(false);
+  const [brCombatStats, setBrCombatStats] = useState<BattleRoyaleCombatStats | null>(null);
+  const manualPresetChosenRef = useRef(false);
+
+  const applyBattleRoyalePreset = useCallback((presetId: BattleRoyalePresetId, isManual = true) => {
+    const p = getBattleRoyalePreset(presetId);
+    if (isManual) manualPresetChosenRef.current = true;
+    setSelectedPresetId(p.id);
+    setBrMapId(p.mapId);
+    setBrWeatherId(p.weatherId);
+    setBrVehicleId(p.vehicleId);
+  }, []);
 
   // Active runner state
   const [paper, setPaper] = useState<UnitFullMissionPaper | null>(null);
@@ -615,6 +700,12 @@ function UnitFullMissionModalInner({
           setConfirmSubmitOpen(false);
         } else if (gridDrawerOpen) {
           setGridDrawerOpen(false);
+        } else if (houseExamOpen) {
+          clearAllMissionAudio();
+          setHouseExamOpen(false);
+        } else if (stage === 'runner' && missionMode === 'battle_royale') {
+          // Esc exits pointer lock in 3D without closing the entire campaign modal
+          return;
         } else {
           handleSafeClose();
         }
@@ -622,7 +713,7 @@ function UnitFullMissionModalInner({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, confirmSubmitOpen, gridDrawerOpen, handleSafeClose]);
+  }, [open, confirmSubmitOpen, gridDrawerOpen, houseExamOpen, stage, missionMode, clearAllMissionAudio, handleSafeClose]);
 
   const startFreshMission = useCallback(
     (sectorId: SectorId, nextNonce?: number) => {
@@ -649,6 +740,8 @@ function UnitFullMissionModalInner({
       setCollapsedPassages({});
       setGridDrawerOpen(false);
       setConfirmSubmitOpen(false);
+      setHouseExamOpen(false);
+      setBrCombatStats(null);
       setGradeResult(null);
       setStage('runner');
       persistCurrentDraft(nextPaper, {}, [], 0, 0, {});
@@ -681,6 +774,8 @@ function UnitFullMissionModalInner({
       setCollapsedPassages({});
       setGridDrawerOpen(false);
       setConfirmSubmitOpen(false);
+      setHouseExamOpen(false);
+      setBrCombatStats(null);
       setGradeResult(null);
       setStage('runner');
       window.setTimeout(() => {
@@ -845,6 +940,9 @@ function UnitFullMissionModalInner({
       stopSpeech();
       setCurrentSectionIdx(sectionIdx);
       setGridDrawerOpen(false);
+      if (missionMode === 'battle_royale') {
+        setHouseExamOpen(true);
+      }
       persistCurrentDraft(
         paperRef.current,
         answersRef.current,
@@ -861,7 +959,7 @@ function UnitFullMissionModalInner({
         }
       }, 45);
     },
-    [persistCurrentDraft]
+    [missionMode, persistCurrentDraft]
   );
 
   const handlePauseAndReturnLobby = useCallback(() => {
@@ -879,9 +977,25 @@ function UnitFullMissionModalInner({
     }
     setGridDrawerOpen(false);
     setConfirmSubmitOpen(false);
+    setHouseExamOpen(false);
     setStage('lobby');
     setOverviewNonce((n) => n + 1);
   }, [persistCurrentDraft]);
+
+  const handleEnterHouseSection = useCallback(
+    (sectionIdx: number) => {
+      if (!paperRef.current) return;
+      const clamped = Math.max(0, Math.min(paperRef.current.sections.length - 1, sectionIdx));
+      clearAllMissionAudio();
+      lastActionAtRef.current = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      setCurrentSectionIdx(clamped);
+      setHouseExamOpen(true);
+      window.setTimeout(() => {
+        runnerScrollRef.current?.scrollTo({ top: 0, behavior: 'auto' });
+      }, 20);
+    },
+    [clearAllMissionAudio]
+  );
 
   const allPaperItems = useMemo(() => {
     if (!paper) return [];
@@ -894,6 +1008,39 @@ function UnitFullMissionModalInner({
       0
     );
   }, [allPaperItems, answers]);
+
+  const sectionProgress = useMemo<BattleRoyaleSectionProgress[]>(() => {
+    if (!paper) return [];
+    return paper.sections.map((sec, idx) => {
+      const answered = sec.items.reduce(
+        (acc, it) => (typeof answers[it.id] === 'number' ? acc + 1 : acc),
+        0
+      );
+      const total = sec.items.length;
+      return {
+        sectionIdx: idx,
+        answered,
+        total,
+        cleared: total > 0 && answered >= total,
+      };
+    });
+  }, [paper, answers]);
+
+  const handleRequestBattleRoyaleExtract = useCallback(
+    (stats: BattleRoyaleCombatStats) => {
+      setBrCombatStats(stats);
+      const activePaper = paperRef.current;
+      if (!activePaper) return;
+      const totalItems = activePaper.sections.reduce((sum, s) => sum + s.items.length, 0);
+      const doneItems = Object.keys(answersRef.current).length;
+      if (doneItems < totalItems) {
+        setConfirmSubmitOpen(true);
+      } else {
+        finalizeAndGrade(activePaper, answersRef.current, elapsedRef.current);
+      }
+    },
+    [finalizeAndGrade]
+  );
 
   const totalQuestionCount = allPaperItems.length;
   const totalTimeLimitSec = paper ? Math.max(60, paper.timeLimitSec || resolvedTimeLimitSec) : resolvedTimeLimitSec;
@@ -950,6 +1097,9 @@ function UnitFullMissionModalInner({
     return rows;
   }, [paper, gradeResult, answers, reportFilter, safeText]);
 
+  const isBattleRoyaleFullscreen = stage === 'runner' && missionMode === 'battle_royale';
+  const activeHouseSpec = BATTLE_ROYALE_HOUSES[currentSectionIdx] || BATTLE_ROYALE_HOUSES[0];
+
   if (!open) return null;
 
   return (
@@ -962,24 +1112,30 @@ function UnitFullMissionModalInner({
         position: 'fixed',
         inset: 0,
         zIndex: 135,
-        background: 'rgba(6, 9, 14, 0.92)',
+        background: isBattleRoyaleFullscreen ? '#090D14' : 'rgba(6, 9, 14, 0.92)',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
-        padding: isCompactPhone ? '6px' : '16px',
+        padding: isBattleRoyaleFullscreen ? '0px' : isCompactPhone ? '6px' : '14px',
         boxSizing: 'border-box',
       }}
-      onClick={handleSafeClose}
+      onClick={isBattleRoyaleFullscreen ? undefined : handleSafeClose}
     >
       <div
         style={{
-          width: 'min(1120px, 100%)',
-          height: isCompactPhone ? 'calc(100dvh - 12px)' : 'min(92dvh, 880px)',
+          width: isBattleRoyaleFullscreen ? '100%' : 'min(1240px, 100%)',
+          height: isBattleRoyaleFullscreen
+            ? '100dvh'
+            : isCompactPhone
+              ? 'calc(100dvh - 12px)'
+              : 'min(94dvh, 920px)',
           maxWidth: '100%',
           background: '#090C11',
-          border: '1px solid rgba(255, 255, 255, 0.09)',
-          borderRadius: isCompactPhone ? '12px' : '14px',
-          boxShadow: '0 24px 64px rgba(0, 0, 0, 0.68), inset 0 1px 0 rgba(255, 255, 255, 0.07)',
+          border: isBattleRoyaleFullscreen ? 'none' : '1px solid rgba(255, 255, 255, 0.09)',
+          borderRadius: isBattleRoyaleFullscreen ? '0px' : isCompactPhone ? '12px' : '14px',
+          boxShadow: isBattleRoyaleFullscreen
+            ? 'none'
+            : '0 24px 64px rgba(0, 0, 0, 0.68), inset 0 1px 0 rgba(255, 255, 255, 0.07)',
           color: '#F4F6FA',
           display: 'flex',
           flexDirection: 'column',
@@ -1113,6 +1269,12 @@ function UnitFullMissionModalInner({
                       onClick={() => {
                         SFX.click();
                         setSelectedSector(sec.id);
+                        if (!manualPresetChosenRef.current) {
+                          applyBattleRoyalePreset(
+                            getDefaultBattleRoyalePresetForSector(sec.id).id,
+                            false
+                          );
+                        }
                       }}
                       style={{
                         textAlign: 'left',
@@ -1399,7 +1561,281 @@ function UnitFullMissionModalInner({
                   )}
                 </div>
 
-                {/* 6-Phase Structure Chips */}
+                {/* 3D Battle Royale Mode / Weather / Drivable Vehicle Deployment Panel */}
+                <div
+                  id="unit-mission-battle-royale-config"
+                  style={{
+                    padding: isCompactPhone ? '11px' : '13px 14px',
+                    borderRadius: '10px',
+                    background: '#0B1018',
+                    border: '1px solid rgba(56, 189, 248, 0.28)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '10px',
+                  }}
+                >
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      flexWrap: 'wrap',
+                      gap: '8px',
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '7px' }}>
+                      <Compass size={15} color="#38BDF8" />
+                      <strong style={{ fontSize: '13px', color: '#F4F6FA' }}>
+                        吃鸡搜房战役部署 · 每进 1 栋 3D 房区即解锁对应单元阶段
+                      </strong>
+                    </div>
+
+                    <div style={{ display: 'inline-flex', gap: '6px' }}>
+                      <button
+                        id="btn-mode-battle-royale"
+                        type="button"
+                        onClick={() => {
+                          SFX.click();
+                          setMissionMode('battle_royale');
+                        }}
+                        style={{
+                          padding: '5px 10px',
+                          borderRadius: '7px',
+                          fontSize: '11.5px',
+                          fontWeight: 800,
+                          cursor: 'pointer',
+                          background:
+                            missionMode === 'battle_royale'
+                              ? 'rgba(56, 189, 248, 0.2)'
+                              : '#121926',
+                          border:
+                            missionMode === 'battle_royale'
+                              ? '1px solid #38BDF8'
+                              : '1px solid rgba(255, 255, 255, 0.08)',
+                          color: missionMode === 'battle_royale' ? '#7DD3FC' : '#94A3B8',
+                        }}
+                      >
+                        3D 吃鸡搜房战役（推荐）
+                      </button>
+                      <button
+                        id="btn-mode-direct-paper"
+                        type="button"
+                        onClick={() => {
+                          SFX.click();
+                          setMissionMode('paper');
+                        }}
+                        style={{
+                          padding: '5px 10px',
+                          borderRadius: '7px',
+                          fontSize: '11.5px',
+                          fontWeight: 800,
+                          cursor: 'pointer',
+                          background:
+                            missionMode === 'paper'
+                              ? 'rgba(226, 184, 107, 0.18)'
+                              : '#121926',
+                          border:
+                            missionMode === 'paper'
+                              ? '1px solid #E2B86B'
+                              : '1px solid rgba(255, 255, 255, 0.08)',
+                          color: missionMode === 'paper' ? '#F0CF8E' : '#94A3B8',
+                        }}
+                      >
+                        极速纯答卷模式
+                      </button>
+                    </div>
+                  </div>
+
+                  {missionMode === 'battle_royale' && (
+                    <>
+                      {/* 7 PUBG-Style Battle Royale Theater Cards (Desert / Snow / Island / Jungle / Arctic / Dam / Space) */}
+                      <div
+                        id="unit-mission-br-preset-grid"
+                        style={{
+                          display: 'grid',
+                          gridTemplateColumns: isCompactPhone
+                            ? 'repeat(2, minmax(0, 1fr))'
+                            : 'repeat(4, minmax(0, 1fr))',
+                          gap: '6px',
+                        }}
+                      >
+                        {BATTLE_ROYALE_PRESETS.map((preset) => {
+                          const active = selectedPresetId === preset.id;
+                          return (
+                            <button
+                              key={preset.id}
+                              id={`btn-br-preset-${preset.id}`}
+                              type="button"
+                              onClick={() => {
+                                SFX.click();
+                                applyBattleRoyalePreset(preset.id, true);
+                              }}
+                              style={{
+                                textAlign: 'left',
+                                padding: '7px 9px',
+                                borderRadius: '8px',
+                                background: active ? '#151E2E' : '#0E141F',
+                                border: active
+                                  ? `1.5px solid ${preset.accentHex}`
+                                  : '1px solid rgba(255, 255, 255, 0.07)',
+                                cursor: 'pointer',
+                                display: 'flex',
+                                flexDirection: 'column',
+                                gap: '2px',
+                                minWidth: 0,
+                              }}
+                            >
+                              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '4px' }}>
+                                <span
+                                  style={{
+                                    fontSize: '10px',
+                                    fontWeight: 900,
+                                    fontFamily: 'var(--font-mono)',
+                                    color: preset.accentHex,
+                                  }}
+                                >
+                                  {preset.modeBadge}
+                                </span>
+                                {active && (
+                                  <span style={{ fontSize: '9.5px', fontWeight: 800, color: '#34D399' }}>
+                                    已选
+                                  </span>
+                                )}
+                              </div>
+                              <div
+                                style={{
+                                  fontSize: '11.5px',
+                                  fontWeight: 800,
+                                  color: '#F4F6FA',
+                                  overflow: 'hidden',
+                                  textOverflow: 'ellipsis',
+                                  whiteSpace: 'nowrap',
+                                }}
+                              >
+                                {preset.name}
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      {/* Dynamic Weather (8) & Drivable Vehicle (4) Quick Strips */}
+                      <div
+                        style={{
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: '7px',
+                          paddingTop: '4px',
+                          borderTop: '1px solid rgba(255, 255, 255, 0.06)',
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '5px' }}>
+                          <span
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '4px',
+                              fontSize: '11px',
+                              fontWeight: 800,
+                              color: '#94A3B8',
+                              marginRight: '4px',
+                            }}
+                          >
+                            <CloudRain size={12} color="#38BDF8" /> 动态天气：
+                          </span>
+                          {DELTA_WEATHERS.map((w) => {
+                            const active = brWeatherId === w.id;
+                            return (
+                              <button
+                                key={w.id}
+                                id={`btn-br-weather-${w.id}`}
+                                type="button"
+                                onClick={() => {
+                                  SFX.click();
+                                  setBrWeatherId(w.id);
+                                }}
+                                style={{
+                                  padding: '3px 8px',
+                                  borderRadius: '6px',
+                                  fontSize: '11px',
+                                  fontWeight: 700,
+                                  cursor: 'pointer',
+                                  background: active ? 'rgba(56, 189, 248, 0.18)' : '#111722',
+                                  border: active
+                                    ? '1px solid #38BDF8'
+                                    : '1px solid rgba(255, 255, 255, 0.07)',
+                                  color: active ? '#7DD3FC' : '#94A3B8',
+                                }}
+                              >
+                                {w.name}
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '5px' }}>
+                          <span
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '4px',
+                              fontSize: '11px',
+                              fontWeight: 800,
+                              color: '#94A3B8',
+                              marginRight: '4px',
+                            }}
+                          >
+                            <Truck size={12} color="#F59E0B" /> 可驾驶载具：
+                          </span>
+                          {DRIVABLE_BR_VEHICLES.map((vid) => {
+                            const vSpec = getDeltaVehicleSpec(vid);
+                            const active = brVehicleId === vid;
+                            return (
+                              <button
+                                key={vid}
+                                id={`btn-br-vehicle-${vid}`}
+                                type="button"
+                                onClick={() => {
+                                  SFX.click();
+                                  setBrVehicleId(vid);
+                                }}
+                                style={{
+                                  padding: '3px 9px',
+                                  borderRadius: '6px',
+                                  fontSize: '11px',
+                                  fontWeight: 700,
+                                  cursor: 'pointer',
+                                  background: active ? 'rgba(245, 158, 11, 0.18)' : '#111722',
+                                  border: active
+                                    ? `1px solid ${vSpec.accentHex}`
+                                    : '1px solid rgba(255, 255, 255, 0.07)',
+                                  color: active ? '#FDE68A' : '#94A3B8',
+                                }}
+                              >
+                                {vSpec.name}
+                              </button>
+                            );
+                          })}
+                          <span
+                            style={{
+                              marginLeft: 'auto',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '4px',
+                              fontSize: '11px',
+                              fontWeight: 700,
+                              color: '#6EE7B7',
+                            }}
+                          >
+                            <Users size={12} /> 4 名友军 NPC 支援 · 5 类 11 名敌军 AI + 终圈首领
+                          </span>
+                        </div>
+                      </div>
+                    </>
+                  )}
+                </div>
+
+                {/* 6-House <=> 6-Phase Structure Chips */}
                 <div
                   style={{
                     display: 'grid',
@@ -1409,161 +1845,189 @@ function UnitFullMissionModalInner({
                     gap: '8px',
                   }}
                 >
-                  {PHASE_BRIEFING_ROWS.map((row, idx) => (
-                    <div
-                      key={row.key}
-                      style={{
-                        padding: '8px 10px',
-                        borderRadius: '8px',
-                        background: '#0C1018',
-                        border: '1px solid rgba(255, 255, 255, 0.06)',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        gap: '6px',
-                        minWidth: 0,
-                      }}
-                    >
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0 }}>
-                        {renderSectionIcon(row.key, 13, '#E2B86B')}
-                        <div style={{ minWidth: 0 }}>
-                          <div
-                            style={{
-                              fontSize: '12px',
-                              fontWeight: 700,
-                              color: '#E2E8F0',
-                              overflow: 'hidden',
-                              textOverflow: 'ellipsis',
-                              whiteSpace: 'nowrap',
-                            }}
-                          >
-                            第 {idx + 1} 幕 · {mpLearning ? row.mpLabel : row.label}
-                          </div>
-                          <div style={{ fontSize: '10.5px', color: '#64748B' }}>
-                            {row.detail} · 约 {row.recommendedMinutes}m
+                  {PHASE_BRIEFING_ROWS.map((row, idx) => {
+                    const house = BATTLE_ROYALE_HOUSES[idx];
+                    return (
+                      <div
+                        key={row.key}
+                        style={{
+                          padding: '8px 10px',
+                          borderRadius: '8px',
+                          background: '#0C1018',
+                          border: '1px solid rgba(255, 255, 255, 0.07)',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: '6px',
+                          minWidth: 0,
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0 }}>
+                          {renderSectionIcon(row.key, 13, house?.accentHex || '#E2B86B')}
+                          <div style={{ minWidth: 0 }}>
+                            <div
+                              style={{
+                                fontSize: '12px',
+                                fontWeight: 700,
+                                color: '#E2E8F0',
+                                overflow: 'hidden',
+                                textOverflow: 'ellipsis',
+                                whiteSpace: 'nowrap',
+                              }}
+                            >
+                              {missionMode === 'battle_royale' && house
+                                ? `${house.code} ${house.shortName} · ${mpLearning ? row.mpLabel : row.label}`
+                                : `第 ${idx + 1} 幕 · ${mpLearning ? row.mpLabel : row.label}`}
+                            </div>
+                            <div
+                              style={{
+                                fontSize: '10.5px',
+                                color: missionMode === 'battle_royale' ? '#94A3B8' : '#64748B',
+                                overflow: 'hidden',
+                                textOverflow: 'ellipsis',
+                                whiteSpace: 'nowrap',
+                              }}
+                            >
+                              {missionMode === 'battle_royale' && house
+                                ? `物资：${house.lootTitle}`
+                                : `${row.detail} · 约 ${row.recommendedMinutes}m`}
+                            </div>
                           </div>
                         </div>
-                      </div>
-                      <span
-                        style={{
-                          fontFamily: 'var(--font-mono)',
-                          fontSize: '12px',
-                          fontWeight: 800,
-                          color: '#CBD5E1',
-                          flexShrink: 0,
-                        }}
-                      >
-                        {row.points}分
-                      </span>
-                    </div>
-                  ))}
-                </div>
-
-                {/* Sole Champagne-Gold Primary Action Footer + Prominent Time-Limit Notice */}
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    flexWrap: 'wrap',
-                    gap: '10px',
-                    paddingTop: '6px',
-                  }}
-                >
-                  <div
-                    id="unit-mission-lobby-time-badge"
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '6px',
-                      padding: '6px 11px',
-                      borderRadius: '8px',
-                      background: 'rgba(226, 184, 107, 0.12)',
-                      border: '1px solid rgba(226, 184, 107, 0.36)',
-                      color: '#E2B86B',
-                      fontSize: '12px',
-                      fontWeight: 800,
-                      fontFamily: 'var(--font-mono)',
-                      fontVariantNumeric: 'tabular-nums',
-                    }}
-                  >
-                    <Clock size={14} color="#E2B86B" />
-                    <span>限时 {resolvedTimeLimitMin} 分钟 · 到时自动锁定结算</span>
-                  </div>
-
-                  <div
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'flex-end',
-                      flexWrap: 'wrap',
-                      gap: '10px',
-                      flex: isCompactPhone ? '1 1 100%' : undefined,
-                    }}
-                  >
-                    {selectedDraft ? (
-                      <>
-                        <button
-                          id="btn-restart-fresh-unit-mission"
-                          type="button"
-                          className="btn btn-secondary"
-                          style={{ minHeight: '44px' }}
-                          onClick={() => startFreshMission(selectedSector)}
-                        >
-                          <RotateCcw size={14} />
-                          <span>重开新变式战役</span>
-                        </button>
-                        <button
-                          id="btn-start-unit-mission"
-                          type="button"
-                          className="btn btn-primary"
+                        <span
                           style={{
-                            minHeight: '46px',
-                            flex: isCompactPhone ? '1 1 100%' : undefined,
-                            justifyContent: 'center',
+                            fontFamily: 'var(--font-mono)',
+                            fontSize: '12px',
+                            fontWeight: 800,
+                            color: '#CBD5E1',
+                            flexShrink: 0,
                           }}
-                          onClick={() => resumeSavedDraft(selectedDraft)}
                         >
-                          <IconCrosshair size={16} color="#090C11" />
-                          <span>
-                            继续上次行动（已答 {Object.keys(selectedDraft.answers || {}).length}/41 · 剩{' '}
-                            {formatCountdown(
-                              Math.max(
-                                0,
-                                (selectedDraft.paper.timeLimitSec || resolvedTimeLimitSec) -
-                                  (selectedDraft.elapsedSec || 0)
-                              )
-                            )}
-                            ）
-                          </span>
-                        </button>
-                      </>
-                    ) : (
-                      <button
-                        id="btn-start-unit-mission"
-                        type="button"
-                        className="btn btn-primary"
-                        style={{
-                          minHeight: '46px',
-                          width: isCompactPhone ? '100%' : undefined,
-                          justifyContent: 'center',
-                        }}
-                        onClick={() => startFreshMission(selectedSector)}
-                      >
-                        <IconCrosshair size={16} color="#090C11" />
-                        <span>
-                          {safeText(`发起 100 分完整战役（41 题 · 限时 ${resolvedTimeLimitMin} 分钟）`)}
+                          {row.points}分
                         </span>
-                      </button>
-                    )}
-                  </div>
+                      </div>
+                    );
+                  })}
                 </div>
+
+              </div>
+            </div>
+
+            {/* Pinned Primary Action Footer (Always visible without scrolling on desktop & mobile) */}
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                flexWrap: 'wrap',
+                gap: '10px',
+                padding: isCompactPhone ? '10px 12px' : '12px 20px',
+                background: '#10151E',
+                borderTop: '1px solid rgba(255, 255, 255, 0.09)',
+                flexShrink: 0,
+              }}
+            >
+              <div
+                id="unit-mission-lobby-time-badge"
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  padding: '6px 11px',
+                  borderRadius: '8px',
+                  background: 'rgba(226, 184, 107, 0.12)',
+                  border: '1px solid rgba(226, 184, 107, 0.36)',
+                  color: '#E2B86B',
+                  fontSize: '12px',
+                  fontWeight: 800,
+                  fontFamily: 'var(--font-mono)',
+                  fontVariantNumeric: 'tabular-nums',
+                }}
+              >
+                <Clock size={14} color="#E2B86B" />
+                <span>限时 {resolvedTimeLimitMin} 分钟 · 到时自动锁定结算</span>
+              </div>
+
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'flex-end',
+                  flexWrap: 'wrap',
+                  gap: '10px',
+                  flex: isCompactPhone ? '1 1 100%' : undefined,
+                }}
+              >
+                {selectedDraft ? (
+                  <>
+                    <button
+                      id="btn-restart-fresh-unit-mission"
+                      type="button"
+                      className="btn btn-secondary"
+                      style={{ minHeight: '44px' }}
+                      onClick={() => startFreshMission(selectedSector)}
+                    >
+                      <RotateCcw size={14} />
+                      <span>重开新变式战役</span>
+                    </button>
+                    <button
+                      id="btn-start-unit-mission"
+                      type="button"
+                      className="btn btn-primary"
+                      style={{
+                        minHeight: '46px',
+                        flex: isCompactPhone ? '1 1 100%' : undefined,
+                        justifyContent: 'center',
+                      }}
+                      onClick={() => resumeSavedDraft(selectedDraft)}
+                    >
+                      <IconCrosshair size={16} color="#090C11" />
+                      <span>
+                        {missionMode === 'battle_royale' ? '重返 3D 吃鸡战区' : '继续上次行动'}（已答{' '}
+                        {Object.keys(selectedDraft.answers || {}).length}/41 · 剩{' '}
+                        {formatCountdown(
+                          Math.max(
+                            0,
+                            (selectedDraft.paper.timeLimitSec || resolvedTimeLimitSec) -
+                              (selectedDraft.elapsedSec || 0)
+                          )
+                        )}
+                        ）
+                      </span>
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    id="btn-start-unit-mission"
+                    type="button"
+                    className="btn btn-primary"
+                    style={{
+                      minHeight: '46px',
+                      width: isCompactPhone ? '100%' : undefined,
+                      justifyContent: 'center',
+                      whiteSpace: isCompactPhone ? 'normal' : undefined,
+                      textAlign: 'center',
+                    }}
+                    onClick={() => startFreshMission(selectedSector)}
+                  >
+                    <IconCrosshair size={16} color="#090C11" />
+                    <span>
+                      {missionMode === 'battle_royale'
+                        ? isCompactPhone
+                          ? safeText(`空降「${getBattleRoyalePreset(selectedPresetId).name}」搜 6 栋房区`)
+                          : safeText(
+                              `空降「${getBattleRoyalePreset(selectedPresetId).name}」搜 6 栋房区（41 题 · ${resolvedTimeLimitMin}m）`
+                            )
+                        : safeText(`发起 100 分完整战役（41 题 · 限时 ${resolvedTimeLimitMin} 分钟）`)}
+                    </span>
+                  </button>
+                )}
               </div>
             </div>
           </div>
         )}
 
-        {/* ==================== STAGE 2: 6-PHASE TACTICAL MISSION RUNNER ==================== */}
+        {/* ==================== STAGE 2: 3D BATTLE ROYALE + 6-HOUSE MISSION RUNNER ==================== */}
         {stage === 'runner' && paper && activeSection && (
           <div
             id="unit-mission-runner"
@@ -1573,8 +2037,182 @@ function UnitFullMissionModalInner({
               height: '100%',
               minHeight: 0,
               overflow: 'hidden',
+              position: 'relative',
             }}
           >
+            {/* Fullscreen 3D Battle Royale House-Looting World (persists state while player breaches houses!) */}
+            {missionMode === 'battle_royale' && (
+              <div style={{ position: 'absolute', inset: 0, zIndex: 1 }}>
+                <Suspense
+                  fallback={
+                    <div
+                      style={{
+                        width: '100%',
+                        height: '100%',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: '10px',
+                        background: '#090D14',
+                        color: '#E2E8F0',
+                        fontSize: '14px',
+                        fontWeight: 800,
+                      }}
+                    >
+                      <span>正在空降 3D 吃鸡战区（载具 / 6 栋房区 / 友军与敌军 NPC 装载中）...</span>
+                    </div>
+                  }
+                >
+                  <BattleRoyaleUnitMission3D
+                    sectorId={paper.sectorId}
+                    sectorTitle={safeText(paper.unitTitle)}
+                    mapId={brMapId}
+                    weatherId={brWeatherId}
+                    vehicleId={brVehicleId}
+                    weapon={weapon}
+                    skinId={skinId}
+                    paused={houseExamOpen || confirmSubmitOpen || gridDrawerOpen}
+                    remainingSec={remainingSec}
+                    totalAnswered={answeredCount}
+                    totalItems={totalQuestionCount}
+                    sectionProgress={sectionProgress}
+                    onEnterHouseSection={handleEnterHouseSection}
+                    onRequestExtract={handleRequestBattleRoyaleExtract}
+                    onSwitchToDirectPaper={() => {
+                      SFX.click();
+                      setHouseExamOpen(false);
+                      setMissionMode('paper');
+                    }}
+                    onOpenGridDrawer={() => {
+                      SFX.click();
+                      setGridDrawerOpen(true);
+                    }}
+                    onCloseMission={handlePauseAndReturnLobby}
+                  />
+                </Suspense>
+              </div>
+            )}
+
+            {/* Exam Section Panel: full view in direct paper mode, or House Intel Breach Overlay when inside a 3D house */}
+            {(missionMode === 'paper' || houseExamOpen) && (
+              <div
+                id={missionMode === 'battle_royale' ? 'battle-royale-house-exam-overlay' : undefined}
+                style={
+                  missionMode === 'battle_royale'
+                    ? {
+                        position: 'absolute',
+                        inset: 0,
+                        zIndex: 30,
+                        background: 'rgba(6, 9, 14, 0.84)',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        padding: isCompactPhone ? '6px' : '16px',
+                        boxSizing: 'border-box',
+                      }
+                    : {
+                        display: 'flex',
+                        flexDirection: 'column',
+                        height: '100%',
+                        minHeight: 0,
+                        overflow: 'hidden',
+                      }
+                }
+              >
+                <div
+                  style={
+                    missionMode === 'battle_royale'
+                      ? {
+                          width: 'min(1120px, 100%)',
+                          height: isCompactPhone ? 'calc(100dvh - 12px)' : 'min(94dvh, 880px)',
+                          background: '#090C11',
+                          border: `1.5px solid ${activeHouseSpec.accentHex}`,
+                          borderRadius: isCompactPhone ? '12px' : '14px',
+                          boxShadow: '0 24px 64px rgba(0, 0, 0, 0.78)',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          minHeight: 0,
+                          overflow: 'hidden',
+                        }
+                      : {
+                          display: 'flex',
+                          flexDirection: 'column',
+                          height: '100%',
+                          minHeight: 0,
+                          overflow: 'hidden',
+                        }
+                  }
+                >
+                  {/* Battle Royale House Breach Header */}
+                  {missionMode === 'battle_royale' && (
+                    <div
+                      id="battle-royale-house-banner"
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        flexWrap: 'wrap',
+                        gap: '8px',
+                        padding: isCompactPhone ? '9px 12px' : '10px 18px',
+                        background: 'rgba(13, 21, 34, 0.96)',
+                        borderBottom: `1px solid ${activeHouseSpec.accentHex}66`,
+                        flexShrink: 0,
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
+                        <DoorOpen size={16} color={activeHouseSpec.accentHex} />
+                        <span
+                          style={{
+                            padding: '2px 7px',
+                            borderRadius: '6px',
+                            background: `${activeHouseSpec.accentHex}22`,
+                            border: `1px solid ${activeHouseSpec.accentHex}66`,
+                            color: activeHouseSpec.accentHex,
+                            fontSize: '11px',
+                            fontWeight: 900,
+                            fontFamily: 'var(--font-mono)',
+                          }}
+                        >
+                          {activeHouseSpec.code}
+                        </span>
+                        <div style={{ minWidth: 0 }}>
+                          <div style={{ fontSize: '13.5px', fontWeight: 900, color: '#F8FAFC' }}>
+                            正在搜刮：{activeHouseSpec.name}（{activeHouseSpec.phaseLabel} · {activeHouseSpec.points}分）
+                          </div>
+                          <div style={{ fontSize: '11px', fontWeight: 700, color: '#6EE7B7' }}>
+                            完成本房区全部节点可打包「{activeHouseSpec.lootTitle}」（{activeHouseSpec.lootBonusText}）
+                          </div>
+                        </div>
+                      </div>
+                      <button
+                        id="btn-br-return-3d-top"
+                        type="button"
+                        onClick={() => {
+                          SFX.click();
+                          clearAllMissionAudio();
+                          setHouseExamOpen(false);
+                        }}
+                        style={{
+                          padding: '7px 14px',
+                          borderRadius: '9px',
+                          background: '#10B981',
+                          border: 'none',
+                          color: '#090D14',
+                          fontSize: '12.5px',
+                          fontWeight: 900,
+                          cursor: 'pointer',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '6px',
+                        }}
+                      >
+                        <MapPin size={14} />
+                        <span>打包物资返回 3D 战场</span>
+                      </button>
+                    </div>
+                  )}
+
             {/* Prominent Sticky Countdown Banner (.mission-timer-bar) */}
             <div
               id="unit-mission-timer-bar"
@@ -1764,6 +2402,36 @@ function UnitFullMissionModalInner({
                   <Grid size={14} />
                   <span>{isCompactPhone ? `${answeredCount}/${totalQuestionCount}` : '41 题总览卡'}</span>
                 </button>
+
+                {/* Switch back to 3D Battle Royale when in direct paper mode */}
+                {missionMode === 'paper' && (
+                  <button
+                    id="btn-paper-switch-to-br"
+                    type="button"
+                    onClick={() => {
+                      SFX.click();
+                      setHouseExamOpen(false);
+                      setMissionMode('battle_royale');
+                    }}
+                    style={{
+                      minHeight: '38px',
+                      padding: '0 10px',
+                      borderRadius: '8px',
+                      background: 'rgba(56, 189, 248, 0.14)',
+                      border: '1px solid rgba(56, 189, 248, 0.45)',
+                      color: '#7DD3FC',
+                      fontSize: '12px',
+                      fontWeight: 800,
+                      cursor: 'pointer',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '5px',
+                    }}
+                  >
+                    <Compass size={13} />
+                    <span>切回 3D 吃鸡战区</span>
+                  </button>
+                )}
 
                 {/* Save & Pause */}
                 <button
@@ -2420,28 +3088,53 @@ function UnitFullMissionModalInner({
                 </button>
               </div>
 
-              <button
-                id="btn-submit-unit-mission"
-                type="button"
-                className="btn btn-primary"
-                style={{
-                  minHeight: '44px',
-                  flex: isCompactPhone ? '1 1 100%' : undefined,
-                  justifyContent: 'center',
-                }}
-                onClick={() => {
-                  SFX.click();
-                  if (answeredCount < totalQuestionCount) {
-                    setConfirmSubmitOpen(true);
-                  } else {
-                    finalizeAndGrade(paper, answers, elapsedSec);
-                  }
-                }}
-              >
-                <IconCheck size={15} color="#090C11" />
-                <span>结束行动并结算 100 分战报</span>
-              </button>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', flex: isCompactPhone ? '1 1 100%' : undefined, justifyContent: 'flex-end' }}>
+                {missionMode === 'battle_royale' && (
+                  <button
+                    id="btn-br-return-3d-bottom"
+                    type="button"
+                    className="btn btn-secondary"
+                    style={{
+                      minHeight: '44px',
+                      borderColor: 'rgba(16, 185, 129, 0.55)',
+                      color: '#6EE7B7',
+                    }}
+                    onClick={() => {
+                      SFX.click();
+                      clearAllMissionAudio();
+                      setHouseExamOpen(false);
+                    }}
+                  >
+                    <MapPin size={15} />
+                    <span>打包物资返回 3D 战场</span>
+                  </button>
+                )}
+                <button
+                  id="btn-submit-unit-mission"
+                  type="button"
+                  className="btn btn-primary"
+                  style={{
+                    minHeight: '44px',
+                    flex: isCompactPhone ? '1 1 100%' : undefined,
+                    justifyContent: 'center',
+                  }}
+                  onClick={() => {
+                    SFX.click();
+                    if (answeredCount < totalQuestionCount) {
+                      setConfirmSubmitOpen(true);
+                    } else {
+                      finalizeAndGrade(paper, answers, elapsedSec);
+                    }
+                  }}
+                >
+                  <IconCheck size={15} color="#090C11" />
+                  <span>结束行动并结算 100 分战报</span>
+                </button>
+              </div>
             </div>
+                </div>
+              </div>
+            )}
 
             {/* 41-Question Tactical Overview Drawer Overlay */}
             {gridDrawerOpen && (
@@ -2450,7 +3143,7 @@ function UnitFullMissionModalInner({
                 style={{
                   position: 'absolute',
                   inset: 0,
-                  zIndex: 20,
+                  zIndex: 45,
                   background: 'rgba(6, 9, 14, 0.86)',
                   display: 'flex',
                   alignItems: 'center',
@@ -2509,7 +3202,7 @@ function UnitFullMissionModalInner({
                   {paper.sections.map((sec, sIdx) => (
                     <div key={sec.key} style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
                       <div style={{ fontSize: '12px', fontWeight: 700, color: '#CBD5E1' }}>
-                        P{sIdx + 1} · {safeText(sec.titleChild)}（{sec.maxScore} 分）
+                        {BATTLE_ROYALE_HOUSES[sIdx] ? `${BATTLE_ROYALE_HOUSES[sIdx].code} ${BATTLE_ROYALE_HOUSES[sIdx].shortName} · ` : ''}P{sIdx + 1} · {safeText(sec.titleChild)}（{sec.maxScore} 分）
                       </div>
                       <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
                         {sec.items.map((item) => {
@@ -2558,7 +3251,7 @@ function UnitFullMissionModalInner({
                 style={{
                   position: 'absolute',
                   inset: 0,
-                  zIndex: 25,
+                  zIndex: 50,
                   background: 'rgba(6, 9, 14, 0.88)',
                   display: 'flex',
                   alignItems: 'center',
@@ -2710,6 +3403,46 @@ function UnitFullMissionModalInner({
                 gap: '16px',
               }}
             >
+              {/* Battle Royale Extraction Combat Summary Banner */}
+              {brCombatStats && (
+                <div
+                  id="unit-mission-br-victory-banner"
+                  style={{
+                    background: 'rgba(6, 46, 36, 0.42)',
+                    border: '1px solid rgba(52, 211, 153, 0.46)',
+                    borderRadius: '12px',
+                    padding: isCompactPhone ? '12px' : '14px 18px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    flexWrap: 'wrap',
+                    gap: '10px',
+                  }}
+                >
+                  <div>
+                    <div style={{ fontSize: '14px', fontWeight: 900, color: '#6EE7B7' }}>
+                      {gradeResult.record.passed
+                        ? '大吉大利 · 黑鹰满载撤离成功！'
+                        : '黑鹰撤离完成 · 战地复盘已生成'}
+                    </div>
+                    <div style={{ fontSize: '12px', color: '#CBD5E1', marginTop: '3px' }}>
+                      战区：{brCombatStats.mapName} · {brCombatStats.weatherName} · 载具：{brCombatStats.vehicleName}
+                    </div>
+                  </div>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', fontSize: '12px', fontWeight: 800, fontFamily: 'var(--font-mono)' }}>
+                    <span style={{ padding: '4px 9px', borderRadius: '7px', background: 'rgba(16,185,129,0.18)', color: '#6EE7B7' }}>
+                      搜刮房区 {brCombatStats.housesCleared}/6
+                    </span>
+                    <span style={{ padding: '4px 9px', borderRadius: '7px', background: 'rgba(245,158,11,0.18)', color: '#FDE68A' }}>
+                      击倒敌军 {brCombatStats.kills}（爆头 {brCombatStats.headshots}）
+                    </span>
+                    <span style={{ padding: '4px 9px', borderRadius: '7px', background: 'rgba(56,189,248,0.18)', color: '#7DD3FC' }}>
+                      友军联动 {brCombatStats.npcTalkedCount}/4 · 驾车 {brCombatStats.vehicleDrivenSec}s
+                    </span>
+                  </div>
+                </div>
+              )}
+
               {/* Hero Score + Reward Summary Card */}
               <div
                 style={{
