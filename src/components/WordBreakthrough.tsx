@@ -73,6 +73,10 @@ import {
   type WorldUnlockCertKey,
 } from '../data/battlefieldMaps';
 import {
+  MAP_BILINGUAL_CLUES,
+  WEATHER_BILINGUAL_CLUES,
+} from '../data/implicitLearningWorld';
+import {
   DELTA_MISSION_MODES,
   DELTA_SKINS,
   RARITY_META as COSMETIC_RARITY_META,
@@ -4492,11 +4496,12 @@ export function WordBreakthrough({
                       SFX.click();
                       setShowEnvModal(true);
                     }}
-                    title={`战区地图：${curMapSpec.name} · 天气：${curWeatherSpec.name}（点击切换）`}
+                    title={`战区场景：${curMapSpec.name} (${MAP_BILINGUAL_CLUES[envPrefs.mapId]?.en || ''}) · 天气：${curWeatherSpec.name} (${WEATHER_BILINGUAL_CLUES[envPrefs.weatherId]?.en || ''}) — ${MAP_BILINGUAL_CLUES[envPrefs.mapId]?.sentenceEn || ''}`}
                   >
                     <IconGlobe size={12} />
                     <span>
-                      {stripUiEmoji(curMapSpec.name)} · {stripUiEmoji(curWeatherSpec.name)}
+                      {stripUiEmoji(curMapSpec.name)} {MAP_BILINGUAL_CLUES[envPrefs.mapId]?.en || ''} ·{' '}
+                      {stripUiEmoji(curWeatherSpec.name)} {WEATHER_BILINGUAL_CLUES[envPrefs.weatherId]?.en || ''}
                     </span>
                   </button>
                 )}

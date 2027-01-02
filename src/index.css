@@ -14649,13 +14649,32 @@ h1, h2, h3, h4 {
   .top-hud-inner {
     width: 100%;
     max-width: 100%;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    align-items: center;
+    column-gap: 14px;
     padding-left: clamp(18px, 2vw, 32px);
     padding-right: clamp(18px, 2vw, 32px);
+  }
+
+  .top-hud-inner > .top-hud-brand-row {
+    justify-self: start;
+    min-width: 0;
+  }
+
+  .top-hud-inner > .hud-nav {
+    justify-self: center;
+  }
+
+  .top-hud-inner > .hud-status-group {
+    justify-self: end;
+    min-width: 0;
   }
 
   .main-content {
     width: 100%;
     max-width: 100%;
+    margin-inline: auto;
     padding: 14px clamp(18px, 2vw, 32px) 48px;
   }
 
@@ -14669,7 +14688,8 @@ h1, h2, h3, h4 {
 
   .global-main-shell {
     width: 100%;
-    max-width: 100%;
+    max-width: 1560px;
+    margin-inline: auto;
     padding-left: clamp(18px, 2vw, 32px);
     padding-right: clamp(18px, 2vw, 32px);
   }
@@ -14739,12 +14759,21 @@ h1, h2, h3, h4 {
   }
 
   .main-content {
-    max-width: 100%;
+    max-width: 1560px;
+    margin-inline: auto;
     padding: 16px clamp(24px, 2.2vw, 36px) 52px;
   }
 
-  .global-main-shell {
+  .main-content:has(.range3d-stage-shell),
+  .main-content:has(.roam3d-shell),
+  .main-content:has(.fps-stage-shell),
+  .main-content:has(#battle-royale-unit-mission-3d) {
     max-width: 100%;
+  }
+
+  .global-main-shell {
+    max-width: 1560px;
+    margin-inline: auto;
     padding-left: clamp(24px, 2.2vw, 36px);
     padding-right: clamp(24px, 2.2vw, 36px);
   }

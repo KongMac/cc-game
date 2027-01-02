@@ -1,16 +1,23 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import {
-  Crosshair,
   Compass,
+  Crosshair,
   DoorOpen,
+  Flame,
   Heart,
   Navigation,
+  Package,
+  Radar,
   Radio,
   RotateCw,
   Shield,
+  Smile,
+  Sparkles,
   Truck,
   Users,
+  Volume2,
+  Wind,
   Zap,
 } from 'lucide-react';
 import {
@@ -28,9 +35,24 @@ import {
   TACTICAL_WEAPONS,
   type TacticalWeaponSpec,
 } from '../data/gameCatalog';
-import type { SectorId, WeaponSkinId } from '../types/game';
+import {
+  CHARACTER_MOODS,
+  ENEMY_BILINGUAL_NAMES,
+  HOUSE_IMPLICIT_STUDY_HINTS,
+  MAP_BILINGUAL_CLUES,
+  TACTICAL_GADGETS,
+  VEHICLE_BILINGUAL_CLUES,
+  WEATHER_BILINGUAL_CLUES,
+  WORLD_PROP_SPAWNS,
+  pickUnitEnemyWords,
+  type AmbientLearningClue,
+  type CharacterMoodId,
+  type TacticalGadgetId,
+  type WorldPropSpawnSpec,
+} from '../data/implicitLearningWorld';
+import type { SectorId, VocabWord, WeaponSkinId } from '../types/game';
 import { isWeChatMpLearningMode } from '../utils/mpCompliance';
-import { bindFieldAudio, SFX } from '../utils/sound';
+import { bindFieldAudio, SFX, speakEnglish } from '../utils/sound';
 import {
   animateEnemy3D,
   buildEnemy3D,
@@ -56,6 +78,7 @@ import {
   buildTankBoss3D,
   createFragExplosionFX,
   createReconPulseFX,
+  createSmokeCloudFX,
   type AircraftRig3D,
   type ShowcaseVehicleHandle3D,
   type TacticalFXHandle,
@@ -98,13 +121,16 @@ export interface BattleRoyaleUnitMission3DProps {
 }
 
 // ============================================================================
-// INTERNAL 3D NPC & HOUSE DEFINITIONS
+// INTERNAL 3D NPC, PROP & HOUSE DEFINITIONS
 // ============================================================================
 
 interface FriendlyNpcSpec {
   id: 'falcon' | 'anvil' | 'windtalker' | 'thunderbird';
   name: string;
   role: string;
+  moodEn: string;
+  moodZh: string;
+  shiftMood: CharacterMoodId;
   x: number;
   z: number;
   yaw: number;
@@ -118,39 +144,51 @@ const FRIENDLY_NPCS: FriendlyNpcSpec[] = [
     id: 'falcon',
     name: '苍鹰联络官',
     role: '空投战术指挥',
+    moodEn: 'Calm',
+    moodZh: '冷静',
+    shiftMood: 'relieved',
     x: -4.4,
     z: 17.6,
     yaw: 0.45,
     accentHex: 0x38bdf8,
-    greeting: '已空降战区！右侧停放战术载具，驾驶或步行搜刮 6 栋房区完成全部单元任务即可北坪撤离。',
-    actionLabel: '补满弹药与急救包',
+    greeting: '已为你补满弹药与体力！沿途拾取发光双语物资、按 1-4 使用进攻道具，搜完 6 栋房即可轻松吃鸡。',
+    actionLabel: '补满弹药 + 解题线索',
   },
   {
     id: 'anvil',
     name: '铁砧军械师',
     role: '前线护甲维护',
+    moodEn: 'Proud',
+    moodZh: '自豪',
+    shiftMood: 'confident',
     x: 9.8,
     z: 11.4,
     yaw: -1.45,
     accentHex: 0xf59e0b,
-    greeting: '已为你修复全套防弹护甲并校准枪械膛线，30 秒内火力提升 25%！',
-    actionLabel: '修复满甲 + 火力过载',
+    greeting: '护甲已修满且火力提升 25%！我还把下一栋房的语法小秘籍传到了你的情报条里。',
+    actionLabel: '修复满甲 + 火力秘籍',
   },
   {
     id: 'windtalker',
     name: '听风解码员',
     role: '电子战侦察',
+    moodEn: 'Focused',
+    moodZh: '专注',
+    shiftMood: 'calm',
     x: 10.6,
     z: -1.6,
     yaw: -1.55,
     accentHex: 0x2dd4bf,
-    greeting: '声呐脉冲已发射！全图敌军与未搜房区坐标已同步至右上角雷达。',
-    actionLabel: '发射全图雷达扫描',
+    greeting: '全图声呐已开启！每个守卫头顶都带着本单元英语词核，击倒他们即可免费收集词义线索。',
+    actionLabel: '全图雷达 + 单词线索',
   },
   {
     id: 'thunderbird',
     name: '雷鸟机长',
     role: '黑鹰撤离机组',
+    moodEn: 'Cheerful',
+    moodZh: '乐观',
+    shiftMood: 'excited',
     x: 3.4,
     z: -20.2,
     yaw: -0.35,
@@ -186,6 +224,9 @@ const ENEMY_SPAWN_DEFS: EnemySpawnDef[] = [
 interface LiveEnemyEntity {
   def: EnemySpawnDef;
   handle: Enemy3DHandle;
+  word: VocabWord;
+  wordSprite: THREE.Sprite;
+  wordTex: THREE.CanvasTexture;
   x: number;
   z: number;
   yaw: number;
@@ -197,6 +238,15 @@ interface LiveEnemyEntity {
   aimCharge: number;
   animState: EnemyAnimState;
   patrolPhase: number;
+}
+
+interface LiveWorldProp {
+  spec: WorldPropSpawnSpec;
+  group: THREE.Group;
+  visualAnchor: THREE.Group;
+  ringMesh: THREE.Mesh;
+  labelTex: THREE.CanvasTexture;
+  collected: boolean;
 }
 
 interface LiveHouseRig {
@@ -230,6 +280,13 @@ interface MinimapEnemyDot {
   isSniper: boolean;
 }
 
+interface MinimapPropDot {
+  id: string;
+  x: number;
+  z: number;
+  accentCss: string;
+}
+
 interface HudSnapshot {
   hp: number;
   armor: number;
@@ -243,6 +300,7 @@ interface HudSnapshot {
   nearVehicle: boolean;
   nearHouseIdx: number | null;
   nearNpcId: FriendlyNpcSpec['id'] | null;
+  nearPropId: string | null;
   playerX: number;
   playerZ: number;
   playerYaw: number;
@@ -251,8 +309,13 @@ interface HudSnapshot {
   safeRadius: number;
   outsideSafeZone: boolean;
   reconActive: boolean;
+  smokeCoverSec: number;
+  speedBoostSec: number;
   dmgBoostSec: number;
+  gadgetCooldowns: Record<TacticalGadgetId, number>;
+  collectedPropsCount: number;
   enemies: MinimapEnemyDot[];
+  props: MinimapPropDot[];
   hitMarker: 'none' | 'body' | 'head';
   damageFlash: number;
   pointerLocked: boolean;
@@ -316,37 +379,226 @@ function drawHouseLabelCanvas(
   ctx.fillText(`${spec.phaseLabel} · ${spec.points}分`, 26, 128);
 }
 
-function createNpcNameSprite(name: string, role: string, accentHex: number): THREE.Sprite {
+function createNpcNameSprite(
+  name: string,
+  role: string,
+  moodEn: string,
+  moodZh: string,
+  accentHex: number
+): THREE.Sprite {
   const canvas = document.createElement('canvas');
-  canvas.width = 360;
-  canvas.height = 96;
+  canvas.width = 420;
+  canvas.height = 112;
   const ctx = canvas.getContext('2d');
   if (ctx) {
     const colorCss = `#${accentHex.toString(16).padStart(6, '0')}`;
-    ctx.fillStyle = 'rgba(10, 16, 26, 0.9)';
+    ctx.fillStyle = 'rgba(10, 16, 26, 0.92)';
     ctx.strokeStyle = colorCss;
     ctx.lineWidth = 4;
     ctx.beginPath();
-    ctx.roundRect(6, 6, 348, 84, 14);
+    ctx.roundRect(6, 6, 408, 100, 15);
     ctx.fill();
     ctx.stroke();
 
     ctx.fillStyle = colorCss;
     ctx.font = '900 24px system-ui, sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText(`友军 · ${name}`, 180, 40);
+    ctx.fillText(`友军 · ${name}`, 210, 38);
+
+    ctx.fillStyle = '#fde68a';
+    ctx.font = '800 18px "JetBrains Mono", system-ui, sans-serif';
+    ctx.fillText(`Mood: ${moodEn} (${moodZh})`, 210, 66);
 
     ctx.fillStyle = '#e2e8f0';
-    ctx.font = '700 20px system-ui, sans-serif';
-    ctx.fillText(`[E] ${role}`, 180, 72);
+    ctx.font = '700 18px system-ui, sans-serif';
+    ctx.fillText(`[E] ${role}`, 210, 94);
   }
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
   const sprite = new THREE.Sprite(mat);
-  sprite.scale.set(2.5, 0.68, 1);
-  sprite.position.set(0, 2.55, 0);
+  sprite.scale.set(2.75, 0.74, 1);
+  sprite.position.set(0, 2.6, 0);
   return sprite;
+}
+
+function createEnemyWordSprite(
+  enemyEn: string,
+  wordEn: string,
+  wordZh: string,
+  accentCss: string
+): { sprite: THREE.Sprite; tex: THREE.CanvasTexture } {
+  const canvas = document.createElement('canvas');
+  canvas.width = 400;
+  canvas.height = 104;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.fillStyle = 'rgba(12, 16, 26, 0.88)';
+    ctx.strokeStyle = accentCss;
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.roundRect(6, 6, 388, 92, 14);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = '800 17px "JetBrains Mono", system-ui, sans-serif';
+    ctx.fillText(enemyEn.toUpperCase(), 200, 32);
+
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = '900 28px "JetBrains Mono", system-ui, sans-serif';
+    ctx.fillText(wordEn, 200, 64);
+
+    ctx.fillStyle = '#fde68a';
+    ctx.font = '800 19px system-ui, sans-serif';
+    const shortZh = wordZh.length > 10 ? `${wordZh.slice(0, 10)}…` : wordZh;
+    ctx.fillText(shortZh, 200, 90);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
+  const sprite = new THREE.Sprite(mat);
+  sprite.scale.set(2.35, 0.62, 1);
+  sprite.position.set(0, 2.55, 0);
+  return { sprite, tex };
+}
+
+function buildWorldProp3D(spec: WorldPropSpawnSpec): LiveWorldProp {
+  const group = new THREE.Group();
+  group.position.set(spec.x, 0, spec.z);
+
+  const visualAnchor = new THREE.Group();
+  visualAnchor.position.y = 0.55;
+  group.add(visualAnchor);
+
+  const accentMat = new THREE.MeshStandardMaterial({
+    color: spec.accentHex,
+    emissive: spec.accentHex,
+    emissiveIntensity: 0.72,
+    roughness: 0.28,
+    metalness: 0.45,
+  });
+  const darkMetal = new THREE.MeshStandardMaterial({
+    color: 0x1e293b,
+    roughness: 0.45,
+    metalness: 0.65,
+  });
+  const whiteMat = new THREE.MeshStandardMaterial({
+    color: 0xf8fafc,
+    roughness: 0.35,
+    metalness: 0.1,
+  });
+
+  if (spec.kind === 'first_aid_kit') {
+    const box = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.42, 0.46), whiteMat);
+    const crossH = new THREE.Mesh(
+      new THREE.BoxGeometry(0.28, 0.08, 0.49),
+      new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0xef4444, emissiveIntensity: 0.55 })
+    );
+    const crossV = new THREE.Mesh(
+      new THREE.BoxGeometry(0.08, 0.26, 0.49),
+      new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0xef4444, emissiveIntensity: 0.55 })
+    );
+    const handle = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.08, 0.08), darkMetal);
+    handle.position.y = 0.24;
+    visualAnchor.add(box, crossH, crossV, handle);
+  } else if (spec.kind === 'armor_vest') {
+    const torsoPlate = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.64, 0.28), darkMetal);
+    const kevlarTrim = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.36, 0.32), accentMat);
+    const shoulderL = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.16, 0.26), darkMetal);
+    shoulderL.position.set(-0.2, 0.36, 0);
+    const shoulderR = shoulderL.clone();
+    shoulderR.position.x = 0.2;
+    visualAnchor.add(torsoPlate, kevlarTrim, shoulderL, shoulderR);
+  } else if (spec.kind === 'ammo_crate') {
+    const crate = new THREE.Mesh(
+      new THREE.BoxGeometry(0.76, 0.44, 0.48),
+      new THREE.MeshStandardMaterial({ color: 0x365314, roughness: 0.65, metalness: 0.25 })
+    );
+    const band = new THREE.Mesh(new THREE.BoxGeometry(0.79, 0.09, 0.51), accentMat);
+    band.position.y = 0.1;
+    visualAnchor.add(crate, band);
+  } else if (spec.kind === 'energy_drink') {
+    const can = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.56, 16), accentMat);
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.16, 0.08, 16), whiteMat);
+    cap.position.y = 0.3;
+    const stripe = new THREE.Mesh(new THREE.CylinderGeometry(0.166, 0.166, 0.14, 16), darkMetal);
+    visualAnchor.add(can, cap, stripe);
+  } else if (spec.kind === 'compass') {
+    const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.12, 24), darkMetal);
+    disc.rotation.x = Math.PI * 0.35;
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.04, 10, 24), accentMat);
+    rim.rotation.x = Math.PI * 0.85;
+    const needle = new THREE.Mesh(
+      new THREE.ConeGeometry(0.06, 0.32, 6),
+      new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0xef4444, emissiveIntensity: 0.6 })
+    );
+    needle.rotation.x = -Math.PI * 0.15;
+    needle.position.set(0, 0.08, 0.08);
+    visualAnchor.add(disc, rim, needle);
+  } else {
+    // intel_notebook
+    const cover = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.09, 0.68), accentMat);
+    const pages = new THREE.Mesh(new THREE.BoxGeometry(0.49, 0.06, 0.62), whiteMat);
+    pages.position.x = 0.02;
+    cover.rotation.z = 0.25;
+    pages.rotation.z = 0.25;
+    visualAnchor.add(cover, pages);
+  }
+
+  // Pulsing ground beacon ring
+  const ringMat = new THREE.MeshBasicMaterial({
+    color: spec.accentHex,
+    transparent: true,
+    opacity: 0.72,
+    side: THREE.DoubleSide,
+  });
+  const ringMesh = new THREE.Mesh(new THREE.RingGeometry(0.56, 0.74, 24), ringMat);
+  ringMesh.rotation.x = -Math.PI / 2;
+  ringMesh.position.y = 0.04;
+  group.add(ringMesh);
+
+  // Floating bilingual prop label
+  const canvas = document.createElement('canvas');
+  canvas.width = 400;
+  canvas.height = 96;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.fillStyle = 'rgba(10, 16, 26, 0.9)';
+    ctx.strokeStyle = spec.accentCss;
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.roundRect(6, 6, 388, 84, 14);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.textAlign = 'center';
+    ctx.fillStyle = spec.accentCss;
+    ctx.font = '900 24px "JetBrains Mono", system-ui, sans-serif';
+    ctx.fillText(spec.en, 200, 40);
+
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = '800 21px system-ui, sans-serif';
+    ctx.fillText(`拾取 · ${spec.zh}`, 200, 74);
+  }
+  const labelTex = new THREE.CanvasTexture(canvas);
+  labelTex.colorSpace = THREE.SRGBColorSpace;
+  const labelSprite = new THREE.Sprite(
+    new THREE.SpriteMaterial({ map: labelTex, transparent: true, depthTest: false })
+  );
+  labelSprite.scale.set(2.3, 0.56, 1);
+  labelSprite.position.set(0, 1.55, 0);
+  group.add(labelSprite);
+
+  return {
+    spec,
+    group,
+    visualAnchor,
+    ringMesh,
+    labelTex,
+    collected: false,
+  };
 }
 
 function buildFriendlyNpc3D(spec: FriendlyNpcSpec): LiveFriendlyNpc {
@@ -447,8 +699,8 @@ function buildFriendlyNpc3D(spec: FriendlyNpcSpec): LiveFriendlyNpc {
   shadow.position.y = 0.02;
   group.add(shadow);
 
-  // Nameplate sprite
-  group.add(createNpcNameSprite(spec.name, spec.role, spec.accentHex));
+  // Nameplate sprite with NPC mood
+  group.add(createNpcNameSprite(spec.name, spec.role, spec.moodEn, spec.moodZh, spec.accentHex));
 
   return { spec, group, ringMesh, armR, headGroup, used: false };
 }
@@ -758,36 +1010,42 @@ export function BattleRoyaleUnitMission3D({
   const weaponCombatStats = useMemo(() => {
     const magSize = Math.max(6, activeWeapon.ammoCapacity ?? 30);
     const cat = activeWeapon.category;
+    // Gentle, rewarding kid-friendly combat pacing (~30% higher player output)
     const damage =
       cat === '狙击步枪' || activeWeapon.archetype === 'railgun'
-        ? 85
+        ? 108
         : cat === '霰弹枪'
-          ? 72
+          ? 94
           : cat === '精准射手'
-            ? 56
+            ? 74
             : cat === '轻机枪'
-              ? 36
+              ? 48
               : cat === '冲锋枪'
-                ? 28
+                ? 38
                 : cat === '手枪副武'
-                  ? 38
-                  : 34;
+                  ? 50
+                  : 46;
     const fireRateMs =
       cat === '狙击步枪'
-        ? 520
+        ? 490
         : cat === '霰弹枪'
-          ? 440
+          ? 420
           : cat === '精准射手'
-            ? 240
+            ? 230
             : cat === '冲锋枪'
               ? 95
               : cat === '轻机枪'
                 ? 110
-                : 135;
+                : 130;
     return { magSize, damage, fireRateMs };
   }, [activeWeapon]);
   const activeMap = useMemo(() => getDeltaMapSpec(mapId), [mapId]);
   const activeWeather = useMemo(() => getDeltaWeatherSpec(weatherId), [weatherId]);
+  const mapClueSpec = useMemo(() => MAP_BILINGUAL_CLUES[mapId] || MAP_BILINGUAL_CLUES.brakkesh, [mapId]);
+  const weatherClueSpec = useMemo(
+    () => WEATHER_BILINGUAL_CLUES[weatherId] || WEATHER_BILINGUAL_CLUES.clear_day,
+    [weatherId]
+  );
   const drivableVehicleId: DeltaVehicleId = useMemo(() => {
     if (
       vehicleId === 'armored_buggy' ||
@@ -804,6 +1062,10 @@ export function BattleRoyaleUnitMission3D({
   }, [vehicleId, mapId]);
   const activeVehicle = useMemo(
     () => getDeltaVehicleSpec(drivableVehicleId),
+    [drivableVehicleId]
+  );
+  const vehicleClueSpec = useMemo(
+    () => VEHICLE_BILINGUAL_CLUES[drivableVehicleId] || VEHICLE_BILINGUAL_CLUES.uaz_jeep,
     [drivableVehicleId]
   );
   const activePreset = useMemo(() => {
@@ -844,27 +1106,56 @@ export function BattleRoyaleUnitMission3D({
     onExtractRef.current = onRequestExtract;
   }, [onRequestExtract]);
 
-  // Radio / NPC subtitle banner
-  const [radioBanner, setRadioBanner] = useState<{
-    speaker: string;
-    text: string;
-    accent: string;
-  }>(() => ({
-    speaker: '苍鹰联络官',
-    text: `已空降「${activeMap.name} · ${activeWeather.name}」！驾驶 ${activeVehicle.name} 或步行进入 6 栋房区搜刮，每进 1 栋房即解锁对应单元阶段！`,
-    accent: activePreset.accentHex,
+  // Dynamic Character Mood + Non-blocking Ambient Bilingual Learning Clue Card
+  const [characterMood, setCharacterMood] = useState<CharacterMoodId>('curious');
+  const seenCluesRef = useRef<Set<string>>(new Set([`scene:${mapId}:${weatherId}`]));
+  const [clueCount, setClueCount] = useState<number>(1);
+  const [ambientClue, setAmbientClue] = useState<AmbientLearningClue>(() => ({
+    category: 'scene',
+    categoryLabel: '场景与天气',
+    termEn: `${mapClueSpec.en} · ${weatherClueSpec.en}`,
+    termZh: `${activeMap.name} · ${activeWeather.name}`,
+    sentenceEn: mapClueSpec.sentenceEn,
+    sentenceZh: `${mapClueSpec.sentenceZh} ${weatherClueSpec.sentenceZh}`,
+    tip: '沿途拾取发光双语物资、按 1-4 使用道具或击倒带词核守卫，边玩边记线索！',
+    accentHex: activePreset.accentHex,
   }));
 
+  const pushAmbientClue = useCallback(
+    (clue: AmbientLearningClue, nextMood?: CharacterMoodId) => {
+      setAmbientClue(clue);
+      const clueKey = `${clue.category}:${clue.termEn}`;
+      if (!seenCluesRef.current.has(clueKey)) {
+        seenCluesRef.current.add(clueKey);
+        setClueCount(seenCluesRef.current.size);
+      }
+      if (nextMood) {
+        setCharacterMood(nextMood);
+      }
+    },
+    []
+  );
+
+  // Radio / NPC subtitle helper mapped into the Ambient Clue Banner so nothing overlaps
   const radioTimerRef = useRef<number | null>(null);
-  const showRadio = useCallback((speaker: string, text: string, accent = '#38bdf8', durationMs = 5200) => {
-    setRadioBanner({ speaker, text, accent });
-    if (radioTimerRef.current !== null) {
-      window.clearTimeout(radioTimerRef.current);
-    }
-    radioTimerRef.current = window.setTimeout(() => {
-      radioTimerRef.current = null;
-    }, durationMs);
-  }, []);
+  const showRadio = useCallback(
+    (speaker: string, text: string, accent = '#38bdf8', durationMs = 5200) => {
+      setAmbientClue((prev) => ({
+        ...prev,
+        category: 'npc_clue',
+        categoryLabel: speaker,
+        sentenceZh: text,
+        accentHex: accent,
+      }));
+      if (radioTimerRef.current !== null) {
+        window.clearTimeout(radioTimerRef.current);
+      }
+      radioTimerRef.current = window.setTimeout(() => {
+        radioTimerRef.current = null;
+      }, durationMs);
+    },
+    []
+  );
 
   useEffect(() => {
     return () => {
@@ -877,7 +1168,7 @@ export function BattleRoyaleUnitMission3D({
   // Live HUD state updated at ~12Hz to avoid React re-render overhead while keeping 60fps WebGL smooth
   const [hud, setHud] = useState<HudSnapshot>({
     hp: 100,
-    armor: 50,
+    armor: 60,
     ammo: weaponCombatStats.magSize,
     maxAmmo: weaponCombatStats.magSize,
     reloading: false,
@@ -888,6 +1179,7 @@ export function BattleRoyaleUnitMission3D({
     nearVehicle: false,
     nearHouseIdx: null,
     nearNpcId: null,
+    nearPropId: null,
     playerX: 0,
     playerZ: 18.5,
     playerYaw: 0,
@@ -896,8 +1188,13 @@ export function BattleRoyaleUnitMission3D({
     safeRadius: 34,
     outsideSafeZone: false,
     reconActive: false,
+    smokeCoverSec: 0,
+    speedBoostSec: 0,
     dmgBoostSec: 0,
+    gadgetCooldowns: { frag: 0, smoke: 0, recon: 0, medkit: 0 },
+    collectedPropsCount: 0,
     enemies: [],
+    props: WORLD_PROP_SPAWNS.map((p) => ({ id: p.id, x: p.x, z: p.z, accentCss: p.accentCss })),
     hitMarker: 'none',
     damageFlash: 0,
     pointerLocked: false,
@@ -909,6 +1206,7 @@ export function BattleRoyaleUnitMission3D({
     reload: () => void;
     toggleVehicle: () => void;
     interact: () => void;
+    triggerGadget: (id: TacticalGadgetId) => void;
     enterHouseDirect: (idx: number) => void;
     teleportNearHouse: (idx: number) => void;
     extractNow: () => void;
@@ -917,6 +1215,7 @@ export function BattleRoyaleUnitMission3D({
     reload: () => {},
     toggleVehicle: () => {},
     interact: () => {},
+    triggerGadget: () => {},
     enterHouseDirect: () => {},
     teleportNearHouse: () => {},
     extractNow: () => {},
@@ -930,7 +1229,7 @@ export function BattleRoyaleUnitMission3D({
   // Combat mutable stats shared with reward triggers when house clears
   const combatStateRef = useRef({
     hp: 100,
-    armor: 50,
+    armor: 60,
     ammo: weaponCombatStats.magSize,
     maxAmmo: weaponCombatStats.magSize,
     reloadingUntil: 0,
@@ -938,7 +1237,12 @@ export function BattleRoyaleUnitMission3D({
     headshots: 0,
     vehicleDrivenSec: 0,
     npcTalkedIds: new Set<string>(),
+    collectedPropIds: new Set<string>(),
     dmgBoostUntil: 0,
+    smokeCoverUntil: 0,
+    speedBoostUntil: 0,
+    gadgetReadyAt: { frag: 0, smoke: 0, recon: 0, medkit: 0 } as Record<TacticalGadgetId, number>,
+    lastNervousClueAt: 0,
     permDmgMult: 1,
     speedMult: 1,
     reconUntil: 0,
@@ -999,11 +1303,18 @@ export function BattleRoyaleUnitMission3D({
             cs.ammo = cs.maxAmmo;
           }
           const tid = window.setTimeout(() => {
-            showRadio(
-              `${house.code} 搜刮完成`,
-              `已打包「${house.lootTitle}」（${house.lootBonusText}）！安全区收缩中，向下一栋房区或北坪黑鹰推进！`,
-              '#34d399',
-              6200
+            pushAmbientClue(
+              {
+                category: 'house',
+                categoryLabel: `${house.code} 房区清点完成`,
+                termEn: `Mission Clear · ${house.code}`,
+                termZh: `${house.shortName} · ${house.lootTitle}`,
+                sentenceEn: `Awesome job! We cleared ${house.code} and collected awesome tactical supplies.`,
+                sentenceZh: `太棒了！已打包「${house.lootTitle}」（${house.lootBonusText}），向下一栋房区或北坪黑鹰推进！`,
+                tip: '短语 clear the area（清理区域）；awesome job（干得漂亮）。',
+                accentHex: '#34d399',
+              },
+              'excited'
             );
           }, 0);
           pendingRadioTimers.push(tid);
@@ -1013,7 +1324,7 @@ export function BattleRoyaleUnitMission3D({
     return () => {
       for (const tid of pendingRadioTimers) window.clearTimeout(tid);
     };
-  }, [sectionProgress, showRadio]);
+  }, [sectionProgress, pushAmbientClue]);
 
   // Bind field audio ambient bed (Codex sound engine)
   useEffect(() => {
@@ -1149,18 +1460,51 @@ export function BattleRoyaleUnitMission3D({
       return npc;
     });
 
-    // 6. Build 11 Hostile Enemy AI NPCs (5 Archetypes + Final Boss)
+    // 5b. Build 6 Interactive 3D Collectible World Props (Objects linked to English & buffs)
+    const worldProps: LiveWorldProp[] = WORLD_PROP_SPAWNS.map((spec) => {
+      const prop = buildWorldProp3D(spec);
+      if (combatStateRef.current.collectedPropIds.has(spec.id)) {
+        prop.collected = true;
+        prop.group.visible = false;
+      }
+      scene.add(prop.group);
+      return prop;
+    });
+
+    // 6. Build 11 Hostile Enemy AI NPCs (5 Archetypes + Final Boss) bound to Active Unit Vocabulary
+    const unitEnemyWords = pickUnitEnemyWords(sectorId, ENEMY_SPAWN_DEFS.length);
     const enemies: LiveEnemyEntity[] = ENEMY_SPAWN_DEFS.map((def, idx) => {
       const spec = ENEMY_ARCHETYPES[def.archetypeId];
       const handle = buildEnemy3D(def.archetypeId, { isMobile });
       const scale = def.archetypeId === 'boss_commander' ? 1.18 : 1.0;
       handle.group.scale.setScalar(scale);
       handle.group.position.set(def.homeX, 0, def.homeZ);
+
+      const word = unitEnemyWords[idx % unitEnemyWords.length];
+      const enemyBilingual = ENEMY_BILINGUAL_NAMES[def.archetypeId] || { en: 'Guard', zh: '守卫' };
+      const accentCss =
+        def.archetypeId === 'boss_commander'
+          ? '#f43f5e'
+          : def.archetypeId === 'sniper_ghost'
+            ? '#fb923c'
+            : '#f59e0b';
+      const { sprite: wordSprite, tex: wordTex } = createEnemyWordSprite(
+        enemyBilingual.en,
+        word.word,
+        word.zh,
+        accentCss
+      );
+      handle.group.add(wordSprite);
+
       scene.add(handle.group);
-      const maxHp = Math.round(95 * spec.hpMultiplier);
+      // Gentler, kid-friendly enemy durability (~22% softer)
+      const maxHp = Math.round(74 * spec.hpMultiplier);
       return {
         def,
         handle,
+        word,
+        wordSprite,
+        wordTex,
         x: def.homeX,
         z: def.homeZ,
         yaw: 0,
@@ -1168,7 +1512,7 @@ export function BattleRoyaleUnitMission3D({
         maxHp,
         alive: true,
         hitFlash: 0,
-        fireCooldown: 1.6 + (idx % 4) * 0.65,
+        fireCooldown: 2.2 + (idx % 4) * 0.7,
         aimCharge: 0,
         animState: 'patrol',
         patrolPhase: idx * 1.17,
@@ -1214,7 +1558,7 @@ export function BattleRoyaleUnitMission3D({
 
     optimizeSceneMaterialsForTier(scene);
 
-    // Active one-shot FX handles (recon pulses, explosions, tracers)
+    // Active one-shot FX handles (recon pulses, explosions, smoke clouds, tracers)
     const activeFx: TacticalFXHandle[] = [];
     const tracers: Array<{ line: THREE.Line; ttl: number }> = [];
 
@@ -1279,6 +1623,206 @@ export function BattleRoyaleUnitMission3D({
     };
     combatStateRef.current.spawnReconPulse = triggerReconPulse;
 
+    const getNextStudyHint = () => {
+      const nextOpen = BATTLE_ROYALE_HOUSES.find((h) => !progressRef.current[h.index]?.cleared);
+      const idx = nextOpen ? nextOpen.index : 0;
+      return HOUSE_IMPLICIT_STUDY_HINTS[idx] || HOUSE_IMPLICIT_STUDY_HINTS[0];
+    };
+
+    const collectWorldProp = (prop: LiveWorldProp) => {
+      if (prop.collected) return;
+      prop.collected = true;
+      prop.group.visible = false;
+      const cs = combatStateRef.current;
+      cs.collectedPropIds.add(prop.spec.id);
+      SFX.pickup('rare');
+
+      const now = performance.now();
+      let mood: CharacterMoodId = 'confident';
+      let extraTip = prop.spec.tip;
+
+      if (prop.spec.kind === 'first_aid_kit') {
+        cs.hp = Math.min(100, cs.hp + 35);
+        mood = 'relieved';
+      } else if (prop.spec.kind === 'armor_vest') {
+        cs.armor = Math.min(100, cs.armor + 40);
+        mood = 'confident';
+      } else if (prop.spec.kind === 'ammo_crate') {
+        cs.ammo = cs.maxAmmo;
+        cs.gadgetReadyAt.frag = 0;
+        cs.gadgetReadyAt.smoke = 0;
+        cs.gadgetReadyAt.recon = 0;
+        cs.gadgetReadyAt.medkit = 0;
+        mood = 'excited';
+      } else if (prop.spec.kind === 'energy_drink') {
+        cs.speedBoostUntil = now + 18000;
+        mood = 'excited';
+      } else if (prop.spec.kind === 'compass') {
+        cs.reconUntil = now + 18000;
+        triggerReconPulse();
+        mood = 'calm';
+      } else if (prop.spec.kind === 'intel_notebook') {
+        const hint = getNextStudyHint();
+        extraTip = `${hint.title}：${hint.zh}`;
+        mood = 'confident';
+      }
+
+      pushAmbientClue(
+        {
+          category: 'prop',
+          categoryLabel: `拾取物资 · ${prop.spec.effectLabel}`,
+          termEn: prop.spec.en,
+          termZh: prop.spec.zh,
+          phonetic: prop.spec.phonetic,
+          sentenceEn: prop.spec.sentenceEn,
+          sentenceZh: prop.spec.sentenceZh,
+          tip: extraTip,
+          accentHex: prop.spec.accentCss,
+        },
+        mood
+      );
+    };
+
+    const onEnemyDefeated = (enemy: LiveEnemyEntity, isHead: boolean, emitClue = true) => {
+      if (!enemy.alive) return;
+      const cs = combatStateRef.current;
+      enemy.alive = false;
+      enemy.animState = 'down';
+      enemy.wordSprite.visible = false;
+      cs.kills += 1;
+      if (isHead) cs.headshots += 1;
+
+      // Generous kid-friendly combat recovery on every defeat
+      cs.hp = Math.min(100, cs.hp + 16);
+      cs.armor = Math.min(100, cs.armor + 14);
+      cs.ammo = Math.min(cs.maxAmmo, cs.ammo + Math.ceil(cs.maxAmmo * 0.45));
+
+      if (
+        enemy.def.archetypeId === 'boss_commander' ||
+        enemy.def.archetypeId === 'heavy_juggernaut'
+      ) {
+        SFX.fragExplode();
+        activeFx.push(createFragExplosionFX(scene, new THREE.Vector3(enemy.x, 1.1, enemy.z)));
+      }
+
+      if (emitClue) {
+        const enemyName = ENEMY_BILINGUAL_NAMES[enemy.def.archetypeId] || { en: 'Guard', zh: '守卫' };
+        pushAmbientClue(
+          {
+            category: 'enemy',
+            categoryLabel: `击倒词核守卫 · ${enemyName.zh}`,
+            termEn: enemy.word.word,
+            termZh: enemy.word.zh,
+            phonetic: enemy.word.ipa,
+            sentenceEn: enemy.word.example,
+            sentenceZh: enemy.word.exampleZh,
+            tip: enemy.word.tip || `已吸收单元词核 ${enemy.word.word}，生命 +16、护甲 +14！`,
+            accentHex: '#f59e0b',
+          },
+          'confident'
+        );
+      }
+    };
+
+    const handleTriggerGadget = (gadgetId: TacticalGadgetId) => {
+      if (pausedRef.current) return;
+      const spec = TACTICAL_GADGETS.find((g) => g.id === gadgetId);
+      if (!spec) return;
+      const now = performance.now();
+      const cs = combatStateRef.current;
+      if (cs.gadgetReadyAt[gadgetId] > now) return;
+      cs.gadgetReadyAt[gadgetId] = now + spec.cooldownSec * 1000;
+
+      if (gadgetId === 'frag') {
+        const aimYaw = inVehicle ? vehicleYaw : playerYaw;
+        const tx = Math.max(-ARENA_BOUND + 1, Math.min(ARENA_BOUND - 1, playerX - Math.sin(aimYaw) * 8.5));
+        const tz = Math.max(-ARENA_BOUND + 1, Math.min(ARENA_BOUND - 1, playerZ - Math.cos(aimYaw) * 8.5));
+        SFX.fragExplode();
+        activeFx.push(createFragExplosionFX(scene, new THREE.Vector3(tx, 0.85, tz)));
+
+        const capturedWords: string[] = [];
+        for (const e of enemies) {
+          if (!e.alive) continue;
+          const d = Math.hypot(e.x - tx, e.z - tz);
+          if (d < 9.5) {
+            e.hp -= 86;
+            e.hitFlash = 1.0;
+            e.animState = 'hit';
+            if (e.hp <= 0) {
+              capturedWords.push(`${e.word.word}(${e.word.zh})`);
+              onEnemyDefeated(e, false, false);
+            }
+          }
+        }
+        pushAmbientClue(
+          {
+            category: 'gadget',
+            categoryLabel: '进攻物品 · 破片手雷 [1]',
+            termEn: spec.en,
+            termZh: spec.zh,
+            sentenceEn: spec.sentenceEn,
+            sentenceZh:
+              capturedWords.length > 0
+                ? `${spec.sentenceZh} 顺带收集词核：${capturedWords.slice(0, 2).join(' / ')}`
+                : spec.sentenceZh,
+            tip: spec.tip,
+            accentHex: spec.accentHex,
+          },
+          'excited'
+        );
+      } else if (gadgetId === 'smoke') {
+        SFX.smokeHiss();
+        cs.smokeCoverUntil = now + 8500;
+        activeFx.push(createSmokeCloudFX(scene, new THREE.Vector3(playerX, 0.05, playerZ), 4.4, 8.5));
+        pushAmbientClue(
+          {
+            category: 'gadget',
+            categoryLabel: '战术掩护 · 烟雾弹 [2]（8.5秒隐蔽）',
+            termEn: spec.en,
+            termZh: spec.zh,
+            sentenceEn: spec.sentenceEn,
+            sentenceZh: spec.sentenceZh,
+            tip: spec.tip,
+            accentHex: spec.accentHex,
+          },
+          'calm'
+        );
+      } else if (gadgetId === 'recon') {
+        cs.reconUntil = now + 18000;
+        triggerReconPulse();
+        pushAmbientClue(
+          {
+            category: 'gadget',
+            categoryLabel: '情报侦察 · 声呐扫描 [3]',
+            termEn: spec.en,
+            termZh: spec.zh,
+            sentenceEn: spec.sentenceEn,
+            sentenceZh: spec.sentenceZh,
+            tip: spec.tip,
+            accentHex: spec.accentHex,
+          },
+          'calm'
+        );
+      } else if (gadgetId === 'medkit') {
+        SFX.heal();
+        cs.hp = Math.min(100, cs.hp + 45);
+        cs.armor = Math.min(100, cs.armor + 20);
+        pushAmbientClue(
+          {
+            category: 'gadget',
+            categoryLabel: '战地支援 · 急救针 [4]（+45生命）',
+            termEn: spec.en,
+            termZh: spec.zh,
+            sentenceEn: spec.sentenceEn,
+            sentenceZh: spec.sentenceZh,
+            tip: spec.tip,
+            accentHex: spec.accentHex,
+          },
+          'relieved'
+        );
+      }
+    };
+
     const getStatsSnapshot = (): BattleRoyaleCombatStats => ({
       kills: combatStateRef.current.kills,
       housesCleared: progressRef.current.filter((s) => s.cleared).length,
@@ -1311,7 +1855,7 @@ export function BattleRoyaleUnitMission3D({
       const now = performance.now();
       const cs = combatStateRef.current;
       if (cs.reloadingUntil > now || cs.ammo >= cs.maxAmmo) return;
-      cs.reloadingUntil = now + 1150;
+      cs.reloadingUntil = now + 1050;
       SFX.reloadWeapon();
     };
 
@@ -1365,7 +1909,7 @@ export function BattleRoyaleUnitMission3D({
             const boostMult = cs.dmgBoostUntil > now ? 1.25 : 1.0;
             const dmg = Math.round(
               weaponCombatStats.damage *
-                (isHead ? 1.85 : 1.0) *
+                (isHead ? 2.0 : 1.0) *
                 cs.permDmgMult *
                 boostMult
             );
@@ -1381,29 +1925,7 @@ export function BattleRoyaleUnitMission3D({
             }
 
             if (match.enemy.hp <= 0) {
-              match.enemy.alive = false;
-              match.enemy.animState = 'down';
-              cs.kills += 1;
-              if (isHead) cs.headshots += 1;
-              // Combat loot drop on defeat
-              cs.hp = Math.min(100, cs.hp + 12);
-              cs.armor = Math.min(100, cs.armor + 10);
-              cs.ammo = Math.min(cs.maxAmmo, cs.ammo + Math.ceil(cs.maxAmmo * 0.35));
-              if (
-                match.enemy.def.archetypeId === 'boss_commander' ||
-                match.enemy.def.archetypeId === 'heavy_juggernaut'
-              ) {
-                SFX.fragExplode();
-                activeFx.push(
-                  createFragExplosionFX(scene, new THREE.Vector3(match.enemy.x, 1.1, match.enemy.z))
-                );
-                showRadio(
-                  '战报播报',
-                  `已击溃高价值目标「${ENEMY_ARCHETYPES[match.enemy.def.archetypeId].name}」！护甲与弹药已补充。`,
-                  '#f59e0b',
-                  4200
-                );
-              }
+              onEnemyDefeated(match.enemy, isHead, true);
             }
           }
         }
@@ -1427,7 +1949,19 @@ export function BattleRoyaleUnitMission3D({
         playerX = Math.max(-ARENA_BOUND, Math.min(ARENA_BOUND, vehicleX - Math.cos(vehicleYaw) * 2.3));
         playerZ = Math.max(-ARENA_BOUND, Math.min(ARENA_BOUND, vehicleZ + Math.sin(vehicleYaw) * 2.3));
         SFX.slideWhoosh();
-        showRadio('载具系统', `已离开 ${activeVehicle.name}，切换步战搜房状态。`, '#94a3b8', 2600);
+        pushAmbientClue(
+          {
+            category: 'vehicle',
+            categoryLabel: '步战切换',
+            termEn: VEHICLE_BILINGUAL_CLUES.none.en,
+            termZh: VEHICLE_BILINGUAL_CLUES.none.zh,
+            sentenceEn: VEHICLE_BILINGUAL_CLUES.none.sentenceEn,
+            sentenceZh: VEHICLE_BILINGUAL_CLUES.none.sentenceZh,
+            tip: '短语 on foot（步行）不加冠词，对比 by car / by jeep！',
+            accentHex: '#94a3b8',
+          },
+          'calm'
+        );
         return;
       }
       const dist = Math.hypot(playerX - vehicleX, playerZ - vehicleZ);
@@ -1437,11 +1971,18 @@ export function BattleRoyaleUnitMission3D({
         playerYaw = vehicleYaw;
         weaponRig.root.visible = false;
         SFX.activeReloadSuccess();
-        showRadio(
-          '载具驾驶中',
-          `已登乘 ${activeVehicle.name}！W/S 加速倒车，A/D 转向，抵近 6 栋房区门口按 F 下车或直接按 E 进房搜刮！`,
-          activeVehicle.accentHex,
-          4400
+        pushAmbientClue(
+          {
+            category: 'vehicle',
+            categoryLabel: '载具驾驶中 · W/S 加速 A/D 转向',
+            termEn: vehicleClueSpec.en,
+            termZh: activeVehicle.name,
+            sentenceEn: vehicleClueSpec.sentenceEn,
+            sentenceZh: vehicleClueSpec.sentenceZh,
+            tip: '抵近房区门口按 F 下车或直接按 E 进房搜刮，沿途可顺路碾过发光物资直接拾取！',
+            accentHex: activeVehicle.accentHex,
+          },
+          'excited'
         );
       }
     };
@@ -1466,7 +2007,23 @@ export function BattleRoyaleUnitMission3D({
         return;
       }
 
-      // 2. Check nearby friendly NPC
+      // 2. Check nearby uncollected 3D world prop
+      let closestProp: LiveWorldProp | null = null;
+      let closestPropDist = 4.6;
+      for (const p of worldProps) {
+        if (p.collected) continue;
+        const d = Math.hypot(playerX - p.spec.x, playerZ - p.spec.z);
+        if (d < closestPropDist) {
+          closestPropDist = d;
+          closestProp = p;
+        }
+      }
+      if (closestProp) {
+        collectWorldProp(closestProp);
+        return;
+      }
+
+      // 3. Check nearby friendly NPC (grants buff + delivers next house's implicit study hint!)
       let closestNpc: LiveFriendlyNpc | null = null;
       let closestNpcDist = 5.4;
       for (const npc of friendlyNpcs) {
@@ -1481,20 +2038,57 @@ export function BattleRoyaleUnitMission3D({
         cs.npcTalkedIds.add(closestNpc.spec.id);
         closestNpc.used = true;
         const accentCss = `#${closestNpc.spec.accentHex.toString(16).padStart(6, '0')}`;
+        const studyHint = getNextStudyHint();
         if (closestNpc.spec.id === 'falcon') {
           cs.ammo = cs.maxAmmo;
-          cs.hp = Math.min(100, cs.hp + 30);
+          cs.hp = Math.min(100, cs.hp + 35);
           SFX.heal();
-          showRadio(closestNpc.spec.name, closestNpc.spec.greeting, accentCss, 5500);
+          pushAmbientClue(
+            {
+              category: 'npc_clue',
+              categoryLabel: `友军情报 · ${closestNpc.spec.name} (${closestNpc.spec.moodEn})`,
+              termEn: studyHint.title,
+              termZh: closestNpc.spec.actionLabel,
+              sentenceEn: studyHint.en,
+              sentenceZh: studyHint.zh,
+              tip: closestNpc.spec.greeting,
+              accentHex: accentCss,
+            },
+            closestNpc.spec.shiftMood
+          );
         } else if (closestNpc.spec.id === 'anvil') {
           cs.armor = 100;
           cs.dmgBoostUntil = performance.now() + 30000;
           SFX.craft();
-          showRadio(closestNpc.spec.name, closestNpc.spec.greeting, accentCss, 5500);
+          pushAmbientClue(
+            {
+              category: 'npc_clue',
+              categoryLabel: `友军情报 · ${closestNpc.spec.name} (${closestNpc.spec.moodEn})`,
+              termEn: studyHint.title,
+              termZh: '护甲修满 + 火力+25%',
+              sentenceEn: studyHint.en,
+              sentenceZh: studyHint.zh,
+              tip: closestNpc.spec.greeting,
+              accentHex: accentCss,
+            },
+            closestNpc.spec.shiftMood
+          );
         } else if (closestNpc.spec.id === 'windtalker') {
           cs.reconUntil = performance.now() + 24000;
           triggerReconPulse();
-          showRadio(closestNpc.spec.name, closestNpc.spec.greeting, accentCss, 5500);
+          pushAmbientClue(
+            {
+              category: 'npc_clue',
+              categoryLabel: `友军情报 · ${closestNpc.spec.name} (${closestNpc.spec.moodEn})`,
+              termEn: studyHint.title,
+              termZh: '全图雷达已点亮',
+              sentenceEn: studyHint.en,
+              sentenceZh: studyHint.zh,
+              tip: closestNpc.spec.greeting,
+              accentHex: accentCss,
+            },
+            closestNpc.spec.shiftMood
+          );
         } else if (closestNpc.spec.id === 'thunderbird') {
           SFX.radioBeep();
           const clearedCnt = progressRef.current.filter((s) => s.cleared).length;
@@ -1503,11 +2097,18 @@ export function BattleRoyaleUnitMission3D({
             onExtractRef.current(getStatsSnapshot());
           } else {
             const nextOpen = BATTLE_ROYALE_HOUSES.find((h) => !progressRef.current[h.index]?.cleared);
-            showRadio(
-              closestNpc.spec.name,
-              `当前已搜刮 ${clearedCnt}/6 栋房区，建议优先前往「${nextOpen?.name || '剩余房区'}」；若准备就绪，也可点击右上角【黑鹰撤离结算】直接交卷。`,
-              '#22c55e',
-              6000
+            pushAmbientClue(
+              {
+                category: 'npc_clue',
+                categoryLabel: `${closestNpc.spec.name} (${closestNpc.spec.moodEn})`,
+                termEn: `Cleared ${clearedCnt}/6 Houses`,
+                termZh: `建议前往 ${nextOpen?.shortName || '剩余房区'}`,
+                sentenceEn: studyHint.en,
+                sentenceZh: `当前已搜刮 ${clearedCnt}/6 栋房区，建议优先前往「${nextOpen?.name || '剩余房区'}」，也可点右上角随时交卷。`,
+                tip: studyHint.zh,
+                accentHex: '#22c55e',
+              },
+              'excited'
             );
           }
         }
@@ -1519,6 +2120,7 @@ export function BattleRoyaleUnitMission3D({
       reload: handleReload,
       toggleVehicle: handleToggleVehicle,
       interact: handleInteract,
+      triggerGadget: handleTriggerGadget,
       enterHouseDirect: enterHouseSectionSafe,
       teleportNearHouse: (idx: number) => {
         const rig = builtHouseRigs[idx];
@@ -1535,11 +2137,19 @@ export function BattleRoyaleUnitMission3D({
         }
         playerYaw = Math.atan2(-(rig.spec.x - playerX), -(rig.spec.z - playerZ));
         SFX.radioBeep();
-        showRadio(
-          '导航定位',
-          `已抵达 ${rig.spec.name} 门前（${rig.spec.phaseLabel} · ${rig.spec.points}分），前行入房或按 [E] 立即开始搜刮！`,
-          rig.spec.accentHex,
-          3800
+        const hint = HOUSE_IMPLICIT_STUDY_HINTS[idx] || HOUSE_IMPLICIT_STUDY_HINTS[0];
+        pushAmbientClue(
+          {
+            category: 'npc_clue',
+            categoryLabel: `导航抵达 · ${rig.spec.code}`,
+            termEn: hint.title,
+            termZh: `${rig.spec.shortName} · ${rig.spec.points}分`,
+            sentenceEn: hint.en,
+            sentenceZh: `已抵达 ${rig.spec.name} 门前，前行入房或按 [E] 立即搜刮！${hint.zh}`,
+            tip: '进房搜刮即可获得满甲/火力/声呐补给，轻松推进全图！',
+            accentHex: rig.spec.accentHex,
+          },
+          'curious'
         );
       },
       extractNow: () => {
@@ -1556,6 +2166,10 @@ export function BattleRoyaleUnitMission3D({
       else if (code === 'KeyF') handleToggleVehicle();
       else if (code === 'KeyE') handleInteract();
       else if (code === 'KeyJ') handleFire();
+      else if (code === 'Digit1') handleTriggerGadget('frag');
+      else if (code === 'Digit2') handleTriggerGadget('smoke');
+      else if (code === 'Digit3') handleTriggerGadget('recon');
+      else if (code === 'Digit4') handleTriggerGadget('medkit');
     };
     const onKeyUp = (e: KeyboardEvent) => {
       keys.delete(e.code);
@@ -1708,27 +2322,26 @@ export function BattleRoyaleUnitMission3D({
           playerZ = vehicleZ;
 
           // Vehicle ramming check against enemies
-          if (Math.abs(vehicleSpeed) > 6.5) {
+          if (Math.abs(vehicleSpeed) > 6.0) {
             for (const e of enemies) {
               if (!e.alive) continue;
               const d = Math.hypot(vehicleX - e.x, vehicleZ - e.z);
-              if (d < 2.2) {
-                e.hp -= 55 * dt * 6;
+              if (d < 2.35) {
+                e.hp -= 65 * dt * 6;
                 e.hitFlash = 1;
                 e.x += -Math.sin(vehicleYaw) * 1.2;
                 e.z += -Math.cos(vehicleYaw) * 1.2;
                 if (e.hp <= 0) {
-                  e.alive = false;
-                  e.animState = 'down';
-                  cs.kills += 1;
                   SFX.hit(2);
+                  onEnemyDefeated(e, false, true);
                 }
               }
             }
           }
         } else {
           const isSprinting = keys.has('ShiftLeft') || keys.has('ShiftRight');
-          const moveSpeed = (isSprinting ? 9.4 : 6.8) * cs.speedMult;
+          const drinkBoost = cs.speedBoostUntil > now ? 1.28 : 1.0;
+          const moveSpeed = (isSprinting ? 9.4 : 6.8) * cs.speedMult * drinkBoost;
           const sinY = Math.sin(playerYaw);
           const cosY = Math.cos(playerYaw);
           let dx = (-sinY * fwdInput + cosY * strafeInput);
@@ -1745,6 +2358,19 @@ export function BattleRoyaleUnitMission3D({
               stepAccum = 0;
               SFX.footstep(isSprinting);
             }
+          }
+        }
+
+        // Animate & Auto-collect 3D Collectible World Props (zero-friction learning!)
+        for (const p of worldProps) {
+          if (p.collected) continue;
+          p.visualAnchor.rotation.y = elapsedTotal * 1.45;
+          p.visualAnchor.position.y = 0.55 + Math.sin(elapsedTotal * 2.8 + p.spec.x) * 0.1;
+          const rPulse = 1 + Math.sin(elapsedTotal * 3.6 + p.spec.z) * 0.1;
+          p.ringMesh.scale.set(rPulse, rPulse, 1);
+          const distProp = Math.hypot(playerX - p.spec.x, playerZ - p.spec.z);
+          if (distProp <= (inVehicle ? 3.2 : 2.65)) {
+            collectWorldProp(p);
           }
         }
 
@@ -1783,13 +2409,33 @@ export function BattleRoyaleUnitMission3D({
         const outsideSafe = distFromSafeCenter > currentSafeRadius;
         if (outsideSafe) {
           safeZoneTickAccum += dt;
-          if (safeZoneTickAccum >= 1.2) {
+          if (safeZoneTickAccum >= 1.6) {
             safeZoneTickAccum = 0;
-            cs.hp = Math.max(10, cs.hp - 2);
-            damageFlash = Math.min(1, damageFlash + 0.35);
+            cs.hp = Math.max(15, cs.hp - 1);
+            damageFlash = Math.min(1, damageFlash + 0.28);
           }
         } else {
           safeZoneTickAccum = 0;
+        }
+
+        // Gentle Nervous Mood Hint when HP dips low or player steps outside safe zone
+        if ((cs.hp < 45 || outsideSafe) && now - cs.lastNervousClueAt > 14000) {
+          cs.lastNervousClueAt = now;
+          const nm = CHARACTER_MOODS.nervous;
+          pushAmbientClue(
+            {
+              category: 'mood',
+              categoryLabel: '状态心情提醒',
+              termEn: `${nm.en} (${nm.zh})`,
+              termZh: '按 [4] 急救针或 [2] 烟雾弹稳住状态',
+              phonetic: nm.phonetic,
+              sentenceEn: nm.sentenceEn,
+              sentenceZh: nm.sentenceZh,
+              tip: nm.tip,
+              accentHex: nm.accentHex,
+            },
+            'nervous'
+          );
         }
 
         // Animate Friendly NPCs (wave + face player when close)
@@ -1813,7 +2459,8 @@ export function BattleRoyaleUnitMission3D({
           rig.crateGroup.children[2].position.y = 1.42 + Math.sin(elapsedTotal * 2.6 + rig.spec.index) * 0.1;
         }
 
-        // Update Hostile AI NPCs
+        // Update Hostile AI NPCs (Gentle, non-frustrating combat tuning)
+        const smokeActive = cs.smokeCoverUntil > now;
         for (const e of enemies) {
           if (!e.alive) {
             animateEnemy3D(e.handle, dt, elapsedTotal, 'down', 0);
@@ -1831,7 +2478,7 @@ export function BattleRoyaleUnitMission3D({
           const dzP = playerZ - e.z;
           const distP = Math.hypot(dxP, dzP);
           const spec = ENEMY_ARCHETYPES[e.def.archetypeId];
-          const aggroDist = e.def.archetypeId === 'sniper_ghost' ? 28 : 19;
+          const aggroDist = smokeActive ? 5.5 : e.def.archetypeId === 'sniper_ghost' ? 24 : 17;
 
           if (distP < aggroDist) {
             // Face player & telegraph / fire
@@ -1840,17 +2487,17 @@ export function BattleRoyaleUnitMission3D({
             e.fireCooldown -= dt;
 
             if (e.def.archetypeId === 'sniper_ghost' && e.handle.laserBeam) {
-              e.handle.laserBeam.visible = e.fireCooldown < 0.95;
+              e.handle.laserBeam.visible = !smokeActive && e.fireCooldown < 0.95;
             }
 
             if (e.fireCooldown <= 0) {
               e.animState = 'fire';
               e.fireCooldown =
                 e.def.archetypeId === 'sniper_ghost'
-                  ? 3.3
+                  ? 4.2
                   : e.def.archetypeId === 'boss_commander'
-                    ? 1.7
-                    : 2.35;
+                    ? 2.5
+                    : 3.2;
               const isSniper = e.def.archetypeId === 'sniper_ghost';
               SFX.incoming(dxP, dzP, playerYaw, isSniper);
 
@@ -1858,35 +2505,47 @@ export function BattleRoyaleUnitMission3D({
               spawnTracer(
                 new THREE.Vector3(e.x, 1.45, e.z),
                 new THREE.Vector3(
-                  playerX + (Math.random() - 0.5) * 1.1,
+                  playerX + (Math.random() - 0.5) * 1.3,
                   1.3 + (Math.random() - 0.5) * 0.4,
-                  playerZ + (Math.random() - 0.5) * 1.1
+                  playerZ + (Math.random() - 0.5) * 1.3
                 ),
                 isSniper ? 0xef4444 : 0xf97316
               );
 
-              // Accuracy scales reasonably so driving/moving evades nicely
-              const evadeChance = inVehicle ? 0.58 : 0.34;
+              // Kid-friendly gentle accuracy & zero hits while shielded by Smoke Cover!
+              const evadeChance = smokeActive ? 1.0 : inVehicle ? 0.68 : 0.48;
               if (Math.random() > evadeChance) {
-                const rawDmg = Math.round(
-                  (isSniper ? 11 : e.def.archetypeId === 'boss_commander' ? 10 : 6) *
-                    (inVehicle ? 0.4 : 1.0)
+                const rawDmg = Math.max(
+                  1,
+                  Math.round(
+                    (isSniper ? 5 : e.def.archetypeId === 'boss_commander' ? 5 : 3) *
+                      (inVehicle ? 0.4 : 1.0)
+                  )
                 );
-                const armorAbsorb = Math.min(cs.armor, Math.ceil(rawDmg * 0.65));
+                const armorAbsorb = Math.min(cs.armor, Math.ceil(rawDmg * 0.7));
                 cs.armor -= armorAbsorb;
                 cs.hp -= rawDmg - armorAbsorb;
-                damageFlash = Math.min(1, damageFlash + 0.55);
+                damageFlash = Math.min(1, damageFlash + 0.4);
                 SFX.damage();
 
                 if (cs.hp <= 0) {
                   // Non-punishing tactical emergency self-revive so unit exam progress is NEVER lost
-                  cs.hp = 68;
-                  cs.armor = 30;
-                  showRadio(
-                    '战地自救针启动',
-                    '护甲击穿后自动注射战地急救针！生命与护甲已恢复，所有已答单元题进度 100% 保留。',
-                    '#fbbf24',
-                    4500
+                  cs.hp = 80;
+                  cs.armor = 45;
+                  const rm = CHARACTER_MOODS.relieved;
+                  pushAmbientClue(
+                    {
+                      category: 'mood',
+                      categoryLabel: '战地自救针启动',
+                      termEn: `${rm.en} · ${rm.zh}`,
+                      termZh: '生命与护甲已自动回满，学习进度 100% 保留',
+                      phonetic: rm.phonetic,
+                      sentenceEn: rm.sentenceEn,
+                      sentenceZh: rm.sentenceZh,
+                      tip: rm.tip,
+                      accentHex: rm.accentHex,
+                    },
+                    'relieved'
                   );
                 }
               }
@@ -1894,7 +2553,7 @@ export function BattleRoyaleUnitMission3D({
               e.animState = 'aim';
               // Slight tactical strafe when engaged
               if (distP > 7.5 && e.def.archetypeId !== 'sniper_ghost') {
-                const step = spec.speedMultiplier * 1.45 * dt;
+                const step = spec.speedMultiplier * 1.3 * dt;
                 const [nx, nz] = resolveCircleVsBoxes(
                   e.x + (dxP / distP) * step,
                   e.z + (dzP / distP) * step,
@@ -1914,7 +2573,7 @@ export function BattleRoyaleUnitMission3D({
             const stepZ = tz - e.z;
             const dStep = Math.hypot(stepX, stepZ);
             if (dStep > 0.05) {
-              const spd = Math.min(dStep, 1.9 * spec.speedMultiplier * dt);
+              const spd = Math.min(dStep, 1.8 * spec.speedMultiplier * dt);
               const [nx, nz] = resolveCircleVsBoxes(
                 e.x + (stepX / dStep) * spd,
                 e.z + (stepZ / dStep) * spd,
@@ -2026,6 +2685,17 @@ export function BattleRoyaleUnitMission3D({
             }
           }
 
+          let nearPropId: string | null = null;
+          let minPDist = 4.6;
+          for (const p of worldProps) {
+            if (p.collected) continue;
+            const d = Math.hypot(playerX - p.spec.x, playerZ - p.spec.z);
+            if (d < minPDist) {
+              minPDist = d;
+              nearPropId = p.spec.id;
+            }
+          }
+
           const nearVehicle = !inVehicle && Math.hypot(playerX - vehicleX, playerZ - vehicleZ) <= 5.6;
 
           setHud({
@@ -2041,6 +2711,7 @@ export function BattleRoyaleUnitMission3D({
             nearVehicle,
             nearHouseIdx,
             nearNpcId,
+            nearPropId,
             playerX,
             playerZ,
             playerYaw,
@@ -2049,7 +2720,16 @@ export function BattleRoyaleUnitMission3D({
             safeRadius: currentSafeRadius,
             outsideSafeZone: outsideSafe,
             reconActive: cs.reconUntil > now,
+            smokeCoverSec: Math.max(0, Math.ceil((cs.smokeCoverUntil - now) / 1000)),
+            speedBoostSec: Math.max(0, Math.ceil((cs.speedBoostUntil - now) / 1000)),
             dmgBoostSec: Math.max(0, Math.ceil((cs.dmgBoostUntil - now) / 1000)),
+            gadgetCooldowns: {
+              frag: Math.max(0, Math.ceil((cs.gadgetReadyAt.frag - now) / 1000)),
+              smoke: Math.max(0, Math.ceil((cs.gadgetReadyAt.smoke - now) / 1000)),
+              recon: Math.max(0, Math.ceil((cs.gadgetReadyAt.recon - now) / 1000)),
+              medkit: Math.max(0, Math.ceil((cs.gadgetReadyAt.medkit - now) / 1000)),
+            },
+            collectedPropsCount: cs.collectedPropIds.size,
             enemies: enemies
               .filter((e) => e.alive)
               .map((e) => ({
@@ -2057,6 +2737,14 @@ export function BattleRoyaleUnitMission3D({
                 z: e.z,
                 isBoss: e.def.archetypeId === 'boss_commander',
                 isSniper: e.def.archetypeId === 'sniper_ghost',
+              })),
+            props: worldProps
+              .filter((p) => !p.collected)
+              .map((p) => ({
+                id: p.spec.id,
+                x: p.spec.x,
+                z: p.spec.z,
+                accentCss: p.spec.accentCss,
               })),
             hitMarker: hitMarkerState,
             damageFlash,
@@ -2092,7 +2780,13 @@ export function BattleRoyaleUnitMission3D({
         t.line.geometry.dispose();
         (t.line.material as THREE.Material).dispose();
       }
-      for (const e of enemies) e.handle.dispose();
+      for (const e of enemies) {
+        e.wordTex.dispose();
+        e.handle.dispose();
+      }
+      for (const p of worldProps) {
+        p.labelTex.dispose();
+      }
       for (const rig of builtHouseRigs) rig.labelTex.dispose();
       houseRigsRef.current = [];
       showcaseVehicle?.dispose();
@@ -2102,13 +2796,56 @@ export function BattleRoyaleUnitMission3D({
       env.dispose();
       renderer.dispose();
     };
-  }, [mapId, weatherId, drivableVehicleId, activeWeapon, weaponCombatStats, skinId, isMobile, mpLearning, activePreset, activeMap.name, activeWeather.name, activeVehicle.name, activeVehicle.accentHex, showRadio]);
+  }, [
+    sectorId,
+    mapId,
+    weatherId,
+    drivableVehicleId,
+    activeWeapon,
+    weaponCombatStats,
+    skinId,
+    isMobile,
+    mpLearning,
+    activePreset,
+    activeMap.name,
+    activeWeather.name,
+    activeVehicle.name,
+    activeVehicle.accentHex,
+    vehicleClueSpec,
+    showRadio,
+    pushAmbientClue,
+  ]);
 
   // Minimap coordinate helper (-26..26 -> 0..100 SVG space)
   const mapCoord = (v: number) => Math.max(4, Math.min(96, ((v + 26) / 52) * 100));
   const nearHouse = hud.nearHouseIdx !== null ? BATTLE_ROYALE_HOUSES[hud.nearHouseIdx] : null;
   const nearNpc = hud.nearNpcId ? FRIENDLY_NPCS.find((n) => n.id === hud.nearNpcId) || null : null;
+  const nearProp = hud.nearPropId ? WORLD_PROP_SPAWNS.find((p) => p.id === hud.nearPropId) || null : null;
+  const activeMoodSpec = CHARACTER_MOODS[characterMood];
   const acousticTag = getWeaponAcousticTag(activeWeapon);
+
+  const renderGadgetIcon = (id: TacticalGadgetId, color: string, size: number) => {
+    if (id === 'frag') return <Flame size={size} color={color} />;
+    if (id === 'smoke') return <Wind size={size} color={color} />;
+    if (id === 'recon') return <Radar size={size} color={color} />;
+    return <Heart size={size} color={color} />;
+  };
+
+  const handleInspectMood = () => {
+    SFX.click();
+    pushAmbientClue({
+      category: 'mood',
+      categoryLabel: '角色当前心情',
+      termEn: `${activeMoodSpec.en}`,
+      termZh: activeMoodSpec.zh,
+      phonetic: activeMoodSpec.phonetic,
+      sentenceEn: activeMoodSpec.sentenceEn,
+      sentenceZh: activeMoodSpec.sentenceZh,
+      tip: activeMoodSpec.tip,
+      accentHex: activeMoodSpec.accentHex,
+    });
+    speakEnglish(`${activeMoodSpec.en}. ${activeMoodSpec.sentenceEn}`, 0.92);
+  };
 
   return (
     <div
@@ -2223,14 +2960,14 @@ export function BattleRoyaleUnitMission3D({
           pointerEvents: 'none',
         }}
       >
-        {/* Left Mission / Biome / Timer Status */}
+        {/* Left Mission / Bilingual Biome / Mood / Timer Status */}
         <div
           style={{
             display: 'flex',
             flexWrap: isMobile ? 'nowrap' : 'wrap',
             alignItems: 'center',
-            gap: isMobile ? '5px' : '8px',
-            padding: isMobile ? '5px 8px' : '7px 12px',
+            gap: isMobile ? '4px' : '7px',
+            padding: isMobile ? '5px 7px' : '6px 11px',
             borderRadius: isMobile ? '9px' : '12px',
             background: 'rgba(11, 16, 24, 0.9)',
             border: '1px solid rgba(226, 184, 107, 0.34)',
@@ -2241,6 +2978,9 @@ export function BattleRoyaleUnitMission3D({
         >
           <span
             style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '4px',
               padding: isMobile ? '2px 5px' : '2px 8px',
               borderRadius: '6px',
               background: `${activePreset.accentHex}22`,
@@ -2252,15 +2992,16 @@ export function BattleRoyaleUnitMission3D({
               whiteSpace: 'nowrap',
             }}
           >
-            {isMobile ? activeMap.name : `${activePreset.modeBadge} · ${activeMap.name}`}
+            {!isMobile && <Compass size={11} />}
+            {isMobile ? activeMap.name : `${activeMap.name} · ${mapClueSpec.en}`}
           </span>
           {!isMobile && (
             <>
-              <span style={{ fontSize: '12px', fontWeight: 700, color: '#CBD5E1' }}>
-                {activeWeather.name}
+              <span style={{ fontSize: '11.5px', fontWeight: 700, color: '#CBD5E1', whiteSpace: 'nowrap' }}>
+                {activeWeather.name} · {weatherClueSpec.en}
               </span>
               <span style={{ color: 'rgba(148,163,184,0.4)' }}>|</span>
-              <span style={{ fontSize: '12px', fontWeight: 800, color: '#F8FAFC' }}>
+              <span style={{ fontSize: '12px', fontWeight: 800, color: '#F8FAFC', whiteSpace: 'nowrap' }}>
                 {sectorTitle}
               </span>
             </>
@@ -2272,7 +3013,7 @@ export function BattleRoyaleUnitMission3D({
               background: 'rgba(16, 185, 129, 0.16)',
               border: '1px solid rgba(52, 211, 153, 0.42)',
               color: '#6EE7B7',
-              fontSize: isMobile ? '10.5px' : '12px',
+              fontSize: isMobile ? '10px' : '11.5px',
               fontWeight: 800,
               fontFamily: 'var(--font-mono)',
               whiteSpace: 'nowrap',
@@ -2280,20 +3021,47 @@ export function BattleRoyaleUnitMission3D({
           >
             {isMobile ? `房${housesClearedCount}/6` : `搜房 ${housesClearedCount}/6 · 题目 ${totalAnswered}/${totalItems}`}
           </span>
+          <button
+            id="btn-br-mood-pill"
+            type="button"
+            onClick={handleInspectMood}
+            title="点击听读当前角色心情英文表达"
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '4px',
+              padding: isMobile ? '2px 5px' : '2px 8px',
+              borderRadius: '6px',
+              background: `${activeMoodSpec.accentHex}20`,
+              border: `1px solid ${activeMoodSpec.accentHex}66`,
+              color: activeMoodSpec.accentHex,
+              fontSize: isMobile ? '10px' : '11.5px',
+              fontWeight: 900,
+              cursor: 'pointer',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            <Smile size={isMobile ? 10 : 12} />
+            <span>{isMobile ? activeMoodSpec.en : `心情 ${activeMoodSpec.en} · ${activeMoodSpec.zh}`}</span>
+          </button>
           {!isMobile && (
             <span
               style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '4px',
                 padding: '2px 8px',
                 borderRadius: '6px',
-                background: 'rgba(239, 68, 68, 0.15)',
-                border: '1px solid rgba(248, 113, 113, 0.38)',
-                color: '#FCA5A5',
-                fontSize: '12px',
+                background: 'rgba(245, 158, 11, 0.14)',
+                border: '1px solid rgba(251, 191, 36, 0.36)',
+                color: '#FDE68A',
+                fontSize: '11.5px',
                 fontWeight: 800,
                 fontFamily: 'var(--font-mono)',
+                whiteSpace: 'nowrap',
               }}
             >
-              击倒 {hud.kills}/{hud.totalEnemies}
+              <Sparkles size={11} /> 线索 {clueCount} · 物资 {hud.collectedPropsCount}/{WORLD_PROP_SPAWNS.length}
             </span>
           )}
           <span
@@ -2303,7 +3071,7 @@ export function BattleRoyaleUnitMission3D({
               background: remainingSec <= 300 ? 'rgba(225, 29, 72, 0.28)' : 'rgba(226, 184, 107, 0.14)',
               border: '1px solid rgba(226, 184, 107, 0.4)',
               color: '#FDE68A',
-              fontSize: isMobile ? '10.5px' : '12px',
+              fontSize: isMobile ? '10px' : '11.5px',
               fontWeight: 900,
               fontFamily: 'var(--font-mono)',
               whiteSpace: 'nowrap',
@@ -2320,12 +3088,12 @@ export function BattleRoyaleUnitMission3D({
             type="button"
             onClick={onOpenGridDrawer}
             style={{
-              padding: isMobile ? '6px 7px' : '7px 11px',
+              padding: isMobile ? '6px 6px' : '7px 11px',
               borderRadius: '8px',
               background: 'rgba(15, 23, 42, 0.92)',
               border: '1px solid rgba(148, 163, 184, 0.34)',
               color: '#E2E8F0',
-              fontSize: isMobile ? '10.5px' : '12px',
+              fontSize: isMobile ? '10px' : '12px',
               fontWeight: 700,
               cursor: 'pointer',
               whiteSpace: 'nowrap',
@@ -2338,12 +3106,12 @@ export function BattleRoyaleUnitMission3D({
             type="button"
             onClick={onSwitchToDirectPaper}
             style={{
-              padding: isMobile ? '6px 7px' : '7px 11px',
+              padding: isMobile ? '6px 6px' : '7px 11px',
               borderRadius: '8px',
               background: 'rgba(15, 23, 42, 0.92)',
               border: '1px solid rgba(56, 189, 248, 0.42)',
               color: '#7DD3FC',
-              fontSize: isMobile ? '10.5px' : '12px',
+              fontSize: isMobile ? '10px' : '12px',
               fontWeight: 700,
               cursor: 'pointer',
               whiteSpace: 'nowrap',
@@ -2356,12 +3124,12 @@ export function BattleRoyaleUnitMission3D({
             type="button"
             onClick={() => actionsRef.current.extractNow()}
             style={{
-              padding: isMobile ? '6px 8px' : '7px 12px',
+              padding: isMobile ? '6px 7px' : '7px 12px',
               borderRadius: '8px',
               background: housesClearedCount >= 6 ? '#10B981' : 'rgba(226, 184, 107, 0.94)',
               border: 'none',
               color: '#090D14',
-              fontSize: isMobile ? '10.5px' : '12px',
+              fontSize: isMobile ? '10px' : '12px',
               fontWeight: 900,
               cursor: 'pointer',
               whiteSpace: 'nowrap',
@@ -2374,12 +3142,12 @@ export function BattleRoyaleUnitMission3D({
             type="button"
             onClick={onCloseMission}
             style={{
-              padding: isMobile ? '6px 7px' : '7px 10px',
+              padding: isMobile ? '6px 6px' : '7px 10px',
               borderRadius: '8px',
               background: 'rgba(15, 23, 42, 0.92)',
               border: '1px solid rgba(148, 163, 184, 0.3)',
               color: '#CBD5E1',
-              fontSize: isMobile ? '10.5px' : '12px',
+              fontSize: isMobile ? '10px' : '12px',
               fontWeight: 700,
               cursor: 'pointer',
               whiteSpace: 'nowrap',
@@ -2451,6 +3219,21 @@ export function BattleRoyaleUnitMission3D({
             );
           })}
 
+          {/* Uncollected Interactive 3D World Props (Glowing Diamonds) */}
+          {hud.props.map((p) => {
+            const px = mapCoord(p.x);
+            const py = mapCoord(p.z);
+            return (
+              <polygon
+                key={p.id}
+                points={`${px},${py - 2.3} ${px + 2.3},${py} ${px},${py + 2.3} ${px - 2.3},${py}`}
+                fill={p.accentCss}
+                stroke="#090d14"
+                strokeWidth="0.6"
+              />
+            );
+          })}
+
           {/* 4 Friendly NPCs (Cyan Dots) */}
           {FRIENDLY_NPCS.map((n) => (
             <circle
@@ -2510,12 +3293,12 @@ export function BattleRoyaleUnitMission3D({
             pointerEvents: 'none',
           }}
         >
-          <span>{isMobile ? '雷达' : '绿:清房 蓝:友军'}</span>
+          <span>{isMobile ? '菱:物资' : '菱:物资 蓝:友军'}</span>
           <span>{Math.round(hud.safeRadius)}m</span>
         </div>
       </div>
 
-      {/* NPC RADIO BRIEFING TOAST */}
+      {/* NON-BLOCKING AMBIENT BILINGUAL LEARNING CLUE CARD */}
       <div
         id="battle-royale-radio-banner"
         style={{
@@ -2523,52 +3306,140 @@ export function BattleRoyaleUnitMission3D({
           top: isMobile ? 48 : 58,
           left: isMobile ? 8 : 10,
           right: isMobile ? 112 : undefined,
-          maxWidth: isMobile ? undefined : '470px',
+          maxWidth: isMobile ? undefined : '460px',
           zIndex: 18,
-          padding: isMobile ? '6px 9px' : '8px 12px',
-          borderRadius: '10px',
-          background: 'rgba(11, 16, 24, 0.86)',
-          borderLeft: `3px solid ${radioBanner.accent}`,
-          borderTop: '1px solid rgba(148, 163, 184, 0.2)',
-          borderRight: '1px solid rgba(148, 163, 184, 0.2)',
-          borderBottom: '1px solid rgba(148, 163, 184, 0.2)',
+          padding: isMobile ? '6px 9px' : '9px 13px',
+          borderRadius: '11px',
+          background: 'rgba(11, 16, 24, 0.88)',
+          borderLeft: `3px solid ${ambientClue.accentHex}`,
+          borderTop: '1px solid rgba(148, 163, 184, 0.22)',
+          borderRight: '1px solid rgba(148, 163, 184, 0.22)',
+          borderBottom: '1px solid rgba(148, 163, 184, 0.22)',
           pointerEvents: 'none',
+          boxShadow: '0 8px 22px rgba(0, 0, 0, 0.38)',
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '5px', marginBottom: '2px' }}>
-          <Radio size={12} color={radioBanner.accent} />
-          <span style={{ fontSize: '10.5px', fontWeight: 900, color: radioBanner.accent }}>
-            {radioBanner.speaker}
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px', marginBottom: '3px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '5px', minWidth: 0 }}>
+            <Radio size={11} color={ambientClue.accentHex} style={{ flexShrink: 0 }} />
+            <span
+              style={{
+                fontSize: isMobile ? '9.5px' : '10.5px',
+                fontWeight: 900,
+                color: ambientClue.accentHex,
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              {ambientClue.categoryLabel}
+            </span>
+            {hud.outsideSafeZone && (
+              <span style={{ fontSize: '9.5px', fontWeight: 900, color: '#38BDF8', flexShrink: 0 }}>
+                毒圈外
+              </span>
+            )}
+          </div>
+          <button
+            id="btn-br-clue-speak"
+            type="button"
+            onClick={() => speakEnglish(ambientClue.sentenceEn, 0.92)}
+            style={{
+              pointerEvents: 'auto',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '3px',
+              padding: isMobile ? '2px 5px' : '2px 7px',
+              borderRadius: '6px',
+              background: `${ambientClue.accentHex}22`,
+              border: `1px solid ${ambientClue.accentHex}55`,
+              color: '#F8FAFC',
+              fontSize: isMobile ? '9.5px' : '10px',
+              fontWeight: 800,
+              cursor: 'pointer',
+              flexShrink: 0,
+            }}
+          >
+            <Volume2 size={10} color={ambientClue.accentHex} />
+            <span>听读</span>
+          </button>
+        </div>
+
+        <div style={{ display: 'flex', alignItems: 'baseline', flexWrap: 'wrap', gap: '6px', marginBottom: '3px' }}>
+          <span
+            style={{
+              fontSize: isMobile ? '12px' : '14px',
+              fontWeight: 900,
+              fontFamily: 'var(--font-mono)',
+              color: '#F8FAFC',
+            }}
+          >
+            {ambientClue.termEn}
           </span>
-          {hud.outsideSafeZone && (
-            <span style={{ fontSize: '10px', fontWeight: 900, color: '#38BDF8', marginLeft: '4px' }}>
-              毒圈外
+          {!isMobile && ambientClue.phonetic && (
+            <span style={{ fontSize: '11px', fontFamily: 'var(--font-mono)', color: '#94A3B8' }}>
+              {ambientClue.phonetic}
             </span>
           )}
+          <span style={{ fontSize: isMobile ? '11px' : '12px', fontWeight: 800, color: '#FDE68A' }}>
+            {ambientClue.termZh}
+          </span>
         </div>
+
         <div
           style={{
-            fontSize: isMobile ? '11px' : '12px',
-            lineHeight: 1.4,
+            fontSize: isMobile ? '10.5px' : '12px',
+            lineHeight: 1.38,
             color: '#E2E8F0',
             fontWeight: 600,
             display: '-webkit-box',
-            WebkitLineClamp: isMobile ? 3 : 4,
+            WebkitLineClamp: isMobile ? 2 : 2,
             WebkitBoxOrient: 'vertical',
             overflow: 'hidden',
           }}
         >
-          {radioBanner.text}
+          {ambientClue.sentenceEn}
         </div>
+        <div
+          style={{
+            fontSize: isMobile ? '10px' : '11px',
+            lineHeight: 1.35,
+            color: '#94A3B8',
+            fontWeight: 600,
+            marginTop: '2px',
+            display: '-webkit-box',
+            WebkitLineClamp: isMobile ? 1 : 2,
+            WebkitBoxOrient: 'vertical',
+            overflow: 'hidden',
+          }}
+        >
+          {ambientClue.sentenceZh}
+        </div>
+        {!isMobile && ambientClue.tip && (
+          <div
+            style={{
+              marginTop: '5px',
+              padding: '3px 7px',
+              borderRadius: '6px',
+              background: 'rgba(226, 184, 107, 0.1)',
+              border: '1px solid rgba(226, 184, 107, 0.25)',
+              fontSize: '10.5px',
+              fontWeight: 700,
+              color: '#FDE68A',
+            }}
+          >
+            潜移默化线索 · {ambientClue.tip}
+          </div>
+        )}
       </div>
 
-      {/* CONTEXT INTERACTION PROMPTS (NEAR HOUSE / NEAR NPC / NEAR VEHICLE) */}
-      {!paused && (nearHouse || nearNpc || hud.nearVehicle || hud.inVehicle) && (
+      {/* CONTEXT INTERACTION PROMPTS (NEAR HOUSE / NEAR PROP / NEAR NPC / NEAR VEHICLE) */}
+      {!paused && (nearHouse || nearProp || nearNpc || hud.nearVehicle || hud.inVehicle) && (
         <div
           style={{
             position: 'absolute',
             left: '50%',
-            bottom: isMobile ? 226 : 132,
+            bottom: isMobile ? 250 : 146,
             transform: 'translateX(-50%)',
             width: isMobile ? 'calc(100% - 20px)' : undefined,
             zIndex: 24,
@@ -2607,7 +3478,35 @@ export function BattleRoyaleUnitMission3D({
             </button>
           )}
 
-          {nearNpc && !nearHouse && (
+          {nearProp && !nearHouse && (
+            <button
+              id="btn-br-collect-prop"
+              type="button"
+              onClick={() => actionsRef.current.interact()}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+                padding: isMobile ? '7px 11px' : '10px 16px',
+                borderRadius: '10px',
+                background: 'rgba(10, 20, 32, 0.95)',
+                border: `1.5px solid ${nearProp.accentCss}`,
+                color: '#F8FAFC',
+                fontSize: isMobile ? '11.5px' : '13px',
+                fontWeight: 900,
+                cursor: 'pointer',
+              }}
+            >
+              <Package size={14} color={nearProp.accentCss} />
+              <span>
+                {isMobile
+                  ? `拾取 ${nearProp.en} · ${nearProp.zh}`
+                  : `[E] 拾取 ${nearProp.en}（${nearProp.zh} · ${nearProp.effectLabel}）`}
+              </span>
+            </button>
+          )}
+
+          {nearNpc && !nearHouse && !nearProp && (
             <button
               id="btn-br-talk-npc"
               type="button"
@@ -2658,14 +3557,14 @@ export function BattleRoyaleUnitMission3D({
                   ? `[F] 下车 · ${hud.speedKmh} km/h`
                   : isMobile
                     ? `驾驶 ${activeVehicle.name}`
-                    : `[F] 驾驶 ${activeVehicle.name}`}
+                    : `[F] 驾驶 ${activeVehicle.name} (${vehicleClueSpec.en})`}
               </span>
             </button>
           )}
         </div>
       )}
 
-      {/* BOTTOM 6-HOUSE EXAM PROGRESS & FAST-BREACH STRIP + COMBAT VITALS */}
+      {/* BOTTOM 6-HOUSE EXAM PROGRESS + TACTICAL GADGETS + COMBAT VITALS */}
       <div
         style={{
           position: 'absolute',
@@ -2675,10 +3574,54 @@ export function BattleRoyaleUnitMission3D({
           zIndex: 20,
           display: 'flex',
           flexDirection: 'column',
-          gap: isMobile ? '5px' : '8px',
+          gap: isMobile ? '4px' : '8px',
           pointerEvents: 'none',
         }}
       >
+        {/* Mobile 4-Item Tactical Attack/Support Strip */}
+        {isMobile && (
+          <div
+            id="battle-royale-gadgets-bar"
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
+              gap: '4px',
+              pointerEvents: 'auto',
+            }}
+          >
+            {TACTICAL_GADGETS.map((g) => {
+              const cd = hud.gadgetCooldowns[g.id];
+              return (
+                <button
+                  key={g.id}
+                  id={`btn-br-gadget-${g.id}`}
+                  type="button"
+                  disabled={cd > 0}
+                  onClick={() => actionsRef.current.triggerGadget(g.id)}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '3px',
+                    padding: '5px 4px',
+                    borderRadius: '8px',
+                    background: cd > 0 ? 'rgba(15, 23, 42, 0.72)' : 'rgba(11, 16, 24, 0.92)',
+                    border: `1px solid ${cd > 0 ? 'rgba(148,163,184,0.24)' : `${g.accentHex}88`}`,
+                    color: cd > 0 ? '#64748B' : '#F8FAFC',
+                    fontSize: '10px',
+                    fontWeight: 800,
+                    cursor: cd > 0 ? 'default' : 'pointer',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  {renderGadgetIcon(g.id, cd > 0 ? '#64748B' : g.accentHex, 11)}
+                  <span>{cd > 0 ? `${cd}s` : `${g.shortZh} ${g.shortEn}`}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+
         {/* 6 Houses Strip */}
         <div
           id="battle-royale-houses-strip"
@@ -2793,32 +3736,44 @@ export function BattleRoyaleUnitMission3D({
           })}
         </div>
 
-        {/* Bottom Vitals + Weapon + Controls Help Row */}
+        {/* Bottom Vitals + Symmetrically Centered Desktop Gadgets Hotbar + Weapon Row */}
         <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            flexWrap: isMobile ? 'nowrap' : 'wrap',
-            gap: isMobile ? '5px' : '8px',
-          }}
+          id="battle-royale-bottom-row"
+          style={
+            isMobile
+              ? {
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  flexWrap: 'nowrap',
+                  gap: '5px',
+                }
+              : {
+                  display: 'grid',
+                  gridTemplateColumns: 'minmax(0, 1fr) auto minmax(0, 1fr)',
+                  alignItems: 'center',
+                  gap: '10px',
+                }
+          }
         >
-          {/* HP & Armor */}
+          {/* Left: HP, Armor & Active Tactical Buffs */}
           <div
             style={{
               display: 'flex',
               alignItems: 'center',
-              gap: isMobile ? '8px' : '12px',
+              gap: isMobile ? '8px' : '10px',
               padding: isMobile ? '5px 8px' : '7px 12px',
               borderRadius: '9px',
               background: 'rgba(11, 16, 24, 0.92)',
               border: '1px solid rgba(148, 163, 184, 0.24)',
               pointerEvents: 'auto',
+              justifySelf: isMobile ? undefined : 'start',
+              maxWidth: '100%',
             }}
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
               <Heart size={13} color="#FB7185" />
-              <div style={{ width: isMobile ? 36 : 72, height: 6, borderRadius: 99, background: 'rgba(255,255,255,0.12)', overflow: 'hidden' }}>
+              <div style={{ width: isMobile ? 36 : 64, height: 6, borderRadius: 99, background: 'rgba(255,255,255,0.12)', overflow: 'hidden' }}>
                 <div style={{ width: `${hud.hp}%`, height: '100%', background: '#10B981' }} />
               </div>
               <span style={{ fontSize: '11px', fontWeight: 900, fontFamily: 'var(--font-mono)', color: '#F8FAFC' }}>
@@ -2827,42 +3782,90 @@ export function BattleRoyaleUnitMission3D({
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
               <Shield size={13} color="#38BDF8" />
-              <div style={{ width: isMobile ? 32 : 64, height: 6, borderRadius: 99, background: 'rgba(255,255,255,0.12)', overflow: 'hidden' }}>
+              <div style={{ width: isMobile ? 32 : 56, height: 6, borderRadius: 99, background: 'rgba(255,255,255,0.12)', overflow: 'hidden' }}>
                 <div style={{ width: `${hud.armor}%`, height: '100%', background: '#38BDF8' }} />
               </div>
               <span style={{ fontSize: '11px', fontWeight: 900, fontFamily: 'var(--font-mono)', color: '#7DD3FC' }}>
                 {hud.armor}
               </span>
             </div>
+            {!isMobile && hud.smokeCoverSec > 0 && (
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '3px', fontSize: '10.5px', fontWeight: 800, color: '#CBD5E1', whiteSpace: 'nowrap' }}>
+                <Wind size={11} /> 隐蔽 {hud.smokeCoverSec}s
+              </span>
+            )}
+            {!isMobile && hud.speedBoostSec > 0 && (
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '3px', fontSize: '10.5px', fontWeight: 800, color: '#2DD4BF', whiteSpace: 'nowrap' }}>
+                <Zap size={11} /> 疾跑 {hud.speedBoostSec}s
+              </span>
+            )}
             {!isMobile && hud.dmgBoostSec > 0 && (
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '3px', fontSize: '11px', fontWeight: 800, color: '#FBBF24' }}>
-                <Zap size={12} /> 火力+25% ({hud.dmgBoostSec}s)
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '3px', fontSize: '10.5px', fontWeight: 800, color: '#FBBF24', whiteSpace: 'nowrap' }}>
+                <Zap size={11} /> 火力+25% ({hud.dmgBoostSec}s)
               </span>
             )}
           </div>
 
-          {/* Desktop Controls Hint */}
+          {/* Center (Desktop): Symmetrically Centered 4 Tactical Attack/Support Items Hotbar */}
           {!isMobile && (
             <div
+              id="battle-royale-gadgets-bar"
               style={{
+                justifySelf: 'center',
                 display: 'inline-flex',
                 alignItems: 'center',
-                gap: '10px',
-                padding: '6px 12px',
-                borderRadius: '10px',
-                background: 'rgba(11, 16, 24, 0.78)',
-                border: '1px solid rgba(148, 163, 184, 0.2)',
-                fontSize: '11px',
-                fontWeight: 700,
-                color: '#CBD5E1',
+                gap: '6px',
+                padding: '5px 8px',
+                borderRadius: '11px',
+                background: 'rgba(11, 16, 24, 0.9)',
+                border: '1px solid rgba(148, 163, 184, 0.28)',
+                pointerEvents: 'auto',
               }}
             >
-              <Compass size={13} color="#E2B86B" />
-              <span>WASD 移动/驾车 · 拖拽或双击锁视角 · 左键射击 · R 换弹 · F 上下车 · E 进房搜刮/友军NPC</span>
+              {TACTICAL_GADGETS.map((g) => {
+                const cd = hud.gadgetCooldowns[g.id];
+                return (
+                  <button
+                    key={g.id}
+                    id={`btn-br-gadget-${g.id}`}
+                    type="button"
+                    disabled={cd > 0}
+                    onClick={() => actionsRef.current.triggerGadget(g.id)}
+                    title={`[${g.keyNum}] ${g.en} · ${g.zh} — ${g.sentenceZh}`}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '5px',
+                      padding: '5px 9px',
+                      borderRadius: '8px',
+                      background: cd > 0 ? 'rgba(15, 23, 42, 0.72)' : `${g.accentHex}1A`,
+                      border: `1px solid ${cd > 0 ? 'rgba(148, 163, 184, 0.22)' : `${g.accentHex}66`}`,
+                      color: cd > 0 ? '#64748B' : '#F8FAFC',
+                      fontSize: '11px',
+                      fontWeight: 800,
+                      cursor: cd > 0 ? 'default' : 'pointer',
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    <span
+                      style={{
+                        fontFamily: 'var(--font-mono)',
+                        fontSize: '10px',
+                        fontWeight: 900,
+                        color: cd > 0 ? '#64748B' : g.accentHex,
+                      }}
+                    >
+                      [{g.keyNum}]
+                    </span>
+                    {renderGadgetIcon(g.id, cd > 0 ? '#64748B' : g.accentHex, 12)}
+                    <span>{cd > 0 ? `${cd}s` : `${g.zh} ${g.shortEn}`}</span>
+                  </button>
+                );
+              })}
             </div>
           )}
 
-          {/* Weapon + Acoustic Profile + Ammo */}
+          {/* Right: Weapon + Acoustic Profile + Ammo */}
           <div
             style={{
               display: 'flex',
@@ -2873,6 +3876,7 @@ export function BattleRoyaleUnitMission3D({
               background: 'rgba(11, 16, 24, 0.92)',
               border: '1px solid rgba(226, 184, 107, 0.34)',
               pointerEvents: 'auto',
+              justifySelf: isMobile ? undefined : 'end',
               minWidth: 0,
             }}
           >
@@ -2951,7 +3955,7 @@ export function BattleRoyaleUnitMission3D({
         </div>
       </div>
 
-      {/* MOBILE VIRTUAL JOYSTICK & TOUCH FIRE PAD (Positioned cleanly above bottom 6-house dock) */}
+      {/* MOBILE VIRTUAL JOYSTICK & TOUCH FIRE PAD (Positioned cleanly above mobile gadgets & 6-house dock) */}
       {isMobile && !paused && (
         <>
           <div
@@ -2990,9 +3994,9 @@ export function BattleRoyaleUnitMission3D({
             style={{
               position: 'absolute',
               left: 12,
-              bottom: 146,
-              width: 74,
-              height: 74,
+              bottom: 174,
+              width: 70,
+              height: 70,
               borderRadius: '50%',
               background: 'rgba(15, 23, 42, 0.56)',
               border: '2px solid rgba(148, 163, 184, 0.42)',
@@ -3018,14 +4022,14 @@ export function BattleRoyaleUnitMission3D({
             style={{
               position: 'absolute',
               right: 12,
-              bottom: 152,
-              width: 62,
-              height: 62,
+              bottom: 176,
+              width: 60,
+              height: 60,
               borderRadius: '50%',
               background: 'rgba(245, 158, 11, 0.9)',
               border: '2px solid #FDE68A',
               color: '#090D14',
-              fontSize: '12.5px',
+              fontSize: '12px',
               fontWeight: 900,
               zIndex: 22,
               display: 'flex',

@@ -922,16 +922,26 @@ export function ParentDashboard({
   if (!unlocked) {
     return (
       <div
-        className="panel"
         style={{
-          maxWidth: 440,
-          margin: '48px auto',
-          textAlign: 'center',
-          padding: 32,
-          background: '#10151E',
-          border: '1px solid rgba(255, 255, 255, 0.09)',
+          minHeight: 'calc(100dvh - 150px)',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          padding: '16px 0',
         }}
       >
+        <div
+          className="panel"
+          style={{
+            width: '100%',
+            maxWidth: 440,
+            margin: '0 auto',
+            textAlign: 'center',
+            padding: 32,
+            background: '#10151E',
+            border: '1px solid rgba(255, 255, 255, 0.09)',
+          }}
+        >
         <div
           style={{
             width: 52,
@@ -973,6 +983,7 @@ export function ParentDashboard({
         >
           验证进入终端
         </button>
+        </div>
       </div>
     );
   }
